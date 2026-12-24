@@ -138,7 +138,7 @@ async fn bound_dispatch_trace_keeps_execution_owner_and_original_cell_on_success
     origin.session = Arc::downgrade(&session);
     let origin = Arc::new(origin);
     let _ = origin.self_weak.set(Arc::downgrade(&origin));
-    let owner = session.new_default_turn_with_sub_id("distinct-execution".into()).await;
+    let owner = session.new_default_turn_with_sub_id("distinct-execution".into()).await.expect("turn context");
     session.services.rollout_thread_trace.record_codex_turn_event(
         &owner.sub_id,
         &protocol::protocol::EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {

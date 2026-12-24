@@ -1109,7 +1109,8 @@ async fn turn_context_with_model_updates_model_fields() {
     turn_context.reasoning_effort = Some(ReasoningEffortConfig::MINIMAL);
     let updated = turn_context
         .with_model("gpt-5.4".to_string(), &session.services.model_service)
-        .await;
+        .await
+        .expect("with_model");
     let expected_model_info = session
         .services
         .model_service
@@ -1924,7 +1925,7 @@ async fn session_update_settings_does_not_rewrite_sticky_environment_cwds() {
         state.session_configuration.cwd.clone()
     };
     let config = session.get_config().await;
-    let next_turn = session.new_default_turn().await;
+    let next_turn = session.new_default_turn().await.expect("default turn context");
 
     assert_eq!(session_cwd, updated_cwd);
     #[allow(deprecated)]
@@ -3288,6 +3289,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         force_wait_command_for_tests: std::sync::atomic::AtomicBool::new(false),
         goal_continuation_before_launch_hook: Mutex::new(None),
         unlocked_turn_build_hook: Mutex::new(None),
+        start_task_after_lock_hook: Mutex::new(None),
         mcp_policy_sync_count: std::sync::atomic::AtomicUsize::new(0),
         rollout_materialize_count: std::sync::atomic::AtomicUsize::new(0),
         goal_runtime: agent_runtime::GoalRuntimeState::new(),
@@ -4372,7 +4374,8 @@ async fn initial_context_sub_laps_tile_the_measured_call() {
     attach_thread_persistence(&mut session).await;
     let tc = session
         .new_default_turn_with_sub_id("decompose-initial-context".into())
-        .await;
+        .await
+        .expect("turn context");
     let mut timings = crate::session::codex_runtime::SessionInitTimings::default();
     session
         .record_initial_context_and_set_reference_context_item_timed(tc.as_ref(), Some(&mut timings))
@@ -4409,7 +4412,8 @@ async fn initial_context_untimed_path_records_nothing() {
     attach_thread_persistence(&mut session).await;
     let tc = session
         .new_default_turn_with_sub_id("untimed-initial-context".into())
-        .await;
+        .await
+        .expect("turn context");
     // `None` sink: must run the same logic and complete without any timing.
     session
         .record_initial_context_and_set_reference_context_item_timed(tc.as_ref(), None)

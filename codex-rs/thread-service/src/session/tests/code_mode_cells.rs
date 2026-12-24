@@ -23,7 +23,7 @@ async fn ephemeral_active_shutdown_and_channel_close_preserve_pending_work() {
         ).await.unwrap();
         assert!(session.get_config().await.ephemeral);
         assert!(session.live_thread().is_none());
-        let origin = session.new_default_turn().await;
+        let origin = session.new_default_turn().await.expect("default turn context");
         session.spawn_task(origin.clone(), Vec::new(), NeverEndingTask {
             kind: TaskKind::Regular, listen_to_cancellation_token: true,
         }).await;
@@ -180,6 +180,37 @@ async fn shutdown_finalizer_cancel_at_last_lock_preserves_pending_until_retry() 
     }
     assert_eq!(aborts, 1);
     assert_eq!(completions, 1);
+}
+
+#[tokio::test]
+async fn failed_shutdown_still_aborts_mcp_idle_scan_handle() {
+    let (mut session, mut origin) = make_session_and_context().await;
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        AuthMethod::from_api_key("dummy"), origin.config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        origin.config.codex_home.to_path_buf(),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
+    );
+    session.services.agent_control = manager.agent_control();
+    let (sender, _events) = async_channel::unbounded();
+    session.tx_event = sender;
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+    origin.session = Arc::downgrade(&session);
+    let origin = Arc::new(origin);
+    session.spawn_mcp_idle_release_scan(Duration::from_secs(60)).await;
+    assert!(session.mcp_idle_scan_handle.lock().await.is_some());
+    session.spawn_task(origin.clone(), Vec::new(), NeverEndingTask {
+        kind: TaskKind::Regular, listen_to_cancellation_token: true,
+    }).await;
+    // Force a failure in `settle_all_tasks_for_code_mode_shutdown`, which used
+    // to return before the idle-scan handle was aborted.
+    *session.code_mode_output_error.lock().await = Some("forced settlement failure".into());
+    assert!(!crate::session::handlers::shutdown(&session, "failed-settlement".into()).await);
+    assert!(
+        session.mcp_idle_scan_handle.lock().await.is_none(),
+        "failed shutdown must still abort the idle-release scan that holds Arc<Session>",
+    );
 }
 
 #[tokio::test]
@@ -543,7 +574,7 @@ async fn nested_tool_uses_original_active_or_distinct_continuation_owner() {
 #[tokio::test]
 async fn cancelling_queued_nested_call_does_not_wait_for_or_borrow_other_active_turn() {
     let (session, origin, events, _manager) = cell_execution_fixture().await;
-    let other = session.new_default_turn_with_sub_id("other-active".into()).await;
+    let other = session.new_default_turn_with_sub_id("other-active".into()).await.expect("turn context");
     start_poll_event_test_turn(&session, &other).await;
     let cancel = CancellationToken::new();
     let invocation = tokio::spawn(nested_tool_dispatch(session.clone(), origin.clone(), cancel.clone()));
@@ -594,7 +625,7 @@ async fn cancelling_queued_nested_call_does_not_wait_for_or_borrow_other_active_
 async fn mcp_elicitation_rechecks_owner_after_manager_wait_and_turn_replacement() {
     let (session, origin, events) = make_session_and_context_with_rx().await;
     let _ = origin.self_weak.set(Arc::downgrade(&origin));
-    let other = session.new_default_turn_with_sub_id("elicitation-other".into()).await;
+    let other = session.new_default_turn_with_sub_id("elicitation-other".into()).await.expect("turn context");
     start_poll_event_test_turn(&session, &origin).await;
     assert!(crate::session_capability::approval_origin_active(origin.as_ref()).await);
     let manager = session.services.mcp_connection_manager.write().await;
@@ -810,7 +841,7 @@ async fn continuation_cannot_borrow_approval_authority_from_another_owner() {
     use protocol::protocol::ReviewDecision;
     for owner_active in [false, true] {
         let (session, origin, events) = make_session_and_context_with_rx().await;
-        let owner = session.new_default_turn_with_sub_id("approval-continuation".into()).await;
+        let owner = session.new_default_turn_with_sub_id("approval-continuation".into()).await.expect("turn context");
         if owner_active { start_poll_event_test_turn(&session, &owner).await; }
         let bound = crate::bound_tool_execution::BoundTurnCapabilities::new(
             origin.clone(), owner, CancellationToken::new(),

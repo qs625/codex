@@ -1785,7 +1785,7 @@ async fn fresh_compact_initial_context_excludes_display_only_tools_snapshot() {
         .self_weak
         .set(Arc::downgrade(&session))
         .expect("set session self reference");
-    let initial_turn_context = Box::pin(session.new_default_turn()).await;
+    let initial_turn_context = Box::pin(session.new_default_turn()).await.expect("default turn context");
     let expected_tools_json = serde_json::to_string_pretty(
         &session
             .initial_tool_specs(&initial_turn_context)
@@ -3439,7 +3439,8 @@ async fn record_context_updates_and_set_reference_context_item_persists_baseline
     };
     let turn_context = previous_context
         .with_model(next_model.to_string(), &session.services.model_service)
-        .await;
+        .await
+        .expect("with_model");
     let previous_context_item = session
         .reference_context_item_for_turn(&previous_context)
         .await;
@@ -3772,7 +3773,8 @@ async fn record_context_updates_and_set_reference_context_item_persists_recovere
     };
     let turn_context = previous_context
         .with_model(next_model.to_string(), &session.services.model_service)
-        .await;
+        .await
+        .expect("with_model");
     let rollout_path = attach_thread_persistence(&mut session).await;
 
     session
@@ -3823,9 +3825,9 @@ async fn record_context_updates_and_set_reference_context_item_persists_recovere
 }
 
 #[derive(Clone, Copy)]
-struct NeverEndingTask {
-    kind: TaskKind,
-    listen_to_cancellation_token: bool,
+pub(crate) struct NeverEndingTask {
+    pub(crate) kind: TaskKind,
+    pub(crate) listen_to_cancellation_token: bool,
 }
 
 impl SessionTask for NeverEndingTask {
@@ -4435,7 +4437,7 @@ async fn terminal_handoff_clears_active_turn_without_auto_starting_leftover_inpu
         "leftover input should remain in persisted model history for restart recovery"
     );
 
-    let next_turn = sess.new_default_turn().await;
+    let next_turn = sess.new_default_turn().await.expect("default turn context");
     sess.spawn_task(
         Arc::clone(&next_turn),
         Vec::new(),
@@ -7532,7 +7534,7 @@ async fn leftover_command_exit_display_does_not_enter_provider_request_history_i
         },
     )
     .await?;
-    let tc = sess.new_default_turn().await;
+    let tc = sess.new_default_turn().await.expect("default turn context");
 
     let command = vec!["sh".to_string(), "-c".to_string(), "echo done".to_string()];
     let notification = ResponseItem::CommandExecutionNotification {
@@ -8108,7 +8110,7 @@ async fn sample_rollout(
 
     // Use the same turn_context source as record_initial_history so model_info (and thus
     // personality_spec) matches reconstruction.
-    let reconstruction_turn = session.new_default_turn().await;
+    let reconstruction_turn = session.new_default_turn().await.expect("default turn context");
     let mut initial_context = session
         .build_initial_context(reconstruction_turn.as_ref())
         .await;

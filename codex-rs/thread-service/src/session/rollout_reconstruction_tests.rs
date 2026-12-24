@@ -325,7 +325,7 @@ async fn record_initial_history_resumed_hydrates_materialized_instructions_for_l
         .record_initial_history(resumed_history(rollout_items))
         .await;
 
-    let resumed_turn = session.new_default_turn().await;
+    let resumed_turn = session.new_default_turn().await.expect("default turn context");
     let initial_context = session.build_initial_context(resumed_turn.as_ref()).await;
     let serialized_context =
         serde_json::to_string(&initial_context).expect("serialize initial context");

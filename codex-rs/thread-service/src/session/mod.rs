@@ -599,7 +599,12 @@ pub(crate) fn session_loop_termination_from_handle(
     handle: JoinHandle<()>,
 ) -> SessionLoopTermination {
     async move {
-        let _ = handle.await;
+        if let Err(err) = handle.await {
+            // A panicked or cancelled submission loop previously vanished
+            // silently, so callers waiting on shutdown observed a clean exit
+            // with no teardown. Surface it at least once.
+            warn!("session submission loop terminated abnormally: {err}");
+        }
     }
     .boxed()
     .shared()
@@ -1444,7 +1449,8 @@ impl Session {
     #[cfg(test)]
     async fn record_initial_history(&self, conversation_history: InitialHistory) {
         self.record_initial_history_timed(conversation_history, None)
-            .await;
+            .await
+            .expect("record initial history");
     }
 
     /// Purpose of the default turn context built by `record_initial_history`.
@@ -1473,7 +1479,7 @@ impl Session {
         &self,
         conversation_history: InitialHistory,
         mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
-    ) {
+    ) -> anyhow::Result<()> {
         let total_started = timings.as_ref().map(|_| std::time::Instant::now());
         let turn_started = timings.as_ref().map(|_| std::time::Instant::now());
         // The default turn context built here is consumed differently by arm:
@@ -1495,7 +1501,7 @@ impl Session {
                 purpose,
             ),
         )
-        .await;
+        .await?;
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), turn_started) {
             timings.new_default_turn = Some(started.elapsed());
         }
@@ -1629,6 +1635,7 @@ impl Session {
         if let (Some(timings), Some(started)) = (timings, total_started) {
             timings.record_initial_history = Some(started.elapsed());
         }
+        Ok(())
     }
 
     async fn apply_rollout_reconstruction(

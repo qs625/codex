@@ -329,7 +329,20 @@ pub async fn reload_user_config(sess: &Arc<Session>) {
 }
 
 pub async fn compact(sess: &Arc<Session>, sub_id: String) {
-    let turn_context = sess.new_default_turn_with_sub_id(sub_id).await;
+    let turn_context = match sess.new_default_turn_with_sub_id(sub_id.clone()).await {
+        Ok(turn_context) => turn_context,
+        Err(err) => {
+            sess.send_event_raw(Event {
+                id: sub_id,
+                msg: EventMsg::Error(ErrorEvent {
+                    message: format!("failed to start compaction: {err}"),
+                    codex_error_info: Some(ErrorInfo::BadRequest),
+                }),
+            })
+            .await;
+            return;
+        }
+    };
 
     sess.spawn_task(
         Arc::clone(&turn_context),
@@ -369,7 +382,20 @@ pub async fn thread_rollback(sess: &Arc<Session>, sub_id: String, num_turns: u32
         return;
     }
 
-    let turn_context = sess.new_default_turn_with_sub_id(sub_id).await;
+    let turn_context = match sess.new_default_turn_with_sub_id(sub_id.clone()).await {
+        Ok(turn_context) => turn_context,
+        Err(err) => {
+            sess.send_event_raw(Event {
+                id: sub_id,
+                msg: EventMsg::Error(ErrorEvent {
+                    message: format!("failed to roll back thread: {err}"),
+                    codex_error_info: Some(ErrorInfo::ThreadRollbackFailed),
+                }),
+            })
+            .await;
+            return;
+        }
+    };
     let live_thread = match sess.live_thread_for_persistence("rollback thread") {
         Ok(live_thread) => live_thread,
         Err(_) => {
@@ -493,6 +519,18 @@ async fn shutdown_session_runtime(
     let total_started = trace_enabled.then(std::time::Instant::now);
     let mut phases = ShutdownPhaseTimings::default();
     let lap_started = trace_enabled.then(std::time::Instant::now);
+    // Stop session-owned background owners before anything that can fail. An
+    // early return below must not leave the idle-release scan holding an
+    // `Arc<Session>` alive (which also keeps the MCP children unreleased) or a
+    // cached guardian review session running after teardown.
+    if let Some(scan) = sess.mcp_idle_scan_handle.lock().await.take() {
+        scan.abort();
+    }
+    phases.mcp_idle_scan_abort = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
+    sess.guardian_review_session.shutdown().await;
+    phases.guardian_shutdown = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     let startup_prewarm = sess
         .take_session_startup_prewarm()
         .await
@@ -564,17 +602,6 @@ async fn shutdown_session_runtime(
             .await;
         phases.mcp_manager_shutdown = lap_started.map(|started| started.elapsed());
     }
-    // Stop the idle-release scan so it does not keep the session (and its MCP
-    // children) alive through a task -> Arc<Session> reference.
-    let lap_started = trace_enabled.then(std::time::Instant::now);
-    if let Some(scan) = sess.mcp_idle_scan_handle.lock().await.take() {
-        scan.abort();
-    }
-    phases.mcp_idle_scan_abort = lap_started.map(|started| started.elapsed());
-    let lap_started = trace_enabled.then(std::time::Instant::now);
-    sess.guardian_review_session.shutdown().await;
-    phases.guardian_shutdown = lap_started.map(|started| started.elapsed());
-
     // Preserve the shell and all pending input until every real owner has
     // settled. Acquire every lock before moving anything: cancelling a lock
     // waiter must not strand pending input in a caller-owned local variable.

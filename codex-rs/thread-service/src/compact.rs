@@ -258,10 +258,13 @@ async fn run_compact_task_with_identity(
                         let turn_context = Arc::clone(&turn_context);
                         let item_ids = vec![compaction_item.id.clone(), summary_display_id.clone()];
                         async move {
+                            // Ephemeral sessions have no persistence backend to
+                            // require; the retraction is live-state only.
+                            let require_persistence = !turn_context.config.ephemeral;
                             sess.retract_items_durable(
                                 turn_context.as_ref(),
                                 item_ids,
-                                /*require_persistence*/ true,
+                                require_persistence,
                             )
                             .await
                         }

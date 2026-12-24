@@ -261,11 +261,22 @@ async fn maybe_run_previous_model_inline_compact(
     let Some(previous_turn_settings) = sess.previous_turn_settings().await else {
         return Ok(false);
     };
-    let previous_model_turn_context = Arc::new(
-        turn_context
-            .with_model(previous_turn_settings.model, &sess.services.model_service)
-            .await,
-    );
+    // The previous model may no longer resolve (for example its configured
+    // context window is now rejected). Downshift compaction is an optimization,
+    // so skip it instead of failing the turn for the current model.
+    let previous_model_turn_context = match turn_context
+        .with_model(previous_turn_settings.model, &sess.services.model_service)
+        .await
+    {
+        Ok(turn_context) => Arc::new(turn_context),
+        Err(err) => {
+            tracing::warn!(
+                error = %err,
+                "skipping previous-model inline compaction: previous model info unavailable"
+            );
+            return Ok(false);
+        }
+    };
 
     let Some(old_context_window) = previous_model_turn_context.model_context_window() else {
         return Ok(false);

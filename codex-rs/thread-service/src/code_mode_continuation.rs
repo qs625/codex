@@ -265,7 +265,21 @@ impl Session {
                 *active = Some(crate::state::ActiveTurn::default());
                 operation
             };
-            let owner = session.new_default_turn_with_sub_id(uuid::Uuid::new_v4().to_string()).await;
+            let owner = match session
+                .new_default_turn_with_sub_id(uuid::Uuid::new_v4().to_string())
+                .await
+            {
+                Ok(owner) => owner,
+                Err(err) => {
+                    let message = format!("failed to build exec continuation turn: {err}");
+                    tracing::warn!("{message}");
+                    let _ = operation
+                        .result
+                        .send(Err(FunctionCallError::Fatal(message)));
+                    session.clear_reserved_active_turn().await;
+                    return false;
+                }
+            };
             session.start_task_without_external_pending_input(
                 owner, Vec::new(),
                 ContinuationTask { operation: Mutex::new(Some(operation)) },

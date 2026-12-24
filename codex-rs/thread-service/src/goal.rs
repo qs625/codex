@@ -822,9 +822,17 @@ impl Session {
             }
         }
 
-        let turn_context = self
+        let turn_context = match self
             .new_default_turn_with_sub_id(uuid::Uuid::new_v4().to_string())
-            .await;
+            .await
+        {
+            Ok(turn_context) => turn_context,
+            Err(err) => {
+                self.clear_reserved_goal_continuation_turn(&turn_state)
+                    .await;
+                return Err(anyhow::anyhow!("failed to build goal continuation turn: {err}"));
+            }
+        };
         self.maybe_emit_unknown_model_warning_for_turn(turn_context.as_ref())
             .await;
         let still_reserved = {

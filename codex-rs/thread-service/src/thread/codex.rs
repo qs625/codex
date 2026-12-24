@@ -96,8 +96,8 @@ pub(crate) async fn inject_user_message_without_turn_for_test(
         .inject_hook_inspectable_items(vec![pending_item])
         .await
         .is_err()
+        && let Ok(turn_context) = thread.codex.session.new_default_turn().await
     {
-        let turn_context = thread.codex.session.new_default_turn().await;
         thread
             .codex
             .session
@@ -500,7 +500,7 @@ impl SessionThread {
             ));
         }
 
-        let turn_context = self.codex.session.new_default_turn().await;
+        let turn_context = self.codex.session.new_default_turn().await?;
         if self.codex.session.reference_context_item().await.is_none() {
             self.codex
                 .session

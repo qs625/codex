@@ -265,3 +265,82 @@ async fn handle_task_abort_observes_already_fired_completion() {
         started.elapsed()
     );
 }
+
+/// A concurrent abort must not interleave between `start_task` draining
+/// pending input and installing the task: it must wait for the scheduler lock
+/// held across that install, so the pending input is admitted into the turn
+/// and the abort observes the task instead of silently dropping the input.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn abort_waits_for_task_install_and_does_not_drop_drained_pending_input() {
+    use crate::session::session::UnlockedTurnBuildHook;
+    use crate::session::tests::NeverEndingTask;
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::TurnAbortReason;
+
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let pending = crate::PendingInputItem::from(crate::session::tests::user_message(
+        "queued before start",
+    ));
+    session
+        .idle_pending_input
+        .lock()
+        .await
+        .push(pending.clone());
+    let entered = Arc::new(tokio::sync::Semaphore::new(0));
+    let release = Arc::new(tokio::sync::Semaphore::new(0));
+    *session.start_task_after_lock_hook.lock().await = Some(Arc::new(UnlockedTurnBuildHook {
+        entered: Arc::clone(&entered),
+        release: Arc::clone(&release),
+    }));
+
+    let start_session = Arc::clone(&session);
+    let start_turn = Arc::clone(&turn_context);
+    let start = tokio::spawn(async move {
+        start_session
+            .start_task(
+                start_turn,
+                Vec::new(),
+                NeverEndingTask {
+                    kind: TaskKind::Regular,
+                    listen_to_cancellation_token: true,
+                },
+            )
+            .await;
+    });
+    entered
+        .acquire()
+        .await
+        .expect("start_task should reach the after-lock hook")
+        .forget();
+
+    let abort_session = Arc::clone(&session);
+    let mut abort = tokio::spawn(async move {
+        abort_session.abort_all_tasks(TurnAbortReason::Cancelled).await;
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut abort)
+            .await
+            .is_err(),
+        "an abort must wait for the scheduler lock held by the in-flight task install"
+    );
+    release.add_permits(1);
+    start.await.expect("start task");
+    abort.await.expect("abort task");
+
+    let mut aborted_turn = None;
+    while let Ok(event) = rx.try_recv() {
+        if let EventMsg::TurnAborted(event) = event.msg {
+            aborted_turn = event.turn_id;
+        }
+    }
+    assert_eq!(
+        aborted_turn.as_deref(),
+        Some(turn_context.sub_id.as_str()),
+        "the abort must observe the installed task rather than an empty ActiveTurn"
+    );
+    assert!(session.active_turn.lock().await.is_none());
+    assert!(
+        session.idle_pending_input.lock().await.is_empty(),
+        "the drained pending input must not be left behind in the idle queue"
+    );
+}
