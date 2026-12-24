@@ -2205,3 +2205,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户 17:20 反馈（截图）：composer 底部 context/cache/generation 三个指标 hover 就弹 popup；popup 去标题、关闭按钮、说明文字（自上次 Compact、已报告请求的缓存用量、更新中…、样本数、覆盖率等），只保留具体数值 → 建 T66-182（todo）：ComposerUsageFooter.tsx 三触发统一 hover（保留键盘 focus/Escape）、去 header/close/h3/p/样本数；同步 i18n/CSS/测试。
 - 在途：T66-171（owner_dev_4）、T66-175（owner_dev_5，提交 06fb174193 分支 fix/t67-tool-inspector-compact）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-179（owner_dev_3，提交 c647bfc130 fix/t67-cloud-http-p2）、T66-180（owner_dev）。todo：T66-174、T66-177、T66-181、T66-182。
 - main CI 275（1277412315906 @c47fca7767）running 798s；Capsule 76（1277410081794）Build Runtime Capsule running 2210s。
+
+## 2026-12-24 17:30–17:40 T66-175 合并 main ec206e0b32（main CI 276 触发）；派 T66-182 给 owner_dev_5（口径含保留样本数）
+- T66-175（owner_dev_5，06fb174193，5 文件 +193/-34，fix/t67-tool-inspector-compact）：mergeInspectorTextParts 合并相邻 text part（image 独立保留）、Result header 唯一 CopyButton、BoundedValue 展开按钮右上角 24px 图标、删整宽 footer。分支 CI 1277482481922 succeeded 1192s → merge main ec206e0b32 → main CI 1277420285186（runSeq 276）running。任务 done。
+- 用户 17:30 补充：样本数量要保留（TTFT/生成速率下的 373/487 样本等）→ T66-182 描述更新并派 owner_dev_5（fix/t67-composer-usage-hover，doing）：三触发统一 hover；去 header/close/h3/cacheStatus/coverage/updating/metadataUnavailable；保留数值+样本数。
+- main CI 275（1277412315906 @c47fca7767）running 864s；Capsule 76（1277410081794 @621f9f62，含 T66-170）Build Runtime Capsule running 259s。
+- 在途：T66-171（owner_dev_4）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-179（owner_dev_3）、T66-180（owner_dev）、T66-182（owner_dev_5）。todo：T66-174、T66-177、T66-181。
