@@ -19,7 +19,6 @@ test("Provider credentials are write-only direct keys with explicit clear and no
     const page = await browser.newPage({ locale: "en-US" });
     await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/configWorkspaceHarness.html?directKey=1`);
     await page.getByRole("button", { name: "Language English", exact: true }).click();
-    await page.getByRole("tab", { name: "User defaults", exact: true }).click();
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
     const key = page.locator("#provider-apiKey");

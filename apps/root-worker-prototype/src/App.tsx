@@ -28,7 +28,6 @@ import {
   buildBlankChatThreadDraft,
   ConversationPanel,
   SidebarPanel,
-  TreeContextMenu,
 } from "./components/Panels";
 import { type GitDiffPreviewState } from "./components/RightPanel";
 import type { RetryRowState } from "./components/RetryStatusCard";
@@ -308,7 +307,6 @@ import type {
   ThreadTokenUsage,
   ThreadUsage,
   SidebarTab,
-  TreeMenuState,
   Turn,
 } from "./types";
 
@@ -864,7 +862,7 @@ function App() {
   const [threadTreeSelectionReveal, setThreadTreeSelectionReveal] = useState(
     emptyThreadTreeSelectionRevealState,
   );
-  const [treeMenu, setTreeMenu] = useState<TreeMenuState | null>(null);
+  const [pendingThreadConfig, setPendingThreadConfig] = useState<{ threadId: string } | null>(null);
   const [rightPanelView, setRightPanelView] = useState<RightPanelView>(
     readStoredRightPanelView,
   );
@@ -3149,7 +3147,6 @@ function App() {
 
   async function archiveThread(threadId: string) {
     setError(null);
-    setTreeMenu(null);
     const threadIds = getThreadSubtreeIds(threads, threadId);
     try {
       const thread = threads.find((candidate) => candidate.id === threadId);
@@ -3181,7 +3178,6 @@ function App() {
 
   async function archiveRootThread(threadId: string) {
     setError(null);
-    setTreeMenu(null);
     try {
       const archive = window.codexDesktop.archiveThread;
       if (typeof archive !== "function") {
@@ -3203,7 +3199,6 @@ function App() {
 
   async function archiveChatThread(threadId: string) {
     setError(null);
-    setTreeMenu(null);
     try {
       const chatThreadIds = new Set(
         localSidebar.chats.map((node) => node.threadId),
@@ -4316,17 +4311,6 @@ function App() {
     handleOpenArtifactUrl(result.url);
   }
 
-  function dismissTreeMenu(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) {
-      return;
-    }
-    const target = event.target;
-    if (target instanceof Element && target.closest(".tree-context-menu")) {
-      return;
-    }
-    setTreeMenu(null);
-  }
-
   function selectWorkspaceTab(tabId: string) {
     const tab = workspaceTabs.find((item) => item.id === tabId);
     if (!tab) {
@@ -4336,6 +4320,16 @@ function App() {
   }
 
   function openConfigWorkspace() {
+    // The settings entry always opens the local (User) config; a thread's own
+    // config is reached explicitly from its sidebar row.
+    setPendingThreadConfig(null);
+    configWorkspaceRef.current?.requestUserConfig();
+    upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
+  }
+
+  function openThreadConfig(threadId: string) {
+    if (configWorkspaceRef.current) configWorkspaceRef.current.requestThreadConfig(threadId);
+    else setPendingThreadConfig({ threadId });
     upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
   }
 
@@ -5248,10 +5242,10 @@ function App() {
     archiveThread,
     archiveChatThread,
     createBlankChatThread,
-    setTreeMenu,
     selectThread,
     toggleTreeNode,
     openConfigWorkspace,
+    openThreadConfig,
     openAccountSettings,
     submitNewThreadDraft,
     openApplicationSettings,
@@ -5270,8 +5264,8 @@ function App() {
   const sidebarOnCreateChatThread = useCallback(() => {
     void sidebarHandlersRef.current.createBlankChatThread();
   }, []);
-  const sidebarOnOpenMenu = useCallback(
-    (menu: TreeMenuState | null) => sidebarHandlersRef.current.setTreeMenu(menu),
+  const sidebarOnOpenThreadConfig = useCallback(
+    (threadId: string) => sidebarHandlersRef.current.openThreadConfig(threadId),
     [],
   );
   const sidebarOnSelectThread = useCallback(
@@ -5518,7 +5512,7 @@ function App() {
   );
 
   return (
-    <div className="app-shell" onPointerDown={dismissTreeMenu}>
+    <div className="app-shell">
       {[...pendingCloudSpawnIds].map((threadId) => (
         <CloudSpawnPoller
           key={threadId}
@@ -5587,7 +5581,7 @@ function App() {
           onArchiveThread={sidebarOnArchiveThread}
           onArchiveChatThread={sidebarOnArchiveChatThread}
           onCreateChatThread={sidebarOnCreateChatThread}
-          onOpenMenu={sidebarOnOpenMenu}
+          onOpenThreadConfig={sidebarOnOpenThreadConfig}
           onSelectSidebarTab={setSidebarTab}
           onSelectThread={sidebarOnSelectThread}
           onOpenSettings={sidebarOnOpenSettings}
@@ -5821,6 +5815,7 @@ function App() {
                   modelsError={runModelsError}
                   onSaved={refreshRunModels}
                   selectedThreadId={selectedThreadId}
+                  pendingThreadConfig={pendingThreadConfig}
                   isActive={activeWorkspaceTab?.kind === "config"}
                   onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
                   onOpenFile={(path) => void openFilePathInWorkspace(path)}
@@ -6198,15 +6193,6 @@ function App() {
       </main>
       {appAnnotation.overlays}
 
-      <TreeContextMenu
-        deletingThreadIds={deletingThreadIds}
-        threads={threads}
-        treeMenu={treeMenu}
-        onArchiveRootThread={(threadId) =>
-          void archiveRootThread(threadId)
-        }
-        onArchiveThread={(threadId) => void archiveThread(threadId)}
-      />
       <SelfCommandDialog
         error={selfCommandError}
         isOpen={isSelfCommandOpen}

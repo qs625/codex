@@ -177,7 +177,7 @@ test("App retains panel, workspace, browser, and global error composition", () =
   assert.match(
     appSource.slice(
       appSource.indexOf("function openPreviewInBrowser()"),
-      appSource.indexOf("function dismissTreeMenu("),
+      appSource.indexOf("function selectWorkspaceTab("),
     ),
     /const result = browserPreviewResult\(\);\s*if \(result\.type === "ignored"\) \{\s*return;\s*\}\s*if \(result\.type === "unavailable"\) \{\s*setError\(\{ messageKey: "browserUnavailable" \}\);\s*return;\s*\}\s*handleOpenArtifactUrl\(result\.url\);/,
   );

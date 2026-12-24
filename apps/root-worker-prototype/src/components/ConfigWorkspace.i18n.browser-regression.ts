@@ -86,12 +86,18 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.getByRole("button", { name: "Retry source read", exact: true }).click();
     await page.getByRole("heading", { name: "Second source", exact: true }).waitFor();
     await page.getByRole("tab", { name: "Config", exact: true }).click();
-    await page.getByRole("tab", { name: "Current thread context", exact: true }).click();
+    // The settings entry is always the local config; a thread's config is
+    // opened explicitly from its sidebar row.
+    assert.equal(await page.locator(".config-workspace-header").count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "Current thread context", exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Open thread config", exact: true }).click();
     await page.getByRole("button", { name: "Show thread", exact: true }).waitFor();
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
     await page.getByRole("button", { name: "查看 Thread", exact: true }).waitFor();
     assert.match(await page.locator(".config-workspace-header").innerText(), /\/work\/A/);
-    await page.getByRole("tab", { name: "用户默认配置", exact: true }).click();
+    await page.getByRole("button", { name: "返回本地配置", exact: true }).click();
+    await page.locator(".config-workspace-header").waitFor({ state: "detached" });
+    await page.getByRole("tab", { name: "Provider", exact: true }).click();
     await page.getByRole("tab", { name: "Provider", exact: true }).click();
     await page.locator('[data-provider-id="openai"] > button.config-provider-option').click();
     await page.getByLabel("OpenAI API 密钥", { exact: true }).fill("raw-secret-draft");
@@ -120,7 +126,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.getByRole("tab", { name: "Compact", exact: true }).click();
     const compact = page.locator(".config-workspace-resource");
     for (const scope of ["user", "thread"]) {
-      await page.getByRole("tab", { name: scope === "user" ? "User defaults" : "Current thread context", exact: true }).click();
+      if (scope === "thread") await page.getByRole("button", { name: "Open thread config", exact: true }).click();
       await compact.getByText(`/compact/${scope}/COMPACT.md`, { exact: false }).waitFor();
       for (const locale of ["en", "zh"]) {
         await page.getByRole("button", { name: locale === "en" ? "Language English" : "Language Chinese", exact: true }).click();
@@ -143,6 +149,8 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
       }
       await page.getByRole("button", { name: "Language English", exact: true }).click();
     }
+    await page.getByRole("button", { name: "Open local config", exact: true }).click();
+    await page.locator(".config-workspace-header").waitFor({ state: "detached" });
     for (const source of ["builtIn", "error"]) {
       await page.goto(`${url}&compactSource=${source}`);
       await page.getByRole("button", { name: "Language English", exact: true }).click();
@@ -154,9 +162,12 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.goto(url);
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     for (const section of ["instructions", "skills"]) {
-      await page.getByRole("tab", { name: section === "instructions" ? "Instructions" : "Skills", exact: true }).click();
       for (const scope of ["user", "thread"]) {
-        await page.getByRole("tab", { name: scope === "user" ? "User defaults" : "Current thread context", exact: true }).click();
+        // Switching section keeps the pinned thread config; the local config is
+        // restored explicitly before the next section's user pass.
+        if (scope === "user") await page.getByRole("button", { name: "Open local config", exact: true }).click();
+        else await page.getByRole("button", { name: "Open thread config", exact: true }).click();
+        await page.getByRole("tab", { name: section === "instructions" ? "Instructions" : "Skills", exact: true }).click();
         await page.getByRole("heading", { name: "First source", exact: true }).waitFor();
         const first = page.locator(".config-resource-select").first();
         await first.focus();

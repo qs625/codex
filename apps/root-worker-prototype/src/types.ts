@@ -1091,12 +1091,6 @@ export type ConversationCell = {
   };
 };
 
-export type TreeMenuState = {
-  threadId: string;
-  x: number;
-  y: number;
-};
-
 export type ComposerFile = {
   id: string;
   name: string;

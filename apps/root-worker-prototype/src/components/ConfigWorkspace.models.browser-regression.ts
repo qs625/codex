@@ -89,7 +89,7 @@ test("User model select preserves custom values, uses the existing catalog and s
     await imageProvider.selectOption("__inherit__");
     await waitForWrites(page, 3);
     assert.deepEqual((await writes(page)).writes[2]!.fields, { image_provider: null });
-    await page.getByRole("tab", { name: "Current thread context", exact: true }).click();
+    await page.getByRole("button", { name: "Open thread config", exact: true }).click();
     await page.waitForFunction(() => document.querySelector("#config-field-model")?.tagName === "INPUT");
     assert.equal(await provider.locator('option[value="__inherit__"]').innerText(), "Use inherited value");
     assert.equal(await provider.isDisabled(), true);
@@ -99,7 +99,6 @@ test("User model select preserves custom values, uses the existing catalog and s
     const unset = await browser.newPage({ locale: "en-US" });
     await unset.goto(`${url}?unsetDefaults=1`);
     await unset.getByRole("button", { name: "Language English", exact: true }).click();
-    await unset.getByRole("tab", { name: "User defaults", exact: true }).click();
     const unsetModel = unset.locator("#config-field-model");
     await unsetModel.waitFor();
     await unsetModel.selectOption("__inherit__");

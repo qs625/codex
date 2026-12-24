@@ -25,7 +25,6 @@ const {
   SidebarPanel,
   SidebarPanelImpl,
   SidebarRootRow,
-  TreeContextMenu,
   buildBlankChatThreadDraft,
   buildNewThreadDraft,
   defaultNewThreadStartParams,
@@ -125,6 +124,7 @@ function renderSidebar(
     isCreatingChatThread?: boolean;
     selectedThreadId?: string | null;
     collapsedTreeNodes?: string[];
+    onOpenThreadConfig?: (threadId: string) => void;
   },
 ) {
   return renderToStaticMarkup(
@@ -140,7 +140,7 @@ function renderSidebar(
       onArchiveThread={() => {}}
       onArchiveChatThread={() => {}}
       onCreateChatThread={() => {}}
-      onOpenMenu={() => {}}
+      onOpenThreadConfig={options?.onOpenThreadConfig}
       onSelectSidebarTab={() => {}}
       onSelectThread={() => {}}
       onOpenSettings={() => {}}
@@ -1504,7 +1504,7 @@ test("SidebarPanel keeps chat conversations in a separate Chat section below the
     ],
   );
   const chatNode = makeNode(makeThread("chat-1", "/chat/cwd", "General Q&A"));
-  const markup = renderSidebar(makeLocalSidebar([projectRoot], [chatNode]));
+  const markup = renderSidebar(makeLocalSidebar([projectRoot], [chatNode]), { onOpenThreadConfig: () => {} });
 
   const treeStart = markup.indexOf('class="local-agent-tree');
   const chatStart = markup.indexOf('class="chat-section"');
@@ -1520,6 +1520,51 @@ test("SidebarPanel keeps chat conversations in a separate Chat section below the
   assert.match(chatMarkup, /class="chat-list-row"[^>]*data-thread-id="chat-1"/);
   assert.match(chatMarkup, /aria-label="Delete chat General Q&amp;A"/);
   assert.doesNotMatch(chatMarkup, /class="tree-node /);
+  // Chat rows expose the same config button as agent rows.
+  assert.match(chatMarkup, /class="chat-config-button"/);
+  assert.match(chatMarkup, /aria-label="Configure thread General Q&amp;A"/);
+});
+
+test("SidebarPanel has no agent-tree context menu and routes thread config buttons", () => {
+  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /onContextMenu/);
+  assert.doesNotMatch(source, /TreeContextMenu/);
+  assert.doesNotMatch(source, /tree-context-menu/);
+
+  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha project"));
+  const chat = makeNode(makeThread("chat-1", "/chat/cwd", "General Q&A"));
+  const opened: string[] = [];
+  const rendered: { element: React.ReactNode } = { element: null };
+  function SidebarHarness() {
+    rendered.element = SidebarPanelImpl({
+      collapsedSet: new Set(),
+      deletingThreadIds: new Set(),
+      isCreatingChatThread: false,
+      localSidebar: makeLocalSidebar([root], [chat]),
+      onArchiveRootThread: () => {},
+      onArchiveThread: () => {},
+      onArchiveChatThread: () => {},
+      onCreateChatThread: () => {},
+      onOpenThreadConfig: (threadId) => opened.push(threadId),
+      onSelectSidebarTab: () => {},
+      onSelectThread: () => {},
+      onOpenSettings: () => {},
+      onSubmitNewThreadDraft: () => {},
+      onToggleTreeNode: () => {},
+      runModels: [],
+      runModelsError: null,
+      runModelsLoading: false,
+      sidebarTab: "local",
+      selectedThreadId: null,
+      workspacePath: "/work/alpha",
+    });
+    return rendered.element;
+  }
+  const markup = renderToStaticMarkup(<SidebarHarness />);
+  assert.match(markup, /class="tree-config-button"[^>]*aria-label="Configure thread Alpha project"/);
+  assert.match(markup, /class="chat-config-button"[^>]*aria-label="Configure thread General Q&amp;A"/);
+  assert.doesNotMatch(markup, /tree-context-menu/);
+  assert.equal(opened.length, 0);
 });
 
 test("SidebarPanel Chat section renders an empty state and supports create/select/delete", () => {
@@ -1556,7 +1601,6 @@ test("SidebarPanel tab buttons and new-thread button invoke their callbacks", ()
       onArchiveThread: () => {},
       onArchiveChatThread: () => {},
       onCreateChatThread: () => {},
-      onOpenMenu: () => {},
       onSelectSidebarTab: (tab) => selectedTabs.push(tab),
       onSelectThread: () => {},
       onOpenSettings: () => {},
@@ -1685,41 +1729,6 @@ test("SidebarPanel local tab shows an empty state and keeps collapsed subagents 
   assert.match(collapsedMarkup, /aria-expanded="false"/);
   assert.doesNotMatch(collapsedMarkup, /owner_dev/);
   assert.match(selectedMarkup, /data-thread-id="owner-alpha"[^>]*class="[^"]*selected|class="[^"]*selected[^"]*"[^>]*data-thread-id="owner-alpha"/);
-});
-
-test("TreeContextMenu routes root rows to root archive and subagents to agent delete", () => {
-  const root = makeThread("root-alpha", "/work/alpha", "Alpha chat");
-  const child = makeSubagentThread(
-    "owner-alpha",
-    "/work/alpha",
-    "owner_dev",
-    "root-alpha",
-  );
-  const archivedRoots: string[] = [];
-  const archivedAgents: string[] = [];
-  const props: React.ComponentProps<typeof TreeContextMenu> = {
-    deletingThreadIds: new Set(),
-    threads: [root, child],
-    treeMenu: { threadId: "root-alpha", x: 10, y: 20 },
-    onArchiveRootThread: (threadId: string) => archivedRoots.push(threadId),
-    onArchiveThread: (threadId: string) => archivedAgents.push(threadId),
-  };
-  const rendered: { element: React.ReactNode } = { element: null };
-  function MenuHarness() {
-    rendered.element = TreeContextMenu(props);
-    return rendered.element;
-  }
-  const markup = renderToStaticMarkup(<MenuHarness />);
-
-  assert.match(markup, /Delete Thread Tree/);
-  const menuItem = findElementByClassName(
-    rendered.element,
-    "tree-context-menu-item danger",
-  );
-  assert.ok(menuItem);
-  (menuItem.props.onClick as () => void)();
-  assert.deepEqual(archivedRoots, ["root-alpha"]);
-  assert.deepEqual(archivedAgents, []);
 });
 
 test("SidebarPanel keeps deleting agents disabled with explicit accessible progress", () => {
