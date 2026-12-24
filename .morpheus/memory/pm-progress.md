@@ -2200,3 +2200,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 274（1277454489858 @3d57e424e2，T66-172）succeeded 1153s。main CI 275（1277412315906 @c47fca7767，T66-173）running。
 - Capsule 76（1277410081794 @621f9f62，含 T66-170）macOS job 开始跑（Enable pnpm，排队约 32 分钟后），running 1957s。
 - 在途：T66-171（owner_dev_4）、T66-175（owner_dev_5）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-179（owner_dev_3）、T66-180（owner_dev）。todo：T66-174、T66-177、T66-181。
+
+## 2026-12-24 17:15–17:30 用户反馈 composer 底部三个指标 popup → 建 T66-182（todo，待 owner_dev_4/5 空闲后派）；T66-175 已提交 06fb174193、T66-179 已提交 c647bfc130
+- 用户 17:20 反馈（截图）：composer 底部 context/cache/generation 三个指标 hover 就弹 popup；popup 去标题、关闭按钮、说明文字（自上次 Compact、已报告请求的缓存用量、更新中…、样本数、覆盖率等），只保留具体数值 → 建 T66-182（todo）：ComposerUsageFooter.tsx 三触发统一 hover（保留键盘 focus/Escape）、去 header/close/h3/p/样本数；同步 i18n/CSS/测试。
+- 在途：T66-171（owner_dev_4）、T66-175（owner_dev_5，提交 06fb174193 分支 fix/t67-tool-inspector-compact）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-179（owner_dev_3，提交 c647bfc130 fix/t67-cloud-http-p2）、T66-180（owner_dev）。todo：T66-174、T66-177、T66-181、T66-182。
+- main CI 275（1277412315906 @c47fca7767）running 798s；Capsule 76（1277410081794）Build Runtime Capsule running 2210s。
