@@ -3610,6 +3610,16 @@ function startRemoteDebuggingCompatibilityProxy() {
     createTarget: createBrowserPanelDebugTarget,
     logger: console,
   });
+  // Do not block startup on the listener: observe readiness and surface a
+  // port conflict so the user can tell the CDP endpoint never came up.
+  void remoteDebuggingProxy?.ready?.then((result) => {
+    if (result?.ok === false) {
+      console.error(
+        "[prototype] remote debugging proxy unavailable",
+        JSON.stringify({ reason: result.error ?? null }),
+      );
+    }
+  });
 }
 
 async function createBrowserPanelDebugTarget(target) {

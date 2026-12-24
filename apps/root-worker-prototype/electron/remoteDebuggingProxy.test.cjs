@@ -48,6 +48,36 @@ test("rewriteDevToolsWebSocketUrls keeps CDP clients on the proxy port", () => {
   );
 });
 
+test("rewriteDevToolsWebSocketUrls matches backend host and port instead of literal address", () => {
+  const rewritten = rewriteDevToolsWebSocketUrls(
+    {
+      webSocketDebuggerUrl: "ws://localhost:9223/devtools/browser/abc",
+      nested: [
+        { webSocketDebuggerUrl: "ws://127.0.0.1:9223/devtools/page/one" },
+        { webSocketDebuggerUrl: "ws://[::1]:9223/devtools/page/six" },
+        { webSocketDebuggerUrl: "ws://localhost:9222/devtools/page/proxy-already" },
+        { webSocketDebuggerUrl: "ws://example.test:9223/devtools/page/other" },
+        { webSocketDebuggerUrl: "ws://127.0.0.1:9223/devtools/page/two" },
+      ],
+    },
+    { address: "127.0.0.1", port: "9222", backendPort: "9223" },
+  );
+  assert.equal(
+    rewritten.webSocketDebuggerUrl,
+    "ws://127.0.0.1:9222/devtools/browser/abc",
+  );
+  assert.deepEqual(
+    rewritten.nested.map((item) => item.webSocketDebuggerUrl),
+    [
+      "ws://127.0.0.1:9222/devtools/page/one",
+      "ws://127.0.0.1:9222/devtools/page/six",
+      "ws://localhost:9222/devtools/page/proxy-already",
+      "ws://example.test:9223/devtools/page/other",
+      "ws://127.0.0.1:9222/devtools/page/two",
+    ],
+  );
+});
+
 test("remote debugging proxy filters empty Electron page targets", () => {
   assert.equal(
     filterBrowserBackendMessage(
@@ -741,6 +771,15 @@ test("remote debugging proxy parses and builds /json/new targets", () => {
   assert.equal(
     targetUrlFromJsonNewRequest("/json/new?https%3A%2F%2Fexample.org%2F"),
     "https://example.org/",
+  );
+  assert.equal(
+    targetUrlFromJsonNewRequest("/json/new?url=https%3A%2F%2Fexample.org%2F"),
+    "https://example.org/",
+  );
+  assert.equal(targetUrlFromJsonNewRequest("/json/new?url="), "about:blank");
+  assert.equal(
+    targetUrlFromJsonNewRequest("/json/new?url=about%3Ablank&x=1"),
+    "about:blank",
   );
   assert.equal(targetUrlFromJsonNewRequest("/json/new"), "about:blank");
   assert.deepEqual(
@@ -1641,6 +1680,52 @@ test("remote debugging proxy logs a successful listen at info level, not error",
   assert.equal(errors.length, 0);
   assert.equal(infos.length, 1);
   assert.match(String(infos[0][0]), /remote debugging proxy enabled/);
+});
+
+test("remote debugging proxy exposes listen readiness and surfaces a port conflict", async (t) => {
+  const backend = await startFakeBackend({});
+  t.after(() => backend.close());
+  const proxyPort = await getFreePort();
+  const proxy = startRemoteDebuggingProxy({
+    address: "127.0.0.1",
+    port: String(proxyPort),
+    backendPort: String(backend.port),
+    createTarget: async () => ({ targetId: "unused" }),
+    logger: quietLogger(),
+  });
+  t.after(() => proxy.close());
+  const ready = await proxy.ready;
+  assert.deepEqual(ready, {
+    ok: true,
+    cdpUrl: `http://127.0.0.1:${proxyPort}`,
+    backendCdpUrl: `http://127.0.0.1:${backend.port}`,
+  });
+  assert.equal(proxy.error, null);
+
+  // Occupied port: the second proxy reports a typed failure instead of
+  // failing silently, and stays safe to close.
+  const blocker = net.createServer();
+  await new Promise((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => blocker.close(resolve)));
+  const occupiedPort = blocker.address().port;
+  const errors = [];
+  const conflicting = startRemoteDebuggingProxy({
+    address: "127.0.0.1",
+    port: String(occupiedPort),
+    backendPort: String(backend.port),
+    createTarget: async () => ({ targetId: "unused" }),
+    logger: {
+      error: (...args) => errors.push(args),
+      warn() {},
+      info() {},
+    },
+  });
+  t.after(() => conflicting.close());
+  const conflictReady = await conflicting.ready;
+  assert.equal(conflictReady.ok, false);
+  assert.match(conflictReady.error, /EADDRINUSE/);
+  assert.ok(conflicting.error);
+  assert.equal(errors.length, 1);
 });
 
 function connectRawSocket(port, path) {
