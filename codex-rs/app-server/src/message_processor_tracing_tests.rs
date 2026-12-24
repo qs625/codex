@@ -2982,7 +2982,7 @@ fn thread_created_lag_resync_skips_threads_with_existing_listener() -> Result<()
                 if remaining.is_zero() {
                     break;
                 }
-                let Ok(Ok(envelope)) =
+                let Ok(Some(envelope)) =
                     tokio::time::timeout(remaining, harness.outgoing_rx.recv()).await
                 else {
                     break;
