@@ -36,6 +36,34 @@ export function emptyConfigDraft(): ConfigDraft {
   return { fields: {}, providers: {}, models: {} };
 }
 
+/// Left-hand navigation sections of the configuration workspace.
+export type ConfigWorkspaceSection =
+  | "account"
+  | "config"
+  | "providers"
+  | "instructions"
+  | "compact"
+  | "skills"
+  | "application";
+
+/// Full User-layer navigation order (the settings entry).
+export const CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
+  "account", "config", "providers", "instructions", "compact", "skills", "application",
+];
+
+/// A thread's own config only owns the project layer: model/default fields,
+/// instructions, compact and skills. Account, Application and the provider
+/// registry are User-layer concepts and are not shown while a thread is pinned.
+export const THREAD_CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
+  "config", "instructions", "compact", "skills",
+];
+
+export function configWorkspaceSections(scope: ConfigWorkspaceScope): ConfigWorkspaceSection[] {
+  return scope === "thread"
+    ? CONFIG_WORKSPACE_SECTIONS.filter((section) => THREAD_CONFIG_WORKSPACE_SECTIONS.includes(section))
+    : [...CONFIG_WORKSPACE_SECTIONS];
+}
+
 /// Provider retry/timeout fields that are stored as integers. `0` is a real
 /// value for the retry counts ("unlimited"), so it must survive round-trips.
 export const PROVIDER_RETRY_FIELDS = [

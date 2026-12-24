@@ -1,4 +1,5 @@
 import "../i18n/catalogs/cloudAgent";
+import "../i18n/catalogs/composer";
 import {
   useCallback,
   useMemo,
@@ -14,7 +15,7 @@ import {
   type CloudAgentRow,
   type CloudAgentTreeNode,
 } from "../lib/cloudAgent";
-import { ChevronDownIcon, TrashIcon } from "./icons";
+import { ChevronDownIcon, GearIcon, TrashIcon } from "./icons";
 
 /// The sidebar group is imported eagerly by App so the cloud tree exists on
 /// first paint. It deliberately does not import the console/detail views, which
@@ -26,6 +27,7 @@ export function CloudAgentSidebarGroup({
   onSelect,
   onRetry,
   onDelete,
+  onOpenThreadConfig,
   deletingThreadIds,
   deleteError,
   onDismissDeleteError,
@@ -39,6 +41,9 @@ export function CloudAgentSidebarGroup({
   /// Deletes one cloud instance (owner-checked on the control service). When
   /// omitted the row delete button is not rendered.
   onDelete?: (threadId: string) => void;
+  /// Opens the cloud thread's own configuration. When omitted the row config
+  /// button is not rendered.
+  onOpenThreadConfig?: (threadId: string) => void;
   deletingThreadIds?: ReadonlySet<string>;
   /// Typed delete failure for the row (401 -> sign in, 404 -> not found/not
   /// owned). Shown inline above the tree so the user can retry.
@@ -149,6 +154,7 @@ export function CloudAgentSidebarGroup({
               onSelect={onSelect}
               onToggle={toggle}
               onDelete={onDelete}
+              onOpenThreadConfig={onOpenThreadConfig}
               deletingThreadIds={deletingThreadIds}
               threadStatusByThreadId={threadStatusByThreadId}
             />
@@ -201,6 +207,7 @@ function CloudAgentNode({
   onSelect,
   onToggle,
   onDelete,
+  onOpenThreadConfig,
   deletingThreadIds,
   threadStatusByThreadId,
 }: {
@@ -211,10 +218,12 @@ function CloudAgentNode({
   onSelect: (threadId: string) => void;
   onToggle: (threadId: string) => void;
   onDelete?: (threadId: string) => void;
+  onOpenThreadConfig?: (threadId: string) => void;
   deletingThreadIds?: ReadonlySet<string>;
   threadStatusByThreadId?: ReadonlyMap<string, string>;
 }) {
   const { t } = useI18n("cloudAgent");
+  const { t: tComposer } = useI18n("composer");
   const row = node.row;
   const hasChildren = node.children.length > 0;
   const isCollapsed = collapsed.has(row.threadId);
@@ -270,6 +279,21 @@ function CloudAgentNode({
         />
         <span className="cloud-agent-sidebar-name">{name}</span>
       </button>
+      {onOpenThreadConfig ? (
+        <button
+          type="button"
+          className="cloud-agent-sidebar-config"
+          aria-label={tComposer("threadConfigNamed", { name })}
+          title={tComposer("threadConfigNamed", { name })}
+          disabled={isDeleting}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenThreadConfig(row.threadId);
+          }}
+        >
+          <GearIcon />
+        </button>
+      ) : null}
       {onDelete ? (
         <button
           type="button"
@@ -297,6 +321,7 @@ function CloudAgentNode({
               onSelect={onSelect}
               onToggle={onToggle}
               onDelete={onDelete}
+              onOpenThreadConfig={onOpenThreadConfig}
               deletingThreadIds={deletingThreadIds}
               threadStatusByThreadId={threadStatusByThreadId}
             />
