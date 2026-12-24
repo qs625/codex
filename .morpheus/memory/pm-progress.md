@@ -2269,3 +2269,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T68-4（owner_dev_3，13016089…，fix/t68-state-p2）：修 T68-2 三个 P2。
 - 派 T68-5（owner_dev_2，e367bf8d…，fix/t68-appserver-p2）：修 T68-1 P2-1/2/4/3（threads map 回收、fuzzy search session 连接隔离+清理、MCP _meta 统一注入、pending server request 随连接关闭取消；P2-5 另排）。
 - T68-3（owner_control_web，只读审计控制面）仍在进行。
+
+## 2026-12-25 01:00 Capsule 84 已安装生效（T67-1/2/3，main 1e4beb2948）
+- Capsule 84（1277650778114 @1e4beb2948）succeeded 1284s → 下载/解包/select-candidate：releaseId sha256:f35fd889a8a92b8b…，rev 550324→550326，directChild pid 58350，externalPrevious 958556db（Capsule 83）。asar 验收含 validateControlUrl/CONTROL_URL_ERROR_MESSAGE/normalizeBrowserBoundValue；app-server 二进制含 stale_db_path_dropped。
+- 重启后核对：control.json rev 550326，selected/directChild = f35fd889a8a92b8b2，pid 58350 运行中。
+- 在途：T68-4（owner_dev_3，e548fa7a06，fix/t68-state-p2，CI run 1277741354498 running）、T68-5（owner_dev_2，fix/t68-appserver-p2，进行中）、T68-3（owner_control_web，控制面只读审计，进行中）。
