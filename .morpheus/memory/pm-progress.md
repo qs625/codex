@@ -2225,3 +2225,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户 18:15 反馈：模型选择 UX 优化——先选 provider → 再选模型 → 再选 reasoning 与 priority（service tier），不要说明文字 → 建 T66-184（todo，owner_dev 在 T66-180 后派）：RunConfigPicker.tsx 分步选择、去 futureMessagesOnly/modelsFromCatalog/supportedByModel/providerDefaultSpeed/description/tier.description/default effort 小字等说明文字，保留 current/configured badge 与必要错误状态。
 - main CI 275（@c47fca7767）、276（@ec206e0b32）、277（@73ee50d4ee）均在 running（runner 慢）。Capsule 76 已解包在 incoming 未交付。
 - 在途：T66-171（owner_dev_4）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-180（owner_dev）、T66-181（owner_dev_3）、T66-182（owner_dev_5）。todo：T66-174、T66-177、T66-183、T66-184。
+
+## 2026-12-24 18:25 用户要求：role 取消 3 个并发限制（update_role 已更新）；所有 6 个 owner 在途，todo T66-174/177/183/184 待空闲
+- role 更新：并发限制改为「不再限制同时 3 个 agent 任务，可并行派发任意数量（有空闲 owner / 独立 checkout 且任务不冲突即可）」。
+- 在途：owner_dev_4 T66-171、owner_dev_5 T66-182、owner_dev_3 T66-181、owner_dev_2 T66-176、owner_dev T66-180、owner_control_web T66-178。todo：T66-174、T66-177、T66-183、T66-184。
