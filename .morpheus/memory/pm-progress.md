@@ -2301,3 +2301,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 工单 122605166（0012 四个索引）执行成功 end；DESC 确认 morpheus_instances home_key/spawn_id Key=MUL，morpheus_lark_profiles profile_name/app_id Key=MUL。
 - SCM sia/cp/morpheus_control_svc build --commit 1b3b5d5e37 --type online → 1.0.0.115 building。
 - 控制面 main CI 69（1b3b5d5e37）succeeded 143s。
+
+## 2026-12-25 01:47 控制面 1.0.0.115 上线完成（T66-178 + T68-7）；RDS 0011 列已存在 / 0012 索引已加
+- SCM sia/cp/morpheus_control_svc 1.0.0.115（1b3b5d5）build_ok → TCE 工单 440657590（default 221149752）finished 2026-12-24T17:46:44Z（tce_auto 自动确认 step 1359570892）；cluster repo_info 1.0.0.115；2 pod Running：dp-a39ecf76ae-77fd5c95fc-tb22l / -fg7ft。线上 /morpheus/ 302、/api/env 401、/api/instances/x/thread 401（session 路由存在）。
+- RDS：0011 工单 122605156 执行报 Error 1060 Duplicate column name 'last_active_at'（该列已存在，即 0011 之前已生效/已加）；0012 工单 122605166 执行成功，DESC 确认 home_key/spawn_id/app_id/profile_name 索引 MUL。
+- 在途：T68-6（owner_dev，fix/t68-p3-cleanup，工作区 18 文件改动进行中）。
