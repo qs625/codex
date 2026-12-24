@@ -372,7 +372,12 @@ fn contended_writes_finish_with_one_blocking_worker() -> Result<()> {
                 service.write_value(write_params(None, "model", serde_json::json!(format!("model-{index}")))).await
             });
         }
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        // The deadline only guards against a deadlock on the single blocking
+        // worker; it is not a performance bound. 24 serialized writes each do
+        // several blocking-pool round trips, so a loaded CI runner can exceed
+        // 10s without any deadlock (main CI runs 264/269 hit that). Keep a
+        // generous budget so a real hang still fails the test.
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
             let mut succeeded = 0;
             while let Some(result) = writes.join_next().await {
                 match result.unwrap() {
