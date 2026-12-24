@@ -3846,6 +3846,64 @@ test("thread analysis active view rerenders live command section and badge from 
   );
 });
 
+test("thread analysis live commands only lists running commands past the exec wait window", () => {
+  const nowMs = Date.now();
+  const youngCommand = {
+    type: "commandExecution",
+    id: "command-young",
+    command: "echo quick",
+    cwd: "/repo",
+    processId: "pid-young",
+    status: "running",
+    aggregatedOutput: null,
+    exitCode: null,
+    durationMs: null,
+    startedAtMs: nowMs - 1_000,
+  } satisfies NonNullable<Thread["activeCommandItems"]>[number];
+  const oldCommand = {
+    ...youngCommand,
+    id: "command-old",
+    command: "sleep 600",
+    processId: "pid-old",
+    startedAtMs: nowMs - 60_000,
+  } satisfies NonNullable<Thread["activeCommandItems"]>[number];
+  const thread = {
+    ...makeThread([], { type: "active", activeFlags: ["running"] }),
+    activeCommandItems: [youngCommand, oldCommand],
+  } satisfies Thread;
+
+  const markup = renderRightPanel(thread, "skills");
+  assert.match(markup, /sleep 600/);
+  assert.doesNotMatch(markup, /echo quick/);
+  assert.match(markup, /1 item · 0 events/);
+
+  const youngOnly = renderRightPanel(
+    { ...thread, activeCommandItems: [youngCommand] },
+    "skills",
+  );
+  assert.match(youngOnly, /No live commands\./);
+  assert.doesNotMatch(youngOnly, /echo quick/);
+});
+
+test("thread analysis live commands tick a clock while a young command is running", () => {
+  const source = readSource("rightPanel");
+  assert.match(source, /import \{ useLiveCommandNowMs \} from "\.\/useLiveCommandNowMs";/);
+  assert.match(source, /const liveCommandNowMs = useLiveCommandNowMs\(/);
+  assert.match(source, /const liveCommandClockEnabled =/);
+  assert.match(source, /hasYoungRunningCommandExecution\(thread, Date\.now\(\)\)/);
+  assert.match(
+    source,
+    /const threadAnalysis = buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*liveCommandClockEnabled \? \{ now: liveCommandNowMs \} : undefined,[\s\S]*\);/,
+  );
+  const hookSource = readFileSync(
+    new URL("./useLiveCommandNowMs.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(hookSource, /export const LIVE_COMMAND_CLOCK_INTERVAL_MS = 1_000;/);
+  assert.match(hookSource, /setInterval\(\(\) => setNowMs\(Date\.now\(\)\), LIVE_COMMAND_CLOCK_INTERVAL_MS\)/);
+  assert.match(hookSource, /return \(\) => clearInterval\(timer\);/);
+});
+
 test("keeps newer terminal focus request current over initial state load", () => {
   const sequencer = createTerminalStateRequestSequencer();
   const initialLoad = sequencer.begin();

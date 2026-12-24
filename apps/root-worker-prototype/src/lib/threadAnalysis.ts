@@ -7,6 +7,7 @@ import { analysisText } from "../i18n/catalogs/analysis";
 import { localeStore } from "../i18n";
 import { objectOrNull, stringOrNull } from "./shared";
 import {
+  isLongRunningCommandExecution,
   isRunningCommandExecutionStatus,
   selectActiveCommandItems,
 } from "./activeCommands";
@@ -74,6 +75,12 @@ type ScheduleAgendaItem = {
 
 type ThreadAnalysisOptions = {
   now?: Date | string | number;
+  /**
+   * Minimum age a running command must reach before the command monitor lists
+   * it. Defaults to the `exec_command` 10s wait window; tests pass a small
+   * value to pin the threshold without faking the clock.
+   */
+  liveCommandMinAgeMs?: number;
   agendaLimit?: number;
   agendaHorizonDays?: number;
   agendaTimeZone?: string;
@@ -199,7 +206,7 @@ function buildMonitorSections(
   thread: Thread | null,
   options: ThreadAnalysisOptions,
 ): ThreadAnalysis["monitors"] {
-  const inventory = MonitorInventory.fromThread(thread);
+  const inventory = MonitorInventory.fromThread(thread, options);
   const activeMonitors = inventory.activeMonitors();
   const publicMonitors = activeMonitors.map(toPublicMonitorSummary);
   const sections = MONITOR_SECTIONS.map((kind) => ({
@@ -220,11 +227,17 @@ class MonitorInventory {
   private readonly monitors: InternalMonitorSummary[] = [];
   private readonly eventsByTool = new Map<string, MonitorEvent[]>();
 
-  private constructor(private readonly allowLiveCommandMonitors: boolean) {}
+  private constructor(
+    private readonly allowLiveCommandMonitors: boolean,
+    private readonly nowMs: number,
+    private readonly liveCommandMinAgeMs: number | undefined,
+  ) {}
 
-  static fromThread(thread: Thread | null) {
+  static fromThread(thread: Thread | null, options: ThreadAnalysisOptions = {}) {
     const inventory = new MonitorInventory(
       threadAllowsLiveCommandMonitors(thread),
+      normalizeDate(options.now)?.getTime() ?? Date.now(),
+      options.liveCommandMinAgeMs,
     );
     if (!thread) {
       return inventory;
@@ -290,7 +303,17 @@ class MonitorInventory {
     if (!allowCommandExecutionMonitors) {
       return;
     }
-    if (!isRunningCommandExecutionStatus(item.status)) {
+    // A command that finished inside the `exec_command` wait window is not a
+    // live command; only long-running ones belong in the monitor list. The
+    // caller re-evaluates this as the clock ticks (see RightPanel).
+    if (
+      !isRunningCommandExecutionStatus(item.status) ||
+      !isLongRunningCommandExecution(
+        item,
+        this.nowMs,
+        this.liveCommandMinAgeMs,
+      )
+    ) {
       this.removeCommandMonitor(item.id);
       return;
     }

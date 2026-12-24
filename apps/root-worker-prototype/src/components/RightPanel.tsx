@@ -67,6 +67,8 @@ import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser
 import { MarkdownContent, type OpenUserLink } from "../lib/markdown";
 import { resolveRightPanelTabClick } from "../lib/rightPanelView";
 import { ProjectTaskListSection } from "./ProjectTaskBoardPanel";
+import { useLiveCommandNowMs } from "./useLiveCommandNowMs";
+import { hasYoungRunningCommandExecution } from "../lib/activeCommands";
 import type { BrowserAnnotationDraft } from "../lib/browserAnnotation";
 import {
   hasWorkspaceObjectDragData,
@@ -324,10 +326,20 @@ export function RightPanel({
   const gitController = useGitSnapshotController({ cwd: thread?.cwd ?? null });
   const gitChangeCount = buildGitPanelViewModel(gitController.snapshot).changeCount;
   const todoStats = useMemo(() => buildTodoStats(todoItems), [todoItems]);
+  // Live Commands only lists running commands older than the exec_command wait
+  // window, so the panel ticks a clock while a young command is still running
+  // in the Thread analysis view. Without one the analysis keeps using its own
+  // fresh `now` (so the schedule agenda is unaffected).
+  const liveCommandClockEnabled =
+    activeView === "skills" &&
+    !isCollapsed &&
+    hasYoungRunningCommandExecution(thread, Date.now());
+  const liveCommandNowMs = useLiveCommandNowMs(liveCommandClockEnabled);
   const threadAnalysis = buildThreadAnalysis(
     thread,
     availableSkillCount,
     modelContextWindowOverride,
+    liveCommandClockEnabled ? { now: liveCommandNowMs } : undefined,
   );
   const { contextUsage } = threadAnalysis;
   // The task board and the task list share one scope: the agent path wins so a
