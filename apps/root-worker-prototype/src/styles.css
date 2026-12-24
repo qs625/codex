@@ -4422,56 +4422,45 @@ button.input-fact-content {
   gap: 8px;
 }
 
-.composer-add-menu {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 0;
-  z-index: 45;
-  padding: 4px;
-  min-width: 120px;
-  border: 1px solid rgba(16, 24, 40, 0.12);
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
-}
-
-.composer-add-menu button {
-  width: 100%;
-  min-height: 32px;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-
-.composer-add-menu button:hover,
-.composer-add-menu button:focus-visible {
-  background: #f5f5f4;
-}
-
 .composer-selected-files {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-bottom: 10px;
-}
-
-.composer-selected-file {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  padding: 2px 2px 10px;
 }
 
-.composer-selected-file img {
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
+.composer-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 260px;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #57534e;
+  font-size: 12px;
+}
+
+.composer-file-chip > svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  color: #78716c;
+}
+
+.composer-file-chip-thumb {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  object-fit: cover;
 }
 
 .composer-selected-file-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4479,8 +4468,10 @@ button.input-fact-content {
 
 .composer-selected-file-size {
   flex-shrink: 0;
-  color: #78716c;
-  font-size: 11px;
+  color: #a8a29e;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .composer-actions {

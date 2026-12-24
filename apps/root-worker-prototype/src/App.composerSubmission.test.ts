@@ -17,26 +17,20 @@ test("native file chooser captures destination before opening and selection neve
   assert.doesNotMatch(selection, /arrayBuffer|readImage|updateSelectedComposerDraft/);
 });
 
-test("Add wires only File with keyboard controls and selected-file removal", () => {
+test("Add opens the file picker directly and selected files stay removable", () => {
   const toolbar = sourceSlice(panelsSource, '<div className="composer-tools"', '<div className="composer-actions">');
-  assert.equal([...toolbar.matchAll(/role="menuitem"/g)].length, 1);
-  assert.match(toolbar, /\{tComposer\("file"\)\}/);
-  assert.match(toolbar, /onOpenFilePicker\(\)/);
-  assert.match(toolbar, /event\.key === "Escape"/);
-  assert.match(toolbar, /event\.key === "ArrowDown"/);
+  assert.match(toolbar, /aria-label=\{tComposer\("add"\)\}/);
+  assert.match(toolbar, /onClick=\{\(\) => onOpenFilePicker\(\)\}/);
+  assert.doesNotMatch(toolbar, /role="menu"|role="menuitem"|composer-add-menu|aria-haspopup/);
   assert.doesNotMatch(panelsSource, /aria-label="Attach image"|accept="image\/\*"/);
   assert.match(panelsSource, /onClick=\{\(\) => onRemoveDraftFile\(file\.id\)\}/);
 });
 
-test("Add closes on focus leaving its region and slash dispatch matches actual visibility", () => {
-  const toolbar = sourceSlice(panelsSource, '<div className="composer-tools"', '<div className="composer-actions">');
-  const blur = sourceSlice(toolbar, "onBlur=", "onKeyDown=");
-  assert.match(blur, /event\.currentTarget\.contains\(event\.relatedTarget\)/);
-  assert.match(blur, /setIsAddOpen\(false\)/);
-  assert.doesNotMatch(blur, /\.focus\(/);
-  const keyboard = sourceSlice(panelsSource, 'className="composer-input"', '{slashMenuVisible && !isAddOpen ?');
-  assert.match(keyboard, /if \(slashMenuVisible && !isAddOpen\)/);
-  assert.doesNotMatch(keyboard, /if \(slashMenuVisible\)/);
+test("slash dispatch matches actual visibility without the removed add menu", () => {
+  const keyboard = sourceSlice(panelsSource, 'className="composer-input"', '{slashMenuVisible ? (');
+  assert.match(keyboard, /if \(slashMenuVisible\) \{/);
+  assert.doesNotMatch(keyboard, /isAddOpen/);
+  assert.doesNotMatch(panelsSource, /isAddOpen|composer-add-menu|addTriggerRef|fileMenuItemRef/);
 });
 
 test("composer UI policy starts only after the submission gate accepts", () => {
