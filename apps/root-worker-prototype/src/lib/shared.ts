@@ -72,3 +72,12 @@ export function formatCompactTokenCount(value: number): string {
   }
   return String(value);
 }
+
+/// Compact token count for display hints: missing/non-positive values render
+/// as "0" instead of "undefined" so catalog rows without a default stay legible.
+export function formatTokenCount(value: number | null | undefined): string {
+  if (!value || value <= 0) {
+    return "0";
+  }
+  return formatCompactTokenCount(value);
+}

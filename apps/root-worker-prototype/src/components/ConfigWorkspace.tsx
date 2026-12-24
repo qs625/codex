@@ -13,7 +13,7 @@ import {
   workspaceReferenceErrors, type ConfigDraft,
   workspaceModelChoices,
   PROVIDER_RETRY_FIELDS, PROVIDER_RETRY_DEFAULTS, retryFieldErrors, retryInputValue,
-  contextLimitError, normalizeProviderFieldValue, parseContextInput,
+  contextLimitError, modelContextHint, normalizeProviderFieldValue, parseContextInput,
   type ProviderRetryField,
 } from "../lib/configWorkspace";
 import { ConfigResources } from "./ConfigResources";
@@ -609,10 +609,13 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         </div>)}
       {!builtinOpenAi && <div className="config-workspace-field">
         <label htmlFor="provider-apiKey">{configT("providerFieldApiKey")}</label>
-        <input id="provider-apiKey" type="password" autoComplete="new-password"
-          disabled={!capability("apiKey")} value={typeof editorChange?.patch?.apiKey === "string" ? editorChange.patch.apiKey : ""}
-          onChange={event => updateProviderKey(event.target.value)} />
-        <button type="button" disabled={!capability("apiKey")} onClick={() => updateProviderKey(null)}>{configT("clearProviderKey")}</button>
+        <div className="config-field-control config-provider-key-control">
+          <input id="provider-apiKey" type="password" autoComplete="new-password"
+            disabled={!capability("apiKey")} value={typeof editorChange?.patch?.apiKey === "string" ? editorChange.patch.apiKey : ""}
+            onChange={event => updateProviderKey(event.target.value)} />
+          <button type="button" className="config-link config-provider-key-clear"
+            disabled={!capability("apiKey")} onClick={() => updateProviderKey(null)}>{configT("clearProviderKey")}</button>
+        </div>
       </div>}
       {!builtinOpenAi && (() => {
         const retryValues: Partial<Record<ProviderRetryField, number | null>> = {};
@@ -682,6 +685,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       const contextError = parsed === "invalid" ? configT("contextWindowMustBeAPositiveWholeNumber")
         : catalogAware && typeof parsed === "number" ? contextLimitError(original?.catalogMaxContextWindow, parsed) : null;
       const contextErrorId = `config-model-context-${key}-error`;
+      const contextHintId = `config-model-context-${key}-hint`;
+      const contextHint = catalogAware ? modelContextHint(original, value.contextWindow) : null;
       const removable = original ? original.index !== null : true;
       const badge = catalogAware ? (hasOverride ? configT("modelBadgeOverride") : configT("modelBadgeCatalog")) : null;
       const modelNameId = `config-model-name-${key}`;
@@ -704,10 +709,11 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           <label className="config-provider-model-label" htmlFor={contextId}>{configT("modelColumnContext")}</label>
           <input id={contextId} type="number" inputMode="numeric" min={1} aria-label={configT("modelColumnContext")}
             aria-invalid={Boolean(contextError)}
-            aria-describedby={contextError ? contextErrorId : undefined}
+            aria-describedby={[contextError && contextErrorId, contextHint && contextHintId].filter(Boolean).join(" ") || undefined}
             placeholder={configT(catalogAware ? "modelContextPlaceholderCatalog" : "modelContextPlaceholderManual")}
             value={value.contextWindow ?? ""}
             onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, contextWindow: event.target.value } } })} />
+          {contextHint && <small className="config-provider-model-hint" id={contextHintId}>{contextHint}</small>}
           {contextError && <small className="config-field-error" id={contextErrorId} role="alert">{contextError}</small>}
         </div>
         <div className="config-provider-model-actions">

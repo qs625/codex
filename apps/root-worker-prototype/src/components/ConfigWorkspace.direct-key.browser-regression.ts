@@ -26,7 +26,18 @@ test("Provider credentials are write-only direct keys with explicit clear and no
     assert.equal(await key.getAttribute("type"), "password");
     assert.equal(await key.inputValue(), "");
     assert.equal(await page.locator("#provider-envKey").count(), 0);
-    await page.getByText(/Enter a new key to replace that source/).waitFor();
+    // The provider key field is a write-only direct key with an explicit clear
+    // action next to the input (the old explanatory copy was dropped).
+    assert.equal(await page.locator("#provider-apiKey").isEnabled(), true);
+    const clearButton = page.locator(".config-provider-key-clear");
+    assert.equal(await clearButton.count(), 1);
+    // The clear action sits inline with the key input instead of wrapping to
+    // the next grid column/row.
+    const inputBox = await key.boundingBox();
+    const clearBox = await clearButton.boundingBox();
+    assert.ok(inputBox && clearBox);
+    assert.ok(Math.abs((inputBox.y + inputBox.height / 2) - (clearBox.y + clearBox.height / 2)) < 8);
+    assert.ok(clearBox.x >= inputBox.x + inputBox.width - 1);
     const fake = "fixture-credential-without-a-required-prefix";
     await key.fill(fake);
     // Emptying an unsaved input means untouched, never an implicit clear.

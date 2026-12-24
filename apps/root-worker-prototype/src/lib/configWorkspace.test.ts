@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
   buildWorkspaceWrite, canRemoveProvider, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
-  mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
+  mergeCatalogRefresh, modelCatalogSignature, modelContextHint, normalizeProviderFieldValue, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
   snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
 
@@ -428,4 +428,20 @@ test("model catalog signature ignores hidden models, order and empty failures", 
   assert.equal(base, modelCatalogSignature([model("two", "b"), model("one", "a"), model("one", "hidden", true)]));
   assert.notEqual(base, modelCatalogSignature([model("one", "a"), model("two", "b"), model("ark", "c")]));
   assert.equal(modelCatalogSignature([]), modelCatalogSignature(undefined));
+});
+
+test("modelContextHint reports catalog default, override and effective max", () => {
+  const catalog = { source: "catalog" as const, catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000 };
+  assert.equal(modelContextHint(catalog, ""), "Default 128K");
+  assert.equal(modelContextHint(catalog, null), "Default 128K");
+  assert.equal(modelContextHint(catalog, "64000"), "Override 64K");
+  assert.equal(modelContextHint(catalog, "abc"), "Override abc");
+  const bounded = { source: "catalog" as const, catalogContextWindow: 272_000, catalogMaxContextWindow: 1_000_000 };
+  assert.equal(modelContextHint(bounded, ""), "Default 272K · max 1M");
+  assert.equal(modelContextHint(bounded, "900000"), "Override 900K · max 1M");
+  const noFacts = { source: "catalog" as const, catalogContextWindow: null, catalogMaxContextWindow: null };
+  assert.equal(modelContextHint(noFacts, ""), "Default 0");
+  assert.equal(modelContextHint({ source: "override", catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000 }, "64000"), "Override 64K");
+  assert.equal(modelContextHint({ source: "configured" }, "64000"), null);
+  assert.equal(modelContextHint(null, ""), null);
 });
