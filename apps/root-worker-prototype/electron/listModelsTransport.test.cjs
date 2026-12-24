@@ -50,6 +50,8 @@ test("codex:listModels routes a connected cloud thread to its remote app-server 
   vm.runInNewContext(handlerSource, {
     ipcMain,
     threadTransport,
+    isKnownCloudThread: (threadId) =>
+      threadId === "cloud-1" || threadId === "cloud-closed",
     appServerClient,
     ensureDefaultWorkspace,
   });
