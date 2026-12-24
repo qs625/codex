@@ -22,6 +22,7 @@ function mainContext(values) {
     computerUseQuitReady: false, quittingAfterAppServerStop: false, directChildrenStop: null,
     appServerResumeInFlight: null, runtimeRestartInFlight: false,
     remoteThreadRegistry: { closeAll() {} }, computerUseHttpProxy: null,
+    remoteDebuggingProxy: null,
     computerUseHttpSupervisor: { stop: async () => ({ stopped: true }) },
     appServerClient: { status: { connected: true }, privateEnvironment: {}, restart: async () => ({ ok: true }) },
     // The quit path closes the task and schedule stores; the sandbox must

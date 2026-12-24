@@ -191,6 +191,32 @@ test("applyRemoteDebuggingConfig rejects invalid env and does not append switche
   assert.equal(logger.errors.length, 0);
 });
 
+test("actual main will-quit closes the remote debugging proxy handle", async () => {
+  const { EventEmitter } = require("node:events");
+  const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("app.on(\"will-quit\", () => {\n  void remoteDebuggingProxy");
+  const end = source.indexOf("\n});", start);
+  assert.ok(start >= 0 && end > start, "will-quit proxy close block must exist");
+  const app = new EventEmitter();
+  let closes = 0;
+  const context = vm.createContext({
+    app,
+    remoteDebuggingProxy: {
+      close() {
+        closes++;
+        return Promise.resolve();
+      },
+    },
+    appServerSupervisor: { dispose() {} },
+    bootstrapRuntimeRecovery: { dispose() {} },
+  });
+  vm.runInContext(source.slice(start, end + 4), context);
+  app.emit("will-quit", { preventDefault() {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(closes, 1);
+  assert.equal(context.remoteDebuggingProxy, null);
+});
+
 function fakeApp() {
   const switches = [];
   return {

@@ -25,6 +25,12 @@ const CREATE_TARGET_LIFECYCLE_LIMITS = Object.freeze({
   maxObservations: 64,
   maxTombstones: 32,
 });
+const DEFAULT_BACKEND_TIMEOUT_MS = 15_000;
+const DEFAULT_HANDSHAKE_TIMEOUT_MS = 5_000;
+const MAX_HANDSHAKE_BYTES = 64 * 1024;
+const MAX_WEBSOCKET_PAYLOAD_BYTES = 64 * 1024 * 1024;
+const WEBSOCKET_CLOSE_PROTOCOL_ERROR = 1002;
+const WEBSOCKET_CLOSE_MESSAGE_TOO_BIG = 1009;
 
 function startRemoteDebuggingProxy({
   address,
@@ -32,8 +38,11 @@ function startRemoteDebuggingProxy({
   backendPort,
   createTarget,
   logger = console,
+  backendTimeoutMs = DEFAULT_BACKEND_TIMEOUT_MS,
+  handshakeTimeoutMs = DEFAULT_HANDSHAKE_TIMEOUT_MS,
 }) {
   const sockets = new Set();
+  let closePromise = null;
   const server = http.createServer((request, response) => {
     proxyHttpRequest({
       request,
@@ -43,6 +52,7 @@ function startRemoteDebuggingProxy({
       backendPort,
       createTarget,
       logger,
+      backendTimeoutMs,
     });
   });
 
@@ -56,6 +66,7 @@ function startRemoteDebuggingProxy({
       backendPort,
       createTarget,
       logger,
+      handshakeTimeoutMs,
     });
   });
   server.on("connection", (socket) => {
@@ -73,7 +84,13 @@ function startRemoteDebuggingProxy({
   });
 
   server.listen(Number(port), address, () => {
-    logger.error(
+    const logInfo =
+      typeof logger.info === "function"
+        ? logger.info.bind(logger)
+        : typeof logger.log === "function"
+          ? logger.log.bind(logger)
+          : null;
+    logInfo?.(
       "[prototype] remote debugging proxy enabled",
       JSON.stringify({
         cdpUrl: `http://${address}:${port}`,
@@ -84,12 +101,20 @@ function startRemoteDebuggingProxy({
 
   return {
     close: () => {
+      if (closePromise) {
+        return closePromise;
+      }
       for (const socket of sockets) {
         socket.destroy();
       }
-      return new Promise((resolve, reject) => {
+      closePromise = new Promise((resolve, reject) => {
+        if (!server.listening) {
+          resolve();
+          return;
+        }
         server.close((error) => (error ? reject(error) : resolve()));
       });
+      return closePromise;
     },
     server,
   };
@@ -103,6 +128,7 @@ function proxyHttpRequest({
   backendPort,
   createTarget,
   logger,
+  backendTimeoutMs = DEFAULT_BACKEND_TIMEOUT_MS,
 }) {
   if (isJsonNewRequest(request.url)) {
     void handleJsonNewRequest({
@@ -116,6 +142,8 @@ function proxyHttpRequest({
     return;
   }
 
+  let backendResponseStarted = false;
+  let clientGone = false;
   const backendRequest = http.request(
     {
       host: address,
@@ -123,11 +151,28 @@ function proxyHttpRequest({
       method: request.method,
       path: request.url,
       headers: rewriteRequestHeaders(request.headers, address, backendPort),
+      timeout: backendTimeoutMs,
     },
     (backendResponse) => {
+      backendResponseStarted = true;
       const chunks = [];
       backendResponse.on("data", (chunk) => chunks.push(chunk));
+      const failBackendResponse = () => {
+        if (!response.headersSent) {
+          response.writeHead(502, {
+            "content-type": "text/plain; charset=utf-8",
+          });
+          response.end("Remote debugging backend unavailable");
+        } else if (!response.writableEnded) {
+          response.destroy();
+        }
+      };
+      backendResponse.on("error", failBackendResponse);
+      backendResponse.on("aborted", failBackendResponse);
       backendResponse.on("end", () => {
+        if (clientGone || response.destroyed || response.writableEnded) {
+          return;
+        }
         const body = Buffer.concat(chunks);
         const rewrittenBody = rewriteDevToolsHttpBody({
           body,
@@ -154,10 +199,33 @@ function proxyHttpRequest({
         message: errorMessage(error),
       }),
     );
-    if (!response.headersSent) {
-      response.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
+    if (backendResponseStarted) {
+      if (!response.writableEnded) {
+        response.destroy();
+      }
+      return;
     }
-    response.end("Remote debugging backend unavailable");
+    if (!response.headersSent && !response.destroyed) {
+      response.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
+      response.end("Remote debugging backend unavailable");
+      return;
+    }
+    if (!response.writableEnded) {
+      response.end();
+    }
+  });
+  backendRequest.on("timeout", () => {
+    backendRequest.destroy(new Error("Remote debugging backend timed out"));
+  });
+  request.on("aborted", () => {
+    clientGone = true;
+    backendRequest.destroy();
+  });
+  response.on("close", () => {
+    if (!response.writableEnded) {
+      clientGone = true;
+      backendRequest.destroy();
+    }
   });
 
   request.pipe(backendRequest);
@@ -181,8 +249,25 @@ async function handleJsonNewRequest({
   }
 
   const targetUrl = targetUrlFromJsonNewRequest(request.url);
+  let clientGone = false;
+  const markClientGone = () => {
+    clientGone = true;
+  };
+  request.once("aborted", markClientGone);
+  response.once("close", () => {
+    if (!response.writableEnded) {
+      markClientGone();
+    }
+  });
   try {
     const target = await createTarget(targetUrl);
+    if (clientGone || response.destroyed || response.writableEnded) {
+      logger.warn(
+        "[prototype] /json/new client disconnected before target response",
+        JSON.stringify({ targetId: target?.targetId ?? null }),
+      );
+      return;
+    }
     const body = Buffer.from(
       JSON.stringify(
         buildJsonNewTargetInfo({
@@ -205,6 +290,9 @@ async function handleJsonNewRequest({
       "[prototype] /json/new rejected",
       JSON.stringify({ message }),
     );
+    if (clientGone || response.destroyed || response.writableEnded) {
+      return;
+    }
     response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
     response.end(message);
   }
@@ -219,10 +307,13 @@ function proxyWebSocketUpgrade({
   backendPort,
   createTarget,
   logger,
+  handshakeTimeoutMs = DEFAULT_HANDSHAKE_TIMEOUT_MS,
 }) {
   const backendSocket = net.connect(Number(backendPort), address);
   let handshake = Buffer.alloc(0);
   let handshakeComplete = false;
+  let closed = false;
+  let handshakeTimer = null;
   const browserSocket = isBrowserWebSocketPath(request.url);
   const createTargetLifecycle = browserSocket
     ? createCreateTargetLifecycleCoordinator({
@@ -230,6 +321,34 @@ function proxyWebSocketUpgrade({
         logger,
       })
     : null;
+  function shutdown(code = WEBSOCKET_CLOSE_PROTOCOL_ERROR, reason = "") {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    if (handshakeTimer) {
+      clearTimeout(handshakeTimer);
+      handshakeTimer = null;
+    }
+    createTargetLifecycle?.dispose();
+    if (!socket.destroyed) {
+      try {
+        socket.write(
+          encodeWebSocketFrame(
+            Buffer.from(reason, "utf8"),
+            0x8,
+            false,
+            true,
+            code,
+          ),
+        );
+      } catch {
+        // The client socket may already be gone; destroy below is enough.
+      }
+    }
+    socket.destroy();
+    backendSocket.destroy();
+  }
   const clientFrames = createFrameParser({
     onFrame: (frame) => {
       if (browserSocket && frame.opcode === 0x1) {
@@ -243,7 +362,22 @@ function proxyWebSocketUpgrade({
         });
         return;
       }
-      backendSocket.write(encodeWebSocketFrame(frame.payload, frame.opcode, true));
+      backendSocket.write(
+        encodeWebSocketFrame(frame.payload, frame.opcode, true, frame.fin),
+      );
+    },
+    onError: (error) => {
+      logger.warn(
+        "[prototype] remote debugging proxy rejected WebSocket frame",
+        JSON.stringify({
+          path: request.url,
+          message: errorMessage(error),
+        }),
+      );
+      shutdown(
+        error?.closeCode ?? WEBSOCKET_CLOSE_PROTOCOL_ERROR,
+        errorMessage(error),
+      );
     },
   });
   const backendFrames = createFrameParser({
@@ -252,9 +386,37 @@ function proxyWebSocketUpgrade({
         createTargetLifecycle.handleBackendFrame(frame);
         return;
       }
-      socket.write(encodeWebSocketFrame(frame.payload, frame.opcode, false));
+      socket.write(
+        encodeWebSocketFrame(frame.payload, frame.opcode, false, frame.fin),
+      );
+    },
+    onError: (error) => {
+      logger.warn(
+        "[prototype] remote debugging proxy rejected backend WebSocket frame",
+        JSON.stringify({
+          path: request.url,
+          message: errorMessage(error),
+        }),
+      );
+      shutdown(
+        error?.closeCode ?? WEBSOCKET_CLOSE_PROTOCOL_ERROR,
+        errorMessage(error),
+      );
     },
   });
+
+  handshakeTimer = setTimeout(() => {
+    handshakeTimer = null;
+    if (handshakeComplete || closed) {
+      return;
+    }
+    logger.warn(
+      "[prototype] remote debugging proxy WebSocket handshake timed out",
+      JSON.stringify({ path: request.url }),
+    );
+    shutdown(WEBSOCKET_CLOSE_PROTOCOL_ERROR, "Backend handshake timed out");
+  }, handshakeTimeoutMs);
+  handshakeTimer.unref?.();
 
   backendSocket.on("connect", () => {
     backendSocket.write(
@@ -268,6 +430,14 @@ function proxyWebSocketUpgrade({
   backendSocket.on("data", (chunk) => {
     if (!handshakeComplete) {
       handshake = Buffer.concat([handshake, chunk]);
+      if (handshake.length > MAX_HANDSHAKE_BYTES) {
+        logger.warn(
+          "[prototype] remote debugging proxy WebSocket handshake too large",
+          JSON.stringify({ path: request.url, bytes: handshake.length }),
+        );
+        shutdown(WEBSOCKET_CLOSE_PROTOCOL_ERROR, "Backend handshake too large");
+        return;
+      }
       const headerEnd = handshake.indexOf("\r\n\r\n");
       if (headerEnd === -1) {
         return;
@@ -278,6 +448,10 @@ function proxyWebSocketUpgrade({
       const rest = handshake.subarray(headerEnd + 4);
       socket.write(header);
       handshakeComplete = true;
+      if (handshakeTimer) {
+        clearTimeout(handshakeTimer);
+        handshakeTimer = null;
+      }
       if (rest.length) {
         backendFrames.push(rest);
       }
@@ -288,18 +462,38 @@ function proxyWebSocketUpgrade({
 
   socket.on("data", (chunk) => clientFrames.push(chunk));
   socket.on("close", () => {
+    closed = true;
+    if (handshakeTimer) {
+      clearTimeout(handshakeTimer);
+      handshakeTimer = null;
+    }
     createTargetLifecycle?.dispose();
     backendSocket.destroy();
   });
   socket.on("error", () => {
+    closed = true;
+    if (handshakeTimer) {
+      clearTimeout(handshakeTimer);
+      handshakeTimer = null;
+    }
     createTargetLifecycle?.dispose();
     backendSocket.destroy();
   });
   backendSocket.on("close", () => {
+    closed = true;
+    if (handshakeTimer) {
+      clearTimeout(handshakeTimer);
+      handshakeTimer = null;
+    }
     createTargetLifecycle?.dispose();
     socket.destroy();
   });
   backendSocket.on("error", (error) => {
+    closed = true;
+    if (handshakeTimer) {
+      clearTimeout(handshakeTimer);
+      handshakeTimer = null;
+    }
     createTargetLifecycle?.dispose();
     logger.warn(
       "[prototype] remote debugging proxy WebSocket backend failed",
@@ -325,7 +519,9 @@ async function handleBrowserClientMessage({
   try {
     message = JSON.parse(text);
   } catch {
-    backendSocket.write(encodeWebSocketFrame(frame.payload, frame.opcode, true));
+    backendSocket.write(
+      encodeWebSocketFrame(frame.payload, frame.opcode, true, frame.fin),
+    );
     return;
   }
 
@@ -341,7 +537,9 @@ async function handleBrowserClientMessage({
   }
 
   if (message?.method !== "Target.createTarget") {
-    backendSocket.write(encodeWebSocketFrame(frame.payload, frame.opcode, true));
+    backendSocket.write(
+      encodeWebSocketFrame(frame.payload, frame.opcode, true, frame.fin),
+    );
     return;
   }
 
@@ -1024,13 +1222,20 @@ function rewriteWebSocketUpgradeResponse(header) {
   return Buffer.from(filtered.join("\r\n"), "latin1");
 }
 
-function createFrameParser({ onFrame }) {
+function createFrameParser({ onFrame, onError }) {
   let buffer = Buffer.alloc(0);
   return {
     push(chunk) {
       buffer = Buffer.concat([buffer, chunk]);
       while (buffer.length >= 2) {
-        const parsed = parseWebSocketFrame(buffer);
+        let parsed;
+        try {
+          parsed = parseWebSocketFrame(buffer);
+        } catch (error) {
+          buffer = Buffer.alloc(0);
+          onError?.(error);
+          return;
+        }
         if (!parsed) {
           return;
         }
@@ -1062,8 +1267,10 @@ function parseWebSocketFrame(buffer) {
     const high = buffer.readUInt32BE(offset);
     const low = buffer.readUInt32BE(offset + 4);
     offset += 8;
-    if (high !== 0 || low > Number.MAX_SAFE_INTEGER) {
-      throw new Error("WebSocket frame is too large");
+    if (high !== 0 || low > MAX_WEBSOCKET_PAYLOAD_BYTES) {
+      const error = new Error("WebSocket frame is too large");
+      error.closeCode = WEBSOCKET_CLOSE_MESSAGE_TOO_BIG;
+      throw error;
     }
     length = low;
   }
@@ -1096,13 +1303,20 @@ function parseWebSocketFrame(buffer) {
   };
 }
 
-function encodeWebSocketFrame(payload, opcode, masked) {
+function encodeWebSocketFrame(payload, opcode, masked, fin = true, closeCode) {
   const payloadBuffer = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
-  const length = payloadBuffer.length;
+  const body =
+    opcode === 0x8 && closeCode !== undefined
+      ? Buffer.concat([
+          Buffer.from([(closeCode >> 8) & 0xff, closeCode & 0xff]),
+          payloadBuffer,
+        ])
+      : payloadBuffer;
+  const length = body.length;
   const headerLength = length < 126 ? 2 : length <= 0xffff ? 4 : 10;
   const maskLength = masked ? 4 : 0;
   const frame = Buffer.alloc(headerLength + maskLength + length);
-  frame[0] = 0x80 | opcode;
+  frame[0] = (fin ? 0x80 : 0x00) | opcode;
   let offset = 2;
   if (length < 126) {
     frame[1] = masked ? 0x80 | length : length;
@@ -1121,11 +1335,11 @@ function encodeWebSocketFrame(payload, opcode, masked) {
     const mask = crypto.randomBytes(4);
     mask.copy(frame, offset);
     offset += 4;
-    for (let index = 0; index < payloadBuffer.length; index += 1) {
-      frame[offset + index] = payloadBuffer[index] ^ mask[index % 4];
+    for (let index = 0; index < body.length; index += 1) {
+      frame[offset + index] = body[index] ^ mask[index % 4];
     }
   } else {
-    payloadBuffer.copy(frame, offset);
+    body.copy(frame, offset);
   }
   return frame;
 }
