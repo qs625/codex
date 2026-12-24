@@ -373,20 +373,14 @@ impl MemoryStartupRuntime for AppServerMemoryStartupAdapter {
         &'a self,
         model_name: &'a str,
         reasoning_effort: ReasoningEffort,
-    ) -> MemoryRuntimeFuture<'a, StageOneRequestContext> {
+    ) -> MemoryRuntimeFuture<'a, anyhow::Result<StageOneRequestContext>> {
         Box::pin(async move {
-            let model_info = self
-                .model_service
-                .get_model_info(model_name)
-                .await
-                .unwrap_or_else(|err| {
-                    panic!("failed to load model info for memory startup: {err}")
-                });
-            StageOneRequestContext {
+            let model_info = self.model_service.get_model_info(model_name).await?;
+            Ok(StageOneRequestContext {
                 model_info,
                 reasoning_effort: Some(reasoning_effort),
                 service_tier: self.config_snapshot.service_tier.clone(),
-            }
+            })
         })
     }
 
@@ -637,7 +631,7 @@ mod tests {
 
         let context = adapter
             .stage_one_request_context(&model, ReasoningEffort::LOW)
-            .await;
+            .await?;
 
         assert_eq!(
             context.service_tier,

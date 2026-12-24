@@ -443,6 +443,87 @@ pub(super) enum ThreadReadViewError {
     Internal(String),
 }
 
+/// Read a live thread's agent status, warning on failures other than
+/// "thread is not loaded". `ThreadNotFound` is an expected fact for a cold or
+/// unloaded thread, so it stays silent; any other error would otherwise be
+/// indistinguishable from "not running".
+pub(super) async fn live_thread_agent_status_or_warn(
+    runtime: &dyn thread_service_api::ThreadLifecycleRuntime,
+    thread_id: ThreadId,
+    stage: &str,
+) -> Option<protocol::protocol::AgentStatus> {
+    match runtime.live_thread_agent_status(thread_id).await {
+        Ok(status) => Some(status),
+        Err(ProtocolErr::ThreadNotFound(_)) => None,
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %thread_id,
+                "live_thread_agent_status failed during {stage}: {err}"
+            );
+            None
+        }
+    }
+}
+
+/// Read a live thread's runtime status, warning on failures other than
+/// "thread is not loaded".
+pub(super) async fn live_thread_runtime_status_or_warn(
+    runtime: &dyn thread_service_api::ThreadLifecycleRuntime,
+    thread_id: ThreadId,
+    stage: &str,
+) -> Option<thread_service_api::ThreadRuntimeStatus> {
+    match runtime.live_thread_runtime_status(thread_id).await {
+        Ok(status) => Some(status),
+        Err(ProtocolErr::ThreadNotFound(_)) => None,
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %thread_id,
+                "live_thread_runtime_status failed during {stage}: {err}"
+            );
+            None
+        }
+    }
+}
+
+/// Read a live thread's info, warning on failures other than
+/// "thread is not loaded".
+pub(super) async fn live_thread_info_or_warn(
+    inspection: &dyn LiveThreadInspectionRuntime,
+    thread_id: ThreadId,
+    stage: &str,
+) -> Option<thread_service_api::LiveThreadInfo> {
+    match inspection.live_thread_info(thread_id).await {
+        Ok(info) => Some(info),
+        Err(ProtocolErr::ThreadNotFound(_)) => None,
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %thread_id,
+                "live_thread_info failed during {stage}: {err}"
+            );
+            None
+        }
+    }
+}
+
+/// Read persisted state-db thread metadata, warning on database failures
+/// instead of collapsing them into "no metadata row".
+pub(crate) async fn state_db_get_thread_or_warn(
+    state_db: &StateDbHandle,
+    thread_id: ThreadId,
+    stage: &str,
+) -> Option<ThreadMetadata> {
+    match state_db.get_thread(thread_id).await {
+        Ok(metadata) => metadata,
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %thread_id,
+                "state db get_thread failed during {stage}: {err}"
+            );
+            None
+        }
+    }
+}
+
 pub(super) fn thread_read_view_error(err: ThreadReadViewError) -> JSONRPCErrorError {
     match err {
         ThreadReadViewError::InvalidRequest(message) => invalid_request(message),

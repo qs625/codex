@@ -583,6 +583,7 @@ impl ThreadStore for LocalThreadStore {
         Box::pin(read_thread_provider_facts(self, params))
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn read_for_known_live_lifecycle(&self, thread_id: ThreadId) -> ThreadStoreFuture<'_, ()> {
         Box::pin(read_thread::read_for_known_live_lifecycle(self, thread_id))
     }

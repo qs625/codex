@@ -12,6 +12,7 @@ use config_service::ConfigLayerStack;
 use config_service::ConfigLayerStackOrdering;
 use config_service::ConfigLoadOptions;
 use config_service::LoaderOverrides;
+#[cfg(test)]
 use config_service::NoopThreadConfigLoader;
 use config_service::ThreadConfigLoader;
 use config_service::config_toml::ConfigToml;
@@ -22,12 +23,44 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::LockResult;
 use std::sync::RwLock;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use thread_service::config::Config;
 use thread_service::config::ConfigOverrides;
 use thread_service_api::LiveThreadConfigRefreshSnapshot;
 use toml::Value as TomlValue;
 use tracing::warn;
+
+static CLI_OVERRIDES_POISON_WARNED: AtomicBool = AtomicBool::new(false);
+static CLOUD_REQUIREMENTS_POISON_WARNED: AtomicBool = AtomicBool::new(false);
+static RUNTIME_FEATURE_POISON_WARNED: AtomicBool = AtomicBool::new(false);
+static THREAD_CONFIG_LOADER_POISON_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// Recover the last written value when a config lock was poisoned by a
+/// panicking holder.
+///
+/// These guards hold plain config snapshots with no cross-field invariant, so
+/// `into_inner()` is strictly better than dropping CLI overrides, cloud
+/// requirements, or feature enablement. The first poison per lock logs one
+/// warning so the regression is visible without flooding the log on every
+/// later read.
+fn read_lock_recovering_poison<T>(
+    result: LockResult<T>,
+    warned: &AtomicBool,
+    lock: &'static str,
+) -> T {
+    match result {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            if !warned.swap(true, Ordering::Relaxed) {
+                warn!(lock, "config lock was poisoned; continuing with its last value");
+            }
+            poisoned.into_inner()
+        }
+    }
+}
 
 /// Shared app-server entry point for loading effective Codex configuration.
 #[derive(Clone)]
@@ -73,25 +106,32 @@ impl ConfigManager {
     }
 
     pub(crate) fn current_cli_overrides(&self) -> Vec<(String, TomlValue)> {
-        self.cli_overrides
-            .read()
-            .map(|guard| guard.clone())
-            .unwrap_or_default()
+        read_lock_recovering_poison(
+            self.cli_overrides.read(),
+            &CLI_OVERRIDES_POISON_WARNED,
+            "cli_overrides",
+        )
+        .clone()
     }
 
     fn current_cloud_requirements(&self) -> CloudRequirementsLoader {
-        self.cloud_requirements
-            .read()
-            .map(|guard| guard.clone())
-            .unwrap_or_default()
+        read_lock_recovering_poison(
+            self.cloud_requirements.read(),
+            &CLOUD_REQUIREMENTS_POISON_WARNED,
+            "cloud_requirements",
+        )
+        .clone()
     }
 
     pub(crate) fn extend_runtime_feature_enablement<I>(&self, enablement: I) -> Result<(), ()>
     where
         I: IntoIterator<Item = (String, bool)>,
     {
-        let mut runtime_feature_enablement =
-            self.runtime_feature_enablement.write().map_err(|_| ())?;
+        let mut runtime_feature_enablement = read_lock_recovering_poison(
+            self.runtime_feature_enablement.write(),
+            &RUNTIME_FEATURE_POISON_WARNED,
+            "runtime_feature_enablement",
+        );
         runtime_feature_enablement.extend(enablement);
         Ok(())
     }
@@ -103,29 +143,31 @@ impl ConfigManager {
     ) {
         let loader =
             cloud_requirements_loader(auth_manager, chatgpt_base_url, self.codex_home.clone());
-        if let Ok(mut guard) = self.cloud_requirements.write() {
-            *guard = loader;
-        } else {
-            warn!("failed to update cloud requirements loader");
-        }
+        *read_lock_recovering_poison(
+            self.cloud_requirements.write(),
+            &CLOUD_REQUIREMENTS_POISON_WARNED,
+            "cloud_requirements",
+        ) = loader;
     }
 
     pub(crate) fn replace_thread_config_loader(
         &self,
         thread_config_loader: Arc<dyn ThreadConfigLoader>,
     ) {
-        if let Ok(mut guard) = self.thread_config_loader.write() {
-            *guard = thread_config_loader;
-        } else {
-            warn!("failed to update thread config loader");
-        }
+        *read_lock_recovering_poison(
+            self.thread_config_loader.write(),
+            &THREAD_CONFIG_LOADER_POISON_WARNED,
+            "thread_config_loader",
+        ) = thread_config_loader;
     }
 
     fn current_thread_config_loader(&self) -> Arc<dyn ThreadConfigLoader> {
-        self.thread_config_loader
-            .read()
-            .map(|guard| Arc::clone(&*guard))
-            .unwrap_or_else(|_| Arc::new(NoopThreadConfigLoader))
+        let guard = read_lock_recovering_poison(
+            self.thread_config_loader.read(),
+            &THREAD_CONFIG_LOADER_POISON_WARNED,
+            "thread_config_loader",
+        );
+        Arc::clone(&*guard)
     }
 
     pub(crate) async fn sync_default_client_residency_requirement(&self) {
@@ -357,10 +399,12 @@ impl ConfigManager {
     }
 
     fn current_runtime_feature_enablement(&self) -> BTreeMap<String, bool> {
-        self.runtime_feature_enablement
-            .read()
-            .map(|guard| guard.clone())
-            .unwrap_or_default()
+        read_lock_recovering_poison(
+            self.runtime_feature_enablement.read(),
+            &RUNTIME_FEATURE_POISON_WARNED,
+            "runtime_feature_enablement",
+        )
+        .clone()
     }
 
     fn apply_arg0_paths(&self, config: &mut Config) {
@@ -436,5 +480,92 @@ fn apply_runtime_feature_enablement(
                 "failed to apply runtime feature enablement"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+    use std::panic::AssertUnwindSafe;
+
+    fn manager_with_cli_overrides() -> ConfigManager {
+        let mut manager = ConfigManager::without_managed_config_for_tests(
+            std::env::temp_dir().join("config-manager-poison-test"),
+        );
+        manager.cli_overrides = Arc::new(RwLock::new(vec![(
+            "model".to_string(),
+            TomlValue::String("gpt-test".to_string()),
+        )]));
+        manager
+    }
+
+    #[test]
+    fn poisoned_cli_overrides_keep_the_last_value() {
+        let manager = manager_with_cli_overrides();
+        let cli_overrides = Arc::clone(&manager.cli_overrides);
+        let poisoned = std::panic::catch_unwind(AssertUnwindSafe(move || {
+            let _guard = cli_overrides
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            panic!("simulated holder panic");
+        }));
+        assert!(poisoned.is_err());
+        assert_eq!(
+            manager.current_cli_overrides(),
+            vec![(
+                "model".to_string(),
+                TomlValue::String("gpt-test".to_string()),
+            )],
+            "a poisoned lock must not drop CLI overrides back to the default"
+        );
+    }
+
+    #[test]
+    fn poisoned_runtime_feature_enablement_stays_writable() {
+        let manager = manager_with_cli_overrides();
+        let enablement = Arc::clone(&manager.runtime_feature_enablement);
+        let poisoned = std::panic::catch_unwind(AssertUnwindSafe(move || {
+            let _guard = enablement
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            panic!("simulated holder panic");
+        }));
+        assert!(poisoned.is_err());
+        assert!(
+            manager
+                .extend_runtime_feature_enablement([("goals".to_string(), true)])
+                .is_ok(),
+            "poison recovery must keep the write path usable"
+        );
+        assert_eq!(
+            manager.current_runtime_feature_enablement().get("goals"),
+            Some(&true)
+        );
+    }
+
+    #[test]
+    fn poisoned_cloud_requirements_and_thread_loader_stay_readable() {
+        let manager = manager_with_cli_overrides();
+        // Both locks start valid; recover after a simulated poison.
+        let cloud = Arc::clone(&manager.cloud_requirements);
+        let poisoned_cloud = std::panic::catch_unwind(AssertUnwindSafe(move || {
+            let _guard = cloud
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            panic!("simulated holder panic");
+        }));
+        assert!(poisoned_cloud.is_err());
+        let _ = manager.current_cloud_requirements();
+
+        let loader = Arc::clone(&manager.thread_config_loader);
+        let poisoned_loader = std::panic::catch_unwind(AssertUnwindSafe(move || {
+            let _guard = loader
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            panic!("simulated holder panic");
+        }));
+        assert!(poisoned_loader.is_err());
+        let _ = manager.current_thread_config_loader();
     }
 }

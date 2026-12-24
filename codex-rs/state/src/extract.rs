@@ -158,7 +158,12 @@ pub fn user_message_preview(user: &UserMessageEvent) -> Option<String> {
     None
 }
 
-pub(crate) fn enum_to_string<T: Serialize>(value: &T) -> String {
+/// Serialize a config enum to the string form stored in SQLite metadata
+/// columns (`source`, `sandbox_policy`, `approval_mode`).
+///
+/// Shared by `state` and `thread-store`. `state-api` keeps its own copy because
+/// it sits below `state` in the dependency graph.
+pub fn enum_to_string<T: Serialize>(value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(Value::String(s)) => s,
         Ok(other) => other.to_string(),

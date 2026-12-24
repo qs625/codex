@@ -142,7 +142,16 @@ WHERE id = ? AND rollout_path != ?
             .bind(id.to_string())
             .fetch_optional(self.pool.as_ref())
             .await?;
-        Ok(row.and_then(|row| row.try_get("memory_mode").ok()))
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        match row.try_get::<String, _>("memory_mode") {
+            Ok(memory_mode) => Ok(Some(memory_mode)),
+            Err(err) => {
+                tracing::warn!(thread_id = %id, "failed to read memory_mode column: {err}");
+                Err(err.into())
+            }
+        }
     }
 
     pub async fn get_thread_subscriptions(
@@ -269,9 +278,16 @@ ORDER BY position ASC
             None => {}
         }
         let row = builder.build().fetch_optional(self.pool.as_ref()).await?;
-        Ok(row
-            .and_then(|r| r.try_get::<String, _>("rollout_path").ok())
-            .map(PathBuf::from))
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        match row.try_get::<String, _>("rollout_path") {
+            Ok(rollout_path) => Ok(Some(PathBuf::from(rollout_path))),
+            Err(err) => {
+                tracing::warn!(thread_id = %id, "failed to read rollout_path column: {err}");
+                Err(err.into())
+            }
+        }
     }
 
     /// Find the newest thread whose user-facing title exactly matches `title`.

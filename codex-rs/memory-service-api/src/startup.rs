@@ -70,7 +70,7 @@ pub trait MemoryStartupRuntime: Send + Sync {
         &'a self,
         model_name: &'a str,
         reasoning_effort: ReasoningEffort,
-    ) -> MemoryRuntimeFuture<'a, StageOneRequestContext>;
+    ) -> MemoryRuntimeFuture<'a, Result<StageOneRequestContext>>;
 
     fn stream_stage_one_prompt<'a>(
         &'a self,

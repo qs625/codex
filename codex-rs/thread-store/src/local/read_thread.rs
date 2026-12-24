@@ -46,6 +46,7 @@ pub(super) async fn read_thread(
     read_thread_after_writer_miss(store, params).await
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub(super) async fn read_for_known_live_lifecycle(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,

@@ -9,6 +9,9 @@ name = "thread_store_api"
 path = "src/lib.rs"
 doctest = false
 
+[features]
+test-support = []
+
 [lints]
 workspace = true
 

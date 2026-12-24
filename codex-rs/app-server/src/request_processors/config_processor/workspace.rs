@@ -442,14 +442,21 @@ impl ConfigRequestProcessor {
         // A successful remote `/models` refresh may have recorded an
         // authoritative catalog; prune stale `model_options` before projecting
         // this read so the workspace reflects the cleaned file. Never fetches.
-        if let Ok(config) = self
+        match self
             .config_manager
             .load_latest_config(verified_cwd.as_ref().map(|cwd| cwd.as_path().to_path_buf()))
             .await
         {
-            self.config_manager
-                .prune_stale_model_options_from_remote_catalog(&config)
-                .await;
+            Ok(config) => {
+                self.config_manager
+                    .prune_stale_model_options_from_remote_catalog(&config)
+                    .await;
+            }
+            Err(err) => {
+                tracing::warn!(
+                    "failed to reload config before pruning stale model options: {err}"
+                );
+            }
         }
         let mut layers = self.config_manager.load_config_layers(verified_cwd.clone()).await
             .map_err(|error| internal_error(format!("Failed to read config context: {error}")))?;

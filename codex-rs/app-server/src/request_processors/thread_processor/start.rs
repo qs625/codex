@@ -771,11 +771,12 @@ impl ThreadRequestProcessor {
         let Some(state_db_ctx) = self.state_db.clone() else {
             return Ok(None);
         };
-        let mut persisted_metadata = state_db_ctx
-            .get_thread(resumed_history.conversation_id)
-            .await
-            .ok()
-            .flatten();
+        let mut persisted_metadata = state_db_get_thread_or_warn(
+            &state_db_ctx,
+            resumed_history.conversation_id,
+            "thread/resume persisted metadata",
+        )
+        .await;
         let Some(metadata) = persisted_metadata.as_mut() else {
             return Ok(None);
         };
@@ -817,10 +818,12 @@ impl ThreadRequestProcessor {
             // `history.is_none() && path.is_some()`, so reuse its stored id
             // instead of reading the store a second time.
             let existing_thread_id = source_thread.thread_id;
-            if let Ok(live_info) = self
-                .live_thread_inspection
-                .live_thread_info(existing_thread_id)
-                .await
+            if let Some(live_info) = live_thread_info_or_warn(
+                self.live_thread_inspection.as_ref(),
+                existing_thread_id,
+                "thread/resume path probe",
+            )
+            .await
             {
                 if let (Some(requested_path), Some(active_path)) =
                     (params.path.as_ref(), live_info.rollout_path.as_ref())
@@ -1274,7 +1277,9 @@ impl ThreadRequestProcessor {
         // `turn/start` callers pay nothing.
         let state_db_started = timings.as_ref().map(|_| std::time::Instant::now());
         let mut persisted_metadata = match self.state_db.as_ref() {
-            Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
+            Some(state_db) => {
+                state_db_get_thread_or_warn(state_db, thread_id, "native thread resume").await
+            }
             None => None,
         };
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), state_db_started) {
@@ -1932,7 +1937,7 @@ impl ThreadRequestProcessor {
     }
 
     pub(super) async fn attach_thread_name(&self, thread_id: ThreadId, thread: &mut Thread) {
-        if let Ok(stored_thread) = self
+        match self
             .thread_store
             .read_thread(StoreReadThreadParams {
                 thread_id,
@@ -1940,10 +1945,24 @@ impl ThreadRequestProcessor {
                 include_history: false,
             })
             .await
-            && let Some(title) = stored_thread.name.as_deref().map(str::trim)
-            && !title.is_empty()
         {
-            thread.name = Some(title.to_string());
+            Ok(stored_thread) => {
+                if let Some(title) = stored_thread.name.as_deref().map(str::trim)
+                    && !title.is_empty()
+                {
+                    thread.name = Some(title.to_string());
+                }
+            }
+            Err(
+                thread_store_api::ThreadStoreError::ThreadNotFound { .. }
+                | thread_store_api::ThreadStoreError::RolloutNotFound { .. },
+            ) => {}
+            Err(err) => {
+                tracing::warn!(
+                    thread_id = %thread_id,
+                    "failed to read thread name for response: {err}"
+                );
+            }
         }
     }
 
@@ -2050,12 +2069,15 @@ impl ThreadRequestProcessor {
         // current config layer: carry it into the fork even when this request
         // supplied no explicit override.
         let source_applied_base = match self.state_db.as_ref() {
-            Some(state_db) => state_db
-                .get_thread(source_thread_id)
+            Some(state_db) => {
+                state_db_get_thread_or_warn(
+                    state_db,
+                    source_thread_id,
+                    "thread/fork source applied base",
+                )
                 .await
-                .ok()
-                .flatten()
-                .and_then(|metadata| metadata.applied_base_instructions),
+                .and_then(|metadata| metadata.applied_base_instructions)
+            }
             None => None,
         };
         if config.base_instructions.is_none()

@@ -1,3 +1,5 @@
+use std::sync::Once;
+
 use protocol::ThreadId;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::SandboxPolicy;
@@ -68,7 +70,16 @@ pub(super) async fn read_sqlite_metadata(
     thread_id: ThreadId,
 ) -> Option<ThreadMetadata> {
     let runtime = store.state_db().await?;
-    runtime.get_thread(thread_id).await.ok().flatten()
+    match runtime.get_thread(thread_id).await {
+        Ok(metadata) => metadata,
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %thread_id,
+                "state db get_thread failed during metadata read; falling back to rollout: {err}"
+            );
+            None
+        }
+    }
 }
 
 pub(super) async fn stored_thread_from_sqlite_metadata(
@@ -84,10 +95,17 @@ pub(super) async fn stored_thread_from_sqlite_metadata(
     store
         .session_meta_line_scans
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let forked_from_id = read_session_meta_line(metadata.rollout_path.as_path())
-        .await
-        .ok()
-        .and_then(|meta_line| meta_line.meta.forked_from_id);
+    let forked_from_id = match read_session_meta_line(metadata.rollout_path.as_path()).await {
+        Ok(meta_line) => meta_line.meta.forked_from_id,
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %metadata.id,
+                path = %metadata.rollout_path.display(),
+                "failed to read session meta line for forked_from_id: {err}"
+            );
+            None
+        }
+    };
     stored_thread_from_sqlite_metadata_with_forked_from_id(store, metadata, forked_from_id).await
 }
 
@@ -110,6 +128,8 @@ pub(super) async fn stored_thread_from_sqlite_metadata_with_forked_from_id(
     )
     .await
     .unwrap_or_default();
+    // `get_thread_skills` logs its own DB failures via `rollout::state_db`;
+    // `None` here means "no skills", either absent or already warned.
     StoredThread {
         thread_id: metadata.id,
         rollout_path: Some(metadata.rollout_path),
@@ -234,7 +254,18 @@ fn parse_or_default<T>(value: &str, default: T) -> T
 where
     T: serde::de::DeserializeOwned,
 {
-    serde_json::from_str(value)
+    match serde_json::from_str(value)
         .or_else(|_| serde_json::from_value(serde_json::Value::String(value.to_string())))
-        .unwrap_or(default)
+    {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            static WARN_ONCE: Once = Once::new();
+            WARN_ONCE.call_once(|| {
+                tracing::warn!(
+                    "failed to parse thread metadata field, falling back to default: {err}"
+                );
+            });
+            default
+        }
+    }
 }

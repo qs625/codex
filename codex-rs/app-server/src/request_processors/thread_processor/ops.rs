@@ -925,10 +925,12 @@ impl ThreadRequestProcessor {
             self.config.model_provider_id.as_str(),
             &self.config.cwd,
         );
-        if let Ok(live_info) = self
-            .live_thread_inspection
-            .live_thread_info(thread_uuid)
-            .await
+        if let Some(live_info) = live_thread_info_or_warn(
+            self.live_thread_inspection.as_ref(),
+            thread_uuid,
+            "thread/metadata/update",
+        )
+        .await
         {
             thread.session_id = live_info.session_id.to_string();
         }
