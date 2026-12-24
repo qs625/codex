@@ -835,6 +835,11 @@ mod tests {
                 }
                 let pid: i32 = std::fs::read_to_string(&marker_copy).expect("marker").trim().parse().expect("pid");
                 if changes_selection {
+                    // Mirror select_candidate: every control mutation holds the
+                    // state lock, so the observer cannot interleave with the
+                    // supervisor's own post-spawn registration write and lose
+                    // the replacement selection.
+                    let _lock = StateLock::acquire(&control).expect("hold selection lock");
                     update_locked(&control, |state| {
                         apply_selected_candidate(state, &replacement_copy); Ok(())
                     }).expect("select replacement");
