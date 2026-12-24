@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
   buildWorkspaceWrite, canRemoveProvider, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
-  mergeCatalogRefresh, modelCatalogSignature, modelContextHint, normalizeProviderFieldValue, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
+  effectiveContextOverride, mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
   snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
 
@@ -343,6 +343,11 @@ test("catalog rows write overrides via catalogModels while manual rows keep plai
   assert.deepEqual(buildWorkspaceWrite("user", original, draft)!.catalogModels, [
     { provider: "one", model: "gpt-5.4", contextWindow: 500000 },
   ]);
+  // A value equal to the catalog default is not an override: it writes
+  // nothing (and clears a redundant stored default on save).
+  draft.models[snapshotModelKey(0)]!.contextWindow = "272000";
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.equal(buildWorkspaceWrite("user", original, draft), null);
   // Over-limit catalog value is rejected; clearing writes a null override.
   draft.models[snapshotModelKey(0)]!.contextWindow = "2000000";
   assert.ok(validateWorkspaceDraft(original, draft).some((error) => error.includes("1000000")));
@@ -438,18 +443,44 @@ test("model catalog signature ignores hidden models, order and empty failures", 
   assert.equal(modelCatalogSignature([]), modelCatalogSignature(undefined));
 });
 
-test("modelContextHint reports catalog default, override and effective max", () => {
-  const catalog = { source: "catalog" as const, catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000 };
-  assert.equal(modelContextHint(catalog, ""), "Default 128K");
-  assert.equal(modelContextHint(catalog, null), "Default 128K");
-  assert.equal(modelContextHint(catalog, "64000"), "Override 64K");
-  assert.equal(modelContextHint(catalog, "abc"), "Override abc");
-  const bounded = { source: "catalog" as const, catalogContextWindow: 272_000, catalogMaxContextWindow: 1_000_000 };
-  assert.equal(modelContextHint(bounded, ""), "Default 272K · max 1M");
-  assert.equal(modelContextHint(bounded, "900000"), "Override 900K · max 1M");
-  const noFacts = { source: "catalog" as const, catalogContextWindow: null, catalogMaxContextWindow: null };
-  assert.equal(modelContextHint(noFacts, ""), "Default 0");
-  assert.equal(modelContextHint({ source: "override", catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000 }, "64000"), "Override 64K");
-  assert.equal(modelContextHint({ source: "configured" }, "64000"), null);
-  assert.equal(modelContextHint(null, ""), null);
+test("a catalog default context window is never an override and is cleared on save", () => {
+  const catalog = { source: "catalog" as const, catalogContextWindow: 500_000, catalogMaxContextWindow: 500_000 };
+  assert.equal(effectiveContextOverride(catalog, 500_000), null);
+  assert.equal(effectiveContextOverride(catalog, 400_000), 400_000);
+  assert.equal(effectiveContextOverride(catalog, null), null);
+  assert.equal(effectiveContextOverride({ source: "override", catalogContextWindow: 128_000 }, 128_000), null);
+  assert.equal(effectiveContextOverride({ source: "override", catalogContextWindow: 128_000 }, 64_000), 64_000);
+  // Manual rows have no catalog default: every positive value is an override.
+  assert.equal(effectiveContextOverride({ source: "configured" }, 64_000), 64_000);
+  assert.equal(effectiveContextOverride(null, 64_000), 64_000);
+  // A stored 500K override equal to the catalog default shows as the empty
+  // default (placeholder) so saving removes the redundant entry.
+  const original = snapshot();
+  original.modelOptions = [
+    { index: 0, model: "DeepSeek-V4.1-Flash-1214", provider: "traex", source: "override",
+      catalogContextWindow: 500_000, catalogMaxContextWindow: 500_000,
+      contextWindow: 500_000, readonlyReason: null },
+  ];
+  assert.equal(modelRowDraft(original.modelOptions[0]!).contextWindow, "");
+  // A stale default override alone is not an unsaved change; it is cleared on
+  // the next real save (piggybacked, no extra dirty state on load).
+  assert.equal(buildWorkspaceWrite("user", original, emptyConfigDraft()), null);
+  const save = emptyConfigDraft();
+  save.fields.model = "another-model";
+  assert.deepEqual(buildWorkspaceWrite("user", original, save)!.catalogModels, [
+    { provider: "traex", model: "DeepSeek-V4.1-Flash-1214", contextWindow: null },
+  ]);
+  // An explicit default value typed by the user also clears instead of writing.
+  const draft = emptyConfigDraft();
+  draft.models[snapshotModelKey(0)] = { ...modelRowDraft(original.modelOptions[0]!), contextWindow: "500000" };
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)!.catalogModels, [
+    { provider: "traex", model: "DeepSeek-V4.1-Flash-1214", contextWindow: null },
+  ]);
+  // Clearing an actual override still sends null.
+  original.modelOptions[0] = { ...original.modelOptions[0]!, contextWindow: 64_000 };
+  const cleared = emptyConfigDraft();
+  cleared.models[snapshotModelKey(0)] = { ...modelRowDraft(original.modelOptions[0]!), contextWindow: "" };
+  assert.deepEqual(buildWorkspaceWrite("user", original, cleared)!.catalogModels, [
+    { provider: "traex", model: "DeepSeek-V4.1-Flash-1214", contextWindow: null },
+  ]);
 });

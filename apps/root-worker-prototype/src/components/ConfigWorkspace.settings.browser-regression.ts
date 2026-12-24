@@ -66,6 +66,10 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.locator('[data-provider-id="advanced"] > button.config-provider-option').click();
     assert.equal(await page.getByRole("button", { name: "Open source file", exact: true }).count(), 1);
+    // Read-only fields stay disabled without the "Advanced or sensitive fields"
+    // explanatory copy under the editor or model rows.
+    assert.equal(await page.getByText("Advanced or sensitive fields; edit the source file.", { exact: true }).count(), 0);
+    assert.equal(await page.locator(".config-workspace-provider-editor > small").count(), 0);
     assert.equal(await page.locator("#provider-id").isDisabled(), true);
     // `wire_api` is a protocol selector, not a secret: an advanced provider
     // (inline token) can still switch it, and the select never shows the
@@ -82,6 +86,7 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     assert.equal(await page.locator("#provider-wireApi").inputValue(), "azure_chat_completions");
     assert.equal(await page.locator("#provider-wireApi option").evaluateAll((nodes) => nodes.some((node) => node.textContent === "Secrets hidden")), false);
     assert.equal(await page.locator("#provider-name").inputValue(), "Locked");
+    assert.equal(await page.getByText("Advanced or sensitive fields; edit the source file.", { exact: true }).count(), 0);
     await page.locator('[data-provider-id="advanced"] > button.config-provider-option').click();
     // Advanced providers keep their fields read-only, but a user-layer entry
     // can still be removed because removal deletes the whole table entry.

@@ -13,9 +13,10 @@ import {
   workspaceReferenceErrors, type ConfigDraft,
   workspaceModelChoices,
   PROVIDER_RETRY_FIELDS, PROVIDER_RETRY_DEFAULTS, retryFieldErrors, retryInputValue,
-  contextLimitError, modelContextHint, normalizeProviderFieldValue, parseContextInput,
+  contextLimitError, normalizeProviderFieldValue, parseContextInput,
   type ProviderRetryField,
 } from "../lib/configWorkspace";
+import { formatTokenCount } from "../lib/shared";
 import { ConfigResources } from "./ConfigResources";
 import { ConfigAccount } from "./ConfigAccount";
 import { SettingsPanel } from "./SettingsPanel";
@@ -660,7 +661,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           </div>
         </div>;
       })()}
-      {!builtinOpenAi && editorOriginal?.readonlyReason && <small>{editorOriginal.readonlyReason}</small>}
       </fieldset>
     </div>;
   }
@@ -680,15 +680,17 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     const extraDraftRows = hiddenRows.filter(({ key }) => key.startsWith("new-model:"));
     const renderRow = ({ key, original, value }: (typeof rows)[number]) => {
       const catalogAware = Boolean(original && isCatalogRow(original));
-      const hasOverride = catalogAware && (value.contextWindow ?? "").trim() !== "";
       const parsed = parseContextInput(value.contextWindow ?? "");
       const contextError = parsed === "invalid" ? configT("contextWindowMustBeAPositiveWholeNumber")
         : catalogAware && typeof parsed === "number" ? contextLimitError(original?.catalogMaxContextWindow, parsed) : null;
       const contextErrorId = `config-model-context-${key}-error`;
-      const contextHintId = `config-model-context-${key}-hint`;
-      const contextHint = catalogAware ? modelContextHint(original, value.contextWindow) : null;
       const removable = original ? original.index !== null : true;
-      const badge = catalogAware ? (hasOverride ? configT("modelBadgeOverride") : configT("modelBadgeCatalog")) : null;
+      const badge = catalogAware ? configT("modelBadgeCatalog") : null;
+      const catalogDefault = catalogAware ? original?.catalogContextWindow ?? null : null;
+      const catalogMax = catalogAware ? original?.catalogMaxContextWindow ?? null : null;
+      const contextPlaceholder = catalogDefault != null
+        ? formatTokenCount(catalogDefault)
+        : configT(catalogAware ? "modelContextPlaceholderCatalog" : "modelContextPlaceholderManual");
       const modelNameId = `config-model-name-${key}`;
       const contextId = `config-model-context-${key}`;
       return <fieldset className={`config-provider-model-row${value.remove ? " config-provider-model-row-removed" : ""}`} key={key} data-provider={value.provider}
@@ -700,20 +702,22 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           {catalogAware
             ? <div className="config-provider-model-readonly">
               <span className="config-provider-model-name">{value.model}</span>
-              {badge && <span className={`config-provider-badge ${hasOverride ? "config-provider-badge-override" : "config-provider-badge-catalog"}`}>{badge}</span>}
+              {badge && <span className="config-provider-badge config-provider-badge-catalog">{badge}</span>}
             </div>
             : <input id={modelNameId} aria-label={configT("modelEntryName")} value={value.model}
               onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, model: event.target.value } } })} />}
         </div>
         <div className="config-provider-model-cell">
-          <label className="config-provider-model-label" htmlFor={contextId}>{configT("modelColumnContext")}</label>
+          <div className="config-provider-model-label-row">
+            <label className="config-provider-model-label" htmlFor={contextId}>{configT("modelColumnContext")}</label>
+            {catalogMax != null && <span className="config-provider-model-max">{configT("modelContextLimit", { value: formatTokenCount(catalogMax) })}</span>}
+          </div>
           <input id={contextId} type="number" inputMode="numeric" min={1} aria-label={configT("modelColumnContext")}
             aria-invalid={Boolean(contextError)}
-            aria-describedby={[contextError && contextErrorId, contextHint && contextHintId].filter(Boolean).join(" ") || undefined}
-            placeholder={configT(catalogAware ? "modelContextPlaceholderCatalog" : "modelContextPlaceholderManual")}
+            aria-describedby={contextError ? contextErrorId : undefined}
+            placeholder={contextPlaceholder}
             value={value.contextWindow ?? ""}
             onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, contextWindow: event.target.value } } })} />
-          {contextHint && <small className="config-provider-model-hint" id={contextHintId}>{contextHint}</small>}
           {contextError && <small className="config-field-error" id={contextErrorId} role="alert">{contextError}</small>}
         </div>
         <div className="config-provider-model-actions">
@@ -727,7 +731,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           {!choices.has(value.provider) && <option value={value.provider}>{value.provider || configT("chooseProvider")} {configT("missing")}</option>}
           {[...choices].map(([id, name]) => <option key={id} value={id}>{name} · {id}</option>)}
         </select>}
-        {original?.readonlyReason && <small>{original.readonlyReason}</small>}
         {references.filter((item) => item.target === `config-model-provider-${key}`).map((item) =>
           <small className="config-field-error" id={item.id} key={item.id}>{item.message}</small>)}
       </fieldset>;
