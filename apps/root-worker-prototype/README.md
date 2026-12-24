@@ -104,9 +104,14 @@ The control plane serves the built bundle from TOS:
   in `morpheus-control` packs `dist-web/` into `web-client/<commit>/...` and
   points `web-client/latest.json` at that commit.
 
-Known limitation: after SSO the control plane's login callback redirects to
-the console home (`{base}/`), not back to `{base}/app/`; returning to the web
-client is one extra click on the console's "Web client" link.
+Post-login return path: the control plane's `/login` accepts
+`?next=<same-origin path>` (under `{base}`, visible ASCII, no `//`, no `..`,
+no encoded slashes/dots) and redirects there after SSO; an unauthenticated hit
+on `{base}/app/` already 302s to `{base}/login?next={base}/app/`. The web
+bridge builds its sign-in URL from `window.location.pathname + search`
+(`loginUrlFromLocation` in `src/lib/runtimeMode.ts`), so clicking "Sign in"
+from inside the web client returns to the current `/app/` deep link instead
+of the console home. Unsafe locations fall back to a bare `{base}/login`.
 
 ## Package macOS
 
