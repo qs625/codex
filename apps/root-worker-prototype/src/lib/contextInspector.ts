@@ -358,15 +358,6 @@ export function reduceContextInspectorUiState(
   }
 }
 
-export function contextInspectorTitle(item: InjectedContextItem): string {
-  void item;
-  return initText()("currentContext");
-}
-
-export function contextCapturedBytes(item: InjectedContextItem): number {
-  return contextSectionsCapturedBytes(item.sections);
-}
-
 export function contextSectionsCapturedBytes(
   sections: ReadonlyArray<{ text: string }>,
 ): number {
