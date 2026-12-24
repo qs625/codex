@@ -1010,6 +1010,41 @@ impl MessageProcessor {
         }
     }
 
+    /// Reconcile after the `thread_created` broadcast receiver reported
+    /// `Lagged`: events were dropped, so some threads that started/resumed
+    /// during the gap may have no listener (and no `thread/started`).
+    ///
+    /// The resync is deliberately narrow: it only considers live threads that
+    /// currently have no listener, i.e. threads whose `Started`/`Resumed` event
+    /// was dropped in the gap. A thread that was explicitly unsubscribed still
+    /// holds its listener until idle unload, so it is not re-attached here. The
+    /// `thread/started` announcement is only replayed when the watch manager
+    /// has never seen the thread, so clients that already know it are not
+    /// notified twice.
+    pub(crate) async fn resync_thread_created_after_lag(&self, connection_ids: &[ConnectionId]) {
+        if connection_ids.is_empty() {
+            return;
+        }
+        let live_thread_ids = self.thread_processor.live_thread_ids().await;
+        for thread_id in live_thread_ids {
+            if self.thread_processor.has_thread_listener(thread_id).await {
+                continue;
+            }
+            let already_known = self
+                .thread_processor
+                .is_thread_known_to_watch(thread_id)
+                .await;
+            self.thread_processor
+                .try_attach_thread_listener(thread_id, connection_ids.to_vec())
+                .await;
+            if !already_known {
+                self.thread_processor
+                    .emit_thread_started_notification_to_connections(thread_id, connection_ids)
+                    .await;
+            }
+        }
+    }
+
     pub(crate) async fn send_initialize_notifications_to_connection(
         &self,
         connection_id: ConnectionId,

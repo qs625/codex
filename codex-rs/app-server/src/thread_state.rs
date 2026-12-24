@@ -837,6 +837,25 @@ impl ThreadStateManager {
             .map(|entry| Arc::clone(&entry.state))
     }
 
+    /// Whether a listener task is currently attached to this thread.
+    ///
+    /// An unsubscribed thread keeps its listener until idle unload, so this is
+    /// the "already has a listener" signal a `thread_created` lag resync uses to
+    /// avoid re-attaching threads the client no longer subscribes to.
+    pub(crate) async fn has_listener(&self, thread_id: ThreadId) -> bool {
+        let thread_state = {
+            let state = self.state.lock().await;
+            state
+                .threads
+                .get(&thread_id)
+                .map(|entry| Arc::clone(&entry.state))
+        };
+        let Some(thread_state) = thread_state else {
+            return false;
+        };
+        thread_state.lock().await.cancel_tx.is_some()
+    }
+
     pub(crate) async fn remove_thread_state(&self, thread_id: ThreadId) {
         let thread_state = {
             let mut state = self.state.lock().await;
