@@ -67,6 +67,10 @@ import {
 } from "./lib/cloudThreadConnection";
 import { useCloudThreadConnections } from "./lib/useCloudThreadConnections";
 import { buildCloudThreadPlaceholder } from "./lib/cloudThreadConversation";
+import {
+  findCloudRowByIdOrSpawnId,
+  resolveCloudThreadOpenPlan,
+} from "./lib/cloudThreadOpen";
 import { CloudThreadStatusBar } from "./components/CloudThreadStatusBar";
 import { useI18n } from "./i18n/react";
 import type { MessageKey } from "./i18n";
@@ -585,7 +589,13 @@ function App() {
   const cloudAgentApi = cloudAgentApiRef.current;
   const [cloudAgentCreateDialogOpen, setCloudAgentCreateDialogOpen] =
     useState(false);
-  const cloudAgentSnapshot = useCloudAgentSnapshot(cloudAgentApi);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("local");
+  // The list is also re-read periodically while the cloud sidebar is open (or
+  // the window is focused) so instances created elsewhere (e.g. a Lark
+  // message) show up without remounting the shell.
+  const cloudAgentSnapshot = useCloudAgentSnapshot(cloudAgentApi, {
+    sidebarVisible: sidebarTab === "cloud",
+  });
   // Async spawns answered with `pending`: poll the single-instance route until
   // the row settles, then reload the list. The shell owns this so it survives
   // the wizard/console closing.
@@ -740,15 +750,6 @@ function App() {
   cloudRowByIdRef.current = cloudRowById;
   const cloudRowBySpawnIdRef = useRef(cloudRowBySpawnId);
   cloudRowBySpawnIdRef.current = cloudRowBySpawnId;
-  // True while the control service is still provisioning this instance; its
-  // id is a placeholder that is not connectable yet.
-  const isPendingCloudRow = useCallback((threadId: string): boolean => {
-    const row =
-      cloudRowByIdRef.current.get(threadId) ??
-      cloudRowBySpawnIdRef.current.get(threadId) ??
-      null;
-    return isCloudRowPending(row);
-  }, []);
   const cloudAuthRef = useRef(cloudAuth);
   cloudAuthRef.current = cloudAuth;
   // Explicit user-triggered rebuild of a stopped cloud instance. The client
@@ -764,7 +765,11 @@ function App() {
   } | null>(null);
   const pendingOpenCloudThreadIdRef = useRef<string | null>(null);
   const selectedCloudRow = selectedThreadId
-    ? (cloudRowById.get(selectedThreadId) ?? null)
+    ? findCloudRowByIdOrSpawnId(
+        selectedThreadId,
+        cloudRowById,
+        cloudRowBySpawnId,
+      )
     : null;
   // A pending spawn's id is a control-plane placeholder: it is not connectable
   // yet and the row's id changes to the real thread id once the sandbox is up.
@@ -858,7 +863,6 @@ function App() {
   const [threadTreeSelectionReveal, setThreadTreeSelectionReveal] = useState(
     emptyThreadTreeSelectionRevealState,
   );
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("local");
   const [treeMenu, setTreeMenu] = useState<TreeMenuState | null>(null);
   const [rightPanelView, setRightPanelView] = useState<RightPanelView>(
     readStoredRightPanelView,
@@ -2702,7 +2706,11 @@ function App() {
   }) {
     const threadId = selectedThreadId;
     if (threadId && cloudThreadIdsRef.current.has(threadId)) {
-      const row = cloudRowByIdRef.current.get(threadId) ?? null;
+      const row = findCloudRowByIdOrSpawnId(
+        threadId,
+        cloudRowByIdRef.current,
+        cloudRowBySpawnIdRef.current,
+      );
       const connection = cloudThreadConnectionsRef.current.connectionFor(threadId);
       const cloudState = resolveCloudThreadRowState({
         row,
@@ -3236,7 +3244,11 @@ function App() {
     if (existing) {
       return true;
     }
-    const row = cloudRowByIdRef.current.get(threadId) ?? null;
+    const row = findCloudRowByIdOrSpawnId(
+      threadId,
+      cloudRowByIdRef.current,
+      cloudRowBySpawnIdRef.current,
+    );
     if (!row) {
       return false;
     }
@@ -3277,7 +3289,11 @@ function App() {
     if (!threadId) {
       return;
     }
-    const currentRow = cloudRowByIdRef.current.get(threadId) ?? null;
+    const currentRow = findCloudRowByIdOrSpawnId(
+      threadId,
+      cloudRowByIdRef.current,
+      cloudRowBySpawnIdRef.current,
+    );
     if (isCloudThreadInactive(currentRow)) {
       // Provisioning, stopped, or failed: there is no sandbox app-server to
       // connect to. Pending rows wait for provisioning; stopped/failed rows
@@ -3299,7 +3315,11 @@ function App() {
       }
       return;
     }
-    const row = cloudRowByIdRef.current.get(threadId) ?? null;
+    const row = findCloudRowByIdOrSpawnId(
+      threadId,
+      cloudRowByIdRef.current,
+      cloudRowBySpawnIdRef.current,
+    );
     if (isCloudThreadInactive(row)) {
       // A stopped instance has no sandbox app-server to connect to. Do not
       // attempt a read; the status bar offers an explicit rebuild instead.
@@ -3389,38 +3409,28 @@ function App() {
     if (!threadId) {
       return;
     }
-    // Pending rows are addressed by a placeholder id that is replaced by the
-    // real thread id once the sandbox is up; wait until it is running.
-    if (isPendingCloudRow(threadId)) {
-      return;
-    }
     openCloudThreadConversation(threadId);
-    const auth = cloudAuthRef.current;
-    if (auth.state !== "loggedIn") {
-      return;
-    }
-    const row = cloudRowByIdRef.current.get(threadId) ?? null;
+    const row = findCloudRowByIdOrSpawnId(
+      threadId,
+      cloudRowByIdRef.current,
+      cloudRowBySpawnIdRef.current,
+    );
     const connection = cloudThreadConnectionsRef.current.connectionFor(threadId);
-    const state = resolveCloudThreadRowState({
+    const plan = resolveCloudThreadOpenPlan({
       row,
-      connection,
-      loggedIn: true,
+      loggedIn: cloudAuthRef.current.state === "loggedIn",
+      connectionStatus: connection?.status,
+      loaded: loadedThreadIdsRef.current.has(threadId),
     });
-    if (state.readOnly) {
-      // Stopped instance: no sandbox to connect to and no readable history.
-      // The conversation status bar shows the rebuild action.
-      return;
+    if (plan.trackPendingSpawn) {
+      // A pending row is a creation-time placeholder that has no sandbox yet.
+      // Keep it polled so promotion to the real thread id is noticed even when
+      // the row was created outside this window (e.g. from a Lark message).
+      trackPendingCloudSpawn((row?.spawnId || threadId).trim());
     }
-    if (state.connection.status === "connecting") {
-      return;
+    if (plan.connect) {
+      void connectCloudThreadForConversation(threadId);
     }
-    if (
-      state.connection.status === "connected" &&
-      loadedThreadIdsRef.current.has(threadId)
-    ) {
-      return;
-    }
-    void connectCloudThreadForConversation(threadId);
   }
 
   // A pending spawn's placeholder id becomes the real thread id once the row
@@ -3437,7 +3447,17 @@ function App() {
     if (row.status !== "running") {
       return;
     }
-    openCloudThreadConversation(row.threadId);
+    // The placeholder id was promoted to the real thread id: move the tab and
+    // selection over and start connecting the sandbox app-server.
+    const placeholderId = selectedThreadId;
+    openCloudThread(row.threadId);
+    // Drop the placeholder conversation so the dead placeholder id cannot
+    // linger as a local thread once the row no longer carries it. The
+    // workspace tab for it is pruned by the thread/tab sync effect.
+    removeThreadLocally([placeholderId]);
+    setKnownCloudThreadIds((current) =>
+      current.has(placeholderId) ? withoutId(current, placeholderId) : current,
+    );
   }, [cloudRowBySpawnId, selectedThreadId]);
 
   // A freshly created cloud instance only becomes clickable after the list
@@ -3478,7 +3498,11 @@ function App() {
       await cloudThreadConnectionsRef.current.refreshStatus();
       const threadId = selectedThreadIdRef.current;
       if (threadId && cloudThreadIdsRef.current.has(threadId)) {
-        const row = cloudRowByIdRef.current.get(threadId) ?? null;
+        const row = findCloudRowByIdOrSpawnId(
+          threadId,
+          cloudRowByIdRef.current,
+          cloudRowBySpawnIdRef.current,
+        );
         if (!isCloudThreadInactive(row)) {
           void connectCloudThreadForConversation(threadId);
         }
@@ -3553,7 +3577,11 @@ function App() {
     if (!cloudThreadIdsRef.current.has(threadId)) {
       return true;
     }
-    const row = cloudRowByIdRef.current.get(threadId) ?? null;
+    const row = findCloudRowByIdOrSpawnId(
+      threadId,
+      cloudRowByIdRef.current,
+      cloudRowBySpawnIdRef.current,
+    );
     if (isCloudThreadInactive(row)) {
       return false;
     }
@@ -4376,7 +4404,11 @@ function App() {
       // A cloud thread can be selected before its placeholder lands in
       // `threads` (e.g. while not signed in). Open the tab from the cloud row
       // metadata so the conversation workspace still shows its empty state.
-      const cloudRow = cloudRowById.get(threadId);
+      const cloudRow = findCloudRowByIdOrSpawnId(
+        threadId,
+        cloudRowById,
+        cloudRowBySpawnId,
+      );
       if (!cloudRow) {
         return;
       }
