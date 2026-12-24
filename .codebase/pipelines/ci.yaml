@@ -582,3 +582,6 @@ jobs:
       - name: Build renderer
         commands:
           - pnpm --dir apps/root-worker-prototype build
+      - name: Build web client
+        commands:
+          - pnpm --dir apps/root-worker-prototype build:web

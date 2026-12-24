@@ -1,0 +1,550 @@
+// Browser implementation of the `window.codexDesktop` bridge.
+//
+// The web client reuses the whole React renderer, so it installs an object with
+// the same surface as the Electron preload bridge, backed by the control
+// plane's same-origin `/api/*` routes (console session cookie) and one cloud
+// WebSocket per thread (`api/instances/{id}/ws`). Local-only capabilities have
+// no browser equivalent: they return empty/typed-unavailable results and the
+// web shell hides their entry points.
+
+import { controlApiUrl, controlBaseFromLocation } from "./runtimeMode";
+import { broadcastCloudAuthChanged } from "./useCloudAuthStatus";
+import {
+  createWebCloudThreadClient,
+  normalizeThreadReadResponse,
+  type WebCloudThreadEvent,
+} from "./webCloudThreadClient";
+import { normalizeThreadGoal, normalizeThread } from "./webNormalize";
+import { buildWebThreadInputRequest } from "./webTurnInput";
+
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+type RawResult = {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  status?: number;
+  threadId?: string;
+  structured?: unknown;
+};
+
+export type WebBridgeOptions = {
+  /// Control-plane web base (e.g. `/morpheus/`). Derived from location when
+  /// omitted.
+  controlBase?: string;
+  fetchImpl?: FetchLike;
+  webSocketFactory?: (url: string) => WebSocket;
+  /// Where to send the browser after a sign-in is required.
+  loginUrl?: string;
+};
+
+function defaultControlBase(): string {
+  if (typeof window === "undefined") return "/";
+  return controlBaseFromLocation(window.location);
+}
+
+function typedFailure(code: string, message: string, status?: number): RawResult {
+  return {
+    ok: false,
+    code,
+    message,
+    ...(typeof status === "number" ? { status } : {}),
+  };
+}
+
+export function createWebBridge(options: WebBridgeOptions = {}) {
+  const controlBase = options.controlBase ?? defaultControlBase();
+  const fetchImpl: FetchLike =
+    options.fetchImpl ??
+    ((input, init) => fetch(input, init));
+  const loginUrl = options.loginUrl ?? controlApiUrl(controlBase, "login");
+
+  const listeners = new Set<(payload: any) => void>();
+  const userInputRequestListeners = new Set<(payload: any) => void>();
+  const userInputResolvedListeners = new Set<(payload: any) => void>();
+
+  function broadcast(payload: any) {
+    for (const listener of [...listeners]) {
+      try {
+        listener(payload);
+      } catch {
+        // A listener must not break the transport.
+      }
+    }
+  }
+
+  const threadClient = createWebCloudThreadClient({
+    wsUrlFor: (threadId) => {
+      const path = `api/instances/${encodeURIComponent(threadId)}/ws`;
+      const url = controlApiUrl(controlBase, path);
+      if (typeof window === "undefined") return url;
+      const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+      return `${scheme}//${window.location.host}${url}`;
+    },
+    webSocketFactory: options.webSocketFactory as unknown as
+      | ((url: string, protocols?: string | string[]) => any)
+      | undefined,
+    onEvent: (event: WebCloudThreadEvent) => {
+      broadcast(event);
+    },
+    onConnectionStatus: ({ threadId, connected, reason }) => {
+      broadcast({
+        type: "notification",
+        threadId,
+        remote: true,
+        notification: {
+          method: "cloud/threadConnection/changed",
+          params: { threadId, connected, reason: reason ?? null },
+        },
+      });
+    },
+  });
+
+  async function apiFetch(
+    path: string,
+    init: { method?: string; body?: unknown } = {},
+  ): Promise<RawResult> {
+    let response: Response;
+    try {
+      response = await fetchImpl(controlApiUrl(controlBase, path), {
+        method: init.method ?? "GET",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      });
+    } catch {
+      return typedFailure("unreachable", "Could not reach the control service");
+    }
+    let body: any = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+    if (response.status === 401) {
+      // Let the shell re-read /api/me so it flips to signed-out and shows the
+      // sign-in prompt / redirect instead of a stale signed-in sidebar.
+      broadcastCloudAuthChanged();
+      return typedFailure(
+        "login_required",
+        "Cloud sign-in is required or has expired. Sign in again.",
+        401,
+      );
+    }
+    if (!response.ok) {
+      return typedFailure(
+        (body && typeof body.code === "string" && body.code) || "http_error",
+        (body && typeof body.message === "string" && body.message) ||
+          `control service returned HTTP ${response.status}`,
+        response.status,
+      );
+    }
+    if (body && typeof body === "object" && body.ok === false) {
+      return {
+        ok: false,
+        code: typeof body.code === "string" ? body.code : "failed",
+        message: typeof body.message === "string" ? body.message : "request failed",
+        ...(typeof body.threadId === "string" ? { threadId: body.threadId } : {}),
+      };
+    }
+    return { ok: true, structured: body };
+  }
+
+  function unavailable(method: string): RawResult {
+    return typedFailure(
+      "unavailable_in_web",
+      `${method} is not available in the web client`,
+    );
+  }
+
+  const bridge = {
+    // ---------------------------------------------------------------- cloud API
+    listCloudAgentInstances: () => apiFetch("api/instances"),
+    listCloudAgentBuiltinModels: () => apiFetch("api/model-proxy/v1/models"),
+    spawnCloudAgentInstance: async (input: any) => {
+      const botSetupId = typeof input?.botSetupId === "string" ? input.botSetupId.trim() : "";
+      const builtinModel = typeof input?.builtinModel === "string" ? input.builtinModel.trim() : "";
+      const reasoningEffort =
+        typeof input?.reasoningEffort === "string" ? input.reasoningEffort.trim() : "";
+      const contextWindow =
+        typeof input?.contextWindow === "number" &&
+        Number.isFinite(input.contextWindow) &&
+        input.contextWindow > 0
+          ? input.contextWindow
+          : null;
+      const result = await apiFetch("api/instances", {
+        method: "POST",
+        body: {
+          name: typeof input?.name === "string" ? input.name.trim() : "",
+          description: typeof input?.description === "string" ? input.description.trim() : "",
+          ...(botSetupId ? { botSetupId, newBot: true } : {}),
+          ...(builtinModel ? { builtinModel } : {}),
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+          ...(contextWindow !== null ? { contextWindow } : {}),
+        },
+      });
+      if (!result.ok) return result;
+      const data = (result.structured ?? {}) as Record<string, unknown>;
+      const threadId = typeof data.threadId === "string" ? data.threadId : "";
+      if (!threadId) {
+        return typedFailure("invalid_response", "control service returned no threadId");
+      }
+      return {
+        ok: true,
+        structured: {
+          threadId,
+          status: typeof data.status === "string" ? data.status : "running",
+        },
+      };
+    },
+    getCloudAgentInstance: (threadId: string) =>
+      apiFetch(`api/instances/${encodeURIComponent(threadId)}`),
+    deleteCloudAgentInstance: async (threadId: string) => {
+      const result = await apiFetch(`api/instances/${encodeURIComponent(threadId)}`, {
+        method: "DELETE",
+      });
+      if (!result.ok) return result;
+      const data = (result.structured ?? {}) as Record<string, unknown>;
+      return {
+        ok: true,
+        structured: {
+          ok: true,
+          threadId: typeof data.threadId === "string" ? data.threadId : threadId,
+        },
+      };
+    },
+    resumeCloudAgentInstance: async (threadId: string) => {
+      const result = await apiFetch(
+        `api/instances/${encodeURIComponent(threadId)}/resume`,
+        { method: "POST" },
+      );
+      if (!result.ok) return result;
+      const data = (result.structured ?? {}) as Record<string, unknown>;
+      return {
+        ok: true,
+        structured: {
+          ok: true,
+          threadId: typeof data.threadId === "string" ? data.threadId : threadId,
+          status: typeof data.status === "string" ? data.status : "",
+        },
+      };
+    },
+    startCloudAgentBotSetup: async (name: string) => {
+      const result = await apiFetch("api/bots/new", {
+        method: "POST",
+        body: name ? { name } : {},
+      });
+      if (!result.ok) return result;
+      const data = (result.structured ?? {}) as Record<string, unknown>;
+      const setupId = typeof data.setupId === "string" ? data.setupId : "";
+      const url = typeof data.url === "string" ? data.url : "";
+      if (!setupId || !url) {
+        return typedFailure("invalid_response", "control service returned no bot setup");
+      }
+      return { ok: true, structured: { setupId, url } };
+    },
+    pollCloudAgentBotSetup: (setupId: string) =>
+      apiFetch(`api/bots/new/${encodeURIComponent(setupId)}`),
+
+    // -------------------------------------------------------------- cloud auth
+    cloudStatus: async () => {
+      const result = await apiFetch("api/me");
+      if (!result.ok) {
+        return { loggedIn: false, username: null, threadIds: [], connections: [] };
+      }
+      const data = (result.structured ?? {}) as Record<string, unknown>;
+      const status = threadClient.status();
+      return {
+        loggedIn: true,
+        username: typeof data.username === "string" ? data.username : null,
+        threadIds: status.threadIds,
+        connections: status.connections.map((connection) => ({
+          ...connection,
+          identity: null,
+          expiresAt: null,
+        })),
+      };
+    },
+    cloudLogin: async () => {
+      if (typeof window !== "undefined" && loginUrl) {
+        window.location.assign(loginUrl);
+      }
+      return { ok: true, username: null };
+    },
+    cloudLogout: async () => {
+      await threadClient.disconnectAll();
+      try {
+        await fetchImpl(controlApiUrl(controlBase, "api/auth/logout"), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { Accept: "application/json" },
+        });
+      } catch {
+        // Best effort; the page reload below clears in-memory state.
+      }
+      if (typeof window !== "undefined") {
+        window.location.reload();
+      }
+      return { ok: true };
+    },
+
+    // ------------------------------------------------------- cloud thread WS
+    connectCloudThread: (threadId: string) => threadClient.connect(threadId),
+    disconnectCloudThread: (threadId: string) => threadClient.disconnect(threadId),
+
+    // ------------------------------------------------------------ local stubs
+    bootstrap: async () => ({
+      workspace: "",
+      threads: [],
+      materializedSelfThreadId: null,
+      selfProjectThreadId: null,
+      appServer: { connected: true, pid: null },
+    }),
+    readAccount: async () => ({ authFailure: null }),
+    listThreadProviders: async () => ({ data: [] }),
+    listSkills: async () => ({ skills: [], errors: [] }),
+    readConfig: async () => ({}),
+    getAndroidConnectionInfo: async () => ({ enabled: false, reason: "web" }),
+    listLocalDirectory: async () => ({ path: "", entries: [] }),
+    startLocalDirectoryWatch: async () => ({ watchId: "", rootPath: "" }),
+    stopLocalDirectoryWatch: async () => ({ ok: true }),
+    subscribeLocalDirectoryChanges: () => () => {},
+    subscribeModelsChanged: () => () => {},
+    subscribeTerminalState: () => () => {},
+    subscribeBrowserState: () => () => {},
+    subscribeBrowserAnnotation: () => () => {},
+    subscribeReviewImagePreview: () => () => {},
+    subscribeUserInputRequests: (listener: (payload: any) => void) => {
+      userInputRequestListeners.add(listener);
+      return () => userInputRequestListeners.delete(listener);
+    },
+    subscribeUserInputResolved: (listener: (payload: any) => void) => {
+      userInputResolvedListeners.add(listener);
+      return () => userInputResolvedListeners.delete(listener);
+    },
+    respondUserInputRequest: async () => ({ ok: false, code: "unavailable_in_web" }),
+    cancelUserInputRequest: async () => ({ ok: false, code: "unavailable_in_web" }),
+    startAccountLogin: async () => unavailable("startAccountLogin"),
+    cancelAccountLogin: async () => unavailable("cancelAccountLogin"),
+    logoutAccount: async () => unavailable("logoutAccount"),
+    readWorkspaceConfig: async () => unavailable("readWorkspaceConfig"),
+    readWorkspaceResource: async () => unavailable("readWorkspaceResource"),
+    writeWorkspaceConfig: async () => ({
+      ok: false,
+      error: { code: null, message: "Not available in the web client." },
+    }),
+    readLocalFile: async () => unavailable("readLocalFile"),
+    readLocalImage: async () => unavailable("readLocalImage"),
+    readMarkdownImage: async () => ({
+      ok: false,
+      error: { code: "unsupportedTarget", message: "Not available in the web client." },
+    }),
+    writeLocalFile: async () => unavailable("writeLocalFile"),
+    readGitSnapshot: async () => ({
+      available: false,
+      root: null,
+      treeRoot: null,
+      branch: null,
+      selectedRef: null,
+      refs: [],
+      graph: [],
+      changes: [],
+      error: "Not available in the web client.",
+    }),
+    readGitCommitFiles: async () => ({
+      available: false,
+      files: [],
+      error: "Not available in the web client.",
+    }),
+    readGitFileDiff: async () => ({
+      available: false,
+      root: null,
+      path: null,
+      originalPath: null,
+      staged: false,
+      status: null,
+      language: "",
+      oldLabel: null,
+      newLabel: null,
+      oldContent: "",
+      newContent: "",
+      unifiedDiff: "",
+      error: "Not available in the web client.",
+      binary: false,
+    }),
+    readGitCommitFileDiff: async () => ({
+      available: false,
+      root: null,
+      path: null,
+      originalPath: null,
+      staged: false,
+      status: null,
+      language: "",
+      oldLabel: null,
+      newLabel: null,
+      oldContent: "",
+      newContent: "",
+      unifiedDiff: "",
+      error: "Not available in the web client.",
+      binary: false,
+    }),
+    lspStatus: async () => ({
+      enabled: false,
+      lspStatus: { phase: "plain", detail: null },
+      reason: "Not available in the web client.",
+      workspaceRoot: null,
+    }),
+    lspDefinition: async () => ({ enabled: false, locations: [], reason: null }),
+    selectProjectDirectory: async () => ({ path: null }),
+    selectLocalFile: async () => ({ path: null }),
+    showSystemNotification: async () => ({ ok: false, reason: "unavailable_in_web" }),
+    reportRendererContext: async () => ({ ok: true }),
+    reportRendererFatal: async () => ({ ok: true }),
+    reportRendererHealthy: async () => ({ ok: true }),
+    retryRendererCrash: async () => ({ ok: false, reason: "unavailable_in_web" }),
+    openRendererSafeEntry: async () => ({ ok: false, reason: "unavailable_in_web" }),
+    setUiLocale: async (locale: "en" | "zh-CN") => ({ locale }),
+    snapshot: async () => ({ tasks: [], version: 0 }),
+    create: async () => unavailable("create"),
+    subscribeProjectTasksChanged: () => () => {},
+
+    openLink: async (target: string) => {
+      if (typeof window === "undefined") return { ok: false };
+      const trimmed = typeof target === "string" ? target.trim() : "";
+      if (!trimmed) return { ok: false };
+      const lower = trimmed.toLowerCase();
+      const safe =
+        lower.startsWith("http://") ||
+        lower.startsWith("https://") ||
+        lower.startsWith("mailto:");
+      if (!safe) return { ok: false };
+      window.open(trimmed, "_blank", "noopener,noreferrer");
+      return { ok: true };
+    },
+
+    // -------------------------------------------------- cloud thread JSON-RPC
+    readThread: async (threadId: string, includeTurns = true) => {
+      const response = await threadClient.request(threadId, "thread/read", {
+        threadId,
+        includeTurns,
+      });
+      return normalizeThreadReadResponse(response);
+    },
+    subscribeThread: async (threadId: string) => {
+      const response = await threadClient.request<{ thread?: unknown }>(
+        threadId,
+        "thread/read",
+        { threadId, includeTurns: false },
+      );
+      return { thread: response?.thread ? normalizeThread(response.thread) : null };
+    },
+    unsubscribeThread: async () => ({ status: "unsubscribed" }),
+    sendMessage: async (payload: any) => {
+      const request = buildWebThreadInputRequest(payload);
+      if (!request) throw new Error("sendMessage requires non-empty input");
+      return threadClient.request(payload.threadId, request.method, request.params);
+    },
+    interruptTurn: async (payload: { threadId: string; turnId: string }) =>
+      threadClient.request(payload.threadId, "turn/interrupt", {
+        threadId: payload.threadId,
+        turnId: payload.turnId,
+      }),
+    respondServerRequest: async (payload: { requestId: string | number; result: unknown }) => {
+      const handled = await threadClient.respondToServerRequest(
+        payload.requestId,
+        payload.result,
+      );
+      if (!handled) {
+        throw new Error("the remote app-server request is no longer pending");
+      }
+      return { ok: true };
+    },
+    rejectServerRequest: async (payload: {
+      requestId: string | number;
+      message: string;
+      code?: number;
+    }) => {
+      const handled = await threadClient.rejectServerRequest(
+        payload.requestId,
+        payload.message,
+        payload.code,
+      );
+      if (!handled) {
+        throw new Error("the remote app-server request is no longer pending");
+      }
+      return { ok: true };
+    },
+    listModels: async (threadId?: string | null) => {
+      if (!threadId) {
+        throw new Error("the cloud thread is not connected; its model catalog is unavailable");
+      }
+      return threadClient.request(threadId, "model/list", { includeHidden: false });
+    },
+    setThreadRunConfig: async (payload: any) => {
+      const response = await threadClient.request<any>(
+        payload.threadId,
+        "thread/runConfig/set",
+        {
+          threadId: payload.threadId,
+          runConfig: {
+            model: payload.model,
+            modelProvider: payload.modelProvider,
+            reasoningEffort: payload.reasoningEffort ?? null,
+            serviceTier: payload.serviceTier ?? null,
+          },
+        },
+      );
+      return { ok: true, runConfig: response?.runConfig ?? {} };
+    },
+    compactThread: async (threadId: string) =>
+      threadClient.request(threadId, "thread/compact/start", { threadId }),
+    getThreadGoal: async (threadId: string) => {
+      const response = await threadClient.request<any>(threadId, "thread/goal/get", {
+        threadId,
+      });
+      return { goal: response?.goal ? normalizeThreadGoal(response.goal) : null };
+    },
+    setThreadGoal: async (payload: any) => {
+      const response = await threadClient.request<any>(
+        payload.threadId,
+        "thread/goal/set",
+        {
+          threadId: payload.threadId,
+          objective: payload.objective,
+          status: payload.status,
+        },
+      );
+      return { goal: normalizeThreadGoal(response?.goal) };
+    },
+    clearThreadGoal: async (threadId: string) =>
+      threadClient.request(threadId, "thread/goal/clear", { threadId }),
+    archiveThread: async (threadId: string) => {
+      await threadClient.request(threadId, "thread/archive", { threadId });
+      return { ok: true };
+    },
+    deleteAgent: async (threadId: string) => {
+      const response = await threadClient.request<any>(threadId, "agent/delete", {
+        threadId,
+      });
+      const deletedThreadIds = Array.isArray(response?.deletedThreadIds)
+        ? response.deletedThreadIds
+        : [];
+      return { outcome: "deleted", deletedThreadIds };
+    },
+
+    // ---------------------------------------------------------- event stream
+    subscribe: (listener: (payload: any) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+
+  return { bridge, threadClient, controlBase, loginUrl };
+}
+
+export type WebBridge = ReturnType<typeof createWebBridge>["bridge"];

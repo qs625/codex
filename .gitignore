@@ -11,6 +11,7 @@ node_modules
 dist/
 dist-app/
 dist-package-resources/
+apps/root-worker-prototype/dist-web/
 bazel-*
 user.bazelrc
 build/

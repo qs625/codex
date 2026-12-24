@@ -55,6 +55,7 @@ import {
   useCloudAuthStatus,
 } from "./lib/useCloudAuthStatus";
 import { requestCloudLogin } from "./lib/cloudLogin";
+import { isWebRuntime } from "./lib/runtimeMode";
 import {
   cloudThreadDisplayName,
   cloudThreadIdSet,
@@ -592,12 +593,18 @@ function App() {
   const cloudAgentApi = cloudAgentApiRef.current;
   const [cloudAgentCreateDialogOpen, setCloudAgentCreateDialogOpen] =
     useState(false);
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("local");
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>(() =>
+    isWebRuntime() ? "cloud" : "local",
+  );
+  const [webLoginPrompted, setWebLoginPrompted] = useState(false);
   // The list is also re-read periodically while the cloud sidebar is open (or
   // the window is focused) so instances created elsewhere (e.g. a Lark
   // message) show up without remounting the shell.
+  // The web client is cloud-only: no local tree, no local tab.
+  const webRuntime = isWebRuntime();
+  const effectiveSidebarTab: SidebarTab = webRuntime ? "cloud" : sidebarTab;
   const cloudAgentSnapshot = useCloudAgentSnapshot(cloudAgentApi, {
-    sidebarVisible: sidebarTab === "cloud",
+    sidebarVisible: effectiveSidebarTab === "cloud",
   });
   // Async spawns answered with `pending`: poll the single-instance route until
   // the row settles, then reload the list. The shell owns this so it survives
@@ -664,6 +671,12 @@ function App() {
     });
   }, [cloudAgentSnapshot.rows]);
   const cloudAuth = useCloudAuthStatus();
+  useEffect(() => {
+    if (!webRuntime || webLoginPrompted) return;
+    if (cloudAuth.state !== "loggedOut") return;
+    setWebLoginPrompted(true);
+    void requestCloudLogin();
+  }, [webRuntime, webLoginPrompted, cloudAuth.state]);
   const cloudThreadConnections = useCloudThreadConnections();
   const cloudThreadConnectionsRef = useRef(cloudThreadConnections);
   cloudThreadConnectionsRef.current = cloudThreadConnections;
@@ -1135,10 +1148,12 @@ function App() {
   }, [selectedThreadId, threads]);
   // Every right-panel view is bound to the selected thread; with no thread
   // selected the panel folds to its rail and thread-scoped views stay hidden.
-  const effectiveRightPanelCollapsed = resolveRightPanelCollapsed(
-    isRightPanelCollapsed,
-    selectedThread !== null,
-  );
+  const effectiveRightPanelCollapsed = webRuntime
+    ? true
+    : resolveRightPanelCollapsed(
+        isRightPanelCollapsed,
+        selectedThread !== null,
+      );
   const {
     availableSkills,
     refreshSkills: refreshAvailableSkills,
@@ -3535,6 +3550,12 @@ function App() {
     setCloudThreadLoginPending(true);
     setError(null);
     try {
+      if (webRuntime) {
+        // The browser signs in through the control plane's /login route and
+        // comes back to the app; there is no in-page login result to apply.
+        await requestCloudLogin();
+        return;
+      }
       const outcome = await requestCloudLogin();
       if (!outcome.ok) {
         setError(outcome.message);
@@ -4352,6 +4373,16 @@ function App() {
   }
 
   function openConfigWorkspace() {
+    if (webRuntime) {
+      // The web client has no local config workspace; the only account action
+      // is sign in (redirect to /login) or sign out (control-plane logout).
+      if (cloudAuthRef.current.state === "loggedIn") {
+        void window.codexDesktop.cloudLogout?.();
+      } else {
+        void requestCloudLogin();
+      }
+      return;
+    }
     // The settings entry always opens the local (User) config; a thread's own
     // config is reached explicitly from its sidebar row.
     setPendingThreadConfig(null);
@@ -4360,6 +4391,9 @@ function App() {
   }
 
   function openThreadConfig(threadId: string) {
+    if (webRuntime) {
+      return;
+    }
     const cloud = cloudThreadIdsRef.current.has(threadId);
     const requestConfig = () => {
       if (configWorkspaceRef.current) configWorkspaceRef.current.requestThreadConfig(threadId);
@@ -5590,11 +5624,13 @@ function App() {
                 ? RIGHT_PANEL_COLLAPSED_WIDTH
                 : rightPanelWidth
             }px`,
-            gridTemplateColumns: `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr) ${PANEL_RESIZER_WIDTH}px ${
-              effectiveRightPanelCollapsed
-                ? RIGHT_PANEL_COLLAPSED_WIDTH
-                : rightPanelWidth
-            }px`,
+            gridTemplateColumns: webRuntime
+              ? `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr)`
+              : `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr) ${PANEL_RESIZER_WIDTH}px ${
+                  effectiveRightPanelCollapsed
+                    ? RIGHT_PANEL_COLLAPSED_WIDTH
+                    : rightPanelWidth
+                }px`,
           } as CSSProperties
         }
       >
@@ -5611,7 +5647,7 @@ function App() {
                 onSelect={(threadId) => openCloudThread(threadId)}
                 onRetry={cloudAgentSnapshot.reload}
                 onDelete={(threadId) => void deleteCloudThread(threadId)}
-                onOpenThreadConfig={sidebarOnOpenThreadConfig}
+                onOpenThreadConfig={webRuntime ? undefined : sidebarOnOpenThreadConfig}
                 deletingThreadIds={cloudDeletingThreadIds}
                 deleteError={cloudDeleteError}
                 onDismissDeleteError={() => setCloudDeleteError(null)}
@@ -5634,7 +5670,8 @@ function App() {
           onOpenAccountSettings={sidebarOnOpenAccountSettings}
           onOpenCloudAgentCreate={sidebarOnOpenCloudAgentCreate}
           settingsAction={sidebarSettingsAction}
-          sidebarTab={sidebarTab}
+          sidebarTab={effectiveSidebarTab}
+          cloudOnly={webRuntime}
           onSubmitNewThreadDraft={sidebarOnSubmitNewThreadDraft}
           onToggleTreeNode={sidebarOnToggleTreeNode}
           runModels={runModels}
@@ -5748,7 +5785,7 @@ function App() {
                 );
               })}
             </div>
-            <button
+            {webRuntime ? null : <button
               ref={workspaceAddButtonRef}
               type="button"
               className={`workspace-tab-add-button ${
@@ -5760,7 +5797,7 @@ function App() {
               onClick={toggleWorkspaceAddMenu}
             >
               <PlusIcon />
-            </button>
+            </button>}
           </div>
           {workspaceAddMenuOpen && workspaceAddMenuPosition ? (
             <div
@@ -6101,6 +6138,7 @@ function App() {
             </div>
           </div>
         </section>
+        {webRuntime ? null : (
         <div
           className="panel-resizer"
           role="separator"
@@ -6117,7 +6155,8 @@ function App() {
             );
           }}
         />
-        <Suspense
+        )}
+        {webRuntime ? null : <Suspense
           fallback={
             <aside
               className={`right-panel ${effectiveRightPanelCollapsed ? "collapsed" : ""}`}
@@ -6214,7 +6253,7 @@ function App() {
             onSelectContextInspectorSection={selectInjectedContextSection}
             onUpdateContextInspectorMode={updateInitContextMode}
           />
-        </Suspense>
+        </Suspense>}
         {isToolInspectorOpen && selectedToolInspectorItem ? (
           <div className="tool-inspector-layer">
             <Suspense
@@ -6242,17 +6281,19 @@ function App() {
       </main>
       {appAnnotation.overlays}
 
-      <SelfCommandDialog
-        error={selfCommandError}
-        isOpen={isSelfCommandOpen}
-        isSubmitting={isSelfCommandSubmitting}
-        onClose={closeSelfCommand}
-        onSubmit={() => void submitSelfCommand()}
-        onTextChange={setSelfCommandText}
-        project={selfCommandProject}
-        text={selfCommandText}
-        unavailableMessage={selfCommandUnavailableMessage}
-      />
+      {webRuntime ? null : (
+        <SelfCommandDialog
+          error={selfCommandError}
+          isOpen={isSelfCommandOpen}
+          isSubmitting={isSelfCommandSubmitting}
+          onClose={closeSelfCommand}
+          onSubmit={() => void submitSelfCommand()}
+          onTextChange={setSelfCommandText}
+          project={selfCommandProject}
+          text={selfCommandText}
+          unavailableMessage={selfCommandUnavailableMessage}
+        />
+      )}
     </div>
   );
 }

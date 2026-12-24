@@ -120,6 +120,7 @@ function renderSidebar(
     globalAction?: React.ReactNode;
     cloudAgentGroup?: React.ReactNode;
     sidebarTab?: SidebarTab;
+    cloudOnly?: boolean;
     deletingThreadIds?: string[];
     isCreatingChatThread?: boolean;
     selectedThreadId?: string | null;
@@ -132,6 +133,7 @@ function renderSidebar(
       globalAction={options?.globalAction}
       cloudAgentGroup={options?.cloudAgentGroup}
       sidebarTab={options?.sidebarTab ?? "local"}
+      cloudOnly={options?.cloudOnly ?? false}
       collapsedSet={new Set(options?.collapsedTreeNodes ?? [])}
       deletingThreadIds={new Set(options?.deletingThreadIds ?? [])}
       isCreatingChatThread={options?.isCreatingChatThread ?? false}
@@ -1815,4 +1817,17 @@ test("the config workspace stays off the first-paint bundle", () => {
     /closingTab\?\.kind === "config" &&\s*!options\.configCloseApproved &&\s*configWorkspaceRef\.current/,
   );
   assert.doesNotMatch(source, /configWorkspaceRef\.current\?\.requestClose\(\)/);
+});
+
+test("SidebarPanel in cloudOnly mode hides local tabs, local tree, and the settings footer", () => {
+  const markup = renderSidebar(makeLocalSidebar([]), {
+    sidebarTab: "cloud",
+    cloudOnly: true,
+    cloudAgentGroup: <p>cloud-group</p>,
+  });
+  assert.doesNotMatch(markup, /role="tablist"/);
+  assert.doesNotMatch(markup, /data-sidebar-root="local"/);
+  assert.doesNotMatch(markup, /class="sidebar-footer"/);
+  assert.match(markup, /cloud-group/);
+  assert.match(markup, /data-sidebar-root="cloud"/);
 });
