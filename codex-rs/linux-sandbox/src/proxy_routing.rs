@@ -43,6 +43,8 @@ const PROXY_ENV_KEYS: &[&str] = &[
 
 const PROXY_SOCKET_DIR_PREFIX: &str = "codex-linux-sandbox-proxy-";
 const HOST_BRIDGE_READY: u8 = 1;
+/// Maximum time a freshly forked bridge may take to signal readiness.
+const BRIDGE_READY_TIMEOUT: Duration = Duration::from_secs(5);
 const LOOPBACK_INTERFACE_NAME: &[u8] = b"lo";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -98,9 +100,28 @@ pub(crate) fn prepare_host_proxy_route_spec() -> io::Result<String> {
 
     let mut host_bridge_pids = Vec::with_capacity(socket_by_endpoint.len());
     for (endpoint, socket_path) in &socket_by_endpoint {
-        host_bridge_pids.push(spawn_host_bridge(*endpoint, socket_path)?);
+        match spawn_host_bridge(*endpoint, socket_path) {
+            Ok(pid) => host_bridge_pids.push(pid),
+            Err(err) => {
+                // Roll back the bridges and the socket directory spawned so far
+                // instead of leaving orphan processes and files behind.
+                for bridge_pid in host_bridge_pids {
+                    let _ = unsafe { libc::kill(bridge_pid, libc::SIGKILL) };
+                    let _ = waitpid_no_intr(bridge_pid);
+                }
+                let _ = cleanup_proxy_socket_dir(socket_dir.as_path());
+                return Err(err);
+            }
+        }
     }
-    spawn_proxy_socket_dir_cleanup_worker(socket_dir, host_bridge_pids)?;
+    if let Err(err) = spawn_proxy_socket_dir_cleanup_worker(socket_dir, host_bridge_pids.clone()) {
+        for bridge_pid in host_bridge_pids {
+            let _ = unsafe { libc::kill(bridge_pid, libc::SIGKILL) };
+            let _ = waitpid_no_intr(bridge_pid);
+        }
+        let _ = cleanup_proxy_socket_dir(socket_dir.as_path());
+        return Err(err);
+    }
 
     let mut routes = Vec::with_capacity(plan.routes.len());
     for route in plan.routes {
@@ -442,8 +463,14 @@ fn spawn_host_bridge(endpoint: SocketAddr, uds_path: &Path) -> io::Result<libc::
     close_fd(write_fd)?;
     let mut ready = [0_u8; 1];
     let mut read_file = unsafe { File::from_raw_fd(read_fd) };
-    read_file.read_exact(&mut ready)?;
+    if let Err(err) = read_ready_with_timeout(&mut read_file, &mut ready, BRIDGE_READY_TIMEOUT) {
+        let _ = unsafe { libc::kill(pid, libc::SIGKILL) };
+        let _ = waitpid_no_intr(pid);
+        return Err(err);
+    }
     if ready[0] != HOST_BRIDGE_READY {
+        let _ = unsafe { libc::kill(pid, libc::SIGKILL) };
+        let _ = waitpid_no_intr(pid);
         return Err(io::Error::other(
             "host bridge did not acknowledge readiness",
         ));
@@ -498,8 +525,89 @@ fn spawn_local_bridge(uds_path: &Path) -> io::Result<u16> {
     close_fd(write_fd)?;
     let mut port_bytes = [0_u8; 2];
     let mut read_file = unsafe { File::from_raw_fd(read_fd) };
-    read_file.read_exact(&mut port_bytes)?;
+    if let Err(err) = read_ready_with_timeout(&mut read_file, &mut port_bytes, BRIDGE_READY_TIMEOUT)
+    {
+        let _ = unsafe { libc::kill(pid, libc::SIGKILL) };
+        let _ = waitpid_no_intr(pid);
+        return Err(err);
+    }
     Ok(u16::from_be_bytes(port_bytes))
+}
+
+/// Waits for the child bridge to write its ready bytes, bounded by `timeout`.
+/// A child that exits without writing (or a wedged bridge) is reaped by the
+/// caller so it never lingers as a zombie.
+fn read_ready_with_timeout(
+    read_file: &mut File,
+    buffer: &mut [u8],
+    timeout: Duration,
+) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let fd = read_file.as_raw_fd();
+    let deadline = std::time::Instant::now() + timeout;
+    let mut filled = 0;
+    while filled < buffer.len() {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "proxy bridge did not signal readiness in time",
+            ));
+        }
+        let mut poll_fd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let timeout_ms = remaining.as_millis().min(libc::c_int::MAX as u128) as libc::c_int;
+        let poll_res = unsafe { libc::poll(&mut poll_fd, 1, timeout_ms) };
+        if poll_res < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(err);
+        }
+        if poll_res == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "proxy bridge did not signal readiness in time",
+            ));
+        }
+        let mut chunk = [0_u8; 8];
+        let want = (buffer.len() - filled).min(chunk.len());
+        let read_res = unsafe { libc::read(fd, chunk.as_mut_ptr().cast::<libc::c_void>(), want) };
+        if read_res < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(err);
+        }
+        if read_res == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "proxy bridge exited before signalling readiness",
+            ));
+        }
+        buffer[filled..filled + read_res as usize].copy_from_slice(&chunk[..read_res as usize]);
+        filled += read_res as usize;
+    }
+    Ok(())
+}
+
+fn waitpid_no_intr(pid: libc::pid_t) -> libc::c_int {
+    loop {
+        let mut status: libc::c_int = 0;
+        let res = unsafe { libc::waitpid(pid, &mut status, 0) };
+        if res >= 0 {
+            return status;
+        }
+        let err = io::Error::last_os_error();
+        if err.kind() != io::ErrorKind::Interrupted {
+            return -1;
+        }
+    }
 }
 
 fn run_local_bridge(uds_path: &Path, ready_fd: libc::c_int) -> io::Result<()> {
@@ -663,11 +771,40 @@ mod tests {
     use super::parse_loopback_proxy_endpoint;
     use super::parse_proxy_socket_dir_owner_pid;
     use super::plan_proxy_routes;
+    use super::read_ready_with_timeout;
     use super::rewrite_proxy_env_value;
     use pretty_assertions::assert_eq;
     use std::collections::HashMap;
     use std::net::SocketAddr;
+    use std::os::fd::FromRawFd;
     use std::path::PathBuf;
+    use std::time::Duration;
+
+    #[test]
+    fn read_ready_times_out_when_bridge_never_writes() {
+        let (read_fd, write_fd) = super::create_ready_pipe().expect("pipe");
+        let mut read_file = unsafe { std::fs::File::from_raw_fd(read_fd) };
+        let started = std::time::Instant::now();
+        let mut buffer = [0_u8; 1];
+
+        let err = read_ready_with_timeout(&mut read_file, &mut buffer, Duration::from_millis(50))
+            .expect_err("no ready byte should time out");
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        super::close_fd(write_fd).expect("close write end");
+    }
+
+    #[test]
+    fn read_ready_reports_eof_when_bridge_exits_early() {
+        let (read_fd, write_fd) = super::create_ready_pipe().expect("pipe");
+        super::close_fd(write_fd).expect("close write end");
+        let mut read_file = unsafe { std::fs::File::from_raw_fd(read_fd) };
+        let mut buffer = [0_u8; 1];
+
+        let err = read_ready_with_timeout(&mut read_file, &mut buffer, Duration::from_secs(1))
+            .expect_err("closed pipe should be EOF");
+        assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
+    }
 
     #[test]
     fn recognizes_proxy_env_keys_case_insensitively() {

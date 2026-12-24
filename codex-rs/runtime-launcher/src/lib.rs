@@ -8,20 +8,15 @@ mod process;
 mod seed;
 mod supervisor;
 
-pub use capsule::CapsuleEntry;
-pub use capsule::CapsuleLaunch;
-pub use capsule::CapsuleManifest;
-pub use capsule::CapsuleRecord;
+// Only types named by the launcher binary's public entrypoints stay
+// re-exported from the crate root; capsule internals used solely inside the
+// crate stay module-visible instead of widening the public API.
 pub use capsule::CapsuleTarget;
-pub use capsule::ImportRequest;
-pub use capsule::VerifiedCapsuleEntry;
-pub use capsule::compute_release_id;
-pub use capsule::compute_release_preimage;
-pub use capsule::verify_capsule_entry;
+pub(crate) use capsule::compute_release_id;
 pub use control::CapsuleRef;
 pub use control::ControlState;
 pub use control::SelectedRuntime;
-pub use control::TrustedSeed;
+pub(crate) use control::TrustedSeed;
 pub use failure::LAUNCHER_FAILURE_FILE;
 pub use failure::LauncherFailureRecord;
 pub use failure::failure_alert_arguments;

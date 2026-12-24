@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use utils_pty::ExecCommandSession;
@@ -80,8 +82,21 @@ struct RunningProcess {
 }
 
 enum ProcessEntry {
-    Starting,
+    Starting(StartingProcess),
     Running(Box<RunningProcess>),
+}
+
+/// Tracks a process that has reserved its id but has not been registered as
+/// `Running` yet. `terminate_process` sets `cancelled` so a start that is
+/// still spawning stops as soon as it can see the flag.
+struct StartingProcess {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl ProcessEntry {
+    fn is_starting(&self) -> bool {
+        matches!(self, Self::Starting(_))
+    }
 }
 
 /// Cleans up the `ProcessEntry::Starting` placeholder if `start_process` is
@@ -110,7 +125,10 @@ impl Drop for StartingProcessGuard {
         let inner = Arc::clone(&self.inner);
         let process_id = self.process_id.clone();
         if let Ok(mut process_map) = inner.processes.try_lock() {
-            if matches!(process_map.get(&process_id), Some(ProcessEntry::Starting)) {
+            if process_map
+                .get(&process_id)
+                .is_some_and(ProcessEntry::is_starting)
+            {
                 process_map.remove(&process_id);
             }
             return;
@@ -119,7 +137,10 @@ impl Drop for StartingProcessGuard {
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
                 let mut process_map = inner.processes.lock().await;
-                if matches!(process_map.get(&process_id), Some(ProcessEntry::Starting)) {
+                if process_map
+                    .get(&process_id)
+                    .is_some_and(ProcessEntry::is_starting)
+                {
                     process_map.remove(&process_id);
                 }
             });
@@ -169,7 +190,7 @@ impl LocalProcess {
             processes
                 .drain()
                 .filter_map(|(_, process)| match process {
-                    ProcessEntry::Starting => None,
+                    ProcessEntry::Starting(_) => None,
                     ProcessEntry::Running(process) => Some(process),
                 })
                 .collect::<Vec<_>>()
@@ -198,6 +219,7 @@ impl LocalProcess {
             .split_first()
             .ok_or_else(|| invalid_params("argv must not be empty".to_string()))?;
 
+        let cancel_flag = Arc::new(AtomicBool::new(false));
         {
             let mut process_map = self.inner.processes.lock().await;
             if process_map.contains_key(&process_id) {
@@ -205,7 +227,12 @@ impl LocalProcess {
                     "process {process_id} already exists"
                 )));
             }
-            process_map.insert(process_id.clone(), ProcessEntry::Starting);
+            process_map.insert(
+                process_id.clone(),
+                ProcessEntry::Starting(StartingProcess {
+                    cancelled: Arc::clone(&cancel_flag),
+                }),
+            );
         }
 
         // If this future is cancelled between inserting `Starting` and
@@ -267,6 +294,23 @@ impl LocalProcess {
             .expect("spawned process is stored in the start guard");
         {
             let mut process_map = self.inner.processes.lock().await;
+            if cancel_flag.load(Ordering::SeqCst) {
+                // `terminate_process` raced with the spawn: drop the placeholder
+                // and terminate the freshly spawned child instead of leaving a
+                // process the caller already asked to stop.
+                if process_map
+                    .get(&process_id)
+                    .is_some_and(ProcessEntry::is_starting)
+                {
+                    process_map.remove(&process_id);
+                }
+                drop(process_map);
+                spawned.session.terminate();
+                start_guard.disarm();
+                return Err(invalid_request(format!(
+                    "process {process_id} was terminated while starting"
+                )));
+            }
             process_map.insert(
                 process_id.clone(),
                 ProcessEntry::Running(Box::new(RunningProcess {
@@ -471,7 +515,11 @@ impl LocalProcess {
                     process.session.terminate();
                     true
                 }
-                Some(ProcessEntry::Starting) | None => false,
+                Some(ProcessEntry::Starting(starting)) => {
+                    starting.cancelled.store(true, Ordering::SeqCst);
+                    false
+                }
+                None => false,
             }
         };
 
@@ -902,6 +950,31 @@ mod tests {
         .await
         .expect("process should close");
         backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn terminate_marks_starting_process_cancelled() {
+        let backend = LocalProcess::default();
+        let process_id = ProcessId::from("proc-starting");
+        backend.inner.processes.lock().await.insert(
+            process_id.clone(),
+            ProcessEntry::Starting(StartingProcess {
+                cancelled: Arc::new(AtomicBool::new(false)),
+            }),
+        );
+
+        let response = backend
+            .terminate_process(TerminateParams {
+                process_id: process_id.clone(),
+            })
+            .await
+            .expect("terminate response");
+        assert!(!response.running);
+        let processes = backend.inner.processes.lock().await;
+        let Some(ProcessEntry::Starting(starting)) = processes.get(&process_id) else {
+            panic!("expected the process entry to still be starting");
+        };
+        assert!(starting.cancelled.load(Ordering::SeqCst));
     }
 
     #[tokio::test]

@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicI32;
+use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
@@ -32,7 +33,10 @@ use protocol::protocol::FileSystemSandboxPolicy;
 use protocol::protocol::NetworkSandboxPolicy;
 
 static BWRAP_CHILD_PID: AtomicI32 = AtomicI32::new(0);
-static PENDING_FORWARDED_SIGNAL: AtomicI32 = AtomicI32::new(0);
+/// Bitmask of forwarded signals that arrived before the bubblewrap child PID
+/// was installed. A bitmask keeps every distinct signal instead of letting the
+/// last one overwrite the others.
+static PENDING_FORWARDED_SIGNALS: AtomicU32 = AtomicU32::new(0);
 
 const FORWARDED_SIGNALS: &[libc::c_int] =
     &[libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM];
@@ -792,7 +796,7 @@ fn terminate_with_parent(parent_pid: libc::pid_t) {
 impl ForwardedSignalHandlers {
     fn restore(self) {
         BWRAP_CHILD_PID.store(0, Ordering::SeqCst);
-        PENDING_FORWARDED_SIGNAL.store(0, Ordering::SeqCst);
+        PENDING_FORWARDED_SIGNALS.store(0, Ordering::SeqCst);
         for (signal, previous_action) in self.previous {
             unsafe {
                 if libc::sigaction(signal, &previous_action, std::ptr::null_mut()) < 0 {
@@ -825,17 +829,28 @@ fn install_bwrap_signal_forwarders(pid: libc::pid_t) -> ForwardedSignalHandlers 
 }
 
 extern "C" fn forward_signal_to_bwrap_child(signal: libc::c_int) {
-    PENDING_FORWARDED_SIGNAL.store(signal, Ordering::SeqCst);
+    if let Some(bit) = forwarded_signal_bit(signal) {
+        PENDING_FORWARDED_SIGNALS.fetch_or(bit, Ordering::SeqCst);
+    }
     let pid = BWRAP_CHILD_PID.load(Ordering::SeqCst);
     if pid > 0 {
         send_signal_to_bwrap_child(pid, signal);
     }
 }
 
+fn forwarded_signal_bit(signal: libc::c_int) -> Option<u32> {
+    FORWARDED_SIGNALS
+        .iter()
+        .position(|candidate| *candidate == signal)
+        .map(|index| 1_u32 << index)
+}
+
 fn replay_pending_forwarded_signal(pid: libc::pid_t) {
-    let signal = PENDING_FORWARDED_SIGNAL.swap(0, Ordering::SeqCst);
-    if signal > 0 {
-        send_signal_to_bwrap_child(pid, signal);
+    let pending = PENDING_FORWARDED_SIGNALS.swap(0, Ordering::SeqCst);
+    for (index, signal) in FORWARDED_SIGNALS.iter().enumerate() {
+        if pending & (1_u32 << index) != 0 {
+            send_signal_to_bwrap_child(pid, *signal);
+        }
     }
 }
 
@@ -1351,6 +1366,14 @@ fn run_bwrap_in_child_capture_stderr(bwrap_args: crate::bwrap::BwrapArgs) -> Str
     let mut limited_reader = (&mut read_file).take(MAX_PREFLIGHT_STDERR_BYTES);
     if let Err(err) = limited_reader.read_to_end(&mut stderr_bytes) {
         panic!("failed to read bubblewrap stderr: {err}");
+    }
+    // Keep draining once the capture cap is reached: leaving the pipe unread
+    // would block a chatty child on write and deadlock the wait below.
+    if stderr_bytes.len() as u64 >= MAX_PREFLIGHT_STDERR_BYTES {
+        let mut sink = std::io::sink();
+        if let Err(err) = std::io::copy(&mut read_file, &mut sink) {
+            panic!("failed to drain bubblewrap stderr: {err}");
+        }
     }
 
     let status = wait_for_bwrap_child(pid);

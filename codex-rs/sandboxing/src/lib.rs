@@ -7,7 +7,7 @@ pub mod policy_transforms;
 #[cfg(target_os = "macos")]
 pub mod seatbelt;
 mod windows_sandbox;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 mod windows_sandbox_read_grants;
 
 #[cfg(target_os = "linux")]

@@ -111,8 +111,14 @@ impl ExecProcess for RemoteExecProcess {
 impl Drop for RemoteExecProcess {
     fn drop(&mut self) {
         let session = self.session.clone();
-        tokio::spawn(async move {
-            session.unregister().await;
-        });
+        // Dropping a process handle may happen on a thread without a Tokio
+        // runtime; spawning unconditionally would panic there.
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                session.unregister().await;
+            });
+        } else {
+            session.unregister_if_unlocked();
+        }
     }
 }

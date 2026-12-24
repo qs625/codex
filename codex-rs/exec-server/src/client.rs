@@ -439,6 +439,12 @@ impl ExecServerClient {
         self.inner.remove_session(process_id).await;
     }
 
+    /// Synchronous best-effort unregister for drop paths without a Tokio
+    /// runtime. Returns `false` when the session write lock is contended.
+    pub(crate) fn unregister_session_if_unlocked(&self, process_id: &ProcessId) -> bool {
+        self.inner.remove_session_if_unlocked(process_id).is_some()
+    }
+
     pub fn session_id(&self) -> Option<String> {
         self.inner
             .session_id
@@ -716,6 +722,10 @@ impl Session {
     pub(crate) async fn unregister(&self) {
         self.client.unregister_session(&self.process_id).await;
     }
+
+    pub(crate) fn unregister_if_unlocked(&self) {
+        let _ = self.client.unregister_session_if_unlocked(&self.process_id);
+    }
 }
 
 impl Inner {
@@ -756,6 +766,15 @@ impl Inner {
 
     async fn remove_session(&self, process_id: &ProcessId) -> Option<Arc<SessionState>> {
         let _sessions_write_guard = self.sessions_write_lock.lock().await;
+        self.remove_session_locked(process_id)
+    }
+
+    fn remove_session_if_unlocked(&self, process_id: &ProcessId) -> Option<Arc<SessionState>> {
+        let _sessions_write_guard = self.sessions_write_lock.try_lock().ok()?;
+        self.remove_session_locked(process_id)
+    }
+
+    fn remove_session_locked(&self, process_id: &ProcessId) -> Option<Arc<SessionState>> {
         let sessions = self.sessions.load();
         let session = sessions.get(process_id).cloned()?;
         let mut next_sessions = sessions.as_ref().clone();

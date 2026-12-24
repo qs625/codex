@@ -707,9 +707,16 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
 
     let (interrupt_tx, mut interrupt_rx) = mpsc::unbounded_channel::<()>();
     tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
+        // Keep listening: the first Ctrl-C interrupts the current turn, and a
+        // later one must still be able to interrupt the next turn.
+        loop {
+            if tokio::signal::ctrl_c().await.is_err() {
+                break;
+            }
             tracing::debug!("Keyboard interrupt");
-            let _ = interrupt_tx.send(());
+            if interrupt_tx.send(()).is_err() {
+                break;
+            }
         }
     });
 

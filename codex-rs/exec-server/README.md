@@ -59,36 +59,19 @@ executor websocket. The harness generates a UUIDv4 `stream_id`; the executor
 demuxes frames by `stream_id` and runs an independent `ConnectionProcessor` per
 stream.
 
-Use segment-level sequence numbers for reliability:
+Current implementation scope (the reliability metadata above is reserved for
+future work; the current endpoints do not use it):
 
-```text
-seq = 0, 1, 2, 3, ...
-```
-
-Use contiguous segment sequence ranges to identify and stitch a segmented
-application message:
-
-```text
-message_start_seq = seq - segment_index
-segment_index = 0
-segment_count = 1
-```
-
-`message_start_seq` is derived by the receiver, not sent on the wire. For
-unsplit messages, `message_start_seq == seq`, `segment_index == 0`, and
-`segment_count == 1`.
-
-Use cumulative `ack` plus fixed-size `ack_bits` instead of variable ack ranges:
-
-```text
-ack = highest contiguous received segment seq
-bit i in ack_bits acknowledges seq = ack + 1 + i
-```
-
-Send `ack` and `ack_bits` redundantly on every outbound frame. Acks are not
-themselves acked. Acks, retries, duplicate suppression, segmentation, and
-reassembly are endpoint responsibilities; rendezvous only routes relay frames
-by `stream_id`.
+- Every data frame carries one unsplit JSON-RPC message: `segment_index == 0`,
+  `segment_count == 1`, and `seq` increments from `0` per `stream_id`.
+- `ack` and `ack_bits` are always sent as `0`. Incoming `ack_frame`, `resume`,
+  and `heartbeat` frames are ignored, and `validate()` rejects data frames with
+  `segment_index != 0` or `segment_count != 1`.
+- There is no retransmission, duplicate suppression, segmentation, or
+  reassembly. A `reset` frame disconnects the virtual stream with its reason;
+  a dropped websocket ends the connection and its virtual streams.
+- The harness sends a single `resume` frame (with `next_seq = 0`) when the
+  websocket opens, but the executor does not interpret it.
 
 ## Lifecycle
 
@@ -99,8 +82,8 @@ Each connection follows this sequence:
 3. Send `initialized`.
 4. Call process or filesystem RPCs.
 
-If the server receives any notification other than `initialized`, it replies
-with an error using request id `-1`.
+If the server receives any notification other than `initialized`, it logs a
+warning and closes the connection without sending an error response.
 
 If the websocket connection closes, the server terminates any remaining managed
 processes for that client connection.
@@ -318,7 +301,8 @@ Params:
 
 ```json
 {
-  "processId": "proc-1"
+  "processId": "proc-1",
+  "seq": 4
 }
 ```
 
@@ -410,5 +394,5 @@ Terminate it:
 {"id":4,"method":"process/terminate","params":{"processId":"proc-1"}}
 {"id":4,"result":{"running":true}}
 {"method":"process/exited","params":{"processId":"proc-1","seq":3,"exitCode":0}}
-{"method":"process/closed","params":{"processId":"proc-1"}}
+{"method":"process/closed","params":{"processId":"proc-1","seq":4}}
 ```

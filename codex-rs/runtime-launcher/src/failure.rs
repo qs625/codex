@@ -71,23 +71,52 @@ pub fn write_launcher_failure(
     candidates: &[PathBuf],
     record: &LauncherFailureRecord,
 ) -> Option<PathBuf> {
-    candidates
-        .iter()
-        .find_map(|directory| write_record_at(directory, record).ok())
+    let mut last_error = None;
+    for directory in candidates {
+        match write_record_at(directory, record) {
+            Ok(path) => return Some(path),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    if let Some(error) = last_error {
+        // Keep the failure visible even when no candidate directory was
+        // writable; the JSON line on stdout may not reach a terminal.
+        eprintln!("failed to persist launcher failure record: {error}");
+    }
+    None
 }
 
 fn write_record_at(directory: &Path, record: &LauncherFailureRecord) -> Result<PathBuf> {
+    use std::io::Write;
+    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::Ordering;
+
     std::fs::create_dir_all(directory)
         .map_err(|error| io_error(format!("create {}", directory.display()), error))?;
     let path = directory.join(LAUNCHER_FAILURE_FILE);
     let bytes = serde_json::to_vec_pretty(record)
         .map_err(|error| json_error("serialize launcher failure record", error))?;
+    static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let temporary = directory.join(format!(
-        ".{LAUNCHER_FAILURE_FILE}.{}.tmp",
+        ".{LAUNCHER_FAILURE_FILE}.{}.{sequence}.tmp",
         std::process::id()
     ));
-    std::fs::write(&temporary, bytes)
-        .map_err(|error| io_error(format!("write {}", temporary.display()), error))?;
+    let write_result = (|| -> Result<()> {
+        let mut file = std::fs::File::create(&temporary)
+            .map_err(|error| io_error(format!("create {}", temporary.display()), error))?;
+        file.write_all(&bytes)
+            .map_err(|error| io_error(format!("write {}", temporary.display()), error))?;
+        // Flush file contents before the rename so a crash cannot leave a
+        // truncated failure record behind.
+        file.sync_all()
+            .map_err(|error| io_error(format!("sync {}", temporary.display()), error))?;
+        Ok(())
+    })();
+    if let Err(error) = write_result {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
     std::fs::rename(&temporary, &path)
         .map_err(|error| io_error(format!("replace {}", path.display()), error))?;
     Ok(path)

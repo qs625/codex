@@ -175,19 +175,46 @@ fn find_system_bwrap_in_search_paths(
     search_paths: impl IntoIterator<Item = PathBuf>,
     cwd: &Path,
 ) -> Option<PathBuf> {
-    let search_path = std::env::join_paths(search_paths).ok()?;
     let cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let cwd_is_root = cwd.parent().is_none();
-    which::which_in_all(SYSTEM_BWRAP_PROGRAM, Some(search_path), &cwd)
-        .ok()?
-        .find_map(|path| {
-            let path = std::fs::canonicalize(path).ok()?;
-            if !cwd_is_root && path.starts_with(&cwd) {
-                None
-            } else {
-                Some(path)
-            }
-        })
+    // Walk the search paths directly instead of round-tripping through
+    // `join_paths`: an entry containing the platform path separator (a colon
+    // on Unix) makes `join_paths` fail, which used to drop every remaining
+    // entry and report bubblewrap as missing.
+    for dir in search_paths {
+        let dir = if dir.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else if dir.is_absolute() {
+            dir
+        } else {
+            cwd.join(dir)
+        };
+        let candidate = dir.join(SYSTEM_BWRAP_PROGRAM);
+        if !is_executable_file(&candidate) {
+            continue;
+        }
+        let Ok(path) = std::fs::canonicalize(&candidate) else {
+            continue;
+        };
+        if !cwd_is_root && path.starts_with(&cwd) {
+            continue;
+        }
+        return Some(path);
+    }
+    None
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) else {
+        return false;
+    };
+    unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
 }
 
 #[cfg(test)]
