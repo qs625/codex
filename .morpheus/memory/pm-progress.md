@@ -2295,3 +2295,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-7（owner_control_web，67e56a35db，9 文件 +330/-40，fix/t68-control-idle-p2，控制面 CI 1277705432066 succeeded）：connect_ticket/read_thread touch_instance_active；ReconcileOutcome::Unreachable(Duration) + idle 窗口内续期失败 min(remaining, interval).max(1s)；fail_stale_pending_items 解析失败 warn+continue；/mcp body 4MiB 上限（413 payload_too_large）；migrations/0012 普通 KEY（home_key/spawn_id/app_id/profile_name）；ttl.rs 失败 next_sleep=ttl_remaining.min(interval).min(remaining).max(1s)；record_instance_warning warn。→ merge morpheus-control main 1b3b5d5 push → main CI 69 触发（running）。
 - RDS 工单（region tjdt，dbname sia_cp，alter，no-auto-execute）：122605156 = 0011 last_active_at 加列；122605166 = 0012 四个索引（instances home_key/spawn_id + lark_profiles app_id/profile_name）。均 start 待审批。
 - 待办：控制面 RDS 0011/0012 审批通过后执行 → SCM sia/cp/morpheus_control_svc online build（main 1b3b5d5）→ TCE upgrade → 线上验证。
+
+## 2026-12-25 02:55 控制面 RDS 0011/0012 已应用；SCM 1.0.0.115（1b3b5d5）在线构建中
+- 工单 122605156（0011 last_active_at）首次执行失败 Error 1060 Duplicate column name 'last_active_at' → 说明该列此前已存在（DESC 确认 last_active_at 已在表尾）；即 0011 实际早已应用或列已加，无需重做。
+- 工单 122605166（0012 四个索引）执行成功 end；DESC 确认 morpheus_instances home_key/spawn_id Key=MUL，morpheus_lark_profiles profile_name/app_id Key=MUL。
+- SCM sia/cp/morpheus_control_svc build --commit 1b3b5d5e37 --type online → 1.0.0.115 building。
+- 控制面 main CI 69（1b3b5d5e37）succeeded 143s。
