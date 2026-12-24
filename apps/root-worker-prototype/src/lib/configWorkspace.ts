@@ -14,7 +14,6 @@ import type {
   RunModel,
 } from "../types";
 import { getRunModelLabel } from "./runConfig";
-import { formatTokenCount } from "./shared";
 
 /// Draft for one `model_options` row (existing or new manual entry).
 ///
@@ -156,7 +155,7 @@ export function newModelKey(sequence: number): string {
   return `new-model:${sequence}`;
 }
 
-/// A row is catalog-aware (shows Catalog/Override badge + catalog hint + limit
+/// A row is catalog-aware (shows the Catalog badge + context placeholder + limit
 /// validation) only when the backend marks its source as catalog or override.
 /// Rows without an explicit source (legacy / manually configured) are treated
 /// as manual rows: editable Model ID, no catalog numbers, no limit check.
@@ -222,13 +221,15 @@ function same(left: unknown, right: unknown) {
 }
 
 /// Default draft for one snapshot model row. Catalog rows carry their catalog
-/// numbers + source so the component can render the badge, hint and limit
-/// check; configured/manual rows leave `contextWindow` empty and stay read-only.
+/// numbers + source so the component can render the badge, placeholder and
+/// limit check; configured/manual rows leave `contextWindow` empty and stay
+/// read-only. A stored `context_window` equal to the catalog default is not an
+/// override: it is shown as the empty default so saving clears it.
 export function modelRowDraft(row: ConfigWorkspaceModelOption): ModelRowDraft {
   return {
     index: row.index, model: row.model, provider: row.provider, remove: false,
     source: row.source ?? null,
-    contextWindow: retryInputValue(row.contextWindow),
+    contextWindow: retryInputValue(isCatalogRow(row) && row.contextWindow === row.catalogContextWindow ? null : row.contextWindow),
   };
 }
 
@@ -251,26 +252,17 @@ export function contextLimitError(effectiveMax: number | null | undefined, value
   return null;
 }
 
-/// Read-only hint shown under a catalog model's context-window input: the
-/// catalog default (or the current override) plus the effective max when the
-/// two differ. `overrideInput` is the raw draft string; `null` means no
-/// override. Manual rows have no catalog facts and return `null`.
-export function modelContextHint(
-  row: Pick<ConfigWorkspaceModelOption, "source" | "catalogContextWindow" | "catalogMaxContextWindow"> | null | undefined,
-  overrideInput: string | null | undefined,
-): string | null {
-  if (!row || !isCatalogRow(row)) return null;
-  const max = row.catalogMaxContextWindow ?? null;
-  const maxSuffix = max != null && max !== row.catalogContextWindow
-    ? ` · ${configT("modelContextLimit", { value: formatTokenCount(max) })}`
-    : "";
-  const raw = (overrideInput ?? "").trim();
-  if (raw) {
-    const parsed = parseContextInput(raw);
-    const shown = typeof parsed === "number" ? formatTokenCount(parsed) : raw;
-    return `${configT("modelContextOverride", { value: shown })}${maxSuffix}`;
-  }
-  return `${configT("modelContextDefault", { value: formatTokenCount(row.catalogContextWindow) })}${maxSuffix}`;
+/// Resolve the context-window override a catalog row actually needs. A value
+/// equal to the catalog default is not an override (the catalog already
+/// supplies it), so it resolves to `null` and is never written to
+/// `model_options`. Manual rows have no catalog default and keep their value.
+export function effectiveContextOverride(
+  row: Pick<ConfigWorkspaceModelOption, "source" | "catalogContextWindow"> | null | undefined,
+  value: number | null,
+): number | null {
+  if (value === null) return null;
+  if (row && isCatalogRow(row) && row.catalogContextWindow === value) return null;
+  return value;
 }
 
 /// Normalize a provider field value to its wire form. Integer retry fields keep
@@ -337,10 +329,28 @@ export function buildWorkspaceWrite(
       models.push({ index: original.index, model: row.model, provider: row.provider, remove: false });
     }
     // Context edits go through `catalogModels`, addressed by the row's
-    // (possibly renamed) `(provider, model)` pair. Empty clears the override.
+    // (possibly renamed) `(provider, model)` pair. Empty clears the override,
+    // and a value equal to the catalog default is treated as cleared so a
+    // redundant override already in config.toml is removed on the next save.
     const parsed = parseContextInput(row.contextWindow ?? retryInputValue(original.contextWindow));
-    if (parsed !== "invalid" && parsed !== (original.contextWindow ?? null)) {
-      catalogModels.push({ provider: row.provider, model: row.model, contextWindow: parsed });
+    const nextContext = effectiveContextOverride(original, parsed === "invalid" ? null : parsed);
+    if (parsed !== "invalid" && nextContext !== (original.contextWindow ?? null)) {
+      catalogModels.push({ provider: row.provider, model: row.model, contextWindow: nextContext });
+    }
+  }
+  // Saving anything also drops stale `context_window` entries that merely
+  // repeat the catalog default (they are not overrides). Piggybacked on a real
+  // save so an untouched config never shows a spurious unsaved state.
+  if (Object.keys(fields).length || providers.length || models.length || catalogModels.length) {
+    const edited = new Set(catalogModels.map((edit) => modelRowIdentity(edit)));
+    const removed = new Set(models.filter((edit) => edit.remove).map((edit) => modelRowIdentity(edit)));
+    for (const row of snapshot.modelOptions) {
+      if (row.index === null || !isCatalogRow(row) || row.contextWindow == null
+        || row.contextWindow !== row.catalogContextWindow) continue;
+      const identity = modelRowIdentity(row);
+      if (edited.has(identity) || removed.has(identity)) continue;
+      edited.add(identity);
+      catalogModels.push({ provider: row.provider, model: row.model, contextWindow: null });
     }
   }
   if (!Object.keys(fields).length && !providers.length && !models.length && !catalogModels.length) return null;
