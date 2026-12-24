@@ -2162,3 +2162,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户 15:05 反馈（截图 Tool Inspector）：①复制/展开按钮和区域被放大（CopyButton 独立一行 + BoundedValue footer 整宽 32px 行）②结果被拆成两段（exec content 两个 text part：Script completed/Wall time/Output: 与实际输出，ProjectedResult 每 part 各渲染一套 CopyButton+BoundedValue）→ 建 T66-175（todo）：按钮收成紧凑小图标（标题行右侧/块角），相邻 text part 合并为一个文本块（image part 单独保留）。已 reply 用户。
 - main CI 271（@7757c0723f，T66-169）App-server lib 的 Cache rust target 步骤跑了 ~1800s 仍在跑；main CI 272（@96ccaa7d53，T66-168）Frontend Unit tests 跑了 ~1260s。疑似 runner 慢/排队。
 - 在途：T66-166/167 审计（报告仍未出现）、T66-170、T66-172（owner_dev_5）、T66-173（owner_dev_3）。todo：T66-171（等 T66-170 合并后派给 owner_dev_5）、T66-174、T66-175。
+
+## 2026-12-24 15:25–15:35 T66-170 合并 main fe5fe353bc；派 T66-171 给 owner_dev_4；cancel 卡住的 main CI 271/272，新 main CI 273 在跑
+- T66-170（owner_dev_4，344e4cf088，7 文件 +121/-80，fix/t67-model-context-display）：分支 CI 1277394759170 succeeded 1379s（6/6）→ merge main fe5fe353bc → main CI 1277364488962（runSeq 273）running。要点：effectiveContextOverride（等于 catalog 默认不算 override）；modelRowDraft 归一默认；buildWorkspaceWrite 清 stale override（piggyback）；placeholder 显示 catalog 默认值；max 放列标签行右侧；去 Override badge / hint / readonlyReason small；i18n 删 modelBadgeOverride/modelContextDefault/modelContextOverride。500K 写入路径：当前代码无自动写路径，系旧版本/手填遗留。
+- 派 T66-171（owner_dev_4，feat/t67-config-autosave，doing）：配置编辑去保存流程与未保存状态、debounce 自动写、冲突仍走横幅。
+- main CI 271（@7757c0723f）App-server lib Cache rust target 卡 2358s、272（@96ccaa7d53）Frontend Unit tests 卡 1840s → 被 273 取代，已 bits pipeline-run cancel 释放 runner。
+- 在途：T66-166/167 审计（已催 owner_dev_2 / owner_dev 尽快出报告）、T66-171（owner_dev_4）、T66-172（owner_dev_5）、T66-173（owner_dev_3）。todo：T66-174、T66-175。
