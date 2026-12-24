@@ -426,6 +426,11 @@ impl ConfigRequirementsWithSources {
 /// Trim whitespace and trailing DNS root dots, then lowercase the hostname.
 ///
 /// Returns `None` when nothing remains after trimming.
+///
+/// This is the hostname form used to match remote sandbox host requirements,
+/// so it deliberately does not strip ports, brackets, or IP-literal scope ids
+/// (see `network_proxy_api::normalize_host`, which does, for proxy domain
+/// policy matching). Keep the two separate: they normalize different inputs.
 pub fn normalize_hostname(hostname: &str) -> Option<String> {
     let hostname = hostname.trim().trim_end_matches('.');
     (!hostname.is_empty()).then(|| hostname.to_ascii_lowercase())

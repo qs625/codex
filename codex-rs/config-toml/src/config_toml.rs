@@ -653,6 +653,11 @@ impl ConfigToml {
 /// Canonicalize the path and convert it to a string to be used as a key in the
 /// projects trust map. On Windows, strips UNC, when possible, to try to ensure
 /// that different paths that point to the same location have the same key.
+///
+/// `config::loader::project_trust::normalized_project_trust_keys` is the
+/// trust-map counterpart. It uses `dunce::canonicalize` instead of
+/// `normalize_for_path_comparison` (which also applies WSL normalization);
+/// keep the two separate so neither matching behavior shifts.
 fn normalized_project_lookup_keys(path: &Path) -> Vec<String> {
     let normalized_path = normalize_project_lookup_key(path.to_string_lossy().to_string());
     let normalized_canonical_path = normalize_project_lookup_key(

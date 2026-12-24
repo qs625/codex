@@ -167,6 +167,11 @@ impl ConfigBuilder {
             let expected_lock_config = lockfile_toml.clone();
             let lock_layer = lock_layer_from_config(config_lock_load_path, &lockfile_toml)?;
             let lock_config_toml = config_without_lock_controls(&lockfile_toml.config);
+            // Replaying a lock is authoritative: the lock layer replaces the
+            // whole normal layer stack, so CLI `-c` overrides (already folded
+            // into `config_layer_stack` above) are intentionally not applied
+            // here. `harness_overrides` (cwd, etc.) still take effect because
+            // they are passed to `load_config_with_layer_stack` separately.
             let lock_config_layer_stack = ConfigLayerStack::new(
                 vec![lock_layer],
                 config_layer_stack.requirements().clone(),

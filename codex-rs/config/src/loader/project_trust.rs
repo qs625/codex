@@ -5,6 +5,11 @@ use dunce::canonicalize as normalize_path;
 use protocol::config_types::TrustLevel;
 
 /// Canonicalizes a path into the key used by the projects trust map.
+///
+/// Mirrors `config_toml::ConfigToml`'s project lookup keys, but canonicalizes
+/// with `dunce::canonicalize` rather than `normalize_for_path_comparison` (which
+/// also applies WSL normalization). The two are kept separate on purpose so
+/// trust-key matching does not silently change for WSL paths.
 pub fn project_trust_key(path: &Path) -> String {
     normalized_project_trust_keys(path)
         .into_iter()

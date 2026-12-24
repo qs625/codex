@@ -29,12 +29,14 @@ pub(super) fn resolve_permission_config_syntax(
         )
         .into_iter()
         .find(|layer| matches!(layer.name, ConfigLayerSource::SessionFlags))
-        .and_then(|layer| {
-            layer
-                .config
-                .clone()
-                .try_into::<PermissionSelectionToml>()
-                .ok()
+        .and_then(|layer| match layer.config.clone().try_into::<PermissionSelectionToml>() {
+            Ok(selection) => Some(selection),
+            Err(err) => {
+                tracing::warn!(
+                    "ignoring unreadable SessionFlags permission selection: {err}"
+                );
+                None
+            }
         })
         .is_some_and(|selection| selection.default_permissions.is_some());
     if session_flags_select_profiles {

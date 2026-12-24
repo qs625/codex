@@ -346,7 +346,25 @@ fn skipped_hook_warning_is_new(key: &str) -> bool {
         .get_or_init(|| Mutex::new(HashSet::new()))
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    seen.insert(key.to_string())
+    record_skipped_hook_warning_key(&mut seen, key)
+}
+
+/// Upper bound on the process-wide dedup set. Keys embed file/manifest paths,
+/// so a long-lived process that keeps discovering new manifests would
+/// otherwise grow this set without bound. Once the cap is reached new keys are
+/// suppressed rather than evicted: repeating an old warning is worse than
+/// missing a later one, and the first keys have already been reported.
+const SKIPPED_HOOK_WARNING_SEEN_LIMIT: usize = 4096;
+
+fn record_skipped_hook_warning_key(
+    seen: &mut std::collections::HashSet<String>,
+    key: &str,
+) -> bool {
+    if seen.contains(key) || seen.len() >= SKIPPED_HOOK_WARNING_SEEN_LIMIT {
+        return false;
+    }
+    seen.insert(key.to_string());
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

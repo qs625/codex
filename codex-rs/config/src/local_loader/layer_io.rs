@@ -149,6 +149,9 @@ pub(super) async fn read_config_from_path(
 
 /// Return the default managed config path.
 pub(super) fn managed_config_default_path(codex_home: &Path) -> PathBuf {
+    // Platform split is intentional: unix installs read the single system-wide
+    // managed config location, so `codex_home` is unused there; only
+    // non-unix platforms keep the per-home fallback.
     #[cfg(unix)]
     {
         let _ = codex_home;
