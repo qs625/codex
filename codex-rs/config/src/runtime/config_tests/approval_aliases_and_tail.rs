@@ -877,3 +877,94 @@ fn test_tui_notification_condition_rejects_unknown_value() {
         "unexpected error: {err}"
     );
 }
+
+#[tokio::test]
+async fn default_config_emits_no_deprecated_section_warnings() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join(CONFIG_TOML_FILE),
+        r#"
+file_opener = "vscode"
+
+[memories]
+generate_memories = true
+
+[history]
+persistence = "save-all"
+
+[tui]
+"#,
+    )?;
+
+    let config = ConfigBuilder::without_managed_config_for_tests()
+        .codex_home(codex_home.path().to_path_buf())
+        .fallback_cwd(Some(codex_home.path().to_path_buf()))
+        .build()
+        .await?;
+
+    for warning in &config.startup_warnings {
+        assert!(
+            !warning.contains("deprecated and ignored"),
+            "unexpected deprecated-config warning for default values: {warning}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn deprecated_sections_emit_startup_warnings_when_set() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join(CONFIG_TOML_FILE),
+        r#"
+file_opener = "cursor"
+
+[memories]
+compact_replacement_file_token_limit = 1500
+
+[[memories.compact_replacement_files]]
+path = "/tmp/current-work.md"
+role = "current-work"
+
+[history]
+persistence = "none"
+
+[tui]
+animations = false
+"#,
+    )?;
+
+    let config = ConfigBuilder::without_managed_config_for_tests()
+        .codex_home(codex_home.path().to_path_buf())
+        .fallback_cwd(Some(codex_home.path().to_path_buf()))
+        .build()
+        .await?;
+
+    let has = |needle: &str| {
+        config
+            .startup_warnings
+            .iter()
+            .any(|warning| warning.contains(needle))
+    };
+    assert!(
+        has("memories.compact_replacement_files"),
+        "{:?}",
+        config.startup_warnings
+    );
+    assert!(
+        has("history` section is deprecated"),
+        "{:?}",
+        config.startup_warnings
+    );
+    assert!(
+        has("tui` section is deprecated"),
+        "{:?}",
+        config.startup_warnings
+    );
+    assert!(
+        has("file_opener` setting is deprecated"),
+        "{:?}",
+        config.startup_warnings
+    );
+    Ok(())
+}

@@ -78,10 +78,10 @@ pub struct MemoriesToml {
     pub extract_model: Option<String>,
     /// Model used for memory consolidation.
     pub consolidation_model: Option<String>,
-    /// Default token cap when compact rereads replacement files after the model turn finishes.
+    /// Deprecated: ignored. The compact replacement service was removed.
     #[schemars(range(min = 1, max = 20000))]
     pub compact_replacement_file_token_limit: Option<usize>,
-    /// Files reread after compact to rebuild replacement context.
+    /// Deprecated: ignored. The compact replacement service was removed.
     pub compact_replacement_files: Option<Vec<CompactReplacementFileToml>>,
 }
 
@@ -125,15 +125,6 @@ impl Default for MemoriesConfig {
 
 impl From<MemoriesToml> for MemoriesConfig {
     fn from(toml: MemoriesToml) -> Self {
-        Self::from_toml_with_replacement_defaults(toml, Vec::new())
-    }
-}
-
-impl MemoriesConfig {
-    fn from_toml_with_replacement_defaults(
-        toml: MemoriesToml,
-        default_compact_replacement_files: Vec<CompactReplacementFileConfig>,
-    ) -> Self {
         let defaults = Self::default();
         let compact_replacement_file_token_limit = toml
             .compact_replacement_file_token_limit
@@ -160,7 +151,7 @@ impl MemoriesConfig {
                     })
                     .collect()
             })
-            .unwrap_or(default_compact_replacement_files);
+            .unwrap_or_default();
         Self {
             disable_on_external_context: toml
                 .disable_on_external_context
