@@ -623,8 +623,10 @@ fn push_like_filters<'a>(
 
 #[cfg(test)]
 mod tests {
+    use super::MAX_QUERY_LOGS_LIMIT;
     use super::StateRuntime;
     use super::THREADLESS_RECLAIM_INSERT_INTERVAL;
+    use super::effective_log_query_limit;
     use super::format_feedback_log_line;
     use super::test_support::open_db_pool;
     use super::test_support::unique_temp_dir;
