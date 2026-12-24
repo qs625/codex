@@ -68,7 +68,13 @@ fn has_library_selection(args: &[OsString]) -> bool {
     let mut expect_value = false;
     for arg in args {
         if expect_value {
-            return true;
+            // `--lib ""` / `--lib-path ""` is not a real selection; keep
+            // scanning so the caller still appends `--all`.
+            if !arg.is_empty() {
+                return true;
+            }
+            expect_value = false;
+            continue;
         }
 
         match arg.to_string_lossy().as_ref() {
@@ -76,9 +82,14 @@ fn has_library_selection(args: &[OsString]) -> bool {
             "--lib" | "--lib-path" => {
                 expect_value = true;
             }
-            "--lib=" | "--lib-path=" => return true,
+            "--lib=" | "--lib-path=" => {}
             value if value.starts_with("--lib=") || value.starts_with("--lib-path=") => {
-                return true;
+                if value
+                    .split_once('=')
+                    .is_some_and(|(_, value)| !value.is_empty())
+                {
+                    return true;
+                }
             }
             _ => {}
         }
@@ -265,8 +276,12 @@ fn exit_code_from_status(code: Option<i32>) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use super::find_bundled_library;
+    use super::has_library_selection;
     use super::normalize_nightly_library_filename;
     use super::strict_rustflags;
+    use std::ffi::OsString;
+    use std::fs;
     use std::path::Path;
 
     #[test]
@@ -297,5 +312,64 @@ mod tests {
             strict_rustflags(),
             "-D argument-comment-mismatch -D uncommented-anonymous-literal-argument -A unknown_lints"
         );
+    }
+
+    fn os_args(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn empty_lib_flag_is_not_a_library_selection() {
+        assert!(!has_library_selection(&os_args(&["--lib="])));
+        assert!(!has_library_selection(&os_args(&["--lib-path="])));
+        assert!(!has_library_selection(&os_args(&["--lib", ""])));
+    }
+
+    #[test]
+    fn non_empty_lib_flag_is_a_library_selection() {
+        assert!(has_library_selection(&os_args(&[
+            "--lib",
+            "argument_comment_lint"
+        ])));
+        assert!(has_library_selection(&os_args(&[
+            "--lib=argument_comment_lint"
+        ])));
+        assert!(has_library_selection(&os_args(&[
+            "--lib-path",
+            "/tmp/lib.so"
+        ])));
+        assert!(has_library_selection(&os_args(&["--lib-path=/tmp/lib.so"])));
+    }
+
+    #[test]
+    fn library_selection_after_separator_is_ignored() {
+        assert!(!has_library_selection(&os_args(&[
+            "--",
+            "--lib=argument_comment_lint"
+        ])));
+    }
+
+    #[test]
+    fn find_bundled_library_ignores_non_at_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "argument-comment-lint-find-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("README.md"), b"x").unwrap();
+        fs::write(
+            dir.join("libargument_comment_lint@nightly-2025-09-18.dylib"),
+            b"x",
+        )
+        .unwrap();
+
+        let found = find_bundled_library(&dir).unwrap();
+        assert_eq!(
+            found.file_name().unwrap().to_string_lossy().as_ref(),
+            "libargument_comment_lint@nightly-2025-09-18.dylib"
+        );
+
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

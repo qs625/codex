@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -78,7 +79,9 @@ def parse_wrapper_args(argv: Sequence[str]) -> ParsedWrapperArgs:
             elif expect_value == "package_selection":
                 parsed.has_package_selection = True
             elif expect_value == "library_selection":
-                parsed.has_library_selection = True
+                # An empty value (`--lib ""`) is not a real selection.
+                if arg:
+                    parsed.has_library_selection = True
             expect_value = None
             continue
 
@@ -99,7 +102,10 @@ def parse_wrapper_args(argv: Sequence[str]) -> ParsedWrapperArgs:
         elif arg in {"--lib", "--lib-path"}:
             expect_value = "library_selection"
         elif arg.startswith("--lib=") or arg.startswith("--lib-path="):
-            parsed.has_library_selection = True
+            # An empty value (`--lib=`) is not a library selection: keep
+            # letting the caller fall back to `--all`.
+            if arg.split("=", 1)[1]:
+                parsed.has_library_selection = True
 
     return parsed
 
@@ -267,7 +273,23 @@ def normalize_packaged_library(package_entrypoint: Path) -> Path:
     temp_dir = Path(tempfile.mkdtemp(prefix="argument-comment-lint."))
     normalized_library_path = temp_dir / f"{match.group(1)}{library_path.suffix}"
     shutil.copy2(library_path, normalized_library_path)
+    _register_temp_dir_cleanup(temp_dir)
     return normalized_library_path
+
+
+def _register_temp_dir_cleanup(temp_dir: Path) -> None:
+    """Remove the normalized library copy when this process exits.
+
+    `normalize_packaged_library` copies the Dylint library into a fresh temp
+    directory so the host-qualified nightly filename can be normalized. Without
+    cleanup every wrapper invocation leaks a copy of the library (~tens of MB)
+    in the system temp directory.
+    """
+
+    def cleanup() -> None:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+    atexit.register(cleanup)
 
 
 def exec_command(command: Sequence[str], env: MutableMapping[str, str]) -> "Never":
