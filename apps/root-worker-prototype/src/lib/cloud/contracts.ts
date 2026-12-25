@@ -269,10 +269,12 @@ export interface CloudConnectionProvider {
 // ----------------------------------------------------------------- threads
 
 /// Per-thread app-server JSON-RPC. Implemented today by `threadTransport`
-/// (desktop) and `webCloudThreadClient` (web).
+/// (desktop) and `webCloudThreadClient` (web). Both name the server-request
+/// answer `respondToServerRequest`; the preload IPC channel that forwards to
+/// it is `respondServerRequest`.
 export interface CloudThreadRpc {
   request(threadId: string, method: string, params?: unknown): Promise<unknown>;
-  respondServerRequest(requestId: string | number, result: unknown): Promise<unknown>;
+  respondToServerRequest(requestId: string | number, result: unknown): Promise<unknown>;
   rejectServerRequest(
     requestId: string | number,
     message: string,

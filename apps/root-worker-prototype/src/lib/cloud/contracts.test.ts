@@ -124,7 +124,7 @@ test("cloud provider contract is implementable without Node or Electron types", 
     },
     threads: {
       request: async () => ({}),
-      respondServerRequest: async () => ({}),
+      respondToServerRequest: async () => ({}),
       rejectServerRequest: async () => ({}),
     },
     projectTasks: {
