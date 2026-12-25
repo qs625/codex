@@ -30,6 +30,10 @@ import {
   webWorkspaceError,
   workspaceConfigThreadId,
 } from "./webWorkspaceConfig";
+import type {
+  CloudAgentIpcBridge,
+  CloudThreadBridge,
+} from "./cloud/contracts";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -655,3 +659,12 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
 }
 
 export type WebBridge = ReturnType<typeof createWebBridge>["bridge"];
+
+// Type-only conformance with the shared cloud contracts (T69-32): the web
+// bridge must keep exposing the same cloud IPC surface as the Electron
+// preload. This alias resolves to `true` only while that holds; it adds no
+// runtime behavior and does not change any bridge method.
+export type WebBridgeCloudContractConformance = WebBridge extends CloudAgentIpcBridge &
+  CloudThreadBridge
+  ? true
+  : never;

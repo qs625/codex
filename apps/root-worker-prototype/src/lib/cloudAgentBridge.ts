@@ -12,20 +12,11 @@ import {
   type CloudAgentBuiltinModel,
   type CloudAgentFailure,
   type CloudAgentResult,
-  type CloudAgentSpawnInput,
 } from "./cloudAgent";
+import type { CloudAgentIpcBridge } from "./cloud/contracts";
 import { toErrorMessage } from "./shared";
 
-type Bridge = {
-  listCloudAgentInstances?: () => Promise<unknown>;
-  listCloudAgentBuiltinModels?: () => Promise<unknown>;
-  spawnCloudAgentInstance?: (input: CloudAgentSpawnInput) => Promise<unknown>;
-  getCloudAgentInstance?: (threadId: string) => Promise<unknown>;
-  startCloudAgentBotSetup?: (name: string) => Promise<unknown>;
-  pollCloudAgentBotSetup?: (setupId: string) => Promise<unknown>;
-  deleteCloudAgentInstance?: (threadId: string) => Promise<unknown>;
-  resumeCloudAgentInstance?: (threadId: string) => Promise<unknown>;
-};
+type Bridge = CloudAgentIpcBridge;
 
 type RawResult = {
   ok: boolean;

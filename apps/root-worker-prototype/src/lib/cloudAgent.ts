@@ -6,110 +6,33 @@
 
 import { objectOrNull, stringOrNull, text } from "./shared";
 
-type CloudAgentStatus = "pending" | "running" | "stopped" | "failed" | "unknown";
+import type {
+  CloudAgentBotSetupPoll,
+  CloudAgentBotSetupPollState,
+  CloudAgentBotSetupStart,
+  CloudAgentInstance,
+  CloudAgentRow,
+  CloudAgentStatus,
+} from "./cloud/contracts";
 
-export type CloudAgentRow = {
-  threadId: string;
-  /** Control-service placeholder id while a spawn is pending; maps the
-   *  creation-time id to the row once it is promoted to the real thread id. */
-  spawnId?: string;
-  /** Optional client-visible parent instance id; absent means a root row. */
-  parentThreadId?: string | null;
-  /** Canonical control-service task path for this instance (e.g. `/qs_bot`). */
-  path?: string | null;
-  /** Canonical path of the parent instance (`/` for a top-level instance). */
-  parentPath?: string | null;
-  name: string;
-  status: CloudAgentStatus;
-  statusLabel: string;
-  errorMessage: string;
-};
-
-export type CloudAgentFailure = {
-  ok: false;
-  code: string;
-  message: string;
-  /** HTTP status from the control service, when the failure came from a response. */
-  status?: number;
-  /** Set when the instance was already created but a later stage failed. */
-  threadId?: string;
-};
-
-export type CloudAgentResult<T> = { ok: true; data: T } | CloudAgentFailure;
-
-export type CloudAgentBotSetupStart = {
-  setupId: string;
-  url: string;
-};
-
-export type CloudAgentBotSetupPollState =
-  | "pending"
-  | "ready"
-  | "expired"
-  | "failed";
-
-export type CloudAgentBotSetupPoll = {
-  state: CloudAgentBotSetupPollState;
-  appId: string;
-  warnings: string[];
-  message: string;
-};
-
-export type CloudAgentCreateResult = {
-  threadId: string;
-};
-
-export type CloudAgentInstance = {
-  threadId: string;
-  status: CloudAgentStatus;
-  errorMessage: string;
-};
-
-export type CloudAgentDeleteResult = {
-  threadId: string;
-};
-
-export type CloudAgentResumeResult = {
-  threadId: string;
-  /** Control-service status after the resume (pending / running / stopped). */
-  status: string;
-};
-
-export type CloudAgentSpawnInput = {
-  name: string;
-  description: string;
-  botSetupId?: string;
-  /// TRAE builtin model id (from listBuiltinModels); omitted = control default.
-  builtinModel?: string;
-  /// Reasoning effort for the builtin model: low / medium / high.
-  reasoningEffort?: string;
-  /// Context window override (positive integer); omitted = model default.
-  contextWindow?: number;
-};
-
-/// One TRAE builtin model offered by the control service's model proxy.
-export type CloudAgentBuiltinModel = {
-  id: string;
-  displayName: string;
-  contextWindow: number | null;
-  maxContextWindow: number | null;
-};
-
-export type CloudAgentApi = {
-  listInstances: () => Promise<CloudAgentResult<CloudAgentRow[]>>;
-  /// TRAE builtin model catalog (GET /api/model-proxy/v1/models).
-  listBuiltinModels: () => Promise<CloudAgentResult<CloudAgentBuiltinModel[]>>;
-  spawnInstance: (input: CloudAgentSpawnInput) => Promise<CloudAgentResult<CloudAgentCreateResult>>;
-  /// Reads one instance row (GET /api/instances/{id}); used to poll a pending
-  /// spawn or async rebuild/resume until it leaves pending.
-  getInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentInstance>>;
-  startBotSetup: (name: string) => Promise<CloudAgentResult<CloudAgentBotSetupStart>>;
-  pollBotSetup: (setupId: string) => Promise<CloudAgentResult<CloudAgentBotSetupPoll>>;
-  /// Deletes one cloud instance via the control service (owner-checked).
-  deleteInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentDeleteResult>>;
-  /// Explicitly rebuilds the sandbox of an existing (stopped) cloud thread.
-  resumeInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentResumeResult>>;
-};
+// The cloud agent types live in the shared contract module (T69-32); this
+// module keeps re-exporting them so existing callers are unchanged.
+export type {
+  CloudAgentApi,
+  CloudAgentBotSetupPoll,
+  CloudAgentBotSetupPollState,
+  CloudAgentBotSetupStart,
+  CloudAgentBuiltinModel,
+  CloudAgentCreateResult,
+  CloudAgentDeleteResult,
+  CloudAgentFailure,
+  CloudAgentInstance,
+  CloudAgentResult,
+  CloudAgentResumeResult,
+  CloudAgentRow,
+  CloudAgentSpawnInput,
+  CloudAgentStatus,
+} from "./cloud/contracts";
 
 const PENDING = new Set([
   "pending",
@@ -158,6 +81,10 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
   const value = objectOrNull(raw) ?? {};
   const { status, statusRaw } = normalizeStatus(value.status);
   const threadId = text(value.thread_id ?? value.threadId ?? value.id);
+  // Multi-server center rows carry their host (T69-32); single-server rows
+  // omit the fields, so the normalized row stays byte-identical to before.
+  const serverId = stringOrNull(value.server_id ?? value.serverId);
+  const serverLabel = stringOrNull(value.server_label ?? value.serverLabel);
   return {
     threadId,
     spawnId: text(value.spawn_id ?? value.spawnId) || undefined,
@@ -178,6 +105,8 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
     errorMessage: text(
       value.error_message ?? value.errorMessage ?? value.error,
     ),
+    ...(serverId ? { serverId } : {}),
+    ...(serverLabel ? { serverLabel } : {}),
   };
 }
 
