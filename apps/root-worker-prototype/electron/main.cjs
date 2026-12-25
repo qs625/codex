@@ -308,6 +308,7 @@ const {
   terminalTabNeedsLiveSessionRefresh,
   terminalTabsNeedLiveSessionRefresh,
   terminalTabSupports,
+  terminalSessionKey,
 } = require("./terminalPanel.cjs");
 const { createTerminalPanelBuckets } = require("./terminalPanelBuckets.cjs");
 const { createPayloadLaunchGuard } = require("./payloadLaunch.cjs");
