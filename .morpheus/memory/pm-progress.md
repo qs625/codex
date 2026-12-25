@@ -2525,3 +2525,7 @@ Earlier records are archived verbatim and do not override the active queue:
 ## 2026-12-25 12:05 main CI 331（dcf7aad662）Thread service lib tests 既有 flake 失败 → retry；T68-42 分支 CI 1277853310978 运行中
 - main CI 331（1277798098178 @dcf7aad662）Thread service lib tests failed：`session::tests::code_mode_cells::normal_done_cell_output_automatically_starts_a_fresh_model_turn`（wiremock 期望 3 次 POST 实际 2 次，既有时序 flake）→ bits pipeline-run retry --run-id 1277798098178 --yes（status 2）。
 - T68-42 分支 CI 1277853310978（3cf891b496）running，5 job 进行中。
+
+## 2026-12-25 12:09 main CI 331 retry succeeded 1149s（dcf7aad662）；T68-42 分支 CI 1277853310978 运行中
+- main CI 331（1277798098178 @dcf7aad662，T68-43）重试后 succeeded 1149s。
+- T68-42 分支 CI 1277853310978（3cf891b496）running：Rust check 绿，Thread service / App-server account / App-server lib / State and rollout 进行中。
