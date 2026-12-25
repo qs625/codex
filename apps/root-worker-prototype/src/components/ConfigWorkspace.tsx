@@ -47,7 +47,7 @@ type Props = {
   isActive: boolean;
   onCloseApproved: () => void;
   onOpenFile: (path: string) => void;
-  onShowThread: (threadId: string) => void;
+  threadTitles?: ReadonlyMap<string, string>;
   onSaved?: () => void;
   /// A thread whose config should be shown as soon as the panel mounts. The
   /// settings entry always opens the User (local) config; thread config is
@@ -539,7 +539,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   const busy = phase === "loading" || phase === "savedNeedsRead";
   const editable = phase === "ready" && !conflict && Boolean(snapshot?.target) && !snapshot?.target?.readonlyReason;
   const references = snapshot ? workspaceReferenceErrors(snapshot, draft, choices) : [];
-  const boundThread = snapshot?.context.threadId ?? null;
   // Any draft change (after the initial load) schedules a debounced automatic
   // write. Validation runs inside the write so an invalid draft simply keeps
   // its inline errors and never reaches the config file.
@@ -946,11 +945,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     </aside>
     <div className="config-workspace-body">
       {threadTarget && section !== "application" && section !== "account" && <header className="config-workspace-header">
-        <div className="config-context-thread"><span>{configT("thread")} {boundThread ?? configT("noneSelected")}</span>
-          <span className="config-context-actions">
-            <button type="button" className="config-link" disabled={busy || conflict} onClick={() => navigate({ kind: "scope", threadId: null })}>{configT("backToUserConfig")}</button>
-            {boundThread && <button type="button" className="config-link" onClick={() => props.onShowThread(boundThread)}>{configT("showThread")}</button>}
-          </span></div>
+        <div className="config-context-thread"><span>{props.threadTitles?.get(threadTarget)?.trim() || configT("untitledThread")}</span></div>
         <div className="config-workspace-path">{configT("configCwd")} {snapshot?.context.cwd ?? configT("unavailable")}</div>
         <small>{configT("filesystem")} {snapshot?.context.filesystem ?? configT("unavailable")}</small>
       </header>}
@@ -958,7 +953,9 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         {section === "account" && <ConfigAccount />}
         {section === "config" && <>
           <h2>{threadTarget ? configT("currentThreadConfigurationContext") : configT("userConfig")}</h2>
-          {snapshot?.target && <div className="config-workspace-target"><span>{configT("target")} {snapshot.target.path} {configT("sharedFile")}</span>{snapshot.target.exists && !props.webRuntime && <button type="button" className="config-link" disabled={conflict} onClick={() => props.onOpenFile(snapshot.target!.path)}>{configT("openSourceFile")}</button>}</div>}
+          {snapshot?.target && <div className="config-workspace-target"><span>{configT("target")} {snapshot.target.exists && !props.webRuntime
+            ? <button type="button" className="config-link config-workspace-target-path" title={configT("openSourceFile")} disabled={conflict} onClick={() => props.onOpenFile(snapshot.target!.path)}>{snapshot.target.path}</button>
+            : snapshot.target.path}</span></div>}
         </>}
         {section !== "account" && busy && <p role="status">{phase === "savedNeedsRead" ? configT("savedPreviewUnavailable") : configT("loadingConfiguration", { target: threadTarget ? lastReadRef.current.threadId ?? configT("currentThreadConfigurationContext") : configT("userDefaults") })}</p>}
         {section !== "account" && notice && <p className="config-workspace-notice" role="status">{notice()}</p>}

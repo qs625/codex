@@ -1306,6 +1306,19 @@ function App() {
     // skipped. `locale` re-runs it so localized labels refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceTabThreadsKey, locale]);
+  const threadTitles = useMemo(
+    () =>
+      new Map(
+        threads.map((thread) => {
+          const title = getThreadLabel(thread);
+          return [
+            thread.id,
+            cloudThreadDisplayName(cloudRowById.get(thread.id), title) ?? title,
+          ];
+        }),
+      ),
+    [threads, cloudRowById],
+  );
 
   useEffect(() => {
     setActiveWorkspaceTabId((current) => {
@@ -5914,13 +5927,10 @@ function App() {
                   selectedThreadId={selectedThreadId}
                   pendingThreadConfig={pendingThreadConfig}
                   cloudThreadIds={cloudThreadIds}
+                  threadTitles={threadTitles}
                   isActive={activeWorkspaceTab?.kind === "config"}
                   onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
                   onOpenFile={(path) => void openFilePathInWorkspace(path)}
-                  onShowThread={(threadId) => {
-                    if (cloudThreadIdsRef.current.has(threadId)) openCloudThread(threadId);
-                    else selectThread(threadId);
-                  }}
                   webRuntime={webRuntime}
                 />
               </Suspense>

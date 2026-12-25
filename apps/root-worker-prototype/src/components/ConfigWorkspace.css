@@ -32,8 +32,6 @@
 .config-workspace-header { flex-shrink: 0; padding: 9px 16px 6px; line-height: 1.45; font-size: 12px; }
 .config-context-thread { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .config-context-thread > span { overflow-wrap: anywhere; }
-.config-context-actions { display: inline-flex; flex: 0 0 auto; gap: 10px; align-items: baseline; }
-.config-context-actions button { padding: 0; }
 .config-workspace-header small { font-size: 10px; }
 .config-workspace-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 6px 16px 20px; }
 .config-workspace h2 { font-size: 18px; line-height: 1.4; margin: 0 0 4px; }
@@ -44,7 +42,7 @@
 .config-workspace-path { overflow-wrap: anywhere; font-size: 11px; color: #666; }
 .config-workspace-target { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 14px; font-size: 11px; color: #666; overflow-wrap: anywhere; }
 .config-workspace-target > span { min-width: 0; }
-.config-workspace-target button { flex: 0 0 auto; align-self: start; font-size: 11px; }
+.config-workspace-target .config-workspace-target-path { display: inline; padding: 0; font-size: inherit; text-align: left; overflow-wrap: anywhere; }
 .config-workspace-fields, .config-workspace-provider-editor { min-width: 0; margin: 0 0 14px; padding: 0; border: 0; }
 .config-application-field { display: grid; grid-template-columns: 128px minmax(0, 248px); gap: 12px; align-items: center; margin: 12px 0; }
 .config-connections { min-width: 0; }

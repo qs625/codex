@@ -294,7 +294,7 @@ function Harness() {
   ];
   return <>
     {providerVisual && <aside style={{ position: "absolute", left: 12, top: 12, width: 210, fontSize: 12 }}>Synthetic component fixture · not installed<br />850 × 957 Config pane in 1584 × 993 canvas</aside>}
-    <div hidden={providerVisual} style={{ display: providerVisual ? "none" : "flex", flexWrap: "wrap", height: 90, overflow: "auto" }}>
+    <div hidden={providerVisual} style={{ display: providerVisual ? "none" : "flex", flexWrap: "wrap", height: 90, paddingLeft: i18nFixture ? 160 : 0, overflow: "auto" }}>
       {["A", "B", "C"].map((id) => <button key={id} onClick={() => setThread(id)}>Select {id}</button>)}
       <button onClick={() => setThread(null)}>Select none</button>
       <button onClick={() => ref.current?.requestClose()}>Close Config</button>
@@ -367,7 +367,7 @@ function Harness() {
       modelsLoading={catalogState === "loading"}
       modelsError={catalogState === "error" ? "RAW_MODEL_DIRECTORY_ERROR" : null}
       ref={ref} selectedThreadId={thread} isActive onCloseApproved={() => setClosed(true)}
-      onOpenFile={setOpened} onShowThread={setThread}
+      onOpenFile={setOpened} threadTitles={new Map([["A", "Alpha thread"], ["B", "Beta thread"], ["C", "Gamma thread"]])}
     />}</div>
   </>;
 }
@@ -400,7 +400,7 @@ function CatalogRefreshHarness() {
     /></section>}
     <ConfigWorkspace models={catalog.models} modelsLoading={catalog.modelsLoading} modelsError={catalog.modelsError}
       selectedThreadId={null} isActive onSaved={catalog.refreshModels}
-      onCloseApproved={() => {}} onOpenFile={() => {}} onShowThread={() => {}}
+      onCloseApproved={() => {}} onOpenFile={() => {}}
     />
   </>;
 }

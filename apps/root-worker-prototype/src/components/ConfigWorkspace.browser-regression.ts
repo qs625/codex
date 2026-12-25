@@ -30,7 +30,8 @@ test("Config keeps the original draft through context changes, conflict and read
     const model = page.locator("#config-field-model");
     await model.waitFor();
     assert.equal(await page.locator(".config-workspace-header").count(), 0);
-    assert.match(await page.locator(".config-workspace-target").innerText(), /Target: \/home\/config.toml · Shared file/);
+    assert.match(await page.locator(".config-workspace-target").innerText(), /Target: \/home\/config.toml/);
+    assert.doesNotMatch(await page.locator(".config-workspace-target").innerText(), /Shared file/);
     await page.getByRole("button", { name: "Delay next read", exact: true }).click();
     await page.getByRole("button", { name: "Select B", exact: true }).click();
     await page.getByRole("button", { name: "Select A", exact: true }).click();
