@@ -654,7 +654,7 @@ test("init context drops legacy agents sections and renders durable agent role f
   assert.doesNotMatch(markup, /agents/);
 });
 
-test("agentRole section shows only name and description, ignoring legacy source", () => {
+test("agentRole section shows name, description, and role file path, ignoring legacy source", () => {
   const withSource = renderToStaticMarkup(
     <ContextInspector
       item={{
@@ -670,6 +670,7 @@ test("agentRole section shows only name and description, ignoring legacy source"
               type: "agentRole",
               name: "reviewer",
               description: "Reviews changes.",
+              roleFilePath: "/tmp/sessions/rollout-demo/role.md",
               source: "/agents/reviewer.md",
             } as unknown as InitContextStructured,
           },
@@ -680,6 +681,7 @@ test("agentRole section shows only name and description, ignoring legacy source"
   );
   assert.match(withSource, /<dt>Role<\/dt><dd>reviewer<\/dd>/);
   assert.match(withSource, /<dt class="sr-only">Description<\/dt><dd>Reviews changes\.<\/dd>/);
+  assert.match(withSource, /<dt>Role file<\/dt><dd>\/tmp\/sessions\/rollout-demo\/role\.md<\/dd>/);
   assert.doesNotMatch(withSource, /Source/);
   assert.doesNotMatch(withSource, /agents\/reviewer\.md/);
   // The explanatory hint is gone.

@@ -1304,14 +1304,14 @@
         {
           "properties": {
             "description": {
-              "description": "One-line role description captured on the thread.",
+              "description": "One-line role description from `role.md`, or from legacy durable metadata for older threads.",
               "type": [
                 "string",
                 "null"
               ]
             },
             "name": {
-              "description": "Role name, when the thread recorded one. Threads whose role was set only through `update_role` carry a description and instructions but no role name.",
+              "description": "Role name, when the thread recorded one. Threads with a file-backed role may carry a description and instructions without a role name.",
               "type": [
                 "string",
                 "null"
@@ -1323,6 +1323,13 @@
               ],
               "title": "AgentRoleInitContextStructuredType",
               "type": "string"
+            },
+            "roleFilePath": {
+              "description": "Absolute path to the thread's `role.md`, when known.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [

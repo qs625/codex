@@ -333,6 +333,13 @@ fn related_flat_rollout_paths(base_path: &Path) -> ThreadStoreResult<Vec<PathBuf
     if manifest_path.exists() {
         paths.push(manifest_path);
     }
+    let role_path = base_path
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .join(format!("{base_stem}.role.md"));
+    if !paths.iter().any(|path| path == &role_path) {
+        paths.push(role_path);
+    }
     Ok(paths)
 }
 
@@ -538,5 +545,16 @@ mod tests {
             "rollout-2025-01-03T12-00-00-00000000-0000-0000-0000-000000000001.jsonl",
             "rollout-2025-01-03T12-00-00-00000000-0000-0000-0000-000000000001",
         ));
+    }
+
+    #[test]
+    fn related_flat_rollout_paths_include_role_file() {
+        let base = Path::new(
+            "/tmp/sessions/2025/01/03/rollout-2025-01-03T12-00-00-00000000-0000-0000-0000-000000000001.jsonl",
+        );
+        let paths = super::related_flat_rollout_paths(base).expect("related paths");
+        assert!(paths.contains(&Path::new(
+            "/tmp/sessions/2025/01/03/rollout-2025-01-03T12-00-00-00000000-0000-0000-0000-000000000001.role.md"
+        ).to_path_buf()));
     }
 }

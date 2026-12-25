@@ -806,6 +806,41 @@ impl Codex {
                     .and_then(|metadata| metadata.applied_base_instructions.clone())
             })
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality));
+        let history_has_agent_role_base = conversation_history
+            .get_base_instructions()
+            .is_some_and(|base| {
+                root_agent_metadata.as_ref().is_some_and(|metadata| {
+                    metadata
+                        .applied_base_instructions
+                        .as_deref()
+                        .is_some_and(|applied| applied == base.text)
+                        || metadata
+                            .agent_role_instructions
+                            .as_deref()
+                            .is_some_and(|instructions| instructions.trim() == base.text.trim())
+                })
+            });
+        let base_instructions_without_agent_role = config
+            .base_instructions
+            .clone()
+            .or_else(|| {
+                conversation_history
+                    .get_base_instructions()
+                    .map(|s| s.text)
+                    .filter(|_| !history_has_agent_role_base)
+            })
+            .or_else(|| {
+                let applied_role_base = root_agent_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.applied_base_instructions.as_ref());
+                (applied_role_base.is_some()
+                    || root_agent_metadata
+                        .as_ref()
+                        .and_then(|metadata| metadata.agent_role_instructions.as_ref())
+                        .is_some())
+                    .then(|| model_info.get_model_instructions(config.personality))
+            })
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality));
 
         // Respect thread-start tools. When missing (resumed/forked threads), read from the db
         // first, then fall back to rollout-file tools.
@@ -873,9 +908,11 @@ impl Codex {
             agent_role_instructions: root_agent_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role_instructions.clone()),
+            agent_role_file_path: None,
             user_instructions,
             personality: config.personality,
             base_instructions,
+            base_instructions_without_agent_role,
             compact_prompt: config.compact_prompt.clone(),
             approval_policy: config.permissions.approval_policy.clone(),
             approval_policy_is_session_override:

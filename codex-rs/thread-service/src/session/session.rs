@@ -185,6 +185,11 @@ pub(crate) struct SessionConfiguration {
     /// Developer instructions of this thread's durable agent role, when set.
     pub(super) agent_role_instructions: Option<String>,
 
+    /// Absolute path of the thread's role file, when known. This is used to
+    /// display where the role can be maintained; the role content itself is
+    /// resolved through the rollout directory at read time.
+    pub(super) agent_role_file_path: Option<PathBuf>,
+
     /// Model instructions that are appended to the base instructions.
     pub(super) user_instructions: UserInstructionsAssembly,
 
@@ -193,6 +198,10 @@ pub(crate) struct SessionConfiguration {
 
     /// Base instructions for the session.
     pub(super) base_instructions: String,
+
+    /// Base instructions without a compacted agent role. Used as the fallback
+    /// when a later compact removes the role or only changes its description.
+    pub(super) base_instructions_without_agent_role: String,
 
     /// Compact prompt override.
     pub(super) compact_prompt: Option<String>,

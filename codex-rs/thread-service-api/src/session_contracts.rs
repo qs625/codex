@@ -246,14 +246,6 @@ pub struct ThreadPollEventTimeoutMetadata {
     pub hard_cap_timeout_ms: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadUpdateRoleResult {
-    pub description: String,
-    pub instructions: String,
-    pub effective: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreToolUsePayload {
     pub tool_name: HookToolName,
@@ -713,18 +705,9 @@ pub struct ThreadModelSelection {
 /// Morpheus native agent runtime operations.
 ///
 /// Thread hierarchy, inter-agent routing and agent identity are client-owned;
-/// the native operations cover updating this thread's durable agent role
-/// (description + developer instructions) and reading/changing this thread's
-/// own model run configuration.
+/// the native operations cover reading/changing this thread's own model run
+/// configuration.
 pub trait NativeAgentRuntime: Send + Sync + 'static {
-    fn update_role<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        description: String,
-        instructions: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadUpdateRoleResult, FunctionCallError>>;
-
     /// List the models available to this thread's own session/provider set.
     fn list_models<'a>(
         &'a self,

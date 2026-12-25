@@ -19,7 +19,6 @@ use thread_service_api::RootThreadProviderRoute;
 use thread_service_api::ThreadAgentDeletionRuntime;
 use thread_service_api::ThreadModelCatalogEntry;
 use thread_service_api::ThreadModelSelection;
-use thread_service_api::ThreadUpdateRoleResult;
 use thread_service_api::ThreadCreatedEvent;
 use thread_service_api::ThreadLifecycleRuntime;
 use thread_service_api::ThreadPollEventRequest;
@@ -225,22 +224,6 @@ async fn thread_model_catalog_entries(
 }
 
 impl NativeAgentRuntime for ThreadService {
-    fn update_role<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        _call_id: String,
-        description: String,
-        instructions: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadUpdateRoleResult, FunctionCallError>> {
-        Box::pin(async move {
-            let turn = turn_context(turn)?;
-            session(turn.as_ref())
-                .update_role_for_next_compact(description, instructions)
-                .await
-                .map_err(FunctionCallError::RespondToModel)
-        })
-    }
-
     fn list_models<'a>(
         &'a self,
         turn: Arc<dyn ThreadTurnCapability>,

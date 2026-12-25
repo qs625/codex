@@ -289,8 +289,8 @@ function findThread(threads, threadId) {
   return (threads ?? []).find((thread) => thread?.id === threadId || thread?.threadId === threadId) ?? null;
 }
 
-// The role description is a durable fact on the thread (`roleDescription` from
-// thread/list and thread/read, written by update_role). Older threads that
+// The role description comes from the thread's role.md (projected as
+// `roleDescription` from thread/list and thread/read). Older threads that
 // predate the field fall back to the legacy stored role name so the agent list
 // still tells callers something; new threads never record an agent type.
 function agentRoleDescription(thread, record) {

@@ -163,14 +163,17 @@ pub struct InitContextWorkflowsFact {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct InitContextAgentRoleFact {
-    /// Role name, when the thread recorded one. Threads whose role was set
-    /// only through `update_role` carry a description and instructions but no
-    /// role name.
+    /// Role name, when the thread recorded one. Threads with a file-backed
+    /// role may carry a description and instructions without a role name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// One-line role description captured on the thread.
+    /// One-line role description from `role.md`, or from legacy durable
+    /// metadata for older threads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Absolute path to the thread's `role.md`, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role_file_path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
@@ -550,6 +553,7 @@ mod init_context_assembly_tests {
                 InitContextAgentRoleFact {
                     name: Some("reviewer".to_string()),
                     description: Some("Reviews changes for correctness.".to_string()),
+                    role_file_path: None,
                 },
             )),
         };
@@ -563,6 +567,7 @@ mod init_context_assembly_tests {
             serde_json::Value::String("Reviews changes for correctness.".to_string())
         );
         assert!(encoded["structured"].get("instructions").is_none());
+        assert!(encoded["structured"].get("roleFilePath").is_none());
         let decoded: crate::items::InjectedContextSection =
             serde_json::from_value(encoded).expect("deserialize agent role");
         assert_eq!(decoded, section);
@@ -589,6 +594,7 @@ mod init_context_assembly_tests {
                 InitContextAgentRoleFact {
                     name: Some("reviewer".to_string()),
                     description: None,
+                    role_file_path: None,
                 }
             ))
         );
@@ -608,11 +614,44 @@ mod init_context_assembly_tests {
                 InitContextAgentRoleFact {
                     name: None,
                     description: Some("Owns the feature.".to_string()),
+                    role_file_path: None,
                 },
             )),
         };
         let encoded = serde_json::to_value(&section).expect("serialize agent role");
         assert!(encoded["structured"].get("name").is_none());
+        let decoded: crate::items::InjectedContextSection =
+            serde_json::from_value(encoded).expect("deserialize agent role");
+        assert_eq!(decoded, section);
+    }
+
+    #[test]
+    fn agent_role_payload_round_trips_role_file_path() {
+        let section = crate::items::InjectedContextSection {
+            id: None,
+            kind: "agentRole".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("initialContext".to_string()),
+            order: Some(0),
+            label: "Agent Role".to_string(),
+            text: "# Agent Role\n\nOwn it.".to_string(),
+            structured: Some(InitContextStructured::AgentRole(
+                InitContextAgentRoleFact {
+                    name: None,
+                    description: Some("Owns the feature.".to_string()),
+                    role_file_path: Some(
+                        "/home/user/.morpheus/sessions/rollout-abc/role.md".to_string(),
+                    ),
+                },
+            )),
+        };
+        let encoded = serde_json::to_value(&section).expect("serialize agent role");
+        assert_eq!(
+            encoded["structured"]["roleFilePath"],
+            serde_json::Value::String(
+                "/home/user/.morpheus/sessions/rollout-abc/role.md".to_string()
+            )
+        );
         let decoded: crate::items::InjectedContextSection =
             serde_json::from_value(encoded).expect("deserialize agent role");
         assert_eq!(decoded, section);

@@ -263,72 +263,70 @@ async fn non_openai_llm_provider_without_image_provider_hides_image_generation()
 }
 
 #[tokio::test]
-async fn update_role_persists_pending_role_and_applies_after_compact() {
+async fn role_file_stays_pending_until_compact_and_applies_after_compact() {
     let (mut session, _turn_context) = make_session_and_context().await;
-    // The local thread store only persists metadata updates when it is backed by
-    // the state DB (production always wires one), so attach one here: the test
-    // must prove the role facts actually reach the durable thread row.
-    let config = session.get_config().await;
-    let state_db = state::StateRuntime::init(
-        config.sqlite_home.clone(),
-        config.model_provider_id.clone(),
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let role_path = crate::role_file::write_role_file(
+        &rollout_path,
+        Some("Owns the feature end to end."),
+        "You are the feature owner. Deliver the change and verify it.",
     )
     .await
-    .expect("state db should initialize");
-    session.services.thread_store = Arc::new(thread_store::LocalThreadStore::new(
-        thread_store::LocalThreadStoreConfig::from_config(config.as_ref()),
-        Some(state_db.clone()),
-    ));
-    attach_thread_persistence(&mut session).await;
+    .expect("write role file");
+    {
+        let mut state = session.state.lock().await;
+        state.session_configuration.agent_role_file_path = Some(role_path.clone());
+        let permission_profile = state.session_configuration.permission_profile();
+        let file_system = permission_profile.file_system_sandbox_policy();
+        assert!(
+            file_system.can_write_path_with_cwd(
+                role_path.as_path(),
+                state.session_configuration.cwd.as_path()
+            ),
+            "the current thread directory must be writable for role.md edits"
+        );
+        let sibling = rollout_path
+            .parent()
+            .expect("rollout parent")
+            .parent()
+            .expect("sessions root")
+            .join("rollout-sibling")
+            .join("role.md");
+        assert!(
+            !file_system.can_write_path_with_cwd(
+                sibling.as_path(),
+                state.session_configuration.cwd.as_path()
+            ),
+            "role.md write access must not leak to sibling thread directories"
+        );
+    }
 
-    let result = session
-        .update_role_for_next_compact(
-            "Owns the feature end to end.".to_string(),
-            "You are the feature owner. Deliver the change and verify it.".to_string(),
-        )
-        .await
-        .expect("update role should persist");
-    assert_eq!(result.description, "Owns the feature end to end.");
-    assert_eq!(result.effective, "next_compact");
-
-    // The durable facts are persisted on the thread row (SQLite), independent of
-    // any live-session cache.
-    let persisted = state_db
-        .get_thread(session.conversation_id)
-        .await
-        .expect("read persisted thread metadata")
-        .expect("thread metadata row should exist");
-    assert_eq!(
-        persisted.agent_role_description.as_deref(),
-        Some("Owns the feature end to end.")
-    );
-    assert_eq!(
-        persisted.agent_role_instructions.as_deref(),
-        Some("You are the feature owner. Deliver the change and verify it.")
-    );
-    assert!(
-        persisted
-            .applied_base_instructions
-            .as_deref()
-            .is_none_or(|base| !base.contains("You are the feature owner.")),
-        "update_role must not apply pending base before compaction"
-    );
-    let stored = session
-        .live_thread_for_persistence("test read")
-        .expect("live thread")
-        .read_thread(
-            /*include_archived*/ false, /*include_history*/ false,
-        )
-        .await
-        .expect("read stored thread");
-    assert_eq!(
-        stored.agent_role_description.as_deref(),
-        Some("Owns the feature end to end.")
-    );
-    assert_eq!(
-        stored.agent_role_instructions.as_deref(),
-        Some("You are the feature owner. Deliver the change and verify it.")
-    );
+    let flat_root = tempfile::tempdir().expect("flat role tempdir");
+    let flat_rollout = flat_root
+        .path()
+        .join("rollout-2025-01-01-abc.compact-000001.jsonl");
+    let flat_role_path = crate::role_file::role_file_path_for_rollout(&flat_rollout);
+    let flat_sibling_role = flat_root.path().join("rollout-2025-01-01-def.role.md");
+    {
+        let mut state = session.state.lock().await;
+        state.session_configuration.agent_role_file_path = Some(flat_role_path.clone());
+        let permission_profile = state.session_configuration.permission_profile();
+        let file_system = permission_profile.file_system_sandbox_policy();
+        assert!(
+            file_system.can_write_path_with_cwd(
+                flat_role_path.as_path(),
+                state.session_configuration.cwd.as_path()
+            ),
+            "flat layout must allow writing only the exact role file"
+        );
+        assert!(
+            !file_system.can_write_path_with_cwd(
+                flat_sibling_role.as_path(),
+                state.session_configuration.cwd.as_path()
+            ),
+            "flat layout role file access must not leak to sibling threads"
+        );
+    }
 
     // The next turn keeps the previous base instructions until compaction.
     let session_configuration = {
@@ -353,7 +351,7 @@ async fn update_role_persists_pending_role_and_applies_after_compact() {
     assert!(
         !base_instructions.contains("You are the feature owner.")
             && !base_instructions.contains("# Agent Role:"),
-        "update_role must keep the current request base stable before compaction, got {base_instructions:?}"
+        "role.md must keep the current request base stable before compaction, got {base_instructions:?}"
     );
 
     session
@@ -375,40 +373,36 @@ async fn update_role_persists_pending_role_and_applies_after_compact() {
         compacted_base,
         "You are the feature owner. Deliver the change and verify it."
     );
+    let state = session.state.lock().await;
+    assert_eq!(
+        state.session_configuration.agent_role_description.as_deref(),
+        Some("Owns the feature end to end.")
+    );
 }
 
 #[tokio::test]
-async fn update_role_keeps_only_latest_pending_until_compact() {
+async fn role_file_keeps_only_latest_pending_until_compact() {
     let (mut session, _turn_context) = make_session_and_context().await;
-    attach_thread_persistence(&mut session).await;
-
-    session
-        .update_role_for_next_compact(
-            "Role v1".to_string(),
-            "Durable role instructions v1.".to_string(),
-        )
-        .await
-        .expect("first update_role");
-    session
-        .update_role_for_next_compact(
-            "Role v2".to_string(),
-            "Durable role instructions v2.".to_string(),
-        )
-        .await
-        .expect("second update_role");
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    crate::role_file::write_role_file(
+        &rollout_path,
+        Some("Role v1"),
+        "Durable role instructions v1.",
+    )
+    .await
+    .expect("first role file write");
+    crate::role_file::write_role_file(
+        &rollout_path,
+        Some("Role v2"),
+        "Durable role instructions v2.",
+    )
+    .await
+    .expect("second role file write");
 
     let session_configuration = {
         let state = session.state.lock().await;
         state.session_configuration.clone()
     };
-    assert_eq!(
-        session_configuration.agent_role_description.as_deref(),
-        Some("Role v2")
-    );
-    assert_eq!(
-        session_configuration.agent_role_instructions.as_deref(),
-        Some("Durable role instructions v2.")
-    );
     let turn_environments = session
         .resolve_turn_environments(&session_configuration.environments)
         .expect("resolve turn environments");
@@ -2045,6 +2039,7 @@ where
         developer_instructions: config.developer_instructions.clone(),
         agent_role_description: None,
         agent_role_instructions: None,
+        agent_role_file_path: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -2052,6 +2047,10 @@ where
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),

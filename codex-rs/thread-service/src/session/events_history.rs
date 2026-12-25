@@ -1341,6 +1341,23 @@ pub(super) struct AgentRoleDeveloperInstructions {
     /// One-line role description for display-only facts (empty when the role
     /// only carries instructions).
     pub(super) description: Option<String>,
+    pub(super) role_file_path: Option<std::path::PathBuf>,
+}
+
+fn agent_role_display_text(role: &AgentRoleDeveloperInstructions) -> String {
+    let instructions = role.instructions.trim();
+    let mut text = instructions.to_string();
+    if let Some(path) = role.role_file_path.as_ref() {
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str("## Maintaining This Role\n\n");
+        text.push_str(&format!("Role file: {}\n\n", path.display()));
+        text.push_str(
+            "Keep this file focused on durable standing guidance. Use YAML frontmatter with a `description:` field for a one-line summary of what you are for, followed by the standing instructions that define your responsibilities, working style, boundaries, and stable collaboration agreements. Keep task-specific steps, temporary plans, progress notes, and one-off details out of this file.",
+        );
+    }
+    text
 }
 
 struct InitContextSectionDraft {
@@ -2089,35 +2106,68 @@ impl Session {
         Some(AvailableSkillsInstructions::from(available_skills).render())
     }
 
-    /// The thread's durable agent role display facts. `instructions` is the
-    /// latest role requested by `update_role` and may be pending until compact;
-    /// the model-facing base instructions come from the applied base instead.
+    /// Resolve the thread's latest role from its `role.md`, falling back to
+    /// legacy durable metadata when the file is missing, empty, or unreadable.
+    /// The returned role may be pending until the next successful compact; the
+    /// model-facing base instructions come from the applied base.
     async fn current_agent_role_developer_instructions(
         &self,
     ) -> Option<AgentRoleDeveloperInstructions> {
-        let (instructions, description, role_name) = {
+        let (metadata_description, metadata_instructions, role_name) = {
             let state = self.state.lock().await;
             let configuration = &state.session_configuration;
-            let instructions = configuration.agent_role_instructions.clone()?;
             let role_name = configuration
                 .root_agent_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role.clone())
                 .or_else(|| configuration.session_source.get_agent_role());
             (
-                instructions,
                 configuration.agent_role_description.clone(),
+                configuration.agent_role_instructions.clone(),
                 role_name,
             )
         };
-        let instructions = instructions.trim();
-        if instructions.is_empty() {
+        let (role_file_path, role_file) = match self.current_rollout_path().await {
+            Ok(Some(rollout_path)) => {
+                let path = crate::role_file::role_file_path_for_rollout(&rollout_path);
+                let role = match crate::role_file::read_role_file(&rollout_path).await {
+                    Ok(role) => role,
+                    Err(err) => {
+                        tracing::warn!(
+                            thread_id = %self.conversation_id,
+                            path = %path.display(),
+                            error = %err,
+                            "failed to read thread role file; falling back to durable metadata"
+                        );
+                        None
+                    }
+                };
+                (Some(path), role)
+            }
+            Ok(None) => (None, None),
+            Err(err) => {
+                tracing::warn!(
+                    thread_id = %self.conversation_id,
+                    error = %err,
+                    "failed to resolve thread rollout path for role file"
+                );
+                (None, None)
+            }
+        };
+        let role_file_path = role_file.as_ref().and_then(|_| role_file_path);
+        let (description, instructions) = match role_file {
+            Some(role) => (role.description, role.instructions),
+            None => (metadata_description, metadata_instructions),
+        };
+        let instructions = instructions.as_deref().map(str::trim).unwrap_or_default();
+        if description.is_none() && instructions.is_empty() {
             return None;
         }
         Some(AgentRoleDeveloperInstructions {
             role_name,
             instructions: instructions.to_string(),
             description,
+            role_file_path,
         })
     }
 
@@ -2915,6 +2965,7 @@ impl Session {
         context_fact: RolloutItem,
         user_instructions: Option<String>,
     ) -> ProtocolResult<()> {
+        let pending_agent_role = self.current_agent_role_developer_instructions().await;
         let compact_window_start = items.len();
         let _cache_write = self.cache_usage_write.lock().await;
         let cache_reset = match &context_fact {
@@ -2978,16 +3029,31 @@ impl Session {
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let mut state = self.state.lock().await;
         let previous_base_instructions = state.session_configuration.base_instructions.clone();
-        if let Some(pending) = state
-            .session_configuration
-            .agent_role_instructions
-            .as_deref()
-            .map(str::trim)
+        let previous_role_present = state.session_configuration.agent_role_description.is_some()
+            || state.session_configuration.agent_role_instructions.is_some();
+        let pending_role_instructions = pending_agent_role
+            .as_ref()
+            .map(|role| role.instructions.trim())
             .filter(|pending| !pending.is_empty())
-            .map(str::to_string)
-            && state.session_configuration.base_instructions.trim() != pending
-        {
-            state.session_configuration.base_instructions = pending;
+            .map(str::to_string);
+        let role_has_instructions = pending_role_instructions.is_some();
+        let effective_base_instructions = pending_role_instructions.unwrap_or_else(|| {
+            state
+                .session_configuration
+                .base_instructions_without_agent_role
+                .clone()
+        });
+        if state.session_configuration.base_instructions.trim() != effective_base_instructions.trim() {
+            state.session_configuration.base_instructions = effective_base_instructions;
+        }
+        if let Some(role) = pending_agent_role.as_ref() {
+            state.session_configuration.agent_role_description = role.description.clone();
+            state.session_configuration.agent_role_instructions =
+                (!role.instructions.is_empty()).then(|| role.instructions.clone());
+            state.session_configuration.agent_role_file_path = role.role_file_path.clone();
+        } else {
+            state.session_configuration.agent_role_description = None;
+            state.session_configuration.agent_role_instructions = None;
         }
         state.session_configuration.user_instructions = UserInstructionsAssembly::restored(
             user_instructions,
@@ -3001,6 +3067,12 @@ impl Session {
             .base_instructions
             .clone();
         let applied_base_changed = applied_base_instructions != previous_base_instructions;
+        let applied_role = pending_agent_role.as_ref().map(|role| {
+            (
+                role.description.clone(),
+                role_has_instructions.then(|| role.instructions.clone()),
+            )
+        });
         // `user_instructions` feeds the per-turn context, so a turn built
         // concurrently must not publish stale instructions. Under the lock this
         // path has no unlocked side effects, so assignment and commit advance
@@ -3014,21 +3086,31 @@ impl Session {
             Some(compact_window_start),
         );
         drop(state);
-        if applied_base_changed && let Some(live_thread) = self.live_thread() {
+        if (applied_base_changed || applied_role.is_some() || previous_role_present)
+            && let Some(live_thread) = self.live_thread()
+        {
+            let (agent_role_description, agent_role_instructions) = match applied_role.as_ref() {
+                Some((description, instructions)) => (
+                    Some(description.clone()),
+                    Some(instructions.clone()),
+                ),
+                None => (Some(None), Some(None)),
+            };
+            let metadata_patch = thread_store_api::ThreadMetadataPatch {
+                applied_base_instructions: applied_base_changed
+                    .then(|| Some(applied_base_instructions.clone())),
+                agent_role_description,
+                agent_role_instructions,
+                ..Default::default()
+            };
             if let Err(err) = live_thread
-                .update_metadata(
-                    thread_store_api::ThreadMetadataPatch {
-                        applied_base_instructions: Some(Some(applied_base_instructions.clone())),
-                        ..Default::default()
-                    },
-                    /*include_archived*/ true,
-                )
+                .update_metadata(metadata_patch, /*include_archived*/ true)
                 .await
             {
                 tracing::warn!(
                     thread_id = %self.conversation_id,
                     error = %err,
-                    "failed to persist applied base instructions after compaction"
+                    "failed to persist applied role metadata after compaction"
                 );
             }
         }
@@ -3539,11 +3621,15 @@ impl Session {
                         &mut display_section_drafts,
                         "developer",
                         "agentRole",
-                        role.instructions.trim().to_string(),
+                        agent_role_display_text(role),
                         Some(InitContextStructured::AgentRole(
                             protocol::protocol::InitContextAgentRoleFact {
                                 name: role.role_name.clone(),
                                 description: role.description.clone(),
+                                role_file_path: role
+                                    .role_file_path
+                                    .as_ref()
+                                    .map(|path| path.display().to_string()),
                             },
                         )),
                     );
@@ -3561,20 +3647,25 @@ impl Session {
         }
         if !separate_guardian_developer_message
             && let Some(agent_role_instructions) = agent_role_instructions.as_ref()
-            && !developer_instructions_contains_section(
-                turn_context.developer_instructions.as_deref(),
-                &agent_role_instructions.instructions,
-            )
+            && (agent_role_instructions.instructions.is_empty()
+                || !developer_instructions_contains_section(
+                    turn_context.developer_instructions.as_deref(),
+                    &agent_role_instructions.instructions,
+                ))
         {
             push_display_only_init_context_section(
                 &mut display_section_drafts,
                 "developer",
                 "agentRole",
-                agent_role_instructions.instructions.trim().to_string(),
+                agent_role_display_text(agent_role_instructions),
                 Some(InitContextStructured::AgentRole(
                     protocol::protocol::InitContextAgentRoleFact {
                         name: agent_role_instructions.role_name.clone(),
                         description: agent_role_instructions.description.clone(),
+                        role_file_path: agent_role_instructions
+                            .role_file_path
+                            .as_ref()
+                            .map(|path| path.display().to_string()),
                     },
                 )),
             );
@@ -3842,7 +3933,9 @@ impl Session {
                 } else {
                     "guardian"
                 },
-                text: developer_instructions.to_string(),
+                text: is_exact_agent_role
+                    .then(|| agent_role_display_text(agent_role_instructions.as_ref().expect("exact role match requires resolved role")))
+                    .unwrap_or_else(|| developer_instructions.to_string()),
                 structured: is_exact_agent_role.then(|| {
                     let role = agent_role_instructions
                         .as_ref()
@@ -3850,6 +3943,10 @@ impl Session {
                     InitContextStructured::AgentRole(protocol::protocol::InitContextAgentRoleFact {
                         name: role.role_name.clone(),
                         description: role.description.clone(),
+                        role_file_path: role
+                            .role_file_path
+                            .as_ref()
+                            .map(|path| path.display().to_string()),
                     })
                 }),
             });

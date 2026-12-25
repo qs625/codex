@@ -1878,7 +1878,7 @@ async fn thread_start_without_agent_type_has_no_role_and_starts_cleanly() -> Res
     let workspace = TempDir::new()?;
     let agents_dir = workspace.path().join(".morpheus").join("agents");
     std::fs::create_dir_all(&agents_dir)?;
-    // A role file on disk must not be discovered or applied at thread start.
+    // Legacy `.agent.md` files must not be discovered or applied at thread start.
     std::fs::write(
         agents_dir.join("role-only.agent.md"),
         r#"---
@@ -1908,7 +1908,7 @@ Role-only developer instructions.
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
     assert_eq!(
         thread.agent_role, None,
-        "a new thread starts without a role; roles are set later via update_role"
+        "a new thread starts without a role name; roles come from role.md"
     );
 
     let read_id = mcp

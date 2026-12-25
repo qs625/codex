@@ -1145,7 +1145,8 @@ async fn thread_resume_reapplies_durable_agent_role_to_model_context() -> Result
     create_config_toml(codex_home.path(), &server.uri())?;
     let project = TempDir::new()?;
     std::fs::create_dir_all(project.path().join(".git"))?;
-    // A role file on disk must never be read: roles are thread-persisted facts.
+    // Legacy `.agent.md` files must never be discovered: roles come from the
+    // thread's own role.md or durable metadata.
     let agents_dir = project.path().join(".morpheus").join("agents");
     std::fs::create_dir_all(&agents_dir)?;
     std::fs::write(
@@ -1178,7 +1179,7 @@ description: Decoy role file.
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
     assert_eq!(
         thread.agent_role, None,
-        "new threads start without a role; roles come from update_role"
+        "new threads start without a role name; roles come from role.md"
     );
 
     let materialize_id = primary
@@ -1203,7 +1204,7 @@ description: Decoy role file.
     .await??;
     drop(primary);
 
-    // Persist the durable role the way update_role does (no role name).
+    // Persist legacy durable role metadata without a role name.
     let thread_id = ThreadId::from_string(&thread.id)?;
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
@@ -1270,7 +1271,7 @@ description: Decoy role file.
     );
     assert!(
         !request.body_contains_text(DECOY_ROLE_BODY),
-        "resume must never read a role file, got {:?}",
+        "resume must not discover legacy agent role files, got {:?}",
         request.body_json()
     );
 
@@ -1452,7 +1453,8 @@ async fn thread_read_then_turn_start_repairs_live_thread_from_compact_state_db_m
     std::fs::create_dir_all(project.path().join(".git"))?;
     let agents_dir = project.path().join(".morpheus").join("agents");
     std::fs::create_dir_all(&agents_dir)?;
-    // A role file on disk must never be read; the role is a durable fact.
+    // Legacy `.agent.md` files must never be discovered; the thread's own
+    // role.md or durable metadata is authoritative.
     std::fs::write(
         agents_dir.join("pm.agent.md"),
         format!(
@@ -1587,7 +1589,7 @@ description: Decoy role file.
     );
     assert!(
         !request.body_contains_text(DECOY_ROLE_BODY),
-        "role files must never be read, got {:?}",
+        "legacy agent role files must not be discovered, got {:?}",
         request.body_json()
     );
 

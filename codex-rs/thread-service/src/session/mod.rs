@@ -1083,8 +1083,17 @@ impl Session {
     }
 
     pub(crate) async fn thread_config_snapshot(&self) -> ThreadConfigSnapshot {
-        let state = self.state.lock().await;
-        state.session_configuration.thread_config_snapshot()
+        let mut snapshot = {
+            let state = self.state.lock().await;
+            state.session_configuration.thread_config_snapshot()
+        };
+        if let Ok(Some(rollout_path)) = self.current_rollout_path().await
+            && let Ok(Some(role)) = crate::role_file::read_role_file(&rollout_path).await
+        {
+            snapshot.root_agent_role_description = role.description;
+            snapshot.root_agent_role_instructions = role.instructions;
+        }
+        snapshot
     }
 
     /// Locations needed to resolve on-disk goal prompt overrides.
@@ -1983,13 +1992,45 @@ impl Session {
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> ConstraintResult<()> {
         let call_started = Instant::now();
+        let (role_file_path, role_file) = match self.current_rollout_path().await {
+            Ok(Some(rollout_path)) => {
+                let path = crate::role_file::role_file_path_for_rollout(&rollout_path);
+                let role = match crate::role_file::read_role_file(&rollout_path).await {
+                    Ok(role) => role,
+                    Err(err) => {
+                        tracing::warn!(
+                            thread_id = %self.conversation_id,
+                            path = %path.display(),
+                            error = %err,
+                            "failed to read thread role file during resume; falling back to durable metadata"
+                        );
+                        None
+                    }
+                };
+                let role_file_path = role.as_ref().map(|_| path);
+                (role_file_path, role)
+            }
+            Ok(None) => (None, None),
+            Err(err) => {
+                tracing::warn!(
+                    thread_id = %self.conversation_id,
+                    error = %err,
+                    "failed to resolve thread rollout path during resume"
+                );
+                (None, None)
+            }
+        };
+        let (root_agent_role_description, root_agent_role_instructions) = match role_file {
+            Some(role) => (role.description, role.instructions),
+            None => (root_agent_role_description, root_agent_role_instructions),
+        };
         let settings_lock_started = Instant::now();
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let settings_lock_wait = settings_lock_started.elapsed();
-        let durable_role_present = root_agent_role_description.is_some()
-            || root_agent_role_instructions.is_some();
-        let update_root_agent_metadata =
-            root_agent_role.is_some() || durable_role_present || applied_base_instructions.is_some();
+        let resume_role_present = root_agent_role.is_some()
+            || root_agent_role_description.is_some()
+            || root_agent_role_instructions.is_some()
+            || role_file_path.is_some();
         let caller_overrode_base_instructions = resume_config.base_instructions.is_some();
         let instr_started = Instant::now();
         let resume_user_instructions = AgentsMdManager::new(&resume_config)
@@ -2023,6 +2064,16 @@ impl Session {
                         .agent_control
                         .get_agent_metadata(self.conversation_id)
                 });
+            let current_root_agent_metadata_present =
+                current_root_agent_metadata.as_ref().is_some_and(|metadata| {
+                    metadata.agent_role.is_some()
+                        || metadata.agent_role_description.is_some()
+                        || metadata.agent_role_instructions.is_some()
+                        || metadata.applied_base_instructions.is_some()
+                });
+            let update_root_agent_metadata = resume_role_present
+                || applied_base_instructions.is_some()
+                || current_root_agent_metadata_present;
             let previous_config =
                 Self::build_effective_session_config(&state.session_configuration);
             let previous_permission_profile = state.session_configuration.permission_profile();
@@ -2042,13 +2093,13 @@ impl Session {
             next_configuration.developer_instructions =
                 resume_config.developer_instructions.clone();
             // Durable role facts live on the thread itself; a resume must
-            // restore them instead of re-reading role files.
-            if durable_role_present {
-                next_configuration.agent_role_description =
-                    root_agent_role_description.clone();
-                next_configuration.agent_role_instructions =
-                    root_agent_role_instructions.clone();
-            }
+            // restore the latest role file when present, otherwise the
+            // legacy durable metadata.
+            next_configuration.agent_role_description =
+                root_agent_role_description.clone();
+            next_configuration.agent_role_instructions =
+                root_agent_role_instructions.clone();
+            next_configuration.agent_role_file_path = role_file_path.clone();
             if !caller_overrode_base_instructions
                 && let Some(applied_base_instructions) = applied_base_instructions.as_ref()
             {
@@ -2091,10 +2142,8 @@ impl Session {
                 if let Some(agent_role) = root_agent_role {
                     metadata.agent_role = Some(agent_role);
                 }
-                if durable_role_present {
-                    metadata.agent_role_description = root_agent_role_description.clone();
-                    metadata.agent_role_instructions = root_agent_role_instructions.clone();
-                }
+                metadata.agent_role_description = root_agent_role_description.clone();
+                metadata.agent_role_instructions = root_agent_role_instructions.clone();
                 metadata.applied_base_instructions = Some(effective_base_instructions);
                 metadata
             });
@@ -2493,81 +2542,6 @@ impl Session {
         let _ = self.sync_mcp_policy_for_committed_settings().await;
         self.bump_settings_revision_after_commit().await;
         Ok(())
-    }
-
-    /// Persist this thread's durable agent role (description + base
-    /// instructions) as pending state for the next successful compaction.
-    ///
-    /// The durable facts are stored on the thread metadata row; no role file is
-    /// read or written, and the previous role's config layer (model, approval,
-    /// etc.) is untouched. Compact and resume read the same durable fields.
-    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update and state locks are held in fixed order so the pending agent-role snapshot is consistent")]
-    pub(crate) async fn update_role_for_next_compact(
-        &self,
-        description: String,
-        instructions: String,
-    ) -> Result<thread_service_api::ThreadUpdateRoleResult, String> {
-        let _settings_update_guard = self.settings_update_lock.lock().await;
-        let description = description.trim().to_string();
-        let instructions = instructions.trim().to_string();
-        if description.is_empty() {
-            return Err("description is required".to_string());
-        }
-        if instructions.is_empty() {
-            return Err("instructions is required".to_string());
-        }
-
-        let live_thread = self
-            .live_thread_for_persistence("update agent role")
-            .map_err(|err| err.to_string())?;
-        live_thread.persist().await.map_err(|err| err.to_string())?;
-        live_thread.flush().await.map_err(|err| err.to_string())?;
-        live_thread
-            .update_metadata(
-                thread_store_api::ThreadMetadataPatch {
-                    agent_role_description: Some(Some(description.clone())),
-                    agent_role_instructions: Some(Some(instructions.clone())),
-                    ..Default::default()
-                },
-                /*include_archived*/ false,
-            )
-            .await
-            .map_err(|err| err.to_string())?;
-        live_thread.flush().await.map_err(|err| err.to_string())?;
-
-        {
-            let mut state = self.state.lock().await;
-            let mut root_agent_metadata = state
-                .session_configuration
-                .root_agent_metadata
-                .clone()
-                .or_else(|| {
-                    self.services
-                        .agent_control
-                        .get_agent_metadata(self.conversation_id)
-                })
-                .unwrap_or_else(|| AgentMetadata {
-                    agent_id: Some(self.conversation_id),
-                    ..Default::default()
-                });
-            root_agent_metadata.agent_id = Some(self.conversation_id);
-            root_agent_metadata.agent_role_description = Some(description.clone());
-            root_agent_metadata.agent_role_instructions = Some(instructions.clone());
-            self.services
-                .agent_control
-                .register_root_scope_agent_metadata(root_agent_metadata.clone())
-                .map_err(|err| err.to_string())?;
-
-            state.session_configuration.agent_role_description = Some(description.clone());
-            state.session_configuration.agent_role_instructions = Some(instructions.clone());
-            state.session_configuration.root_agent_metadata = Some(root_agent_metadata);
-        }
-
-        Ok(thread_service_api::ThreadUpdateRoleResult {
-            description,
-            instructions,
-            effective: "next_compact".to_string(),
-        })
     }
 
     async fn rebuild_runtime_config_with_user_layers(

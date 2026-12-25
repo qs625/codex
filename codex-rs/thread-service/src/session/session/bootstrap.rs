@@ -278,6 +278,39 @@ impl Session {
             } else {
                 None
             };
+            if let Some(rollout_path) = rollout_path.as_ref() {
+                let role_file_path = match crate::role_file::ensure_role_file_exists(rollout_path).await {
+                    Ok(path) => path,
+                    Err(err) => {
+                        tracing::warn!(
+                            thread_id = %init.thread_id,
+                            error = %err,
+                            "failed to prepare thread role file during session startup"
+                        );
+                        crate::role_file::role_file_path_for_rollout(rollout_path)
+                    }
+                };
+                session_configuration.agent_role_file_path = Some(role_file_path);
+                match crate::role_file::read_role_file(rollout_path).await {
+                    Ok(Some(role)) => {
+                        session_configuration.agent_role_description = role.description;
+                        session_configuration.agent_role_instructions = role.instructions;
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        tracing::warn!(
+                            thread_id = %init.thread_id,
+                            path = %session_configuration
+                                .agent_role_file_path
+                                .as_ref()
+                                .map(|path| path.display().to_string())
+                                .unwrap_or_default(),
+                            error = %err,
+                            "failed to read thread role file during session startup; using durable metadata"
+                        );
+                    }
+                }
+            }
             let trace_agent_path = protocol::AgentPath::root();
             let trace_task_name =
                 (!trace_agent_path.is_root()).then_some(trace_agent_path.name().to_string());

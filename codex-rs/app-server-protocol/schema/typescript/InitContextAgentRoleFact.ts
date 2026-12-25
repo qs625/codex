@@ -4,12 +4,16 @@
 
 export type InitContextAgentRoleFact = {
 /**
- * Role name, when the thread recorded one. Threads whose role was set
- * only through `update_role` carry a description and instructions but no
- * role name.
+ * Role name, when the thread recorded one. Threads with a file-backed
+ * role may carry a description and instructions without a role name.
  */
 name?: string | null,
 /**
- * One-line role description captured on the thread.
+ * One-line role description from `role.md`, or from legacy durable
+ * metadata for older threads.
  */
-description?: string | null, };
+description?: string | null,
+/**
+ * Absolute path to the thread's `role.md`, when known.
+ */
+roleFilePath?: string | null, };

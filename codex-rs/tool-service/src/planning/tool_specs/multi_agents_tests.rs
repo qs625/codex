@@ -11,17 +11,6 @@ fn function_tool(tool: ToolSpec, expected_name: &str) -> ResponsesApiTool {
     tool
 }
 
-fn required_params(tool: &ResponsesApiTool) -> Vec<String> {
-    tool.parameters.required.clone().unwrap_or_default()
-}
-
-fn assert_object_params(tool: &ResponsesApiTool) {
-    assert_eq!(
-        tool.parameters.schema_type,
-        Some(JsonSchemaType::Single(JsonSchemaPrimitiveType::Object))
-    );
-}
-
 #[test]
 fn poll_event_output_schema_matches_thread_poll_event_result_json_keys() {
     let tool = function_tool(create_poll_event_tool(), "poll_event");
@@ -121,33 +110,4 @@ fn poll_event_tool_has_empty_object_params_and_bounded_wake_metadata() {
     );
     assert!(output_schema["properties"].get("event").is_none());
     assert!(output_schema["properties"].get("events").is_none());
-}
-
-#[test]
-fn update_role_tool_requires_description_and_instructions_and_reports_effective_boundary() {
-    let tool = function_tool(create_update_role_tool(), "update_role");
-    assert_object_params(&tool);
-    assert_eq!(
-        required_params(&tool),
-        vec!["description".to_string(), "instructions".to_string()]
-    );
-
-    let properties = tool
-        .parameters
-        .properties
-        .as_ref()
-        .expect("update_role should define properties");
-    assert!(properties.contains_key("description"));
-    assert!(properties.contains_key("instructions"));
-    assert_eq!(tool.parameters.additional_properties, Some(false.into()));
-
-    let output_schema = tool.output_schema.expect("update_role output schema");
-    assert_eq!(
-        output_schema["required"],
-        json!(["description", "instructions", "effective"])
-    );
-    assert_eq!(
-        output_schema["properties"]["effective"]["enum"],
-        json!(["next_compact"])
-    );
 }

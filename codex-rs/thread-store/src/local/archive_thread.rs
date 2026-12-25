@@ -144,6 +144,12 @@ mod tests {
         )
         .expect("directory session");
         let active_container = active_base.parent().expect("container").to_path_buf();
+        let active_role = active_container.join("role.md");
+        std::fs::write(
+            &active_role,
+            "---\ndescription: Directory role\n---\nDirectory role body.\n",
+        )
+        .expect("write role file");
 
         store
             .archive_thread(ArchiveThreadParams { thread_id })
@@ -151,6 +157,7 @@ mod tests {
             .expect("archive thread");
 
         assert!(!active_container.exists());
+        assert!(!active_role.exists());
         let archived_container = home
             .path()
             .join(ARCHIVED_SESSIONS_SUBDIR)
@@ -158,6 +165,12 @@ mod tests {
         assert!(archived_container.join("rollout.jsonl").exists());
         assert!(archived_container.join("compact-000001.jsonl").exists());
         assert!(archived_container.join("segments.json").exists());
+        let archived_role = archived_container.join("role.md");
+        assert!(archived_role.exists());
+        assert_eq!(
+            std::fs::read_to_string(&archived_role).expect("read archived role"),
+            "---\ndescription: Directory role\n---\nDirectory role body.\n"
+        );
 
         let archived = store
             .list_threads(ListThreadsParams {
@@ -197,6 +210,15 @@ mod tests {
         )
         .expect("legacy segmented session");
         let manifest_path = rollout::segment_manifest_path_for_rollout(active_base.as_path());
+        let role_path = active_base
+            .parent()
+            .expect("base parent")
+            .join(format!(
+                "{}.role.md",
+                active_base.file_stem().expect("base stem").to_string_lossy()
+            ));
+        std::fs::write(&role_path, "---\ndescription: Legacy role\n---\nLegacy role body.\n")
+            .expect("write role file");
 
         store
             .archive_thread(ArchiveThreadParams { thread_id })
@@ -206,6 +228,7 @@ mod tests {
         assert!(!active_base.exists());
         assert!(!active_head.exists());
         assert!(!manifest_path.exists());
+        assert!(!role_path.exists());
         let archived_base = home
             .path()
             .join(ARCHIVED_SESSIONS_SUBDIR)
@@ -215,9 +238,14 @@ mod tests {
             .join(ARCHIVED_SESSIONS_SUBDIR)
             .join(active_head.file_name().expect("head name"));
         let archived_manifest = rollout::segment_manifest_path_for_rollout(archived_base.as_path());
+        let archived_role = home
+            .path()
+            .join(ARCHIVED_SESSIONS_SUBDIR)
+            .join(role_path.file_name().expect("role name"));
         assert!(archived_base.exists());
         assert!(archived_head.exists());
         assert!(archived_manifest.exists());
+        assert!(archived_role.exists());
 
         let archived = store
             .list_threads(ListThreadsParams {

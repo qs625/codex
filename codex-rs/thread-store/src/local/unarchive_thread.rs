@@ -156,6 +156,12 @@ mod tests {
         )
         .expect("archived directory session");
         let archived_container = archived_base.parent().expect("container").to_path_buf();
+        let archived_role = archived_container.join("role.md");
+        std::fs::write(
+            &archived_role,
+            "---\ndescription: Archived directory role\n---\nArchived directory role body.\n",
+        )
+        .expect("write archived role file");
 
         let thread = store
             .unarchive_thread(ArchiveThreadParams { thread_id })
@@ -163,6 +169,7 @@ mod tests {
             .expect("unarchive thread");
 
         assert!(!archived_container.exists());
+        assert!(!archived_role.exists());
         let restored_container = home
             .path()
             .join("sessions")
@@ -170,6 +177,12 @@ mod tests {
         assert!(restored_container.join("rollout.jsonl").exists());
         assert!(restored_container.join("compact-000001.jsonl").exists());
         assert!(restored_container.join("segments.json").exists());
+        let restored_role = restored_container.join("role.md");
+        assert!(restored_role.exists());
+        assert_eq!(
+            std::fs::read_to_string(&restored_role).expect("read restored role"),
+            "---\ndescription: Archived directory role\n---\nArchived directory role body.\n"
+        );
         assert_eq!(thread.thread_id, thread_id);
         assert_eq!(
             thread.rollout_path,
@@ -193,6 +206,15 @@ mod tests {
         )
         .expect("archived legacy segmented session");
         let archived_manifest = rollout::segment_manifest_path_for_rollout(archived_base.as_path());
+        let archived_role = archived_base
+            .parent()
+            .expect("base parent")
+            .join(format!(
+                "{}.role.md",
+                archived_base.file_stem().expect("base stem").to_string_lossy()
+            ));
+        std::fs::write(&archived_role, "---\ndescription: Legacy role\n---\nLegacy role body.\n")
+            .expect("write role file");
 
         let thread = store
             .unarchive_thread(ArchiveThreadParams { thread_id })
@@ -202,6 +224,7 @@ mod tests {
         assert!(!archived_base.exists());
         assert!(!archived_head.exists());
         assert!(!archived_manifest.exists());
+        assert!(!archived_role.exists());
         let restored_base = home
             .path()
             .join("sessions")
@@ -211,9 +234,14 @@ mod tests {
             .join("sessions")
             .join(archived_head.file_name().expect("head name"));
         let restored_manifest = rollout::segment_manifest_path_for_rollout(restored_base.as_path());
+        let restored_role = home
+            .path()
+            .join("sessions")
+            .join(archived_role.file_name().expect("role name"));
         assert!(restored_base.exists());
         assert!(restored_head.exists());
         assert!(restored_manifest.exists());
+        assert!(restored_role.exists());
         assert_eq!(thread.thread_id, thread_id);
         assert_eq!(thread.rollout_path, Some(restored_head));
         assert_eq!(thread.preview, "Archived legacy segmented user message");

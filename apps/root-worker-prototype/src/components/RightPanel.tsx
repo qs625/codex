@@ -1463,8 +1463,8 @@ function StructuredContextFacts({
         />
       );
     case "agentRole": {
-      // Role is a durable thread fact (update_role): name and description are
-      // both optional, and legacy `source` is intentionally not shown.
+      // Role facts come from the thread's role.md; name, description, and path
+      // are optional, and legacy `source` is intentionally not shown.
       const role = initContextAgentRoleFields(structured);
       const facts: Array<[string, ReactNode, boolean?]> = [];
       if (role.name) {
@@ -1472,6 +1472,9 @@ function StructuredContextFacts({
       }
       if (role.description) {
         facts.push([t("description"), role.description, true]);
+      }
+      if (role.roleFilePath) {
+        facts.push([t("roleFile"), role.roleFilePath]);
       }
       return (
         <>

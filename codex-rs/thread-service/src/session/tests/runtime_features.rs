@@ -881,6 +881,7 @@ async fn set_rate_limits_retains_previous_credits() {
         developer_instructions: config.developer_instructions.clone(),
         agent_role_description: None,
         agent_role_instructions: None,
+        agent_role_file_path: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -888,6 +889,10 @@ async fn set_rate_limits_retains_previous_credits() {
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
@@ -995,6 +1000,7 @@ async fn set_rate_limits_updates_plan_type_when_present() {
         developer_instructions: config.developer_instructions.clone(),
         agent_role_description: None,
         agent_role_instructions: None,
+        agent_role_file_path: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -1002,6 +1008,10 @@ async fn set_rate_limits_updates_plan_type_when_present() {
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
@@ -1526,6 +1536,7 @@ pub(crate) async fn make_session_configuration_for_tests() -> SessionConfigurati
         developer_instructions: config.developer_instructions.clone(),
         agent_role_description: None,
         agent_role_instructions: None,
+        agent_role_file_path: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -1533,6 +1544,10 @@ pub(crate) async fn make_session_configuration_for_tests() -> SessionConfigurati
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
@@ -2090,6 +2105,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         developer_instructions: config.developer_instructions.clone(),
         agent_role_description: None,
         agent_role_instructions: None,
+        agent_role_file_path: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -2097,6 +2113,10 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
@@ -3030,6 +3050,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         developer_instructions: config.developer_instructions.clone(),
         agent_role_description: None,
         agent_role_instructions: None,
+        agent_role_file_path: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -3037,6 +3058,10 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
@@ -3402,6 +3427,7 @@ async fn make_session_with_config_home_and_agent_control_inner(
         developer_instructions: config.developer_instructions.clone(),
         agent_role_description: None,
         agent_role_instructions: None,
+        agent_role_file_path: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -3409,6 +3435,10 @@ async fn make_session_with_config_home_and_agent_control_inner(
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
@@ -3601,6 +3631,7 @@ async fn make_session_with_history_source_agent_control_and_timings(
         developer_instructions: config.developer_instructions.clone(),
         agent_role_description: None,
         agent_role_instructions: None,
+        agent_role_file_path: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -3608,6 +3639,10 @@ async fn make_session_with_history_source_agent_control_and_timings(
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),

@@ -1128,7 +1128,7 @@ mod thread_processor_behavior_tests {
         );
         assert_eq!(
             refreshed.developer_instructions, None,
-            "resume never reads a role file for developer instructions"
+            "resume keeps the role in role.md rather than developer instructions"
         );
         assert_eq!(refreshed.model.as_deref(), Some("durable-model"));
         assert_eq!(refreshed.model_reasoning_effort, Some(ReasoningEffort::LOW));

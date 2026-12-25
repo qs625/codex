@@ -1,13 +1,14 @@
 import type { InitContextStructured as GeneratedInitContextStructured } from "../../../codex-rs/app-server-protocol/schema/typescript/InitContextStructured";
 import type { UserInput } from "../../../codex-rs/app-server-protocol/schema/typescript/UserInput";
 
-/// Persisted Agent Role facts. The role is now a durable thread fact written
-/// by `update_role`: `name` and `description` are both optional, and legacy
-/// rollouts may still carry `source`, which the UI ignores.
+/// Persisted Agent Role facts. The role is stored in the thread's `role.md`:
+/// `name`, `description`, and `roleFilePath` are optional, and legacy rollouts
+/// may still carry `source`, which the UI ignores.
 export type InitContextAgentRoleFact = {
   type: "agentRole";
   name?: string | null;
   description?: string | null;
+  roleFilePath?: string | null;
   /** Legacy rollouts only; ignored. */
   source?: string | null;
 };

@@ -64,6 +64,7 @@ function makeItem(itemId: string): ContextItem {
       } },
       { id: "role", label: "Agent Role", text: "Full captured role document", structured: {
         type: "agentRole", name: "owner", description: "Owns delivery end to end.",
+        roleFilePath: "/tmp/sessions/rollout-demo/role.md",
       } },
       { id: "environment", label: "Environment", text: "exact environment", structured: {
         type: "environment", currentDate: null, timezone: "Asia/Shanghai",
