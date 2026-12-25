@@ -2471,3 +2471,8 @@ Earlier records are archived verbatim and do not override the active queue:
 ## 2026-12-25 10:15 T68-38 合并 main 8ee2b28fca（app-server thread/read WARN flake 修复）
 - T68-38（owner_dev_3，fix/t68-thread-read-warn-flake @63f7134d65，1 commit +8 仅测试）：6 次 routine read 的 INFO 断言后 THREAD_READ_EVENTS.clear()，只断言强制慢读新增 1 条 WARN。分支 CI 1277779975170 succeeded 549s → merge --no-ff main 8ee2b28fca → main CI 1277663938818 触发。T68-38 done。
 - 在途：T68-37（owner_dev_2）、T68-39（owner_control_web）、T68-32（owner_dev_4）、T68-35（owner_dev）、T68-36（owner_dev_5）。TLB 575462 仍 pending review。
+
+## 2026-12-25 10:25 T68-36 审计完成（thread-history + network-proxy P2×5）→ T68-41 派 owner_dev_5；T68-40（rollout P3）派 owner_dev_3
+- T68-36（owner_dev_5，/tmp/t68-36-report.md，P1=0 P2=5 P3=16）：P2-1 thread-history collab 回放丢 agent_nickname/role（collab.rs 四处 handler，与实时 event_mapping 不一致，collab_tools 测试固化了 None）；P2-2 非 strict upsert_item_in_turn_id_or_create 把未知 turn projected item 折进当前 InProgress 显式 turn、无 rolled_back 保护；P2-3 network-proxy SOCKS5 UDP inspector 忽略 RelayDirection（回包重复评估/可被拦）；P2-4 上游拨号/TLS/响应/tunnel 无超时 + per-connection detached spawn 不受 abort 控制；P2-5 上游代理指向自身无自环路检测。任务 done；建 T68-41（owner_dev_5，fix/t68-41-history-proxy-p2 @ 最新 main）。
+- T68-40（owner_dev_3，fix/t68-40-rollout-p3 @ 最新 main）：T68-34 P3 清理（reducer agents.rs 直接索引→with_context、重复终态校验、conversation 回放 O(n²) 索引化、replay_bundle schema_version 校验、code_cell codex_turn_id 入队校验、tool.rs 查重按 thread 维度、metadata backfill failed 不推进 watermark、list.rs cursor 用 candidate.updated_at、README 删不存在的 trace-reduce）。避开 T68-39 改的 recorder.rs / normalize.rs。
+- 在途：T68-37（owner_dev_2）、T68-39（owner_control_web）、T68-40（owner_dev_3）、T68-41（owner_dev_5）、T68-32（owner_dev_4）、T68-35（owner_dev）。
