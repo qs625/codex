@@ -130,6 +130,8 @@ use turn_compact::estimated_token_count_for_diagnostics;
 #[cfg(test)]
 use turn_compact::pair_split_boundaries;
 use turn_compact::pending_input_exceeds_context_window;
+use turn_compact::truncate_oversized_pending_input;
+use turn_compact::truncate_oversized_user_input;
 pub(crate) use turn_compact::recovery_trim_for_byte_budget;
 pub(crate) use turn_compact::replay_turn_scoped_injections_after_auto_compact;
 pub(crate) use turn_compact::send_controlled_context_window_error;
@@ -137,6 +139,7 @@ use turn_compact::run_auto_compact;
 use turn_compact::run_pre_sampling_compact;
 use turn_compact::run_suffix_trimmed_context_limit_compact;
 pub(crate) use turn_compact::send_terminal_context_window_error;
+pub(crate) use turn_compact::send_terminal_local_proxy_body_limit_error;
 pub(crate) use turn_compact::send_terminal_request_body_too_large_error;
 #[cfg(test)]
 pub(crate) use turn_compact::set_auto_compact_test_hook;
@@ -149,6 +152,13 @@ use turn_compact::trace_auto_compact_trigger;
 use turn_compact::recovery_snapshot_tests;
 #[cfg(test)]
 pub(crate) use turn_compact::user_input_exceeds_context_window;
+
+/// Visible suffix appended to the latest user input when it is shortened to
+/// fit the model's context window.
+#[cfg(test)]
+pub(crate) fn truncated_current_input_notice() -> &'static str {
+    turn_compact::TRUNCATED_CURRENT_INPUT_NOTICE
+}
 
 pub(crate) const CURRENT_INPUT_CONTEXT_WINDOW_ERROR_MESSAGE: &str = "The current input is too large for this model's context window. Shorten the latest message or attach less content, then try again.";
 pub(crate) const AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE: &str = "The thread is still too large for this model's context window after automatic compaction. Reduce recent tool output or switch to a model with a larger context window, then try again.";
@@ -302,6 +312,15 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             .expect("auto compact ratio is validated during config load")
             .trigger(model_info.resolved_context_window());
     let model_context_window = turn_context.model_context_window();
+    // A latest input that cannot fit the model's context window is truncated
+    // (with a visible notice) instead of ending the turn: the shortened input
+    // then flows through the normal pre-sampling compaction and
+    // context-window recovery paths, so the request can actually be sent.
+    if truncate_oversized_user_input(&mut input, turn_context.as_ref()) {
+        info!(
+            "Truncated the latest user input to fit the model context window before sampling"
+        );
+    }
     let mut reusable_initial_user_input_projection =
         reusable_initial_user_input_projection(&input, model_context_window);
     let mut current_turn_input_exceeds_context_window =
@@ -538,6 +557,24 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     .await;
                     return None;
                 }
+                Err(ProtocolErr::LocalProxyBodyLimit(error)) => {
+                    error!("Failed to run pre-sampling compact: {error}");
+                    // Same visibility rule as a configured byte limit: record
+                    // the prompt that failed before sampling.
+                    record_unrecorded_turn_input(
+                        sess.as_ref(),
+                        turn_context.as_ref(),
+                        &input,
+                    )
+                    .await;
+                    send_terminal_local_proxy_body_limit_error(
+                        sess.as_ref(),
+                        turn_context.as_ref(),
+                        error,
+                    )
+                    .await;
+                    return None;
+                }
                 Err(ProtocolErr::TurnAborted) => {
                     // The user stopped (or the turn was interrupted) while
                     // pre-sampling compaction ran. That is a normal abort, not
@@ -698,9 +735,23 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         if accepted_pending_input_start.is_none() {
                             accepted_pending_input_start = Some(sess.history_len().await);
                         }
-                        for accepted in accepted_pending_input.drain(..) {
+                        for mut accepted in accepted_pending_input.drain(..) {
                             if pending_input_exceeds_context_window(&accepted, turn_context.as_ref()) {
-                                current_turn_input_exceeds_context_window = true;
+                                if truncate_oversized_pending_input(
+                                    &mut accepted,
+                                    turn_context.as_ref(),
+                                ) {
+                                    info!(
+                                        "Truncated an oversized pending user input to fit \
+                                         the model context window"
+                                    );
+                                }
+                                if pending_input_exceeds_context_window(
+                                    &accepted,
+                                    turn_context.as_ref(),
+                                ) {
+                                    current_turn_input_exceeds_context_window = true;
+                                }
                             }
                             record_pending_input(sess.as_ref(), turn_context.as_ref(), accepted).await;
                         }
@@ -771,9 +822,16 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         if has_accepted_pending_input && accepted_pending_input_start.is_none() {
             accepted_pending_input_start = Some(sess.history_len().await);
         }
-        for pending_input in accepted_pending_input {
+        for mut pending_input in accepted_pending_input {
             if pending_input_exceeds_context_window(&pending_input, turn_context.as_ref()) {
-                current_turn_input_exceeds_context_window = true;
+                if truncate_oversized_pending_input(&mut pending_input, turn_context.as_ref()) {
+                    info!(
+                        "Truncated an oversized pending user input to fit the model context window"
+                    );
+                }
+                if pending_input_exceeds_context_window(&pending_input, turn_context.as_ref()) {
+                    current_turn_input_exceeds_context_window = true;
+                }
             }
             record_pending_input(sess.as_ref(), turn_context.as_ref(), pending_input).await;
         }
@@ -807,7 +865,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             .await;
             break;
         }
-
         // Construct the input that we will send to the model.
         let sampling_request_input: Vec<ResponseItem> = {
             context_manager::ContextManager::project_prompt_items(
@@ -972,6 +1029,16 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                     turn_context.as_ref(),
                                     bytes,
                                     limit,
+                                )
+                                .await;
+                                return None;
+                            }
+                            Err(ProtocolErr::LocalProxyBodyLimit(error)) => {
+                                error!("Mid-turn compact error: {error}");
+                                send_terminal_local_proxy_body_limit_error(
+                                    sess.as_ref(),
+                                    turn_context.as_ref(),
+                                    error,
                                 )
                                 .await;
                                 return None;
@@ -1141,7 +1208,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     .await;
                 break;
             }
-            Err(ProtocolErr::ContextWindowExceeded | ProtocolErr::RequestBodyTooLarge { .. })
+            Err(
+                ProtocolErr::ContextWindowExceeded
+                | ProtocolErr::RequestBodyTooLarge { .. }
+                | ProtocolErr::LocalProxyBodyLimit(_),
+            )
                 if context_window_compact_recovery_attempts
                     < MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES =>
             {
@@ -1214,7 +1285,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                             }
                         }
                     }
-                    if !matches!(recovery_result, Err(ProtocolErr::ContextWindowExceeded)) {
+                    if !matches!(
+                        recovery_result,
+                        Err(ProtocolErr::ContextWindowExceeded
+                            | ProtocolErr::LocalProxyBodyLimit(_))
+                    ) {
                         break;
                     }
                 }
@@ -1236,6 +1311,16 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 turn_context.as_ref(),
                                 bytes,
                                 limit,
+                            )
+                            .await;
+                        } else if let ProtocolErr::LocalProxyBodyLimit(error) = err {
+                            // The local proxy limit is not a configured byte
+                            // limit, so report the original 413 instead of the
+                            // "configured byte limit" message.
+                            send_terminal_local_proxy_body_limit_error(
+                                sess.as_ref(),
+                                turn_context.as_ref(),
+                                error,
                             )
                             .await;
                         } else {
@@ -1273,6 +1358,15 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     turn_context.as_ref(),
                     bytes,
                     limit,
+                )
+                .await;
+                break;
+            }
+            Err(ProtocolErr::LocalProxyBodyLimit(error)) => {
+                send_terminal_local_proxy_body_limit_error(
+                    sess.as_ref(),
+                    turn_context.as_ref(),
+                    error,
                 )
                 .await;
                 break;

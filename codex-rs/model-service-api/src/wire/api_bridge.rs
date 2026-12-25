@@ -15,6 +15,7 @@ use protocol::error::ModelInputItemReference;
 use protocol::error::RetryLimitReachedError;
 use protocol::error::UnexpectedResponseError;
 use protocol::error::UsageLimitReachedError;
+use protocol::error::is_local_proxy_body_limit;
 use serde::Deserialize;
 use serde_json::Value;
 use transport_client_types::TransportError;
@@ -151,6 +152,29 @@ pub fn map_api_error(err: ApiError) -> ProtocolErr {
                     // specific signal may enter the bounded auto-compaction path;
                     // any other 413 stays a terminal client error.
                     ProtocolErr::ContextWindowExceeded
+                } else if status == http::StatusCode::PAYLOAD_TOO_LARGE
+                    && is_local_proxy_body_limit(&body_text)
+                {
+                    // The installed-state local proxy rejects an oversized
+                    // request body with `Failed to buffer the request body:
+                    // length limit exceeded` before the provider sees it. The
+                    // body is too large to send, which is recoverable by
+                    // compacting history exactly like a configured byte limit,
+                    // so it must not stay a terminal 413. Any other 413 (for
+                    // example a generic `Payload Too Large` with no size
+                    // signal) remains a terminal client error below.
+                    ProtocolErr::LocalProxyBodyLimit(UnexpectedResponseError {
+                        status,
+                        body: body_text,
+                        url,
+                        cf_ray: extract_header(headers.as_ref(), CF_RAY_HEADER),
+                        request_id: extract_request_id(headers.as_ref()),
+                        identity_authorization_error: extract_header(
+                            headers.as_ref(),
+                            X_OPENAI_AUTHORIZATION_ERROR_HEADER,
+                        ),
+                        identity_error_code: extract_x_error_json_code(headers.as_ref()),
+                    })
                 } else {
                     ProtocolErr::UnexpectedStatus(UnexpectedResponseError {
                         status,
@@ -217,7 +241,8 @@ const CONTEXT_WINDOW_MESSAGE_PHRASES: &[&str] = &[
 /// overflow: `unexpected status 413 Payload Too Large: Failed to buffer the
 /// request body: length limit exceeded, url http://127.0.0.1:8766/v1/responses`
 /// is the local proxy rejecting a request body it could not buffer. That body
-/// matches none of the phrases below and stays a terminal size error.
+/// matches none of the phrases below; it is mapped to the recoverable
+/// `LocalProxyBodyLimit` variant instead of a terminal 413.
 fn is_context_window_overflow_body(body: &str) -> bool {
     if let Ok(parsed) = serde_json::from_str::<Value>(body) {
         let error = parsed.get("error").unwrap_or(&parsed);

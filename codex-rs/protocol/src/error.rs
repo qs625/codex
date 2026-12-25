@@ -161,6 +161,15 @@ pub enum ProtocolErr {
     /// context-window recovery path. Only sizes are carried, never content.
     #[error("request body is {bytes} bytes, over the configured {limit} byte limit")]
     RequestBodyTooLarge { bytes: usize, limit: usize },
+    /// A 413 raised by the local proxy's request-body buffer limit rather than
+    /// by the provider's context window or a configured byte limit.
+    ///
+    /// This is recoverable for the same reason as `RequestBodyTooLarge`: the
+    /// turn loop compacts and retries with a smaller body instead of ending the
+    /// turn. Carries the original response so the existing local-proxy message
+    /// is preserved verbatim.
+    #[error("{0}")]
+    LocalProxyBodyLimit(UnexpectedResponseError),
     #[error("no thread with id: {0}")]
     ThreadNotFound(ThreadId),
     #[error("agent thread limit reached")]
@@ -268,6 +277,7 @@ impl ProtocolErr {
             | ProtocolErr::RetryLimit(_)
             | ProtocolErr::ContextWindowExceeded
             | ProtocolErr::RequestBodyTooLarge { .. }
+            | ProtocolErr::LocalProxyBodyLimit(_)
             | ProtocolErr::ThreadNotFound(_)
             | ProtocolErr::AgentLimitReached { .. }
             | ProtocolErr::AgentPathAmbiguous { .. }
@@ -312,7 +322,9 @@ impl ProtocolErr {
     pub fn to_codex_protocol_error(&self) -> ErrorInfo {
         match self {
             ProtocolErr::ContextWindowExceeded => ErrorInfo::ContextWindowExceeded,
-            ProtocolErr::RequestBodyTooLarge { .. } => ErrorInfo::BadRequest,
+            ProtocolErr::RequestBodyTooLarge { .. } | ProtocolErr::LocalProxyBodyLimit(_) => {
+                ErrorInfo::BadRequest
+            }
             ProtocolErr::UsageLimitReached(_)
             | ProtocolErr::QuotaExceeded
             | ProtocolErr::UsageNotIncluded => ErrorInfo::UsageLimitExceeded,
@@ -368,6 +380,7 @@ impl ProtocolErr {
         let http_status_code = match self {
             ProtocolErr::RetryLimit(err) => Some(err.status),
             ProtocolErr::UnexpectedStatus(err) => Some(err.status),
+            ProtocolErr::LocalProxyBodyLimit(err) => Some(err.status),
             ProtocolErr::ConnectionFailed(err) => err.status,
             ProtocolErr::ResponseStreamFailed(err) => err.status,
             _ => None,
@@ -532,7 +545,7 @@ impl std::error::Error for UnexpectedResponseError {}
 
 /// Whether a 413 body came from the local proxy's request-body buffer limit
 /// rather than from a provider's context window.
-fn is_local_proxy_body_limit(body: &str) -> bool {
+pub fn is_local_proxy_body_limit(body: &str) -> bool {
     let body = body.to_ascii_lowercase();
     body.contains("failed to buffer the request body") || body.contains("length limit exceeded")
 }

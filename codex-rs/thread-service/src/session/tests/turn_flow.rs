@@ -3117,12 +3117,79 @@ async fn current_user_input_exceeding_window_is_classified_locally() {
 }
 
 #[tokio::test]
-async fn oversized_current_input_emits_controlled_error_without_compacting() {
+async fn oversized_current_input_is_truncated_and_turn_completes() {
     let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
         AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         |config| {
-            config.model_context_window = Some(32);
+            // The truncation notice alone costs ~34 tokens, so the window has
+            // to be large enough for the notice plus some kept prefix. 1000
+            // keeps the auto-compact trigger (900) above the truncated input's
+            // budget (half the window), so no real compaction request is sent.
+            config.model_context_window = Some(1_000);
+        },
+    )
+    .await;
+    let input = vec![UserInput::Text {
+        text: "current input ".repeat(500),
+        text_elements: Vec::new(),
+    }];
+    let request_inputs: Arc<StdMutex<Vec<Vec<ResponseItem>>>> = Arc::new(StdMutex::new(Vec::new()));
+
+    crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        input,
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([ScriptedTurnResponse::Completed]),
+            request_count: Arc::new(AtomicUsize::new(0)),
+            request_inputs: Some(Arc::clone(&request_inputs)),
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    )
+    .await;
+
+    let mut error = None;
+    while let Ok(event) = rx.try_recv() {
+        match event.msg {
+            EventMsg::Error(event) => {
+                error = Some(event);
+            }
+            _ => {}
+        }
+    }
+    assert!(error.is_none(), "oversized input must recover instead of erroring: {error:?}");
+    let request_inputs = request_inputs.lock().expect("request inputs mutex poisoned");
+    assert_eq!(request_inputs.len(), 1, "the truncated turn must be sampled");
+    let sent_texts = user_input_texts(&request_inputs[0]);
+    let truncated = sent_texts
+        .iter()
+        .find(|text| {
+            text.ends_with(crate::session::turn::truncated_current_input_notice())
+        })
+        .unwrap_or_else(|| {
+            panic!("the model must see the visible truncation notice: {sent_texts:?}")
+        });
+    assert!(
+        truncated.len() < 3_000,
+        "the sent input must be shortened, not the original 7000 chars: {}",
+        truncated.len()
+    );
+}
+
+#[tokio::test]
+async fn untruncatable_oversized_current_input_emits_controlled_error() {
+    let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
+        AuthMethod::from_api_key("Test API Key"),
+        Vec::new(),
+        |config| {
+            // Even the truncation notice alone does not fit this window.
+            config.model_context_window = Some(10);
         },
     )
     .await;
@@ -3144,31 +3211,7 @@ async fn oversized_current_input_emits_controlled_error_without_compacting() {
     )
     .await;
 
-    let mut saw_compaction = false;
-    let mut error = None;
-    while let Ok(event) = rx.try_recv() {
-        match event.msg {
-            EventMsg::ItemStarted(item) => {
-                if matches!(item.item, TurnItem::ContextCompaction(_)) {
-                    saw_compaction = true;
-                }
-            }
-            EventMsg::ItemCompleted(item) => {
-                if matches!(item.item, TurnItem::ContextCompaction(_)) {
-                    saw_compaction = true;
-                }
-            }
-            EventMsg::Error(event) => {
-                error = Some(event);
-            }
-            _ => {}
-        }
-    }
-    assert!(
-        !saw_compaction,
-        "oversized current input should not compact"
-    );
-    let error = error.expect("oversized input should emit an error");
+    let error = recv_error_event(&rx).await;
     assert_eq!(
         error.message,
         crate::session::turn::CURRENT_INPUT_CONTEXT_WINDOW_ERROR_MESSAGE
@@ -3504,6 +3547,199 @@ async fn request_body_byte_limit_routes_to_compaction_and_retries_inner() {
     assert!(
         visible_failures.errors.is_empty(),
         "recovering from the byte limit must not surface a terminal error"
+    );
+}
+
+/// The installed-state local proxy rejects an oversized body with a 413 whose
+/// body names its buffer limit. That is a request-size failure the turn can fix
+/// by compacting, so it must route into the same compaction recovery path as a
+/// configured byte limit instead of ending the turn.
+#[test]
+#[serial(auto_compact_test_hook)]
+fn local_proxy_413_routes_to_compaction_and_retries() {
+    run_with_runtime_stack(|| async {
+        local_proxy_413_routes_to_compaction_and_retries_inner().await;
+    });
+}
+
+async fn local_proxy_413_routes_to_compaction_and_retries_inner() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let mut raw_session = Arc::try_unwrap(session)
+        .ok()
+        .expect("fixture has one strong owner");
+    raw_session.self_weak.take();
+    let _rollout = attach_thread_persistence(&mut raw_session).await;
+    let session = Arc::new(raw_session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let reference_context_item = session
+        .reference_context_item_for_turn(turn_context.as_ref())
+        .await;
+    session
+        .replace_history_for_test(
+            vec![
+                test_user_message("prefix before compact"),
+                test_user_message("tail before current"),
+            ],
+            Some(reference_context_item),
+        )
+        .await;
+
+    let regular_request_count = Arc::new(AtomicUsize::new(0));
+    let compact_attempt_count = Arc::new(AtomicUsize::new(0));
+    let compact_attempt_count_for_hook = Arc::clone(&compact_attempt_count);
+    let target_session_key = auto_compact_hook_session_key(&session);
+    let target_turn_id = turn_context.sub_id.clone();
+    let _compact_hook_guard = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, turn_context, reason, phase| {
+            if !is_auto_compact_hook_target(
+                session,
+                turn_context,
+                target_session_key,
+                &target_turn_id,
+            ) {
+                return None;
+            }
+            if matches!(reason, CompactionReason::ContextLimit)
+                && matches!(phase, CompactionPhase::MidTurn)
+            {
+                compact_attempt_count_for_hook.fetch_add(1, AtomicOrdering::SeqCst);
+                session
+                    .state
+                    .try_lock()
+                    .expect("session state should be available")
+                    .replace_in_memory_history_for_compact_prefix(vec![
+                        test_user_message("compacted prefix"),
+                    ]);
+                Some(Ok(true))
+            } else {
+                Some(Ok(false))
+            }
+        },
+    ));
+
+    crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "current request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([
+                ScriptedTurnResponse::LocalProxyBodyLimit,
+                ScriptedTurnResponse::Completed,
+            ]),
+            request_count: Arc::clone(&regular_request_count),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    )
+    .await;
+
+    assert_eq!(
+        compact_attempt_count.load(AtomicOrdering::SeqCst),
+        1,
+        "a local proxy 413 must trigger one compaction"
+    );
+    assert_eq!(
+        regular_request_count.load(AtomicOrdering::SeqCst),
+        2,
+        "the compacted retry must be sent"
+    );
+    let visible_failures = drain_user_visible_failure_events(&rx);
+    assert!(
+        visible_failures.errors.is_empty(),
+        "recovering from a local proxy 413 must not surface a terminal error: {:?}",
+        visible_failures.errors
+    );
+}
+
+/// A generic 413 with no size signal stays a terminal client error: it must not
+/// compact or retry, because the provider will keep rejecting the same body.
+#[test]
+#[serial(auto_compact_test_hook)]
+fn generic_413_stays_terminal_without_compacting() {
+    run_with_runtime_stack(|| async {
+        generic_413_stays_terminal_without_compacting_inner().await;
+    });
+}
+
+async fn generic_413_stays_terminal_without_compacting_inner() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let regular_request_count = Arc::new(AtomicUsize::new(0));
+    let compact_attempt_count = Arc::new(AtomicUsize::new(0));
+    let compact_attempt_count_for_hook = Arc::clone(&compact_attempt_count);
+    let target_session_key = auto_compact_hook_session_key(&session);
+    let target_turn_id = turn_context.sub_id.clone();
+    let _compact_hook_guard = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, turn_context, reason, phase| {
+            if !is_auto_compact_hook_target(
+                session,
+                turn_context,
+                target_session_key,
+                &target_turn_id,
+            ) {
+                return None;
+            }
+            if matches!(reason, CompactionReason::ContextLimit)
+                && matches!(phase, CompactionPhase::MidTurn)
+            {
+                compact_attempt_count_for_hook.fetch_add(1, AtomicOrdering::SeqCst);
+                Some(Ok(true))
+            } else {
+                Some(Ok(false))
+            }
+        },
+    ));
+
+    crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "current request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([ScriptedTurnResponse::UnexpectedStatusPayloadTooLarge]),
+            request_count: Arc::clone(&regular_request_count),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    )
+    .await;
+
+    assert_eq!(
+        compact_attempt_count.load(AtomicOrdering::SeqCst),
+        0,
+        "a generic 413 must not trigger compaction"
+    );
+    assert_eq!(
+        regular_request_count.load(AtomicOrdering::SeqCst),
+        1,
+        "a generic 413 must not be retried"
+    );
+    let visible_failures = drain_user_visible_failure_events(&rx);
+    assert_eq!(
+        visible_failures.errors.len(),
+        1,
+        "a generic 413 must surface one terminal error"
+    );
+    assert!(
+        visible_failures.errors[0].contains("413"),
+        "unexpected error message: {}",
+        visible_failures.errors[0]
     );
 }
 
@@ -4744,6 +4980,8 @@ enum ScriptedTurnResponse {
     CancelAfterReasoningHeader(CancellationToken),
     ContextWindowExceeded,
     RequestBodyTooLarge { bytes: usize, limit: usize },
+    LocalProxyBodyLimit,
+    UnexpectedStatusPayloadTooLarge,
     InvalidModelInput(protocol::error::InvalidModelInputError),
     Completed,
     Events(Vec<model_service_api::ModelResponseEvent>),
@@ -4906,6 +5144,33 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
                 ScriptedTurnResponse::RequestBodyTooLarge { bytes, limit } => {
                     Err(model_service_api::ModelRequestError::from_codex_err(
                         ProtocolErr::RequestBodyTooLarge { bytes, limit },
+                    ))
+                }
+                ScriptedTurnResponse::LocalProxyBodyLimit => {
+                    Err(model_service_api::ModelRequestError::from_codex_err(
+                        ProtocolErr::LocalProxyBodyLimit(protocol::error::UnexpectedResponseError {
+                            status: http::StatusCode::PAYLOAD_TOO_LARGE,
+                            body: "Failed to buffer the request body: length limit exceeded"
+                                .to_string(),
+                            url: Some("http://127.0.0.1:8766/v1/responses".to_string()),
+                            cf_ray: None,
+                            request_id: None,
+                            identity_authorization_error: None,
+                            identity_error_code: None,
+                        }),
+                    ))
+                }
+                ScriptedTurnResponse::UnexpectedStatusPayloadTooLarge => {
+                    Err(model_service_api::ModelRequestError::from_codex_err(
+                        ProtocolErr::UnexpectedStatus(protocol::error::UnexpectedResponseError {
+                            status: http::StatusCode::PAYLOAD_TOO_LARGE,
+                            body: "Payload Too Large".to_string(),
+                            url: None,
+                            cf_ray: None,
+                            request_id: None,
+                            identity_authorization_error: None,
+                            identity_error_code: None,
+                        }),
                     ))
                 }
                 ScriptedTurnResponse::InvalidModelInput(error) => {
