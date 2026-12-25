@@ -585,6 +585,7 @@ pub enum ForcedLoginMethod {
 
 const DEFAULT_PROVIDER_AUTH_TIMEOUT_MS: u64 = 5_000;
 const DEFAULT_PROVIDER_AUTH_REFRESH_INTERVAL_MS: u64 = 300_000;
+const _: () = assert!(DEFAULT_PROVIDER_AUTH_TIMEOUT_MS > 0);
 
 /// Configuration for obtaining a provider bearer token from a command.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, JsonSchema)]
@@ -634,10 +635,14 @@ fn default_provider_auth_refresh_interval_ms() -> u64 {
 }
 
 fn non_zero_u64(value: u64, field_name: &str) -> NonZeroU64 {
-    match NonZeroU64::new(value) {
-        Some(value) => value,
-        None => panic!("{field_name} must be non-zero"),
-    }
+    // Only used by serde defaults fed from compile-time constants (guarded by
+    // the `const _: () = assert!(..)` above). Clamp instead of panicking in
+    // release builds so a future zero default degrades instead of crashing
+    // deserialization or schema generation.
+    NonZeroU64::new(value).unwrap_or_else(|| {
+        tracing::error!(field_name, "non-zero default configured as zero; clamping to 1");
+        NonZeroU64::MIN
+    })
 }
 
 fn default_provider_auth_cwd() -> AbsolutePathBuf {

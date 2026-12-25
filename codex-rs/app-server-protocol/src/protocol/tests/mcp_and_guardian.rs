@@ -68,7 +68,6 @@ fn ask_for_approval_granular_defaults_missing_optional_flags_to_false() {
         "granular": {
             "sandbox_approval": true,
             "rules": false,
-            "mcp_elicitations": true,
         }
     }))
     .expect("granular approval policy should deserialize");
@@ -80,7 +79,7 @@ fn ask_for_approval_granular_defaults_missing_optional_flags_to_false() {
             rules: false,
             skill_approval: false,
             request_permissions: false,
-            mcp_elicitations: true,
+            mcp_elicitations: false,
         }
     );
 }

@@ -206,12 +206,11 @@ impl McpInput {
     /// `source`) as one JSON envelope. Used for content-only pushes so old
     /// servers keep byte-identical behavior.
     pub fn render_message_text(&self) -> String {
-        let body = self.legacy_envelope_body().unwrap_or_else(|_| {
-            format!(
-                r#"{{"kind":"mcp_server","serverName":"{}","content":null}}"#,
-                self.server_name
-            )
-        });
+        // `LegacyEnvelope` only holds serde-serializable fields; keep the
+        // fallback a fixed valid JSON object instead of unescaped interpolation.
+        let body = self
+            .legacy_envelope_body()
+            .unwrap_or_else(|_| r#"{"error":"serialization failed"}"#.to_string());
         format!("{START_MARKER}{body}{END_MARKER}")
     }
 

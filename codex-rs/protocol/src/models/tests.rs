@@ -301,6 +301,16 @@ fn permission_profile_from_runtime_permissions_preserves_external_sandbox() {
 }
 
 #[test]
+fn managed_file_system_permissions_does_not_panic_for_external_sandbox() {
+    assert_eq!(
+        ManagedFileSystemPermissions::from_sandbox_policy(
+            &FileSystemSandboxPolicy::external_sandbox()
+        ),
+        ManagedFileSystemPermissions::Unrestricted,
+    );
+}
+
+#[test]
 fn permission_profile_from_runtime_permissions_preserves_unrestricted_managed_network() {
     let permission_profile = PermissionProfile::from_runtime_permissions_with_enforcement(
         SandboxEnforcement::External,

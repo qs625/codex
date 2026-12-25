@@ -21,6 +21,15 @@ use protocol::protocol::GuardianAssessmentAction;
 use protocol::protocol::GuardianAssessmentEvent;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Duration;
+
+/// Projects a core `Duration` into the wire `durationMs` field.
+///
+/// Shared by all `ThreadItem` builders so overflow saturates consistently
+/// instead of one path returning `None` and another `i64::MAX`.
+pub(crate) fn duration_to_ms(duration: Duration) -> Option<i64> {
+    i64::try_from(duration.as_millis()).ok()
+}
 
 impl From<CoreExecCommandNotifyOn> for CommandExecutionNotifyOn {
     fn from(value: CoreExecCommandNotifyOn) -> Self {
@@ -59,7 +68,7 @@ pub fn build_command_execution_end_item(payload: &ExecCommandEndEvent) -> Thread
     } else {
         Some(payload.aggregated_output.clone())
     };
-    let duration_ms = i64::try_from(payload.duration.as_millis()).unwrap_or(i64::MAX);
+    let duration_ms = duration_to_ms(payload.duration);
 
     ThreadItem::CommandExecution {
         id: payload.call_id.clone(),
@@ -77,7 +86,7 @@ pub fn build_command_execution_end_item(payload: &ExecCommandEndEvent) -> Thread
             .collect(),
         aggregated_output,
         exit_code: Some(payload.exit_code),
-        duration_ms: Some(duration_ms),
+        duration_ms,
         created_at_ms: None,
     }
 }

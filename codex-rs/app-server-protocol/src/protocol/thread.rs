@@ -985,6 +985,10 @@ pub enum ThreadSourceKind {
     SubAgentCompact,
     SubAgentThreadSpawn,
     SubAgentOther,
+    // Explicit "unknown" bucket used by `thread/list` filters to match threads
+    // whose source is unknown/custom. `sourceKinds` is intentionally a closed
+    // set: it is a *filter* input, so a value this server does not recognize
+    // should fail validation rather than silently widen into this bucket.
     Unknown,
 }
 

@@ -18,12 +18,11 @@ pub struct EventDrivenToolTrigger {
 
 impl EventDrivenToolTrigger {
     pub fn render_message_text(&self) -> String {
-        let body = serde_json::to_string(self).unwrap_or_else(|_| {
-            format!(
-                r#"{{"tool":"{}","title":"{}","text":"{}"}}"#,
-                self.tool, self.title, self.text
-            )
-        });
+        // `EventDrivenToolTrigger` only contains strings, so serialization
+        // cannot fail today. If a future field ever makes it fallible, emit a
+        // fixed valid JSON placeholder instead of hand-built unescaped JSON.
+        let body = serde_json::to_string(self)
+            .unwrap_or_else(|_| r#"{"error":"serialization failed"}"#.to_string());
         format!("{START_MARKER}{body}{END_MARKER}")
     }
 

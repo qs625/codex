@@ -22,6 +22,7 @@ use crate::protocol::event_item_projection::project_event_msg_item_at;
 use crate::protocol::item_builders::build_command_execution_begin_item;
 use crate::protocol::item_builders::build_command_execution_end_item;
 use crate::protocol::item_builders::convert_patch_changes;
+use crate::protocol::item_builders::duration_to_ms;
 use base64::Engine as _;
 use protocol::dynamic_tools::DynamicToolCallOutputContentItem as CoreDynamicToolCallOutputContentItem;
 use protocol::protocol::EventMsg;
@@ -82,7 +83,7 @@ pub fn item_event_to_server_notification(
             } else {
                 DynamicToolCallStatus::Failed
             };
-            let duration_ms = i64::try_from(response.duration.as_millis()).ok();
+            let duration_ms = duration_to_ms(response.duration);
             let item = ThreadItem::DynamicToolCall {
                 id: response.call_id,
                 namespace: response.namespace,

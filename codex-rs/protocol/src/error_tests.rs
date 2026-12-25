@@ -143,6 +143,25 @@ fn to_error_event_handles_response_stream_failed() {
 }
 
 #[test]
+fn stream_errors_map_to_response_stream_disconnected() {
+    let stream = ProtocolErr::Stream("stream disconnected before completion".into(), None);
+    assert_eq!(
+        stream.to_codex_protocol_error(),
+        ErrorInfo::ResponseStreamDisconnected {
+            http_status_code: None
+        }
+    );
+
+    let partial = ProtocolErr::StreamAfterPartialOutput("stream dropped after output".into());
+    assert_eq!(
+        partial.to_codex_protocol_error(),
+        ErrorInfo::ResponseStreamDisconnected {
+            http_status_code: None
+        }
+    );
+}
+
+#[test]
 fn sandbox_denied_reports_exit_code_when_no_output_available() {
     let output = ExecToolCallOutput {
         exit_code: 13,

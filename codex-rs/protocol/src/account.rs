@@ -24,7 +24,11 @@ pub enum PlanType {
     #[serde(rename = "enterprise_cbp_usage_based")]
     #[ts(rename = "enterprise_cbp_usage_based")]
     EnterpriseCbpUsageBased,
+    // Accept the same legacy wire aliases as `auth::KnownPlan` so provider
+    // payloads that still send `hc`/`education` map to the same plan family.
+    #[serde(alias = "hc")]
     Enterprise,
+    #[serde(alias = "education")]
     Edu,
     #[serde(other)]
     Unknown,
@@ -127,6 +131,26 @@ mod tests {
             serde_json::from_str::<PlanType>("\"enterprise_cbp_usage_based\"")
                 .expect("enterprise cbp usage based should deserialize"),
             PlanType::EnterpriseCbpUsageBased
+        );
+    }
+
+    #[test]
+    fn plan_type_accepts_legacy_aliases() {
+        assert_eq!(
+            serde_json::from_str::<PlanType>("\"hc\"").expect("hc should deserialize"),
+            PlanType::Enterprise
+        );
+        assert_eq!(
+            serde_json::from_str::<PlanType>("\"education\"").expect("education should deserialize"),
+            PlanType::Edu
+        );
+        assert_eq!(
+            serde_json::from_str::<PlanType>("\"enterprise\"").expect("enterprise deserializes"),
+            PlanType::Enterprise
+        );
+        assert_eq!(
+            serde_json::from_str::<PlanType>("\"edu\"").expect("edu deserializes"),
+            PlanType::Edu
         );
     }
 

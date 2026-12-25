@@ -924,7 +924,8 @@ impl FileSystemSandboxPolicy {
 
         let root = AbsolutePathBuf::from_absolute_path(cwd)
             .ok()
-            .map(|cwd| absolute_root_path_for_cwd(&cwd));
+            .as_ref()
+            .and_then(absolute_root_path_for_cwd);
 
         dedup_absolute_paths(
             self.resolved_entries_with_cwd(cwd)
@@ -1162,7 +1163,7 @@ fn resolve_entry_path(
     match path {
         FileSystemPath::Special {
             value: FileSystemSpecialPath::Root,
-        } => cwd.map(absolute_root_path_for_cwd),
+        } => cwd.and_then(absolute_root_path_for_cwd),
         _ => resolve_file_system_path(path, cwd),
     }
 }
@@ -1262,14 +1263,13 @@ fn resolved_entry_precedence(entry: &ResolvedFileSystemEntry) -> (usize, FileSys
     (specificity, entry.access)
 }
 
-fn absolute_root_path_for_cwd(cwd: &AbsolutePathBuf) -> AbsolutePathBuf {
-    let root = cwd
-        .as_path()
-        .ancestors()
-        .last()
-        .unwrap_or_else(|| panic!("cwd must have a filesystem root"));
-    AbsolutePathBuf::from_absolute_path(root)
-        .unwrap_or_else(|err| panic!("cwd root must be an absolute path: {err}"))
+/// Resolves the filesystem root that contains `cwd`.
+///
+/// `cwd` is an absolute path, so its ancestor chain always ends at a root;
+/// return `None` instead of panicking if that invariant is ever violated.
+fn absolute_root_path_for_cwd(cwd: &AbsolutePathBuf) -> Option<AbsolutePathBuf> {
+    let root = cwd.as_path().ancestors().last()?;
+    AbsolutePathBuf::from_absolute_path(root).ok()
 }
 
 fn resolve_file_system_special_path(

@@ -177,6 +177,7 @@ pub enum AskForApproval {
         skill_approval: bool,
         #[serde(default)]
         request_permissions: bool,
+        #[serde(default)]
         mcp_elicitations: bool,
     },
     Never,

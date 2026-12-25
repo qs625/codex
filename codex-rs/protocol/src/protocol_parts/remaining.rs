@@ -640,7 +640,6 @@ mod tests {
         let decoded = serde_json::from_value::<GranularApprovalConfig>(serde_json::json!({
             "sandbox_approval": true,
             "rules": false,
-            "mcp_elicitations": true,
         }))
         .expect("granular approval config should deserialize");
 
@@ -651,7 +650,7 @@ mod tests {
                 rules: false,
                 skill_approval: false,
                 request_permissions: false,
-                mcp_elicitations: true,
+                mcp_elicitations: false,
             }
         );
     }

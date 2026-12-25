@@ -52,12 +52,10 @@ impl EventCommandEvent {
     }
 
     pub fn render_message_text(&self) -> String {
-        let body = serde_json::to_string(self).unwrap_or_else(|_| {
-            format!(
-                r#"{{"subscriptionId":"{}","kind":"failed_to_start","command":"{}","truncated":false,"createdAt":{}}}"#,
-                self.subscription_id, self.command, self.created_at
-            )
-        });
+        // Serialization is infallible for the current field set; keep the
+        // fallback a valid JSON object rather than hand-interpolated strings.
+        let body = serde_json::to_string(self)
+            .unwrap_or_else(|_| r#"{"error":"serialization failed"}"#.to_string());
         format!("{START_MARKER}{body}{END_MARKER}")
     }
 

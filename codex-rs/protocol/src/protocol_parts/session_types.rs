@@ -755,6 +755,7 @@ pub struct GranularApprovalConfig {
     #[serde(default)]
     pub request_permissions: bool,
     /// Whether to allow MCP elicitation prompts.
+    #[serde(default)]
     pub mcp_elicitations: bool,
 }
 
