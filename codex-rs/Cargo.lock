@@ -11361,6 +11361,7 @@ dependencies = [
  "secrets",
  "serde",
  "serde_json",
+ "session-telemetry-api",
  "shell-utils",
  "state-api",
  "tempfile",

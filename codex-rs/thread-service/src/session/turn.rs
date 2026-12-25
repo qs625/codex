@@ -1650,6 +1650,7 @@ async fn run_sampling_request_inner(
     };
     client_session.begin_request_transport();
     let mut retries = 0u64;
+    let tool_parallel_gate = Arc::new(crate::tool_parallel::ToolParallelGate::new());
     // Monotonic 1-based ordinal of the upcoming retry for the client card. Unlike
     // `retries` (reset on a successful transport switch for backoff scheduling),
     // this never resets, so the card's "retry n of N" never jumps backwards.
@@ -1755,6 +1756,7 @@ async fn run_sampling_request_inner(
             assistant_message_projection_already_committed: checkpoint_canonical_assistant_message
                 .is_some(),
             request_retry_observer: Arc::clone(&request_retry_observer),
+            tool_parallel_gate: Arc::clone(&tool_parallel_gate),
         })
         .await
         {
@@ -2751,6 +2753,7 @@ struct TrySamplingRequest<'a> {
     assistant_message_display_id: Option<String>,
     assistant_message_projection_already_committed: bool,
     request_retry_observer: model_service_api::SharedRequestRetryObserver,
+    tool_parallel_gate: Arc<crate::tool_parallel::ToolParallelGate>,
 }
 
 enum SamplingAttemptError {
@@ -3197,6 +3200,7 @@ async fn try_run_sampling_request_observed(
         assistant_message_display_id,
         assistant_message_projection_already_committed,
         request_retry_observer,
+        tool_parallel_gate,
     } = request;
     feedback_tags!(
         model = turn_context.model_info.slug.clone(),
@@ -3575,6 +3579,7 @@ async fn try_run_sampling_request_observed(
                     suppress_assistant_message_display,
                     compact_summary_display_usable,
                     attempt_context: Arc::clone(&attempt_context),
+                    tool_parallel_gate: Arc::clone(&tool_parallel_gate),
                 };
 
                 let preempt_for_mailbox_mail = match &item {

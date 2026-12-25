@@ -24,6 +24,8 @@ use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
 use tool_service_api::AnyToolResult;
 use tool_service_api::FunctionCallError;
+use tool_service_api::HookToolName;
+use tool_service_api::PreToolUsePayload;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
 use tool_service_api::ToolOutput;
@@ -138,6 +140,63 @@ pub(crate) fn supports_parallel(request: &TypedToolSpecRequest<'_>, call: &ToolC
                 | LIST_MCP_RESOURCE_TEMPLATES_TOOL_NAME
                 | READ_MCP_RESOURCE_TOOL_NAME
         )
+}
+
+pub(crate) fn pre_tool_use_payload(call: &ToolCall) -> Option<PreToolUsePayload> {
+    let ToolPayload::Function { arguments } = &call.payload else {
+        return None;
+    };
+    Some(PreToolUsePayload {
+        tool_name: HookToolName::new(call.tool_name.to_string()),
+        tool_input: mcp_hook_tool_input(arguments),
+    })
+}
+
+pub(crate) fn with_updated_hook_input(
+    mut call: ToolCall,
+    updated_input: serde_json::Value,
+) -> Result<ToolCall, FunctionCallError> {
+    if !matches!(&call.payload, ToolPayload::Function { .. }) {
+        return Err(FunctionCallError::RespondToModel(format!(
+            "tool {} does not support hook input rewriting for payload {:?}",
+            call.tool_name, call.payload
+        )));
+    }
+    let arguments = serde_json::to_string(&updated_input).map_err(|err| {
+        FunctionCallError::RespondToModel(format!(
+            "failed to serialize rewritten MCP arguments: {err}"
+        ))
+    })?;
+    call.payload = ToolPayload::Function { arguments };
+    Ok(call)
+}
+
+pub(crate) fn telemetry_tags(
+    tool_name: &ToolName,
+    mcp_tools: Option<&[ToolInfo]>,
+    deferred_mcp_tools: Option<&[ToolInfo]>,
+) -> Vec<(&'static str, String)> {
+    let tool = mcp_tools
+        .into_iter()
+        .flatten()
+        .chain(deferred_mcp_tools.into_iter().flatten())
+        .find(|tool| tool.canonical_tool_name() == *tool_name);
+    let Some(tool) = tool else {
+        return Vec::new();
+    };
+    let mut tags = vec![("mcp_server", tool.server_name.clone())];
+    if let Some(origin) = &tool.server_origin {
+        tags.push(("mcp_server_origin", origin.clone()));
+    }
+    tags
+}
+
+fn mcp_hook_tool_input(raw_arguments: &str) -> Value {
+    if raw_arguments.trim().is_empty() {
+        return Value::Object(serde_json::Map::new());
+    }
+    serde_json::from_str(raw_arguments)
+        .unwrap_or_else(|_| Value::String(raw_arguments.to_string()))
 }
 
 pub(crate) async fn dispatch(

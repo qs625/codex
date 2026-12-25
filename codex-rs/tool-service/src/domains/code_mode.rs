@@ -76,6 +76,7 @@ pub(crate) async fn dispatch(
     turn: Arc<dyn ThreadRuntimeCapability>,
     host: Option<Arc<dyn CodeModeTurnHost>>,
     nested_tool_specs: Vec<ToolSpec>,
+    display_item_id: String,
     call: ToolCall,
     cancellation_token: tokio_util::sync::CancellationToken,
 ) -> Result<AnyToolResult, FunctionCallError> {
@@ -88,7 +89,7 @@ pub(crate) async fn dispatch(
     let display_event = |status, output| BuiltinToolCallDisplayEvent {
         thread_id: session.conversation_id(),
         turn_id: turn.runtime_turn_id_str().to_string(),
-        id: call.call_id.clone(),
+        id: display_item_id.clone(),
         tool: call.tool_name.name.clone(),
         arguments: arguments.clone(),
         status,

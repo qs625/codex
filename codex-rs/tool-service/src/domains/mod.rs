@@ -172,6 +172,7 @@ pub(crate) fn create_diff_consumer(
 pub(crate) fn supports_parallel(request: TypedToolSpecRequest<'_>, call: &ToolCall) -> bool {
     match classify_tool_name(&request, &call.tool_name) {
         ToolDomain::Discovery => discovery::supports_parallel(&request, call),
+        ToolDomain::ExecCommand => exec_command::supports_parallel(&request, call),
         ToolDomain::Function => function::supports_parallel(&request, call),
         ToolDomain::Mcp => mcp::supports_parallel(&request, call),
         // New domains default to non-parallel tool calls (the safe default) until

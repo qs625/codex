@@ -8,12 +8,17 @@ mod tool_display;
 
 use std::sync::Arc;
 use std::sync::Weak;
+use std::time::Instant;
 
 use approval_service_api::ApprovalServiceApi;
 use command_service_api::CommandServiceApi;
 use goal_service_api::GoalServiceApi;
 use mcp_service::McpServiceApi;
 use permissions_service_api::PermissionsServiceApi;
+use session_telemetry_api::SessionTelemetry;
+use thread_service_api::PreToolUseHookOutcome;
+use thread_service_api::ThreadContextCapability;
+use tool_service_api::ToolOutput;
 use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCallOutcome;
@@ -27,6 +32,52 @@ use tool_service_api::ToolSpecRequest;
 use context::TypedToolSpecRequest;
 pub use domains::agent::AgentToolRuntime;
 pub(crate) use planning::*;
+
+use crate::output::FunctionToolOutput;
+
+fn updated_hook_command(
+    updated_input: &serde_json::Value,
+) -> Result<&str, FunctionCallError> {
+    updated_input
+        .get("command")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| {
+            FunctionCallError::RespondToModel(
+                "hook returned updatedInput without string field `command`".to_string(),
+            )
+        })
+}
+
+fn pre_tool_use_payload(
+    domain: domains::ToolDomain,
+    call: &tool_service_api::ToolCall,
+) -> Option<thread_service_api::PreToolUsePayload> {
+    match domain {
+        domains::ToolDomain::ApplyPatch => domains::apply_patch::pre_tool_use_payload(call),
+        domains::ToolDomain::ExecCommand => domains::exec_command::pre_tool_use_payload(call),
+        domains::ToolDomain::Mcp => domains::mcp::pre_tool_use_payload(call),
+        _ => None,
+    }
+}
+
+fn with_updated_hook_input(
+    domain: domains::ToolDomain,
+    call: tool_service_api::ToolCall,
+    updated_input: serde_json::Value,
+) -> Result<tool_service_api::ToolCall, FunctionCallError> {
+    match domain {
+        domains::ToolDomain::ApplyPatch => {
+            domains::apply_patch::with_updated_hook_input(call, updated_input)
+        }
+        domains::ToolDomain::ExecCommand => {
+            domains::exec_command::with_updated_hook_input(call, updated_input)
+        }
+        domains::ToolDomain::Mcp => domains::mcp::with_updated_hook_input(call, updated_input),
+        _ => Err(FunctionCallError::RespondToModel(
+            "tool does not support hook input rewriting".to_string(),
+        )),
+    }
+}
 
 pub struct ToolService {
     approval_api: Arc<dyn ApprovalServiceApi>,
@@ -152,7 +203,44 @@ impl ToolService {
         let call = request.call;
         let code_mode_host = request.code_mode_host;
         Box::pin(async move {
+            let mut call = call;
             let tool_name = call.tool_name.clone();
+            let started = Instant::now();
+            let turn_turn = turn.as_ref()
+                as &dyn thread_service_api::ThreadTurnCapability;
+            session.record_tool_call_started(turn_turn).await;
+            if let Some(pre_payload) = pre_tool_use_payload(domain, &call) {
+                match session
+                    .run_pre_tool_use_hooks_for_tool(
+                        turn_turn,
+                        call.call_id.clone(),
+                        pre_payload,
+                    )
+                    .await
+                {
+                    PreToolUseHookOutcome::Blocked(message) => {
+                        return Err(FunctionCallError::RespondToModel(message));
+                    }
+                    PreToolUseHookOutcome::Continue {
+                        updated_input: Some(updated_input),
+                    } => {
+                        call = with_updated_hook_input(domain, call, updated_input)?;
+                    }
+                    PreToolUseHookOutcome::Continue {
+                        updated_input: None,
+                    } => {}
+                }
+            }
+            let telemetry_tags = if matches!(domain, domains::ToolDomain::Mcp) {
+                domains::mcp::telemetry_tags(
+                    &call.tool_name,
+                    mcp_tools.as_deref(),
+                    deferred_mcp_tools.as_deref(),
+                )
+            } else {
+                Vec::new()
+            };
+            let dispatch_call = call.clone();
             let result = match domain {
                 domains::ToolDomain::Agent => {
                     domains::agent::dispatch(
@@ -160,7 +248,8 @@ impl ToolService {
                             as Arc<dyn thread_service_api::ThreadContextCapability>,
                         self.agent_runtime()?,
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-                        call,
+                        display_item_id.clone(),
+                        dispatch_call,
                     )
                     .await
                 }
@@ -171,7 +260,7 @@ impl ToolService {
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         tracker,
                         display_item_id,
-                        call,
+                        dispatch_call,
                     )
                     .await
                 }
@@ -181,7 +270,8 @@ impl ToolService {
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         code_mode_host,
                         code_mode_nested_tool_specs.unwrap_or_default(),
-                        call,
+                        display_item_id.clone(),
+                        dispatch_call,
                         cancellation_token,
                     )
                     .await
@@ -191,7 +281,7 @@ impl ToolService {
                         Arc::clone(&tool_request.session_command_interaction),
                         Arc::clone(&session),
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-                        call,
+                        dispatch_call,
                     )
                     .await
                 }
@@ -200,7 +290,8 @@ impl ToolService {
                         Arc::clone(&tool_request.session_command_state),
                         Arc::clone(&session),
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-                        call,
+                        display_item_id.clone(),
+                        dispatch_call,
                     )
                     .await
                 }
@@ -209,7 +300,7 @@ impl ToolService {
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         attempt_context,
                         cancellation_token,
-                        call,
+                        dispatch_call,
                     )
                     .await
                 }
@@ -218,7 +309,7 @@ impl ToolService {
                         &dynamic_tools,
                         mcp_tools.as_deref(),
                         deferred_mcp_tools.as_deref(),
-                        call,
+                        dispatch_call,
                     )
                     .await
                 }
@@ -227,7 +318,7 @@ impl ToolService {
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         dynamic_tools,
                         cancellation_token,
-                        call,
+                        dispatch_call,
                     )
                     .await
                 }
@@ -236,7 +327,7 @@ impl ToolService {
                         Arc::clone(&goal_api),
                         session.as_ref(),
                         turn.as_ref(),
-                        call,
+                        dispatch_call,
                     )
                     .await
                 }
@@ -245,7 +336,8 @@ impl ToolService {
                         Arc::clone(&session) as Arc<dyn thread_service_api::ThreadContextCapability>,
                         self.agent_runtime()?,
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-                        call,
+                        display_item_id.clone(),
+                        dispatch_call,
                     )
                     .await
                 }
@@ -256,7 +348,7 @@ impl ToolService {
                         mcp_service_api,
                         mcp_tools.as_deref(),
                         deferred_mcp_tools.as_deref(),
-                        call,
+                        dispatch_call,
                     )
                     .await
                 }
@@ -271,8 +363,8 @@ impl ToolService {
                         Arc::clone(&tool_request.session_command_state),
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         tracker,
-                        display_item_id,
-                        call,
+                        display_item_id.clone(),
+                        dispatch_call,
                     )
                     .await
                 }
@@ -283,29 +375,112 @@ impl ToolService {
                 // example the plan tool deleted in bd1f159a5e).
                 domains::ToolDomain::Legacy => Err(FunctionCallError::RespondToModel(format!(
                     "unknown tool `{}`: it is not available in this session",
-                    call.tool_name
+                    dispatch_call.tool_name
                 ))),
-            }?;
-
-            if let Some(session_capability) = tool_request.session_capability.upgrade() {
-                let _ = if matches!(domain, domains::ToolDomain::Goal) {
-                    session_capability
-                        .account_goal_mutation_completed(turn.as_ref())
-                        .await
-                } else {
-                    session_capability
-                        .account_goal_tool_completed(turn.as_ref(), &tool_name.name)
-                        .await
-                };
             }
+            .await;
 
-            let mut result = result;
+            let mut result = match result {
+                Ok(result) => result,
+                Err(error) => {
+                    let telemetry = session.tool_dispatch_telemetry(turn_turn);
+                    let base_tags = session.base_tool_result_tags(turn_turn);
+                    let base_refs: Vec<(&str, &str)> = base_tags
+                        .iter()
+                        .map(|(key, value)| (*key, value.as_str()))
+                        .collect::<Vec<_>>();
+                    let extra_refs: Vec<(&str, &str)> = telemetry_tags
+                        .iter()
+                        .map(|(key, value)| (*key, value.as_str()))
+                        .collect::<Vec<_>>();
+                    let mut tags = base_refs;
+                    tags.extend(extra_refs.iter().copied());
+                    let payload = call.payload.log_payload();
+                    telemetry.tool_result_with_tags(
+                        call.tool_name.to_flat_name().as_ref(),
+                        &call.call_id,
+                        payload.as_ref(),
+                        started.elapsed(),
+                        /*success*/ false,
+                        &error.to_string(),
+                        &tags,
+                        &extra_refs,
+                    );
+                    session
+                        .emit_tool_read_metric(
+                            turn_turn,
+                            &tool_name,
+                            &call.payload,
+                            /*success*/ false,
+                        )
+                        .await;
+                    return Err(error);
+                }
+            };
+
             if matches!(domain, domains::ToolDomain::Goal) {
+                if let Some(session_capability) = tool_request.session_capability.upgrade() {
+                    let _ = session_capability
+                        .account_goal_mutation_completed(turn_turn)
+                        .await;
+                }
                 let goal = goal_api
                     .get_thread_goal(session.as_ref())
                     .await
                     .map_err(FunctionCallError::RespondToModel)?;
                 result.result = Box::new(domains::goal::tool_output_for_state(&tool_name, goal)?);
+            }
+
+            let success = result.result.success_for_logging();
+            {
+                let telemetry = session.tool_dispatch_telemetry(turn_turn);
+                let base_tags = session.base_tool_result_tags(turn_turn);
+                let base_refs: Vec<(&str, &str)> = base_tags
+                    .iter()
+                    .map(|(key, value)| (*key, value.as_str()))
+                    .collect::<Vec<_>>();
+                let extra_refs: Vec<(&str, &str)> = telemetry_tags
+                    .iter()
+                    .map(|(key, value)| (*key, value.as_str()))
+                    .collect::<Vec<_>>();
+                let mut tags = base_refs;
+                tags.extend(extra_refs.iter().copied());
+                let payload = call.payload.log_payload();
+                telemetry.tool_result_with_tags(
+                    call.tool_name.to_flat_name().as_ref(),
+                    &call.call_id,
+                    payload.as_ref(),
+                    started.elapsed(),
+                    success,
+                    &result.result.log_preview(&result.payload),
+                    &tags,
+                    &extra_refs,
+                );
+            }
+            session
+                .emit_tool_read_metric(turn_turn, &tool_name, &call.payload, success)
+                .await;
+
+            if success {
+                if let Some(post_payload) = result.post_tool_use_payload.take() {
+                    let outcome = session
+                        .run_post_tool_use_hooks_for_tool(turn_turn, post_payload)
+                        .await;
+                    if let Some(replacement_text) = outcome.replacement_text {
+                        result.result = Box::new(FunctionToolOutput::from_text(
+                            replacement_text,
+                            /*success*/ None,
+                        ));
+                    }
+                }
+            }
+
+            if !matches!(domain, domains::ToolDomain::Goal) {
+                if let Some(session_capability) = tool_request.session_capability.upgrade() {
+                    let _ = session_capability
+                        .account_goal_tool_completed(turn_turn, &tool_name.name)
+                        .await;
+                }
             }
 
             Ok(ToolCallOutcome::ReturnToModel(result))

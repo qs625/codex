@@ -39,6 +39,7 @@ pub(crate) async fn dispatch(
     command_state: Arc<dyn CommandServiceSessionState>,
     session: Arc<dyn ThreadContextCapability>,
     turn: Arc<dyn ThreadRuntimeCapability>,
+    display_item_id: String,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
     let _args: EmptyArgs = parse_tool_arguments(&call)?;
@@ -51,7 +52,7 @@ pub(crate) async fn dispatch(
             builtin_tool_call_display_event(
                 session.as_ref(),
                 turn.as_ref(),
-                &call.call_id,
+                &display_item_id,
                 &tool_name,
                 arguments.clone(),
                 BuiltinToolCallStatus::InProgress,
@@ -71,7 +72,7 @@ pub(crate) async fn dispatch(
                     builtin_tool_call_display_event(
                         session.as_ref(),
                         turn.as_ref(),
-                        &call.call_id,
+                        &display_item_id,
                         LIST_COMMANDS_TOOL_NAME,
                         arguments,
                         BuiltinToolCallStatus::Completed,
@@ -88,7 +89,7 @@ pub(crate) async fn dispatch(
                     builtin_tool_call_display_event(
                         session.as_ref(),
                         turn.as_ref(),
-                        &call.call_id,
+                        &display_item_id,
                         &tool_name,
                         arguments,
                         BuiltinToolCallStatus::Failed,

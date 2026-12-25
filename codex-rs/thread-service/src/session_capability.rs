@@ -1435,7 +1435,7 @@ impl ApprovalSessionCapability for Session {
             else {
                 return Err(invalid_turn_message());
             };
-            self.retract_items_durable(owner, item_ids, /*require_persistence*/ true)
+            self.retract_items_durable(owner, item_ids, !owner.config.ephemeral)
                 .await
                 .map_err(|err| err.to_string())
         })
