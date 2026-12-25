@@ -2529,3 +2529,7 @@ Earlier records are archived verbatim and do not override the active queue:
 ## 2026-12-25 12:09 main CI 331 retry succeeded 1149s（dcf7aad662）；T68-42 分支 CI 1277853310978 运行中
 - main CI 331（1277798098178 @dcf7aad662，T68-43）重试后 succeeded 1149s。
 - T68-42 分支 CI 1277853310978（3cf891b496）running：Rust check 绿，Thread service / App-server account / App-server lib / State and rollout 进行中。
+
+## 2026-12-25 12:20 T68-46 分支 CI Core crate lib tests 失败（network-proxy 环境 DNS 依赖测试）→ 已反馈 owner；T68-41/42 分支 CI 运行中
+- T68-46（ci/t68-46-core-crate-tests @69631416a2，run 1277848034050）：新增 core-crate-tests + service-crate-tests 两 job。Core crate lib tests 失败：network-proxy runtime::tests::host_blocked_global_wildcard_allowlist_allows_public_hosts_except_denylist（期望 Allowed 得 NotAllowedLocal，runner DNS 不可用/解析非公网 → host_resolves_to_non_public_ip 返回 true）。已 followup owner_control_web：ci.yaml 里 --skip 并注释，或改测试用公网 IP 字面量；逐个处理其它环境依赖失败并回报。
+- T68-41（owner_dev_5，fix/t68-41-history-proxy-p2 @08848ad3b0，run 1277847447810）运行中；T68-42 分支 CI 1277853310978 运行中（App-server account + State and rollout 还在跑）；main CI 331 已绿。
