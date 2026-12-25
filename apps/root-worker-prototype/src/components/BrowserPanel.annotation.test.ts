@@ -1,7 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import {
+  assertCompactAbsent,
+  assertCompactContains,
+  assertCompactSequence,
+  assertIdentifiersAbsent,
+  assertStringsAbsent,
+  compactText,
+  findNodes,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  parseSourceFile,
+} from "../test/tsxSource";
 
 import {
   browserAnnotationCollectionRestoreState,
@@ -205,93 +217,119 @@ test("browser selection preserves the exact bounded preload locator", () => {
 });
 
 test("renderer consumes the typed preload locator without guessing from descriptors", () => {
-  const source = readFileSync(
-    fileURLToPath(new URL("../lib/browserAnnotation.ts", import.meta.url)),
-    "utf8",
+  const annotation = parseSourceFile(new URL("../lib/browserAnnotation.ts", import.meta.url));
+  // The typed locator is truncated to 300 chars and never re-derived.
+  assertCompactContains(annotation, "selectorHint: event.selectorHint.slice(0, 300)");
+  assertIdentifiersAbsent(annotation, ["browserAnnotationSelectorHint"]);
+  assert.equal(
+    /attributes\.class[\s\S]*selectorHint/.test(compactText(annotation)),
+    false,
+    "no class-attribute guess",
   );
-  assert.match(source, /selectorHint: event\.selectorHint\.slice\(0, 300\)/);
-  assert.doesNotMatch(source, /function browserAnnotationSelectorHint/);
-  assert.doesNotMatch(source, /attributes\.class[\s\S]*selectorHint/);
 });
 
 test("Browser exposes one popup editor and a read-only thread binding", () => {
-  const panelSource = readFileSync(
-    fileURLToPath(new URL("BrowserPanel.tsx", import.meta.url)),
-    "utf8",
-  );
-  const controllerSource = readFileSync(
-    fileURLToPath(
-      new URL("useBrowserAnnotationController.ts", import.meta.url),
+  const panel = parseSourceFile(new URL("BrowserPanel.tsx", import.meta.url));
+  const controller = parseSourceFile(new URL("useBrowserAnnotationController.ts", import.meta.url));
+  const preload = parseSourceFile(new URL("../../electron/browserPagePreload.cjs", import.meta.url));
+  const panelText = compactText(panel);
+
+  // One popup editor; the legacy inline composer is gone.
+  assert.equal(panelText.includes("Browser Context"), false);
+  assert.equal(panelText.includes('aria-label="Browser context"'), false);
+  assert.equal(panelText.includes('aria-label="Browser comment editor"'), false);
+  assert.equal(panelText.includes('className="browser-annotation-composer"'), false);
+  assert.equal(/<select[\s\S]*Choose a thread/.test(panelText), false);
+  assert.ok(panelText.includes('className="browser-thread-binding"'));
+
+  // The binding is read-only and derives from the active tab.
+  assert.ok(panelText.includes("constactiveRelatedThreadId=activeTab?.threadId??null"));
+  assertCompactSequence(panel, ["browserTabId: tab.id", "threadId: tab.threadId ?? null"]);
+  assert.ok(panelText.includes('data-thread-id={activeRelatedThreadId??""}'));
+  assert.ok(
+    panelText.includes(
+      'tBrowser("threadBinding",{title:relatedThreadContext?.title??tBrowser("noThread")})',
     ),
-    "utf8",
   );
-  const preloadSource = readFileSync(
-    fileURLToPath(
-      new URL("../../electron/browserPagePreload.cjs", import.meta.url),
-    ),
-    "utf8",
+  assert.ok(panelText.includes("{annotationEnabled||annotationError?("));
+
+  // Prompt delivery: mark pending, add to the prompt, mark delivered, and
+  // restore the editor on failure.
+  assertCompactSequence(controller, [
+    'payload.event.action === "prompt"',
+    "deliveryRef.current.add(deliveryKey)",
+    "acceptedDraftIdsRef.current.add(draft.id)",
+    "onAddBrowserAnnotationToPrompt(draft)",
+    "collectionRestoreState(draft)",
+    "previewSelectionId: null",
+    "deliveredRef.current.add(deliveryKey)",
+    "selections: collectionSelections(draft)",
+    "acceptedDraftIdsRef.current.delete(draft.id)",
+    "restoreEditor(payload.tabId, selection.id, promptError, draft)",
+  ]);
+  // A prompt event must not flip the mode off.
+  assert.equal(
+    /payload\.event\.action==="prompt"[\s\S]{0,2000}setMode\(payload\.tabId,false\)/.test(compactText(controller)),
+    false,
+    "prompt delivery does not call setMode(false)",
   );
 
-  assert.doesNotMatch(panelSource, /Browser Context/);
-  assert.doesNotMatch(panelSource, /aria-label="Browser context"/);
-  assert.doesNotMatch(panelSource, /aria-label="Browser comment editor"/);
-  assert.doesNotMatch(panelSource, /className="browser-annotation-composer"/);
-  assert.doesNotMatch(panelSource, /<select[\s\S]*Choose a thread/);
-  assert.match(panelSource, /className="browser-thread-binding"/);
-  assert.match(
-    panelSource,
-    /const activeRelatedThreadId = activeTab\?\.threadId \?\? null/,
-  );
-  assert.match(
-    panelSource,
-    /browserTabId: tab\.id,[\s\S]*threadId: tab\.threadId \?\? null/,
-  );
-  assert.match(panelSource, /data-thread-id=\{activeRelatedThreadId \?\? ""\}/);
-  assert.match(
-    panelSource,
-    /tBrowser\("threadBinding", \{ title: relatedThreadContext\?\.title \?\? tBrowser\("noThread"\) \}\)/,
-  );
-  assert.match(panelSource, /\{annotationEnabled \|\| annotationError \? \(/);
-  assert.match(
-    controllerSource,
-    /payload\.event\.action === "prompt"[\s\S]*deliveryRef\.current\.add\(deliveryKey\)[\s\S]*acceptedDraftIdsRef\.current\.add\(draft\.id\)[\s\S]*onAddBrowserAnnotationToPrompt\(draft\)[\s\S]*collectionRestoreState\(draft\)[\s\S]*previewSelectionId: null[\s\S]*deliveredRef\.current\.add\(deliveryKey\)[\s\S]*selections: collectionSelections\(draft\)[\s\S]*acceptedDraftIdsRef\.current\.delete\(draft\.id\)[\s\S]*restoreEditor\(payload\.tabId, selection\.id, promptError, draft\)/,
-  );
-  assert.doesNotMatch(
-    controllerSource,
-    /payload\.event\.action === "prompt"[\s\S]{0,2000}setMode\(payload\.tabId, false\)/,
-  );
-  assert.match(
-    controllerSource,
-    /reopenAnnotationRequest\?\.annotation[\s\S]*acceptedDraftIdsRef\.current\.delete\(annotation\.id\)[\s\S]*browserAnnotationDraftDeliveryKeys\(annotation\)[\s\S]*deliveredRef\.current\.delete\(deliveryKey\)[\s\S]*deliveryEpochRef\.current\.set\([\s\S]*reopenedDraftByDeliveryKeyRef\.current\.set\(deliveryKey, annotation\)[\s\S]*browserAnnotationCollectionRestoreState\([\s\S]*annotation/,
-  );
-  assert.match(
-    preloadSource,
-    /command\.type === "selection-state"[\s\S]*acceptedSelectionIds\.clear\(\)[\s\S]*editorSelectionId !== nextPreviewSelectionId[\s\S]*closeEditor\(\)[\s\S]*deliveryPending = false/,
-  );
-  assert.match(
-    preloadSource,
-    /event\.preventDefault\(\);[\s\S]*event\.stopImmediatePropagation\(\);[\s\S]*if \(deliveryPending\) \{[\s\S]*return;[\s\S]*\}[\s\S]*const selectionId/,
-  );
-  assert.match(
-    preloadSource,
-    /command\.type !== "set-mode"[\s\S]*disableAnnotation\(\)[\s\S]*enabled = command\.enabled/,
-  );
-  assert.match(
-    controllerSource,
-    /onSendBrowserAnnotation\(draft\)[\s\S]*setMode\(payload\.tabId, false\)/,
-  );
-  assert.match(
-    controllerSource,
-    /generation: payload\.event\.generation,[\s\S]*previewSelectionId: selection\.id/,
-  );
-  assert.match(
-    controllerSource,
-    /activeGeneration === activeSession\.generation[\s\S]*activeSession\.previewSelectionId[\s\S]*browserAnnotationSelectionSyncState\([\s\S]*collectionState,[\s\S]*previewSelectionId/,
-  );
-  assert.match(
-    preloadSource,
-    /restoredEditorSelection &&[\s\S]*restoredEditorElement &&[\s\S]*editorSelectionId !== previewSelectionId[\s\S]*openEditor/,
-  );
+  // Reopening a draft restores its delivery bookkeeping.
+  assertCompactSequence(controller, [
+    "reopenAnnotationRequest?.annotation",
+    "acceptedDraftIdsRef.current.delete(annotation.id)",
+    "browserAnnotationDraftDeliveryKeys(annotation)",
+    "deliveredRef.current.delete(deliveryKey)",
+    "deliveryEpochRef.current.set(",
+    "reopenedDraftByDeliveryKeyRef.current.set(deliveryKey, annotation)",
+    "browserAnnotationCollectionRestoreState(",
+  ]);
+
+  // Preload: selection-state sync clears accepted ids and closes a stale editor;
+  // a delivery-pending click is swallowed; set-mode toggles annotation.
+  assertCompactSequence(preload, [
+    'command.type === "selection-state"',
+    "acceptedSelectionIds.clear()",
+    "editorSelectionId !== nextPreviewSelectionId",
+    "closeEditor()",
+    "deliveryPending = false",
+  ]);
+  assertCompactSequence(preload, [
+    "event.preventDefault()",
+    "event.stopImmediatePropagation()",
+    "if (deliveryPending)",
+    "return",
+    "const selectionId",
+  ]);
+  assertCompactSequence(preload, [
+    'command.type !== "set-mode"',
+    "disableAnnotation()",
+    "enabled = command.enabled",
+  ]);
+
+  // Sending switches the tab mode off; the sync payload carries generation and
+  // preview selection id; the sync decision compares generations.
+  assertCompactSequence(controller, [
+    "onSendBrowserAnnotation(draft)",
+    "setMode(payload.tabId, false)",
+  ]);
+  assertCompactSequence(controller, [
+    "generation: payload.event.generation",
+    "previewSelectionId: selection.id",
+  ]);
+  assertCompactSequence(controller, [
+    "activeGeneration === activeSession.generation",
+    "activeSession.previewSelectionId",
+    "browserAnnotationSelectionSyncState(",
+    "collectionState",
+    "previewSelectionId",
+  ]);
+  assertCompactSequence(preload, [
+    "restoredEditorSelection",
+    "restoredEditorElement",
+    "editorSelectionId !== previewSelectionId",
+    "openEditor",
+  ]);
 });
 
 test("unrelated controller syncs retain the active browser preview", () => {
@@ -398,37 +436,39 @@ test("annotation count replaces an unaccepted preview and accumulates accepted s
 });
 
 test("review image host rechecks async epoch and tab and pairs every handle with close", () => {
-  const source = readFileSync(
-    fileURLToPath(new URL("BrowserPanel.tsx", import.meta.url)),
-    "utf8",
-  );
+  const panel = parseSourceFile(new URL("BrowserPanel.tsx", import.meta.url));
 
-  assert.match(
-    source,
-    /requestEpoch !== reviewImageRequestEpochRef\.current \|\|[\s\S]*reviewImageActiveTabIdRef\.current !== event\.tabId/,
+  // Async review-image work rechecks the epoch and tab before acting.
+  assertCompactContains(
+    panel,
+    "requestEpoch !== reviewImageRequestEpochRef.current || reviewImageActiveTabIdRef.current !== event.tabId",
   );
-  assert.match(
-    source,
-    /event\.tabId !== reviewImageActiveTabIdRef\.current[\s\S]*event\.type === "open"[\s\S]*closeIssuedHandle\(event\)/,
-  );
+  // A stale-tab open closes the handle it was given.
+  assertCompactSequence(panel, [
+    "event.tabId !== reviewImageActiveTabIdRef.current",
+    'event.type === "open"',
+    "closeIssuedHandle(event)",
+  ]);
   // A handle belongs to the surface that owns the tab; a non-owning panel that
   // also receives the window-level event must ignore it instead of revoking it.
-  assert.match(
-    source,
-    /event\.type === "open" &&[\s\S]*event\.surfaceId !== browserSurfaceIdRef\.current[\s\S]*return;/,
-  );
-  assert.match(
-    source,
-    /URL\.revokeObjectURL\(preview\.objectUrl\);[\s\S]*closeIssuedHandle\(preview\)/,
-  );
-  assert.match(
-    source,
-    /return \(\) => \{[\s\S]*reviewImageRequestEpochRef\.current \+= 1;[\s\S]*unsubscribe\(\);[\s\S]*disposePreview\(reviewImagePreviewRef\.current\)/,
-  );
-  assert.match(
-    source,
-    /reviewImagePreview !== null[\s\S]*hideBrowserViewIfOwned/,
-  );
+  assertCompactSequence(panel, [
+    'event.type === "open"',
+    "event.surfaceId !== browserSurfaceIdRef.current",
+    "return",
+  ]);
+  // Closing a preview revokes its object URL and closes the issued handle.
+  assertCompactSequence(panel, [
+    "URL.revokeObjectURL(preview.objectUrl)",
+    "closeIssuedHandle(preview)",
+  ]);
+  // Unmount bumps the epoch, unsubscribes, and disposes the preview.
+  assertCompactSequence(panel, [
+    "reviewImageRequestEpochRef.current += 1",
+    "unsubscribe()",
+    "disposePreview(reviewImagePreviewRef.current)",
+  ]);
+  // A visible preview hides the owned native browser view.
+  assertCompactSequence(panel, ["reviewImagePreview !== null", "hideBrowserViewIfOwned"]);
 });
 
 test("completed selection batches append, while reopening replaces the same draft", () => {
