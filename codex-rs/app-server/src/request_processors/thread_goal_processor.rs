@@ -12,6 +12,49 @@ struct GoalMutationMaterialization {
     is_live: bool,
 }
 
+/// Resolve where a thread's durable goal facts live.
+///
+/// `Ok(None)` means the thread has neither a live snapshot nor a persisted
+/// rollout (for example a freshly created thread that has not materialized
+/// yet). Mutations treat that as `thread not found`; the read-only goal lookup
+/// treats it as "no goal".
+async fn resolve_goal_location<
+    LiveLookup,
+    LiveFuture,
+    LiveError,
+    PathLookup,
+    PathFuture,
+    PathError,
+>(
+    thread_id: ThreadId,
+    live_lookup: LiveLookup,
+    path_lookup: PathLookup,
+) -> Result<Option<(PathBuf, bool)>, JSONRPCErrorError>
+where
+    LiveLookup: FnOnce() -> LiveFuture,
+    LiveFuture: std::future::Future<Output = Result<thread_service_api::LiveThreadInfo, LiveError>>,
+    PathLookup: FnOnce() -> PathFuture,
+    PathFuture: std::future::Future<Output = Result<Option<PathBuf>, PathError>>,
+    PathError: std::fmt::Display,
+{
+    match live_lookup().await {
+        Ok(info) => Ok(Some((
+            info.rollout_path.ok_or_else(|| {
+                invalid_request(format!(
+                    "ephemeral thread does not support goals: {thread_id}"
+                ))
+            })?,
+            true,
+        ))),
+        Err(_) => Ok(path_lookup()
+            .await
+            .map_err(|err| {
+                internal_error(format!("failed to locate thread id {thread_id}: {err}"))
+            })?
+            .map(|path| (path, false))),
+    }
+}
+
 async fn resolve_goal_mutation_location<
     LiveLookup,
     LiveFuture,
@@ -31,25 +74,9 @@ where
     PathFuture: std::future::Future<Output = Result<Option<PathBuf>, PathError>>,
     PathError: std::fmt::Display,
 {
-    match live_lookup().await {
-        Ok(info) => Ok((
-            info.rollout_path.ok_or_else(|| {
-                invalid_request(format!(
-                    "ephemeral thread does not support goals: {thread_id}"
-                ))
-            })?,
-            true,
-        )),
-        Err(_) => Ok((
-            path_lookup()
-                .await
-                .map_err(|err| {
-                    internal_error(format!("failed to locate thread id {thread_id}: {err}"))
-                })?
-                .ok_or_else(|| thread_not_found_error(thread_id))?,
-            false,
-        )),
-    }
+    resolve_goal_location(thread_id, live_lookup, path_lookup)
+        .await?
+        .ok_or_else(|| thread_not_found_error(thread_id))
 }
 
 #[derive(Clone)]
@@ -275,7 +302,14 @@ impl ThreadGoalRequestProcessor {
         }
 
         let thread_id = parse_thread_id(params.thread_id.as_str())?;
-        let state_db = self.state_db_for_materialized_thread(thread_id).await?;
+        let Some(state_db) = self.state_db_for_goal_read(thread_id).await? else {
+            // The thread has neither a live snapshot nor a persisted rollout
+            // (a freshly created thread that has not materialized yet). Goal
+            // reads are idempotent: report no goal instead of failing so
+            // clients that poll right after creation do not surface a
+            // "thread not found" error. Goal mutations still fail closed.
+            return Ok(ThreadGoalGetResponse { goal: None });
+        };
         let goal = state_db
             .get_thread_goal(thread_id)
             .await
@@ -402,6 +436,35 @@ impl ThreadGoalRequestProcessor {
         self.resolve_goal_mutation_materialization(thread_id)
             .await
             .map(|materialization| materialization.state_db)
+    }
+
+    /// Like [`Self::state_db_for_materialized_thread`], but returns `None`
+    /// instead of `thread not found` when the thread is not materialized yet.
+    async fn state_db_for_goal_read(
+        &self,
+        thread_id: ThreadId,
+    ) -> Result<Option<StateDbHandle>, JSONRPCErrorError> {
+        let thread_id_string = thread_id.to_string();
+        let location = resolve_goal_location(
+            thread_id,
+            || self.live_thread_inspection.live_thread_info(thread_id),
+            || {
+                rollout::find_thread_path_by_id_str(
+                    &self.config.codex_home,
+                    &thread_id_string,
+                    self.state_db.as_deref(),
+                )
+            },
+        )
+        .await?;
+        if location.is_none() {
+            return Ok(None);
+        }
+        let state_db = self
+            .state_db
+            .clone()
+            .ok_or_else(|| internal_error("sqlite state db unavailable for thread goals"))?;
+        Ok(Some(state_db))
     }
 
     async fn emit_thread_goal_snapshot(&self, thread_id: ThreadId) {
@@ -576,5 +639,18 @@ mod tests {
         .await
         .expect_err("missing cold thread should be rejected");
         assert!(missing.message.contains("thread not found"));
+    }
+
+    #[tokio::test]
+    async fn goal_read_location_reports_none_for_missing_thread() {
+        let thread_id = ThreadId::new();
+        let location = resolve_goal_location(
+            thread_id,
+            || async { Err::<thread_service_api::LiveThreadInfo, _>(()) },
+            || async { Ok::<_, anyhow::Error>(None) },
+        )
+        .await
+        .expect("missing thread should not be an internal error");
+        assert!(location.is_none());
     }
 }

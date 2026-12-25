@@ -723,6 +723,142 @@ async fn thread_goal_clear_deletes_cold_thread_goal() -> Result<()> {
 }
 
 #[tokio::test]
+async fn thread_goal_get_returns_null_goal_for_unmaterialized_thread() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+    let config_path = codex_home.path().join("config.toml");
+    let config = std::fs::read_to_string(&config_path)?;
+    std::fs::write(
+        &config_path,
+        config.replace("personality = true\n", "personality = true\ngoals = true\n"),
+    )?;
+
+    let mut mcp = McpProcess::new_without_managed_config(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    // A freshly created thread that has neither a live snapshot nor a
+    // persisted rollout: goal reads are idempotent and report no goal.
+    let thread_id = ThreadId::new().to_string();
+    let get_id = mcp
+        .send_raw_request(
+            "thread/goal/get",
+            Some(json!({
+                "threadId": thread_id,
+            })),
+        )
+        .await?;
+    let get_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(get_id)),
+    )
+    .await??;
+    let get: ThreadGoalGetResponse = to_response(get_resp)?;
+    assert_eq!(None, get.goal);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_goal_mutations_still_reject_unmaterialized_thread() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+    let config_path = codex_home.path().join("config.toml");
+    let config = std::fs::read_to_string(&config_path)?;
+    std::fs::write(
+        &config_path,
+        config.replace("personality = true\n", "personality = true\ngoals = true\n"),
+    )?;
+
+    let mut mcp = McpProcess::new_without_managed_config(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let thread_id = ThreadId::new().to_string();
+    let set_id = mcp
+        .send_raw_request(
+            "thread/goal/set",
+            Some(json!({
+                "threadId": thread_id,
+                "objective": "cannot persist on an unmaterialized thread",
+            })),
+        )
+        .await?;
+    let set_err: JSONRPCError = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(set_id)),
+    )
+    .await??;
+    assert!(
+        set_err.error.message.contains("thread not found"),
+        "unexpected goal/set error: {}",
+        set_err.error.message
+    );
+
+    let clear_id = mcp
+        .send_raw_request(
+            "thread/goal/clear",
+            Some(json!({
+                "threadId": thread_id,
+            })),
+        )
+        .await?;
+    let clear_err: JSONRPCError = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(clear_id)),
+    )
+    .await??;
+    assert!(
+        clear_err.error.message.contains("thread not found"),
+        "unexpected goal/clear error: {}",
+        clear_err.error.message
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_goal_get_requires_goals_feature_even_for_unmaterialized_thread() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+    let config_path = codex_home.path().join("config.toml");
+    let config = std::fs::read_to_string(&config_path)?;
+    std::fs::write(
+        &config_path,
+        config.replace(
+            "personality = true\n",
+            "personality = true\ngoals = false\n",
+        ),
+    )?;
+
+    let mut mcp = McpProcess::new_without_managed_config(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let thread_id = ThreadId::new().to_string();
+    let get_id = mcp
+        .send_raw_request(
+            "thread/goal/get",
+            Some(json!({
+                "threadId": thread_id,
+            })),
+        )
+        .await?;
+    let get_err: JSONRPCError = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(get_id)),
+    )
+    .await??;
+    assert!(
+        get_err.error.message.contains("goals feature is disabled"),
+        "unexpected goal/get error: {}",
+        get_err.error.message
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn thread_resume_emits_restored_token_usage_before_next_turn() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
