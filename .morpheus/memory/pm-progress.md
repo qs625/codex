@@ -2457,3 +2457,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 验收发现只覆盖 5 文件；全仓仍有 29 个测试文件用 readSource（Panels 2 处、RightPanel 26 处）。已 followup owner_dev_3 继续第二批收尾（基于 17319e1dbd 同分支），T68-31 保持 doing。
 - T68-33（owner_dev_2，/tmp/t68-33-report.md，P1=0 P2=5 P3=12）完成 → 任务 done；建 T68-37（owner_dev_2，fix/t68-protocol-p2 @260c877bd0）修 P2×5：AgentPath from_client_label 校验口径（选方案 2 拒绝非绝对路径）、From<CoreUserInput> unreachable!、event_mapping unreachable!、is_default_provider_auth_cwd current_dir panic、deserialize_known_init_context_structured 两份实现去重。
 - 在途：T68-31 第二批（owner_dev_3）、T68-37（owner_dev_2）、T68-32/34/35/36 审计（owner_dev_4 / owner_control_web / owner_dev / owner_dev_5）。
+
+## 2026-12-25 09:55 T68-31 第二批合并 main 19a1a89f66；建 T68-38 修 app-server thread/read WARN flake（owner_dev_3）
+- T68-31 第二批（owner_dev_3，refactor/t68-source-assertions @6aadaea970，10 commits，33 测试文件 +2925/-2123，仅测试 + src/test/{tsxSource,cssSource}.ts）：批量把 App/lib/controller/组件测试源码正则转 AST/CSS 结构化断言，RightPanel.test.tsx whitespace 归一化 + 注释；分支 CI 1277770192130 succeeded 217s → merge --no-ff main 19a1a89f66 → main CI 1277782651650 触发。readSource 文件 31→2（contextUsage 仅 JSON fixture）；RightPanel 剩余 wiring 断言已归一化，接受当前收敛度，T68-31 done。
+- T68-38（owner_dev_3，fix/t68-thread-read-warn-flake @19a1a89f66）：修既有 flake `message_processor_tracing_tests::repeated_thread_reads_stop_emitting_routine_info_but_keep_warnings`（6 次 routine thread/read 冷启动 resume_config_load 慢 → 多 1 条 WARN，断言 1 得 2）。只改测试：记录基线后断言强制慢读新增 1 条 WARN；保留 INFO 预算断言。
+- TLB 工单 575462 仍 pending review（flow 580146，reviewer egbert.liu，无 approve 权限）。
