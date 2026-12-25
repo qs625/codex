@@ -432,7 +432,7 @@ mod tests {
     #[tokio::test]
     async fn missing_host_rejects_before_runtime_admission() {
         let (session, turn, runtime) = fixture(CodeModeExecutionError::Admission("unused".into())).await;
-        let result = dispatch(session, turn, None, vec![], tool_call(
+        let result = dispatch(session, turn, None, vec![], "call-1".to_string(), tool_call(
             PUBLIC_TOOL_NAME, ToolPayload::Custom { input: "text(1)".into() },
         ), tokio_util::sync::CancellationToken::new()).await;
         assert!(matches!(result, Err(FunctionCallError::RespondToModel(message)) if message.contains("requires a bound")));
@@ -446,7 +446,7 @@ mod tests {
             CodeModeExecutionError::StartedAmbiguous("already started".into()),
         ] {
             let (session, turn, runtime) = fixture(error.clone()).await;
-            let result = dispatch(session, turn, Some(Arc::new(UnusedHost)), vec![], tool_call(
+            let result = dispatch(session, turn, Some(Arc::new(UnusedHost)), vec![], "call-1".to_string(), tool_call(
                 PUBLIC_TOOL_NAME, ToolPayload::Custom { input: "text(1)".into() },
             ), tokio_util::sync::CancellationToken::new()).await;
             match (error, result) {
@@ -464,7 +464,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_without_host_signals_only_and_retired_wait_is_rejected() {
         let (session, turn, runtime) = fixture(CodeModeExecutionError::Admission("unused".into())).await;
-        let result = dispatch(session.clone(), turn.clone(), None, vec![], tool_call(
+        let result = dispatch(session.clone(), turn.clone(), None, vec![], "call-1".to_string(), tool_call(
             CANCEL_TOOL_NAME, ToolPayload::Function { arguments: r#"{"cell_id":"live-cell"}"#.into() },
         ), tokio_util::sync::CancellationToken::new()).await.unwrap();
         let protocol::models::ResponseInputItem::FunctionCallOutput { output, .. } = result.into_response() else { panic!("cancel result") };
@@ -478,7 +478,7 @@ mod tests {
         for spec in specs(&request, &[]) {
             assert!(!matches!(spec, ToolSpec::Function(tool) if tool.name == "wait"));
         }
-        let result = dispatch(session, turn, None, vec![], tool_call(
+        let result = dispatch(session, turn, None, vec![], "call-1".to_string(), tool_call(
             "wait", ToolPayload::Function { arguments: r#"{"cell_id":"live-cell","terminate":true}"#.into() },
         ), tokio_util::sync::CancellationToken::new()).await;
         assert!(matches!(result, Err(FunctionCallError::RespondToModel(_))));
