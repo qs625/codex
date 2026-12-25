@@ -4,8 +4,12 @@ import assert from "node:assert/strict";
 import {
   createWebCloudThreadClient,
   type WebCloudThreadEvent,
+  type WebSocketConstructor,
   type WebSocketLike,
 } from "./webCloudThreadClient";
+
+const BROWSER_WEBSOCKET_TYPE_ERROR =
+  "Failed to construct 'WebSocket': Please use the 'new' operator, this DOM object constructor cannot be called as a function.";
 
 class FakeSocket implements WebSocketLike {
   readyState = 0;
@@ -45,17 +49,25 @@ class FakeSocket implements WebSocketLike {
   }
 }
 
+/// Browser-like `WebSocket` constructor: it must be invoked with `new`; calling
+/// it as a plain function throws the same `TypeError` the DOM constructor does.
+function browserLikeWebSocket(sockets: FakeSocket[]): WebSocketConstructor {
+  const Ctor = function (url: string) {
+    if (!new.target) throw new TypeError(BROWSER_WEBSOCKET_TYPE_ERROR);
+    const socket = new FakeSocket(url);
+    sockets.push(socket);
+    return socket;
+  };
+  return Ctor as unknown as WebSocketConstructor;
+}
+
 function setup() {
   const sockets: FakeSocket[] = [];
   const events: WebCloudThreadEvent[] = [];
   const statuses: Array<{ threadId: string; connected: boolean; reason?: string | null }> = [];
   const client = createWebCloudThreadClient({
     wsUrlFor: (threadId) => `ws://example.test/api/instances/${threadId}/ws`,
-    webSocketFactory: (url) => {
-      const socket = new FakeSocket(url);
-      sockets.push(socket);
-      return socket;
-    },
+    webSocketFactory: browserLikeWebSocket(sockets),
     onEvent: (event) => events.push(event),
     onConnectionStatus: (status) => statuses.push(status),
     connectTimeoutMs: 100,
@@ -205,4 +217,39 @@ test("a request on a connection that closes before send rejects instead of hangi
   await connecting;
   sockets[0].readyState = 3;
   await assert.rejects(client.request("thread-7", "thread/read", {}), /connection is closed/);
+});
+
+test("browser-like fake rejects plain calls without new", () => {
+  const sockets: FakeSocket[] = [];
+  const Ctor = browserLikeWebSocket(sockets) as unknown as (url: string) => unknown;
+  assert.throws(() => Ctor("ws://example.test/api/instances/thread-1/ws"), TypeError);
+  assert.equal(sockets.length, 0);
+});
+
+test("default factory constructs the global WebSocket with new", async () => {
+  const sockets: FakeSocket[] = [];
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    writable: true,
+    value: browserLikeWebSocket(sockets),
+  });
+  try {
+    const events: WebCloudThreadEvent[] = [];
+    const client = createWebCloudThreadClient({
+      wsUrlFor: (threadId) => `ws://example.test/api/instances/${threadId}/ws`,
+      onEvent: (event) => events.push(event),
+      connectTimeoutMs: 100,
+      initializeTimeoutMs: 100,
+    });
+    const pending = client.connect("thread-global");
+    assert.equal(sockets.length, 1);
+    assert.equal(sockets[0].url, "ws://example.test/api/instances/thread-global/ws");
+    await handshake(sockets[0]);
+    const result = await pending;
+    assert.deepEqual(result, { ok: true, threadId: "thread-global", connected: true });
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "WebSocket", previous);
+    else Reflect.deleteProperty(globalThis, "WebSocket");
+  }
 });
