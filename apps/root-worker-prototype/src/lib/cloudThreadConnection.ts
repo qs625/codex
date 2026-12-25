@@ -7,8 +7,10 @@
 // so the app shell can derive "connected / connecting / disconnected / stopped"
 // without inventing history or secrets.
 
-import type { CloudAgentRow } from "./cloudAgent";
+import type { CloudAgentRow, CloudThreadConnectionEvent } from "./cloud/contracts";
 import { text } from "./shared";
+
+export type { CloudThreadConnectionEvent };
 
 export type CloudThreadConnectionStatus =
   | "unconnected"
@@ -36,12 +38,6 @@ export type CloudThreadRowState = {
   canSend: boolean;
   /** True when there is a retryable connection failure. */
   canRetry: boolean;
-};
-
-export type CloudThreadConnectionEvent = {
-  threadId: string;
-  connected: boolean;
-  reason?: string | null;
 };
 
 /// True while the control service is still provisioning the sandbox: the

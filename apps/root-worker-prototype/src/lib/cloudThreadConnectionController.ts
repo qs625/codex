@@ -20,36 +20,17 @@ import {
   type CloudThreadConnectionMap,
   type CloudThreadConnectionState,
 } from "./cloudThreadConnection";
+import type {
+  CloudThreadBridge,
+  CloudThreadConnectOutcome,
+} from "./cloud/contracts";
 
-export type CloudThreadBridge = {
-  cloudStatus?: () => Promise<{
-    threadIds?: string[];
-    connections?: Array<{ threadId?: string; connected?: boolean }>;
-  }>;
-  connectCloudThread?: (threadId: string) => Promise<{
-    ok?: boolean;
-    threadId?: string;
-    connected?: boolean;
-    reused?: boolean;
-    code?: string;
-    message?: string;
-  }>;
-  disconnectCloudThread?: (threadId: string) => Promise<{
-    ok?: boolean;
-    threadId?: string;
-    disconnected?: boolean;
-  }>;
-};
+export type { CloudThreadBridge, CloudThreadConnectOutcome };
 
 export type CloudThreadConnectionSnapshot = {
   connections: CloudThreadConnectionMap;
   /** Thread ids the main process currently has a client for. */
   threadIds: string[];
-};
-
-export type CloudThreadConnectOutcome = {
-  ok: boolean;
-  code?: string;
 };
 
 /// Shared initial snapshot for the controller and its React binding so both
