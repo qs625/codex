@@ -429,19 +429,28 @@ test("readWorkspaceResource discovers then reads the bounded base64 file over th
 });
 
 test("web snapshot/create route cloud threads to /api/instances/{id}/project-tasks", async () => {
+  const wireTask = {
+    id: "t1",
+    title: "Ship",
+    description: "details",
+    status: "todo",
+    needsDecision: false,
+    decisionPrompt: null,
+    creatorThreadId: "thread/1",
+    creatorAgentPath: "/qs_bot",
+    createdAt: 10,
+    updatedAt: 20,
+    progress: [{ seq: 1, text: "started", author: "agent", at: 15 }],
+  };
   const { bridge, calls } = setup((call) => {
     if (call.init?.method === "POST") {
-      return jsonResponse({
-        ok: true,
-        version: 2,
-        task: { id: "t1", title: "Ship", status: "todo", progress: [] },
-      }, 201);
+      return jsonResponse({ ok: true, version: 2, task: wireTask }, 201);
     }
     return jsonResponse({
       ok: true,
       version: 1,
       projectPath: "/qs_bot",
-      tasks: [{ id: "t1", title: "Ship", status: "todo", progress: [] }],
+      tasks: [wireTask],
     });
   });
 
@@ -450,7 +459,7 @@ test("web snapshot/create route cloud threads to /api/instances/{id}/project-tas
     ok: true,
     version: 1,
     projectPath: "/qs_bot",
-    tasks: [{ id: "t1", title: "Ship", status: "todo", progress: [] }],
+    tasks: [wireTask],
   });
   const direct = await bridge.projectTasksSnapshot("thread/1");
   assert.equal(direct.ok, true);
@@ -466,11 +475,7 @@ test("web snapshot/create route cloud threads to /api/instances/{id}/project-tas
     description: "details",
     idempotencyKey: "k1",
   });
-  assert.deepEqual(created, {
-    ok: true,
-    version: 2,
-    task: { id: "t1", title: "Ship", status: "todo", progress: [] },
-  });
+  assert.deepEqual(created, { ok: true, version: 2, task: wireTask });
   assert.equal(calls[1].url, "/morpheus/api/instances/thread%2F1/project-tasks");
   assert.equal(calls[1].init?.method, "POST");
   assert.deepEqual(JSON.parse(String(calls[1].init?.body)), {
