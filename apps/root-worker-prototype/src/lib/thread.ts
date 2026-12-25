@@ -15,6 +15,7 @@ import {
   isLegacyOrphanCommandOutputPlaceholder,
   isRunningCommandExecutionStatus,
 } from "./activeCommands";
+import { normalizeStatusToken } from "./shared";
 import { threadText } from "../i18n/catalogs/thread";
 import { localeStore } from "../i18n";
 
@@ -883,6 +884,7 @@ function mergeTurnLifecycle(existing: Turn, next: Turn): Turn {
   return {
     ...existing,
     ...next,
+    ...mergeTurnStatus(existing, next),
     items: existing.items,
   };
 }
@@ -1597,6 +1599,43 @@ function dropLegacyOrphanCommandOutputPlaceholders(items: ThreadItem[]) {
   return items.filter((item) => !isLegacyOrphanCommandOutputPlaceholder(item));
 }
 
+function isTerminalTurnStatus(status: string) {
+  return (
+    status === "completed" ||
+    status === "failed" ||
+    status === "interrupted"
+  );
+}
+
+function isInFlightTurnStatus(status: string) {
+  return status === "running" || status === "inProgress";
+}
+
+/// Turn status is monotonic within one turn id: a stale snapshot (e.g. a
+/// `thread/read` that was built before the turn finished, while live
+/// notifications kept arriving) must never reopen a terminal turn to
+/// `inProgress`/`running`. A newer terminal snapshot still wins over an
+/// in-flight live turn.
+function mergeTurnStatus(existing: Turn, next: Turn) {
+  if (
+    isTerminalTurnStatus(existing.status) &&
+    isInFlightTurnStatus(next.status)
+  ) {
+    return {
+      status: existing.status,
+      completedAt: existing.completedAt,
+      durationMs: existing.durationMs,
+      error: existing.error,
+    };
+  }
+  return {
+    status: next.status,
+    completedAt: next.completedAt,
+    durationMs: next.durationMs,
+    error: next.error,
+  };
+}
+
 function mergeTurn(existing: Turn, next: Turn): Turn {
   const existingItems = existing.items;
   const nextItems = next.items;
@@ -1610,6 +1649,7 @@ function mergeTurn(existing: Turn, next: Turn): Turn {
   return {
     ...existing,
     ...next,
+    ...mergeTurnStatus(existing, next),
     items: mergedItems,
   };
 }
@@ -3051,8 +3091,63 @@ export function isThreadThinking(
   );
 }
 
+function itemStatusToken(item: ThreadItem): string | null {
+  if (!("status" in item) || typeof item.status !== "string") {
+    return null;
+  }
+  return normalizeStatusToken(item.status);
+}
+
+function isTerminalItemStatus(token: string) {
+  return (
+    token === "completed" ||
+    token === "failed" ||
+    token === "declined" ||
+    token === "terminated"
+  );
+}
+
+function isInProgressItemStatus(token: string) {
+  return (
+    token === "inprogress" ||
+    token === "running" ||
+    token === "pending" ||
+    token === "started" ||
+    token === "output"
+  );
+}
+
+/// Item status is monotonic within one stable item id: a stale snapshot must
+/// not reopen a completed/failed/declined/terminated tool call or command to
+/// `inProgress`. Newer terminal states and all non-status fields still come
+/// from `next`.
+function preserveTerminalItemStatus(
+  existing: ThreadItem,
+  next: ThreadItem,
+): boolean {
+  const existingToken = itemStatusToken(existing);
+  const nextToken = itemStatusToken(next);
+  return (
+    existingToken !== null &&
+    nextToken !== null &&
+    isTerminalItemStatus(existingToken) &&
+    isInProgressItemStatus(nextToken)
+  );
+}
+
 function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
   const timestamps = mergeItemTimestamps(existing, next);
+
+  if (
+    existing.type === next.type &&
+    preserveTerminalItemStatus(existing, next)
+  ) {
+    // The existing item is newer: keep its terminal status and payload, and
+    // retain object identity when there are no timestamps to backfill.
+    return Object.keys(timestamps).length === 0
+      ? existing
+      : { ...existing, ...timestamps };
+  }
 
   if (existing.type === "agentMessage" && next.type === "agentMessage") {
     return {

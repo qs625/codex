@@ -13155,3 +13155,146 @@ test("resolveSelectedThread reflects an updated selected thread object (self upd
   assert.equal(result.thread, after);
   assert.deepEqual(result.hint, { id: "a", index: 0 });
 });
+
+test("mergeThreadSnapshot never reopens a completed turn to in-progress from a stale snapshot", () => {
+  const completedLive = updateThreadTurn(
+    appendAgentDelta(makeThread(), "turn-1", "agent-1", "done"),
+    {
+      id: "turn-1",
+      items: [],
+      itemsView: "notLoaded",
+      status: "completed",
+      error: null,
+      startedAt: 10,
+      completedAt: 12,
+      durationMs: 2000,
+    },
+  );
+  const staleRead = {
+    ...makeThread(),
+    turns: [
+      {
+        id: "turn-1",
+        items: [
+          {
+            type: "agentMessage" as const,
+            id: "agent-1",
+            text: "do",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        itemsView: "full" as const,
+        status: "inProgress" as const,
+        error: null,
+        startedAt: 10,
+        completedAt: null,
+        durationMs: null,
+      },
+    ],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(completedLive, staleRead);
+
+  assert.equal(merged.turns[0]?.status, "completed");
+  assert.equal(merged.turns[0]?.completedAt, 12);
+  assert.equal(
+    merged.turns[0]?.items[0]?.type === "agentMessage"
+      ? merged.turns[0].items[0].text
+      : null,
+    "done",
+  );
+});
+
+test("mergeThreadSnapshot never reopens a terminal tool item to inProgress from a stale snapshot", () => {
+  const completedCommand = {
+    ...makeCommandExecution({ id: "cmd-1", status: "completed" }),
+    aggregatedOutput: "full output",
+    exitCode: 0,
+    completedAtMs: 4_000,
+  } satisfies CommandExecutionItem;
+  const existing = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+    turns: [
+      {
+        ...makeTurn("turn-1", [completedCommand]),
+        status: "running" as const,
+        completedAt: null,
+        durationMs: null,
+      },
+    ],
+  } satisfies Thread;
+  const staleRead = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+    turns: [
+      {
+        ...makeTurn("turn-1", [
+          makeCommandExecution({
+            id: "cmd-1",
+            status: "inProgress",
+            aggregatedOutput: null,
+          }),
+        ]),
+        status: "running" as const,
+        completedAt: null,
+        durationMs: null,
+      },
+    ],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(existing, staleRead);
+
+  const mergedCommand = merged.turns[0]?.items[0];
+  assert.equal(mergedCommand?.type, "commandExecution");
+  assert.equal(
+    mergedCommand?.type === "commandExecution" ? mergedCommand.status : null,
+    "completed",
+  );
+  assert.equal(
+    mergedCommand?.type === "commandExecution"
+      ? mergedCommand.aggregatedOutput
+      : null,
+    "full output",
+  );
+  assert.equal(
+    mergedCommand?.type === "commandExecution" ? mergedCommand.exitCode : null,
+    0,
+  );
+});
+
+test("mergeThreadSnapshot still accepts a newer terminal turn status and terminal tool item", () => {
+  const liveTurn = {
+    ...makeTurn("turn-1", [
+      makeCommandExecution({ id: "cmd-1", status: "inProgress" }),
+    ]),
+    status: "running" as const,
+    completedAt: null,
+    durationMs: null,
+  };
+  const completedRead = {
+    ...makeThread(),
+    turns: [
+      {
+        ...makeTurn("turn-1", [
+          makeCommandExecution({ id: "cmd-1", status: "completed" }),
+        ]),
+        status: "completed" as const,
+      },
+    ],
+  } satisfies Thread;
+
+  const merged = mergeThreadSnapshot(
+    { ...makeThread(), turns: [liveTurn] },
+    completedRead,
+  );
+
+  assert.equal(merged.turns[0]?.status, "completed");
+  assert.equal(
+    merged.turns[0]?.items[0]?.type === "commandExecution"
+      ? merged.turns[0].items[0].status
+      : null,
+    "completed",
+  );
+});
