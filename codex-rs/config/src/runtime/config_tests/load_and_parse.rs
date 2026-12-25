@@ -223,6 +223,50 @@ async fn load_config_validates_inline_model_option_providers() -> std::io::Resul
 }
 
 #[tokio::test]
+async fn inline_model_option_provider_conflict_with_model_providers_warns() -> std::io::Result<()> {
+    let codex_home = tempdir()?;
+    let cfg = ConfigToml {
+        model_providers: HashMap::from([(
+            "custom".to_string(),
+            ModelProviderInfo {
+                name: "Custom".to_string(),
+                base_url: Some("https://provider.example/v1".to_string()),
+                wire_api: WireApi::Responses,
+                ..Default::default()
+            },
+        )]),
+        model_options: vec![ModelOptionToml {
+            model: "example-model".to_string(),
+            provider: "custom".to_string(),
+            base_url: Some("https://inline.example/v1".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let config = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await?;
+
+    assert!(
+        config.startup_warnings.iter().any(|warning| {
+            warning.contains("model_options inline provider config for `custom` is ignored")
+        }),
+        "expected conflict warning, got {:?}",
+        config.startup_warnings
+    );
+    assert_eq!(
+        config.model_providers["custom"].base_url.as_deref(),
+        Some("https://provider.example/v1"),
+        "explicit [model_providers.custom] must win over the inline model_options provider"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn load_config_defaults_auto_compact_ratio() -> std::io::Result<()> {
     let codex_home = tempdir()?;
     let config = Config::load_from_base_config_with_overrides(

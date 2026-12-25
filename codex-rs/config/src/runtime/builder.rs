@@ -379,6 +379,48 @@ impl Config {
         codex_home: PathBuf,
         cli_overrides: Vec<(String, TomlValue)>,
     ) -> std::io::Result<Self> {
+        Self::load_default_with_cli_overrides_and_layer_stack(
+            codex_home,
+            cli_overrides,
+            ConfigLayerStack::default(),
+        )
+        .await
+    }
+
+    /// Load a default configuration without reading user, project, or system
+    /// config layers, but still applying managed requirements sources (cloud,
+    /// system `requirements.toml`, MDM, legacy managed config).
+    ///
+    /// Used by app-server when the normal config load fails and it falls back
+    /// to defaults: the fallback must not silently drop admin-enforced
+    /// constraints. Requirement sources are best-effort so one unreadable
+    /// source cannot prevent the fallback from loading.
+    pub async fn load_default_preserving_requirements(
+        codex_home: PathBuf,
+        cli_overrides: Vec<(String, TomlValue)>,
+        options: impl Into<ConfigLoadOptions>,
+        cloud_requirements: CloudRequirementsLoader,
+    ) -> std::io::Result<Self> {
+        let config_layer_stack = crate::local_loader::load_managed_requirements_state(
+            LOCAL_FS.as_ref(),
+            codex_home.as_path(),
+            options,
+            cloud_requirements,
+        )
+        .await?;
+        Self::load_default_with_cli_overrides_and_layer_stack(
+            codex_home,
+            cli_overrides,
+            config_layer_stack,
+        )
+        .await
+    }
+
+    async fn load_default_with_cli_overrides_and_layer_stack(
+        codex_home: PathBuf,
+        cli_overrides: Vec<(String, TomlValue)>,
+        config_layer_stack: ConfigLayerStack,
+    ) -> std::io::Result<Self> {
         let mut merged = toml::Value::try_from(ConfigToml::default()).map_err(|e| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -394,7 +436,7 @@ impl Config {
             config_toml,
             ConfigOverrides::default(),
             codex_home,
-            ConfigLayerStack::default(),
+            config_layer_stack,
         )
         .await
     }

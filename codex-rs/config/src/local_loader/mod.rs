@@ -21,6 +21,7 @@ use crate::loader::normalized_project_trust_keys;
 use crate::loader::project_root_markers_from_config;
 use crate::loader::project_trust_for_lookup_key;
 pub use crate::loader::project_trust_key;
+use config_requirements::ConfigRequirements;
 use config_requirements::ConfigRequirementsToml;
 use config_requirements::ConfigRequirementsWithSources;
 use config_requirements::RequirementSource;
@@ -121,11 +122,20 @@ const PROJECT_LOCAL_CONFIG_DENYLIST: &[&str] = &[
     "model_provider",
     "image_provider",
     "model_providers",
+    "model_options",
     "notify",
     "profile",
     "profiles",
     "mcp_servers",
+    "mcp_oauth_callback_url",
+    "mcp_oauth_callback_port",
     "otel",
+    "debug",
+    "sqlite_home",
+    "log_dir",
+    "experimental_thread_config_endpoint",
+    "experimental_thread_store",
+    "experimental_thread_store_endpoint",
 ];
 
 async fn first_layer_config_error_from_entries(layers: &[ConfigLayerEntry]) -> Option<ConfigError> {
@@ -421,6 +431,135 @@ pub async fn load_config_layers_state(
         Some(startup_warnings) => config_layer_stack.with_startup_warnings(startup_warnings),
         None => config_layer_stack,
     })
+}
+
+/// Load only the managed requirements that are independent of config files
+/// (cloud, system `requirements.toml`, MDM, and legacy managed config).
+///
+/// This backs the app-server's "invalid configuration; using defaults" fallback
+/// so an unreadable or malformed user/system/project config file cannot silently
+/// drop admin-enforced constraints. Every source is best-effort: a failure is
+/// logged and the remaining sources are still applied.
+pub async fn load_managed_requirements_state(
+    fs: &dyn ExecutorFileSystem,
+    codex_home: &Path,
+    options: impl Into<ConfigLoadOptions>,
+    cloud_requirements: CloudRequirementsLoader,
+) -> io::Result<ConfigLayerStack> {
+    let ConfigLoadOptions {
+        loader_overrides: overrides,
+        strict_config: _,
+    } = options.into();
+    let ignore_managed_requirements = overrides.ignore_managed_requirements;
+    let ignore_user_and_project_exec_policy_rules =
+        overrides.ignore_user_and_project_exec_policy_rules;
+    let mut config_requirements_toml = ConfigRequirementsWithSources::default();
+
+    if !ignore_managed_requirements {
+        match cloud_requirements.get().await {
+            Ok(Some(requirements)) => merge_requirements_with_remote_sandbox_config(
+                &mut config_requirements_toml,
+                RequirementSource::CloudRequirements,
+                requirements,
+            ),
+            Ok(None) => {}
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    "failed to load cloud requirements while building default config"
+                );
+            }
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            if let Err(err) = macos::load_managed_admin_requirements_toml(
+                &mut config_requirements_toml,
+                overrides
+                    .macos_managed_config_requirements_base64
+                    .as_deref(),
+            )
+            .await
+            {
+                tracing::warn!(
+                    error = %err,
+                    "failed to load MDM requirements while building default config"
+                );
+            }
+        }
+
+        match system_requirements_toml_file_with_overrides(&overrides) {
+            Ok(requirements_toml_file) => {
+                if let Err(err) = load_requirements_toml(
+                    fs,
+                    &mut config_requirements_toml,
+                    &requirements_toml_file,
+                )
+                .await
+                {
+                    tracing::warn!(
+                        error = %err,
+                        "failed to load system requirements while building default config"
+                    );
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    "failed to resolve system requirements path while building default config"
+                );
+            }
+        }
+
+        match layer_io::load_config_layers_internal(
+            fs,
+            codex_home,
+            overrides.clone(),
+            /*strict_config*/ false,
+        )
+        .await
+        {
+            Ok(loaded_config_layers) => {
+                if let Err(err) = load_requirements_from_legacy_scheme(
+                    &mut config_requirements_toml,
+                    loaded_config_layers,
+                )
+                .await
+                {
+                    tracing::warn!(
+                        error = %err,
+                        "failed to load legacy managed config requirements while building default config"
+                    );
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    "failed to read legacy managed config while building default config"
+                );
+            }
+        }
+    }
+
+    let (requirements, requirements_toml) =
+        match ConfigRequirements::try_from(config_requirements_toml.clone()) {
+            Ok(requirements) => (requirements, config_requirements_toml.into_toml()),
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    "managed requirements are invalid while building default config; continuing without constraints"
+                );
+                (
+                    ConfigRequirements::default(),
+                    ConfigRequirementsToml::default(),
+                )
+            }
+        };
+    let config_layer_stack = ConfigLayerStack::new(Vec::new(), requirements, requirements_toml)?
+        .with_user_and_project_exec_policy_rules_ignored(
+            ignore_user_and_project_exec_policy_rules,
+        );
+    Ok(config_layer_stack)
 }
 
 async fn load_user_config_layer(
@@ -1131,8 +1270,30 @@ async fn load_project_layers(
                     )?;
                 }
                 let ignored_project_config_keys = sanitize_project_config(&mut config);
-                let config =
-                    resolve_relative_paths_in_config_toml(config, dot_codex_abs.as_path())?;
+                let config = if disabled_reason.is_none() {
+                    resolve_relative_paths_in_config_toml(config, dot_codex_abs.as_path())?
+                } else {
+                    // Disabled project layers never contribute to the effective
+                    // config. A known field with a wrong type (for example
+                    // `sandbox_mode = "bogus"`) must not fail the whole load
+                    // just because repository contents are malformed: keep the
+                    // sanitized raw values instead, mirroring how TOML syntax
+                    // errors are tolerated for untrusted/unknown projects.
+                    match resolve_relative_paths_in_config_toml(
+                        config.clone(),
+                        dot_codex_abs.as_path(),
+                    ) {
+                        Ok(resolved) => resolved,
+                        Err(err) => {
+                            tracing::debug!(
+                                error = %err,
+                                config_file = %config_file.as_path().display(),
+                                "ignoring invalid field types in disabled project config layer"
+                            );
+                            config
+                        }
+                    }
+                };
                 let config = merge_root_checkout_project_hooks(
                     fs,
                     config,
