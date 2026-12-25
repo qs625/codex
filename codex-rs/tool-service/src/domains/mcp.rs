@@ -25,6 +25,7 @@ use thread_service_api::ThreadRuntimeCapability;
 use tool_service_api::AnyToolResult;
 use tool_service_api::FunctionCallError;
 use tool_service_api::HookToolName;
+use tool_service_api::PostToolUsePayload;
 use tool_service_api::PreToolUsePayload;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
@@ -207,52 +208,70 @@ pub(crate) async fn dispatch(
     deferred_mcp_tools: Option<&[ToolInfo]>,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
-    let result: Box<dyn ToolOutput> = match call.tool_name.name.as_str() {
-        LIST_MCP_RESOURCES_TOOL_NAME => Box::new(
-            dispatch_list_mcp_resources(
-                mcp_service_api.as_ref(),
-                Arc::clone(&session),
-                Arc::clone(&turn),
-                &call,
-            )
-            .await?,
-        ),
-        LIST_MCP_RESOURCE_TEMPLATES_TOOL_NAME => Box::new(
-            dispatch_list_mcp_resource_templates(
-                mcp_service_api.as_ref(),
-                Arc::clone(&session),
-                Arc::clone(&turn),
-                &call,
-            )
-            .await?,
-        ),
-        READ_MCP_RESOURCE_TOOL_NAME => Box::new(
-            dispatch_read_mcp_resource(
-                mcp_service_api.as_ref(),
-                Arc::clone(&session),
-                Arc::clone(&turn),
-                &call,
-            )
-            .await?,
-        ),
-        _ => Box::new(
-            dispatch_mcp_tool_call(
-                mcp_service_api.as_ref(),
-                session,
-                turn,
-                mcp_tools,
-                deferred_mcp_tools,
-                &call,
-            )
-            .await?,
-        ),
-    };
+    let (result, post_tool_use_payload): (Box<dyn ToolOutput>, Option<PostToolUsePayload>) =
+        match call.tool_name.name.as_str() {
+            LIST_MCP_RESOURCES_TOOL_NAME => (
+                Box::new(
+                    dispatch_list_mcp_resources(
+                        mcp_service_api.as_ref(),
+                        Arc::clone(&session),
+                        Arc::clone(&turn),
+                        &call,
+                    )
+                    .await?,
+                ),
+                None,
+            ),
+            LIST_MCP_RESOURCE_TEMPLATES_TOOL_NAME => (
+                Box::new(
+                    dispatch_list_mcp_resource_templates(
+                        mcp_service_api.as_ref(),
+                        Arc::clone(&session),
+                        Arc::clone(&turn),
+                        &call,
+                    )
+                    .await?,
+                ),
+                None,
+            ),
+            READ_MCP_RESOURCE_TOOL_NAME => (
+                Box::new(
+                    dispatch_read_mcp_resource(
+                        mcp_service_api.as_ref(),
+                        Arc::clone(&session),
+                        Arc::clone(&turn),
+                        &call,
+                    )
+                    .await?,
+                ),
+                None,
+            ),
+            _ => {
+                let output = dispatch_mcp_tool_call(
+                    mcp_service_api.as_ref(),
+                    session,
+                    turn,
+                    mcp_tools,
+                    deferred_mcp_tools,
+                    &call,
+                )
+                .await?;
+                let tool_response = output.post_tool_use_response(&call.call_id, &call.payload);
+                let post_tool_use_payload = tool_response.map(|tool_response| PostToolUsePayload {
+                    tool_name: HookToolName::new(call.tool_name.to_string()),
+                    tool_use_id: call.call_id.clone(),
+                    tool_input: output.tool_input.clone(),
+                    tool_response,
+                });
+                (Box::new(output), post_tool_use_payload)
+            }
+        };
 
     Ok(AnyToolResult {
         call_id: call.call_id,
         payload: call.payload,
         result,
-        post_tool_use_payload: None,
+        post_tool_use_payload,
     })
 }
 
@@ -309,6 +328,7 @@ async fn dispatch_mcp_tool_call(
 
     Ok(McpToolOutput {
         result: outcome.result,
+        tool_input: outcome.tool_input,
         wall_time: started.elapsed(),
         original_image_detail_supported: turn.can_request_original_image_detail(),
         truncation_policy: turn.truncation_policy(),

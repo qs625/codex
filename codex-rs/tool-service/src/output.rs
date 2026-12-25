@@ -19,6 +19,7 @@ use tool_service_api::ToolPayload;
 #[derive(Clone, Debug)]
 pub(crate) struct McpToolOutput {
     pub(crate) result: CallToolResult,
+    pub(crate) tool_input: JsonValue,
     pub(crate) wall_time: Duration,
     pub(crate) original_image_detail_supported: bool,
     pub(crate) truncation_policy: TruncationPolicy,
@@ -34,6 +35,10 @@ impl ToolOutput for McpToolOutput {
             call_id: call_id.to_string(),
             output: self.response_payload(),
         }
+    }
+
+    fn post_tool_use_response(&self, _call_id: &str, _payload: &ToolPayload) -> Option<JsonValue> {
+        serde_json::to_value(&self.result).ok()
     }
 
     fn code_mode_result(&self, _payload: &ToolPayload) -> JsonValue {
