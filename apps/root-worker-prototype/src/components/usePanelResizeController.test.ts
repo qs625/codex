@@ -217,9 +217,9 @@ test("App delegates resize lifecycle while retaining layout consumption", () => 
   );
   assert.ok(resizeEffect, "viewport-change effect re-clamps widths");
   for (const [setter, side] of [["setSidebarWidth", "left"], ["setRightPanelWidth", "right"]] as const) {
-    const setterCall = namedCalls(resizeEffect!, setter)[0];
+    const setterCall: ts.CallExpression | undefined = namedCalls(resizeEffect!, setter)[0];
     assert.ok(setterCall, `${setter} re-clamped on viewport change`);
-    const clamp = namedCalls(setterCall!, "clampPanelWidth")[0];
+    const clamp: ts.CallExpression | undefined = namedCalls(setterCall, "clampPanelWidth")[0];
     assert.ok(clamp, `${setter} clamps through clampPanelWidth`);
     assert.deepEqual(
       clamp!.arguments.map((argument) => normalizeText(argument)),

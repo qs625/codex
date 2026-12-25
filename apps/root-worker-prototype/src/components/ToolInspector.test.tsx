@@ -13,7 +13,6 @@ import {
   hasStringContaining,
   hasStringLiteral,
   jsxElements,
-  jsxProp,
   jsxPropExpression,
   namedCalls,
   normalizeText,
@@ -437,9 +436,12 @@ test("the tool inspector stays off the first-paint bundle", () => {
     ),
     "fallback uses the tool-inspector-loading shell",
   );
-  assert.equal(
-    jsxProp(fallback!, "role")?.initializer?.getText() ?? findNodes(fallback!, ts.isJsxAttribute).find((attribute) => attribute.name.getText() === "role")?.initializer?.getText(),
-    '"status"',
+  const roleAttributes = findNodes(fallback!, ts.isJsxAttribute).filter(
+    (attribute) => attribute.name.getText() === "role",
+  );
+  assert.ok(
+    roleAttributes.some((attribute) => attribute.initializer?.getText() === '"status"'),
+    "fallback exposes role=status",
   );
 });
 
