@@ -917,3 +917,78 @@ fn late_projected_item_for_rolled_back_turn_is_not_resurrected() {
         "active turn must not absorb another turn's projected item: {turn_b:?}"
     );
 }
+
+#[test]
+fn late_collab_completion_for_rolled_back_turn_is_not_folded_into_active_turn() {
+    // Collab child completions with an unknown turn id fold into the active
+    // parent turn, but a rolled-back turn is authoritative: its late
+    // completion must neither revive the rolled-back turn nor leak into the
+    // active turn.
+    let thread_id = ThreadId::new();
+    let communication = InterAgentCommunication::new(
+        AgentPath::try_from("/root/worker").expect("agent path"),
+        AgentPath::root(),
+        Vec::new(),
+        "completed".into(),
+        InterAgentOperation::ChildCompletion,
+    )
+    .with_status(protocol::protocol::AgentStatus::Completed(Some(
+        "completed".into(),
+    )));
+    let mut builder = ThreadHistoryBuilder::new();
+    builder.handle_event(&EventMsg::TurnStarted(TurnStartedEvent {
+        turn_id: "turn-a".into(),
+        started_at: None,
+        model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }));
+    builder.handle_event(&EventMsg::UserMessage(UserMessageEvent {
+        message: "first".into(),
+        images: None,
+        text_elements: Vec::new(),
+        local_images: Vec::new(),
+        skills: Vec::new(),
+    }));
+    builder.handle_event(&EventMsg::TurnComplete(TurnCompleteEvent {
+        turn_id: "turn-a".into(),
+        last_agent_message: None,
+        completed_at: None,
+        duration_ms: None,
+        time_to_first_token_ms: None,
+    }));
+    builder.handle_event(&EventMsg::ThreadRolledBack(ThreadRolledBackEvent {
+        num_turns: 1,
+    }));
+    builder.handle_event(&EventMsg::TurnStarted(TurnStartedEvent {
+        turn_id: "turn-b".into(),
+        started_at: None,
+        model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }));
+    builder.handle_event(&EventMsg::ItemCompleted(ItemCompletedEvent {
+        thread_id,
+        turn_id: "turn-a".into(),
+        item: CoreTurnItem::CollabAgentMessage(CoreCollabAgentMessageItem {
+            id: "collab-rolled-back".into(),
+            communication,
+        }),
+        completed_at_ms: 123,
+    }));
+
+    let turns = builder.finish();
+    assert!(
+        turns.iter().all(|turn| turn.id != "turn-a"),
+        "rolled-back turn-a must not be resurrected by a late collab completion: {turns:?}"
+    );
+    let turn_b = turns
+        .iter()
+        .find(|turn| turn.id == "turn-b")
+        .expect("turn-b");
+    assert!(
+        turn_b
+            .items
+            .iter()
+            .all(|item| item.id() != "collab-rolled-back"),
+        "active turn must not absorb a rolled-back turn's collab completion: {turn_b:?}"
+    );
+}

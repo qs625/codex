@@ -357,6 +357,12 @@ impl ThreadHistoryBuilder {
                     self.upsert_item_in_turn_id(&payload.turn_id, item);
                 }
             }
+            protocol::items::TurnItem::CollabAgentMessage(collab)
+                if collab.communication.operation
+                    == protocol::protocol::InterAgentOperation::ChildCompletion =>
+            {
+                self.handle_projected_collab_completion(&EventMsg::ItemCompleted(payload.clone()));
+            }
             protocol::items::TurnItem::CollabAgentMessage(_) => {
                 self.handle_projected_event_item(&EventMsg::ItemCompleted(payload.clone()));
             }

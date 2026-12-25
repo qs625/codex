@@ -235,6 +235,50 @@ impl ThreadHistoryBuilder {
         true
     }
 
+    /// Upsert a collab child-completion item (legacy `ItemCompleted` with
+    /// `TurnItem::CollabAgentMessage`) by its turn id, falling back to the
+    /// active explicit turn when the id is unknown.
+    ///
+    /// Collab completions are emitted on the parent's live event stream and the
+    /// live renderer folds them into the in-flight turn. Old rollouts recorded
+    /// them under the child-completion submission id rather than the active
+    /// parent turn id, so replay must fold them into the active turn too
+    /// instead of fabricating a separate synthetic turn. Rolled-back turns are
+    /// still authoritative and never resurrected; every other unknown-turn item
+    /// keeps the strict semantics below.
+    pub(super) fn upsert_collab_completion_in_turn_id_or_create(
+        &mut self,
+        turn_id: &str,
+        item: ThreadItem,
+    ) -> bool {
+        if self.item_was_superseded_by_compaction(turn_id, item.id()) {
+            return false;
+        }
+        if turn_id.is_empty() {
+            return self.upsert_item_in_turn_id_or_create_strict(turn_id, item);
+        }
+        let item = match self.upsert_item_into_existing_turn(turn_id, item) {
+            Ok(()) => return true,
+            Err(item) => item,
+        };
+        let active_turn_id = self.current_turn.as_ref().and_then(|turn| {
+            (turn.opened_explicitly && matches!(turn.status, TurnStatus::InProgress))
+                .then(|| turn.id.clone())
+        });
+        if let Some(active_turn_id) = active_turn_id
+            && !self.rolled_back_turn_ids.contains(turn_id)
+        {
+            if self.item_was_superseded_by_compaction(&active_turn_id, item.id()) {
+                return false;
+            }
+            if let Some(turn) = self.current_turn.as_mut() {
+                upsert_turn_item(&mut turn.items, item);
+            }
+            return true;
+        }
+        self.upsert_item_in_turn_id_or_create_strict(turn_id, item)
+    }
+
     /// Attach a turn-scoped item to a finished turn that the builder no longer
     /// tracks in `current_turn`/`turns` (e.g. after a terminal reset forgot it).
     /// A rolled-back turn must never be resurrected by a late item.
