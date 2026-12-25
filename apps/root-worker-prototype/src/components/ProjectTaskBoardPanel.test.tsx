@@ -851,7 +851,7 @@ test("the shared snapshot hook keeps the refresh gate and null-scope reset", () 
   const hook = parseSourceFile(new URL("./useProjectTaskSnapshot.ts", import.meta.url));
   // Both views rely on the same gate; losing either half would let a re-render
   // storm start an IPC loop or leave a project stuck on "Loading".
-  assert.ok(compactText(hook).includes("refreshGateRef.current.shouldRefresh(active,cwd)"));
+  assert.ok(compactText(hook).includes("refreshGateRef.current.shouldRefresh(active,scopeKey)"));
   assert.ok(namedCalls(hook, "invalidate").length >= 1);
 
   // The null-scope branch must reset state and the gate together.
@@ -1009,7 +1009,7 @@ test("the list section passes the selected thread so each thread sees its own ta
   const config = snapshot!.arguments[0];
   assert.ok(config && ts.isObjectLiteralExpression(config));
   const props = new Set(objectLiteralProps(config));
-  assert.ok(props.has("cwd") && props.has("threadId") && props.has("isRootThread"));
+  assert.ok(props.has("cwd") && props.has("threadId") && props.has("isRootThread") && props.has("cloud"));
   assert.ok(
     namedCalls(section, "createProjectTask").some((call) => {
       const config = call.arguments[0];

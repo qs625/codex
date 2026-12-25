@@ -65,3 +65,15 @@ test("preload subscribes to task board changes on its own channel", () => {
   unsubscribe();
   assert.equal(ipcRenderer.listenerCount("codex:projectTasks:changed"), 0);
 });
+
+test("preload exposes the cloud project task methods on the cloudAgent channel group", async () => {
+  const { exposed, invocations } = loadExposedApi();
+  assert.equal(typeof exposed.projectTasksSnapshot, "function");
+  assert.equal(typeof exposed.projectTasksCreate, "function");
+  await exposed.projectTasksSnapshot("thread-1");
+  await exposed.projectTasksCreate("thread-1", { title: "t", description: "", idempotencyKey: "k" });
+  assert.deepEqual(
+    invocations.map((call) => call.channel),
+    ["codex:cloudAgent:projectTasksSnapshot", "codex:cloudAgent:projectTasksCreate"],
+  );
+});

@@ -31,7 +31,7 @@ import {
 } from "../lib/projectTaskBoard";
 import type { ProjectTask, ProjectTaskStatus } from "../types";
 import {
-  getProjectTaskClient,
+  resolveProjectTaskClient,
   useProjectTaskSnapshot,
 } from "./useProjectTaskSnapshot";
 import {
@@ -656,6 +656,7 @@ export function ProjectTaskListSection({
   isRootThread = true,
   active,
   onSendTaskMessage,
+  cloud = false,
 }: {
   /** Resolved project scope; null for chat threads. */
   cwd: string | null;
@@ -665,12 +666,15 @@ export function ProjectTaskListSection({
   isRootThread?: boolean;
   active: boolean;
   onSendTaskMessage?: (text: string) => Promise<void>;
+  /** True for cloud threads: the board is read from the control service. */
+  cloud?: boolean;
 }) {
   const { state, syncError, refresh } = useProjectTaskSnapshot({
     cwd,
     threadId,
     isRootThread,
     active,
+    cloud,
   });
   const [selection, dispatch] = useReducer(
     reduceProjectTaskListSelection,
@@ -704,7 +708,7 @@ export function ProjectTaskListSection({
           description: input.description,
         },
         {
-          client: getProjectTaskClient(),
+          client: resolveProjectTaskClient(cloud),
           refresh,
           sendTaskMessage: onSendTaskMessage,
           fallbackError: projectTasksText()("createFailed", { error: "" }),
@@ -716,7 +720,7 @@ export function ProjectTaskListSection({
       }
       return { ok: false as const, error: result.error };
     },
-    [cwd, onSendTaskMessage, refresh, threadId],
+    [cloud, cwd, onSendTaskMessage, refresh, threadId],
   );
 
   // Chat threads (no project) hide the whole section: there is no create entry

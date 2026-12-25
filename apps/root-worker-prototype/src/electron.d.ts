@@ -150,6 +150,19 @@ declare global {
       pollCloudAgentBotSetup: (setupId: string) => Promise<unknown>;
       deleteCloudAgentInstance: (threadId: string) => Promise<unknown>;
       resumeCloudAgentInstance: (threadId: string) => Promise<unknown>;
+      /** Cloud task board snapshot (GET /api/instances/{id}/project-tasks). */
+      projectTasksSnapshot: (
+        threadId: string,
+      ) => Promise<unknown>;
+      /** Cloud task creation (POST /api/instances/{id}/project-tasks). */
+      projectTasksCreate: (
+        threadId: string,
+        payload: {
+          title: string;
+          description: string;
+          idempotencyKey: string;
+        },
+      ) => Promise<unknown>;
       // Cloud transport: sign in once, then open one remote app-server
       // connection per cloud thread. Typed results only; no secret ever comes
       // back to the renderer.

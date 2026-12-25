@@ -427,3 +427,85 @@ test("readWorkspaceResource discovers then reads the bounded base64 file over th
   const result = await previewing;
   assert.deepEqual(result, { path: "/work/skills/one/SKILL.md", content: "# Skill" });
 });
+
+test("web snapshot/create route cloud threads to /api/instances/{id}/project-tasks", async () => {
+  const { bridge, calls } = setup((call) => {
+    if (call.init?.method === "POST") {
+      return jsonResponse({
+        ok: true,
+        version: 2,
+        task: { id: "t1", title: "Ship", status: "todo", progress: [] },
+      }, 201);
+    }
+    return jsonResponse({
+      ok: true,
+      version: 1,
+      projectPath: "/qs_bot",
+      tasks: [{ id: "t1", title: "Ship", status: "todo", progress: [] }],
+    });
+  });
+
+  const snapshot = await bridge.snapshot({ cwd: "/qs_bot", threadId: "thread/1" });
+  assert.deepEqual(snapshot, {
+    ok: true,
+    version: 1,
+    projectPath: "/qs_bot",
+    tasks: [{ id: "t1", title: "Ship", status: "todo", progress: [] }],
+  });
+  const direct = await bridge.projectTasksSnapshot("thread/1");
+  assert.equal(direct.ok, true);
+  assert.equal(direct.structured.projectPath, "/qs_bot");
+  assert.equal(calls[0].url, "/morpheus/api/instances/thread%2F1/project-tasks");
+  assert.equal(calls[0].init?.method, "GET");
+  assert.equal(calls[0].init?.credentials, "same-origin");
+
+  const created = await bridge.create({
+    cwd: "/qs_bot",
+    threadId: "thread/1",
+    title: "Ship",
+    description: "details",
+    idempotencyKey: "k1",
+  });
+  assert.deepEqual(created, {
+    ok: true,
+    version: 2,
+    task: { id: "t1", title: "Ship", status: "todo", progress: [] },
+  });
+  assert.equal(calls[1].url, "/morpheus/api/instances/thread%2F1/project-tasks");
+  assert.equal(calls[1].init?.method, "POST");
+  assert.deepEqual(JSON.parse(String(calls[1].init?.body)), {
+    title: "Ship",
+    description: "details",
+    idempotencyKey: "k1",
+  });
+
+  const directCreate = await bridge.projectTasksCreate("thread/1", {
+    title: "Ship",
+    description: "details",
+    idempotencyKey: "k2",
+  });
+  assert.equal(directCreate.ok, true);
+  assert.equal(calls[2].url, "/morpheus/api/instances/thread%2F1/project-tasks");
+});
+
+test("web snapshot without a thread id keeps the empty local board shape", async () => {
+  const { bridge, calls } = setup(() => jsonResponse({ ok: true }));
+  const snapshot = await bridge.snapshot({ cwd: "/p" });
+  assert.deepEqual(snapshot, { ok: true, version: 0, projectPath: "/p", tasks: [] });
+  assert.equal(calls.length, 0);
+
+  const created = await bridge.create({ cwd: "/p", title: "t", description: "", idempotencyKey: "k" });
+  assert.equal(created.ok, false);
+  assert.equal(created.code, "unavailable_in_web");
+});
+
+test("web cloud project tasks map HTTP failures to typed errors", async () => {
+  const { bridge } = setup(() =>
+    jsonResponse({ ok: false, code: "project_unavailable", message: "no project board" }, 404),
+  );
+  const snapshot = await bridge.snapshot({ cwd: "/qs_bot", threadId: "thread-1" });
+  assert.deepEqual(snapshot, {
+    ok: false,
+    error: { code: "project_unavailable", message: "no project board" },
+  });
+});
