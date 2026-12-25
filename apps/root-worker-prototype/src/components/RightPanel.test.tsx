@@ -1277,6 +1277,7 @@ function renderRightPanel(
     previewLoading?: boolean;
     todoItems?: React.ComponentProps<typeof RightPanel>["todoItems"];
     workspaceTabsEnabled?: boolean;
+    webRuntime?: boolean;
     contextInspectorItem?: React.ComponentProps<
       typeof RightPanel
     >["contextInspectorItem"];
@@ -1348,6 +1349,7 @@ function renderRightPanel(
         options?.contextInspectorItem?.id ?? null
       }
       onSelectContextInspectorSection={() => {}}
+      webRuntime={options?.webRuntime ?? false}
     />,
   );
 }
@@ -7347,4 +7349,83 @@ test("thread analysis scopes the task list to the selected thread, with root-onl
   assert.equal(jsxPropExpression(list[0]!, "cwd")?.getText(), "projectTaskCwd");
   assert.equal(jsxPropExpression(list[0]!, "threadId")?.getText(), "projectTaskThreadId");
   assert.equal(jsxPropExpression(list[0]!, "isRootThread")?.getText(), "projectTaskIsRootThread");
+});
+
+test("web runtime offers only Thread analysis and Init Context in the right panel rail", () => {
+  const markup = renderRightPanel(makeThread([]), "skills", {
+    webRuntime: true,
+  });
+  // Cloud-backed views stay reachable.
+  assert.match(markup, /aria-label="Thread Analysis"/);
+  assert.match(markup, /aria-label="Init Context"/);
+  assert.match(markup, /<h2>Thread Analysis<\/h2>/);
+  // Local-only views (preview/git/browser/terminal) are dropped from the rail.
+  for (const localOnly of ["File Preview", "Git Changes", "Browser", "Terminal"]) {
+    assert.doesNotMatch(markup, new RegExp(`aria-label="${localOnly}"`));
+  }
+  const railButtons = markup.match(/class="panel-rail-button[^"]*"/g) ?? [];
+  assert.equal(railButtons.length, 2);
+});
+
+test("web runtime keeps the Init Context view renderable", () => {
+  const item = {
+    type: "injectedContext" as const,
+    id: "web-context",
+    kind: "compactionBoundary" as const,
+    injectionReason: "compaction",
+    title: "Init Context",
+    preview: "Captured after compaction",
+    sections: [{ label: "Instructions", text: "exact instructions" }],
+  };
+  const markup = renderRightPanel(makeThread([]), "context-inspector", {
+    webRuntime: true,
+    contextInspectorItem: item,
+  });
+  assert.match(markup, /aria-label="Init Context"[^>]*aria-current="page"/);
+  assert.match(markup, /id="context-inspector-panel"/);
+  assert.match(markup, />Instructions</);
+});
+
+test("web runtime hides the local project task list and command monitor links", () => {
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  // The project task list needs local project task storage (web bridge returns
+  // an empty snapshot), so the web analysis hides the task scope.
+  const taskCwd = variableInitializer(rightPanel, "threadProjectTaskCwd");
+  assert.ok(
+    compactText(taskCwd).includes("!webRuntime&&thread&&!isChatCompatCwd(thread.cwd)"),
+    "web runtime hides the local task list scope",
+  );
+  // Command monitors can only jump to the local terminal, which the web client
+  // has no bridge for; they render as plain facts instead of clickable rows.
+  const monitorConditional = findNodes(rightPanel, ts.isConditionalExpression).find(
+    (conditional) =>
+      compactText(conditional.condition) === 'monitor.kind==="command"&&!webRuntime',
+  );
+  assert.ok(monitorConditional, "web runtime drops the command monitor jump");
+  assert.equal(jsxElements(monitorConditional!.whenTrue, "button").length, 1);
+  assert.equal(jsxElements(monitorConditional!.whenFalse, "article").length, 1);
+});
+
+test("web runtime restores the right panel, its resizer and its grid column", () => {
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  // The web client renders the same right panel as the desktop client.
+  assert.equal(jsxElements(app, "RightPanel").length, 1);
+  assert.equal(hasStringLiteral(app, "webRuntime ? null : <Suspense"), false);
+  // The grid keeps the right resizer + panel columns for both runtimes: no
+  // web-specific gridTemplateColumns override remains.
+  const gridTemplates = findNodes(app, ts.isPropertyAssignment).filter(
+    (property) =>
+      ts.isIdentifier(property.name) && property.name.text === "gridTemplateColumns",
+  );
+  assert.equal(gridTemplates.length, 1, "single desktop/web grid template");
+  assert.match(
+    gridTemplates[0]!.initializer.getText(),
+    /PANEL_RESIZER_WIDTH/,
+  );
+  // The panel receives the runtime flag so its rail can filter local-only views.
+  const rightPanel = jsxElements(app, "RightPanel")[0]!;
+  assert.equal(
+    jsxPropExpression(rightPanel, "webRuntime")?.getText(),
+    "webRuntime",
+  );
 });

@@ -2,11 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  isRightPanelViewAvailable,
   readStoredRightPanelThreadStates,
   readStoredRightPanelView,
   rightPanelThreadStorageKey,
   resolveRightPanelCollapsed,
   resolveRightPanelTabClick,
+  resolveRightPanelViewForRuntime,
   storeRightPanelThreadStates,
   storeRightPanelView,
 } from "./rightPanelView";
@@ -131,6 +133,41 @@ test("resolveRightPanelCollapsed folds the panel while no thread is selected", (
 test("resolveRightPanelCollapsed keeps the user's state for a selected thread", () => {
   assert.equal(resolveRightPanelCollapsed(false, true), false);
   assert.equal(resolveRightPanelCollapsed(true, true), true);
+});
+
+test("web runtime only offers the cloud-backed right panel views", () => {
+  // Thread analysis and Init Context read the cloud thread over its
+  // app-server WebSocket; the local-only views need the Electron bridge.
+  assert.equal(isRightPanelViewAvailable("skills", true), true);
+  assert.equal(isRightPanelViewAvailable("context-inspector", true), true);
+  for (const localOnly of ["preview", "git", "browser", "terminal"] as const) {
+    assert.equal(isRightPanelViewAvailable(localOnly, true), false, localOnly);
+  }
+  // The desktop rail still offers every view.
+  for (const view of [
+    "preview",
+    "skills",
+    "git",
+    "browser",
+    "terminal",
+    "context-inspector",
+  ] as const) {
+    assert.equal(isRightPanelViewAvailable(view, false), true, view);
+  }
+});
+
+test("web runtime falls back to Thread analysis for local-only views", () => {
+  assert.equal(resolveRightPanelViewForRuntime("git", true), "skills");
+  assert.equal(resolveRightPanelViewForRuntime("preview", true), "skills");
+  assert.equal(resolveRightPanelViewForRuntime("browser", true), "skills");
+  assert.equal(resolveRightPanelViewForRuntime("terminal", true), "skills");
+  assert.equal(
+    resolveRightPanelViewForRuntime("context-inspector", true),
+    "context-inspector",
+  );
+  assert.equal(resolveRightPanelViewForRuntime("skills", true), "skills");
+  // The desktop runtime keeps the user's stored view untouched.
+  assert.equal(resolveRightPanelViewForRuntime("git", false), "git");
 });
 
 test("per-thread right panel state keeps each thread's own view and collapse", () => {

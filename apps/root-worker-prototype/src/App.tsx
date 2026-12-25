@@ -152,6 +152,7 @@ import {
   readStoredRightPanelThreadStates,
   rightPanelThreadStorageKey,
   resolveRightPanelCollapsed,
+  resolveRightPanelViewForRuntime,
   storeRightPanelThreadStates,
   type RightPanelThreadState,
   type RightPanelThreadStates,
@@ -891,8 +892,10 @@ function App() {
   const rightPanelThreadKeyRef = useRef(rightPanelThreadKey);
   rightPanelThreadKeyRef.current = rightPanelThreadKey;
   const rightPanelThreadState = rightPanelThreadStates[rightPanelThreadKey];
-  const rightPanelView =
-    rightPanelThreadState?.view ?? defaultRightPanelView;
+  const rightPanelView = resolveRightPanelViewForRuntime(
+    rightPanelThreadState?.view ?? defaultRightPanelView,
+    webRuntime,
+  );
   const isRightPanelCollapsed =
     rightPanelThreadState?.collapsed ?? false;
   function updateRightPanelThreadState(
@@ -907,7 +910,10 @@ function App() {
     }));
   }
   function setRightPanelView(view: RightPanelView) {
-    updateRightPanelThreadState((current) => ({ ...current, view }));
+    updateRightPanelThreadState((current) => ({
+      ...current,
+      view: resolveRightPanelViewForRuntime(view, webRuntime),
+    }));
   }
   function setIsRightPanelCollapsed(collapsed: boolean) {
     updateRightPanelThreadState((current) => ({ ...current, collapsed }));
@@ -4342,6 +4348,14 @@ function App() {
   }
 
   function handleOpenArtifactUrl(url: string) {
+    if (webRuntime) {
+      // The web client has no embedded browser panel; open the link in a new
+      // browser tab instead of switching to a view the rail cannot render.
+      void window.codexDesktop.openLink(url).catch((openError) => {
+        setError(toErrorMessage(openError));
+      });
+      return;
+    }
     browserNavigationRequestTokenRef.current += 1;
     setBrowserNavigationRequest({
       threadId: selectedThreadIdRef.current,
@@ -5674,13 +5688,6 @@ function App() {
                 ? RIGHT_PANEL_COLLAPSED_WIDTH
                 : rightPanelWidth
             }px`,
-            // The web client renders no right panel, so its grid has no right
-            // resizer/collapsed-rail columns; override the desktop template.
-            ...(webRuntime
-              ? {
-                  gridTemplateColumns: `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr)`,
-                }
-              : null),
           } as CSSProperties
         }
       >
@@ -6191,7 +6198,6 @@ function App() {
             </div>
           </div>
         </section>
-        {webRuntime ? null : (
         <div
           className="panel-resizer"
           role="separator"
@@ -6208,8 +6214,7 @@ function App() {
             );
           }}
         />
-        )}
-        {webRuntime ? null : <Suspense
+        <Suspense
           fallback={
             <aside
               className={`right-panel ${effectiveRightPanelCollapsed ? "collapsed" : ""}`}
@@ -6305,8 +6310,9 @@ function App() {
             }}
             onSelectContextInspectorSection={selectInjectedContextSection}
             onUpdateContextInspectorMode={updateInitContextMode}
+            webRuntime={webRuntime}
           />
-        </Suspense>}
+        </Suspense>
         {isToolInspectorOpen && selectedToolInspectorItem ? (
           <div className="tool-inspector-layer">
             <Suspense

@@ -14,6 +14,14 @@ const RIGHT_PANEL_VIEWS = new Set<RightPanelView>([
   "terminal",
   "context-inspector",
 ]);
+// The web client has no local workspace: file preview, git, browser and
+// terminal panels all need the Electron preload bridge. Thread analysis
+// (`skills`) and Init Context (`context-inspector`) read the cloud thread over
+// its app-server WebSocket, so they are the only views the web rail offers.
+const WEB_RIGHT_PANEL_VIEWS = new Set<RightPanelView>([
+  "skills",
+  "context-inspector",
+]);
 
 type PanelViewStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -149,6 +157,33 @@ export function resolveRightPanelTabClick({
     nextView: clickedView,
     nextCollapsed: false,
   };
+}
+
+/**
+ * Whether a runtime offers this rail view. The web client drops the local-only
+ * views (preview/git/browser/terminal) instead of rendering rail buttons that
+ * cannot work without the Electron bridge.
+ */
+export function isRightPanelViewAvailable(
+  view: RightPanelView,
+  webRuntime: boolean,
+): boolean {
+  return !webRuntime || WEB_RIGHT_PANEL_VIEWS.has(view);
+}
+
+/**
+ * Folds a stored or clicked view into one the runtime can render. A desktop
+ * thread opened on the web (or a stale stored `git` view) falls back to the
+ * default Thread analysis view rather than a blank local-only panel.
+ */
+export function resolveRightPanelViewForRuntime(
+  view: RightPanelView,
+  webRuntime: boolean,
+): RightPanelView {
+  if (!webRuntime || WEB_RIGHT_PANEL_VIEWS.has(view)) {
+    return view;
+  }
+  return DEFAULT_RIGHT_PANEL_VIEW;
 }
 
 function isRightPanelView(value: string | null): value is RightPanelView {
