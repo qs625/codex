@@ -109,7 +109,8 @@ async fn source_usage_raw_chat_fields_cannot_add_provider_errors() {
             .unwrap_err();
         match parse_chat_response(invalid_prompt.as_bytes()) {
             Err(ApiError::Stream(message)) => assert_eq!(message, format!(
-                "failed to decode chat completions response: {original}; body: {invalid_prompt}"
+                "failed to decode chat completions response: {original}; body: {}",
+                crate::decode_error_body_preview(invalid_prompt.as_bytes())
             )),
             _ => panic!("original prompt error changed"),
         }

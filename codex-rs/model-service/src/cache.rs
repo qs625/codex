@@ -230,7 +230,22 @@ impl ModelsCacheManager {
         }
         let json = serde_json::to_vec_pretty(cache)
             .map_err(|err| io::Error::new(ErrorKind::InvalidData, err.to_string()))?;
-        fs::write(&self.cache_path, json).await
+        // Write a sibling temp file and rename so a crash or concurrent reader
+        // never observes a half-written cache file. `rename` is atomic on the
+        // same filesystem, and the temp file is cleaned up on failure.
+        let temp_path = self.cache_path.with_extension(format!(
+            "json.tmp.{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        if let Err(err) = fs::write(&temp_path, &json).await {
+            let _ = fs::remove_file(&temp_path).await;
+            return Err(err);
+        }
+        if let Err(err) = fs::rename(&temp_path, &self.cache_path).await {
+            let _ = fs::remove_file(&temp_path).await;
+            return Err(err);
+        }
+        Ok(())
     }
 
     #[cfg(test)]

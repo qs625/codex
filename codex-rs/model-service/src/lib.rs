@@ -141,6 +141,43 @@ fn chatgpt_responses_user_agent() -> Option<http::HeaderValue> {
     .ok()
 }
 
+/// Maximum response-body preview bytes embedded in a decode-failure error.
+///
+/// Decode failures become `ProtocolErr::Stream` messages that are persisted to
+/// the rollout, surfaced in the client UI, and logged. A provider that returns
+/// a large HTML error page must not turn a decode failure into a huge error.
+pub(crate) const DECODE_ERROR_BODY_PREVIEW_BYTES: usize = 512;
+
+/// Bounded, lossy UTF-8 preview of a provider response body for error messages.
+pub(crate) fn decode_error_body_preview(body: &[u8]) -> String {
+    let text = String::from_utf8_lossy(body);
+    if text.len() <= DECODE_ERROR_BODY_PREVIEW_BYTES {
+        return text.into_owned();
+    }
+    let mut cut = DECODE_ERROR_BODY_PREVIEW_BYTES;
+    while !text.is_char_boundary(cut) {
+        cut = cut.saturating_sub(1);
+    }
+    format!(
+        "{}... (truncated, {} bytes total)",
+        &text[..cut],
+        body.len()
+    )
+}
+
+/// Process-wide `reqwest::Client` shared by model-service transports that do
+/// not already receive a client from `DefaultApiRuntimeFactory`.
+///
+/// `reqwest::Client` is internally `Arc`-backed and pools connections, so
+/// cloning it is cheap and keeps TCP/TLS reuse across model catalog refreshes
+/// and provider HTTP requests instead of rebuilding a client per request.
+pub(crate) fn shared_reqwest_client() -> reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(transport_client::build_reqwest_client)
+        .clone()
+}
+
 #[cfg(test)]
 mod chatgpt_responses_user_agent_tests {
     use super::*;
@@ -164,5 +201,32 @@ mod chatgpt_responses_user_agent_tests {
             CHATGPT_RESPONSES_COMPATIBILITY_VERSION,
             "0.169.0-alpha.11.1"
         );
+    }
+}
+
+#[cfg(test)]
+mod decode_error_body_preview_tests {
+    use super::*;
+
+    #[test]
+    fn short_body_is_preserved_verbatim() {
+        assert_eq!(decode_error_body_preview(b"<html>bad gateway</html>"), "<html>bad gateway</html>");
+    }
+
+    #[test]
+    fn large_body_is_truncated_to_bounded_preview() {
+        let body = "<html>".repeat(2000);
+        let preview = decode_error_body_preview(body.as_bytes());
+        assert!(preview.len() < body.len());
+        assert!(preview.contains("truncated"));
+        assert!(preview.starts_with("<html><html>"));
+    }
+
+    #[test]
+    fn truncation_respects_utf8_char_boundaries() {
+        let body = "界".repeat(400);
+        let preview = decode_error_body_preview(body.as_bytes());
+        assert!(preview.starts_with('界'));
+        assert!(preview.contains("truncated"));
     }
 }

@@ -1,4 +1,5 @@
 use aws_auth::AwsAuthConfig;
+use aws_auth::AwsAuthContext;
 use model_service_api::ModelProviderAwsAuthInfo;
 use protocol::error::ProtocolErr;
 use protocol::error::ProtocolResult as Result;
@@ -48,13 +49,19 @@ pub(super) fn base_url(region: &str) -> Result<String> {
     }
 }
 
-pub(super) async fn runtime_base_url(aws: &ModelProviderAwsAuthInfo) -> Result<String> {
-    let region = resolve_region(aws).await?;
+pub(super) async fn runtime_base_url(
+    aws: &ModelProviderAwsAuthInfo,
+    cached_context: &tokio::sync::OnceCell<AwsAuthContext>,
+) -> Result<String> {
+    let region = resolve_region(aws, cached_context).await?;
     base_url(&region)
 }
 
-async fn resolve_region(aws: &ModelProviderAwsAuthInfo) -> Result<String> {
-    match resolve_auth_method(aws).await? {
+async fn resolve_region(
+    aws: &ModelProviderAwsAuthInfo,
+    cached_context: &tokio::sync::OnceCell<AwsAuthContext>,
+) -> Result<String> {
+    match resolve_auth_method(aws, cached_context).await? {
         BedrockAuthMethod::EnvBearerToken { region, .. } => Ok(region),
         BedrockAuthMethod::AwsSdkAuth { context } => Ok(context.region().to_string()),
     }

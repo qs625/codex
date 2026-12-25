@@ -7,7 +7,6 @@ use model_service_api::SharedHttpClientApi;
 use std::path::PathBuf;
 use transport_client::HttpTransport;
 use transport_client::ReqwestTransport;
-use transport_client::build_reqwest_client;
 use transport_client_types::Request;
 use transport_client_types::Response;
 
@@ -236,12 +235,14 @@ impl ModelService {
                 .await
                 .map_err(|error| ModelRequestError::new(error.to_string()))?
         };
-        let request = request_with_provider_defaults(request, &api_provider);
+        let mut request = request_with_provider_defaults(request, &api_provider);
+        request.headers =
+            crate::api_runtime_factory::with_fresh_identity_headers(request.headers);
         let request = auth
             .apply_auth(request)
             .await
             .map_err(|error| ModelRequestError::new(error.to_string()))?;
-        let transport = ReqwestTransport::new(build_reqwest_client());
+        let transport = ReqwestTransport::new(crate::shared_reqwest_client());
         transport
             .execute(request)
             .await
@@ -270,7 +271,7 @@ struct DefaultHttpClient {
 impl DefaultHttpClient {
     fn new() -> Self {
         Self {
-            transport: ReqwestTransport::new(build_reqwest_client()),
+            transport: ReqwestTransport::new(crate::shared_reqwest_client()),
         }
     }
 }

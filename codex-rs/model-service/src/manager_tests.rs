@@ -2230,6 +2230,12 @@ fn provider_cache_path_sanitizes_provider_identity() {
             "unexpected cache file name for {hostile}"
         );
     }
+
+    // Providers that only differ by a sanitized character must not collide.
+    assert_ne!(
+        model_cache_path(&home, Some("a.b")),
+        model_cache_path(&home, Some("a_b"))
+    );
 }
 
 #[tokio::test]

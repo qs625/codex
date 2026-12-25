@@ -79,9 +79,16 @@ fn websocket_url_for_provider_path(
 
 struct WsStream {
     tx_command: mpsc::Sender<WsCommand>,
-    rx_message: mpsc::UnboundedReceiver<Result<Message, WsError>>,
+    rx_message: mpsc::Receiver<Result<Message, WsError>>,
     pump_task: tokio::task::JoinHandle<()>,
 }
+
+/// Bound on frames buffered between the websocket pump task and the reader.
+///
+/// The pump task awaits when this queue is full, which applies backpressure to
+/// the socket instead of buffering an unbounded response in memory while the
+/// downstream consumer is slow.
+const WS_MESSAGE_QUEUE_CAPACITY: usize = 64;
 
 enum WsCommand {
     Send {
@@ -94,7 +101,8 @@ enum WsCommand {
 impl WsStream {
     fn new(inner: WebSocketStream<MaybeTlsStream<TcpStream>>) -> Self {
         let (tx_command, mut rx_command) = mpsc::channel::<WsCommand>(32);
-        let (tx_message, rx_message) = mpsc::unbounded_channel::<Result<Message, WsError>>();
+        let (tx_message, rx_message) =
+            mpsc::channel::<Result<Message, WsError>>(WS_MESSAGE_QUEUE_CAPACITY);
 
         let pump_task = tokio::spawn(async move {
             let mut inner = inner;
@@ -124,7 +132,7 @@ impl WsStream {
                         match message {
                             Ok(Message::Ping(payload)) => {
                                 if let Err(err) = inner.send(Message::Pong(payload)).await {
-                                    let _ = tx_message.send(Err(err));
+                                    let _ = tx_message.send(Err(err)).await;
                                     break;
                                 }
                             }
@@ -134,7 +142,7 @@ impl WsStream {
                             | Message::Close(_)
                             | Message::Frame(_))) => {
                                 let is_close = matches!(message, Message::Close(_));
-                                if tx_message.send(Ok(message)).is_err() {
+                                if tx_message.send(Ok(message)).await.is_err() {
                                     break;
                                 }
                                 if is_close {
@@ -142,7 +150,7 @@ impl WsStream {
                                 }
                             }
                             Err(err) => {
-                                let _ = tx_message.send(Err(err));
+                                let _ = tx_message.send(Err(err)).await;
                                 break;
                             }
                         }
@@ -1261,8 +1269,8 @@ mod tests {
             ];
             for fixture in fixtures {
                 let (tx_command, _rx_command) = mpsc::channel(1);
-                let (tx_message, rx_message) = mpsc::unbounded_channel();
-                if let Some(message) = fixture { tx_message.send(message).unwrap(); }
+                let (tx_message, rx_message) = mpsc::channel(1);
+                if let Some(message) = fixture { tx_message.try_send(message).unwrap(); }
                 let mut stream = WsStream {
                     tx_command, rx_message,
                     pump_task: tokio::spawn(std::future::pending::<()>()),

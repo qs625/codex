@@ -137,7 +137,10 @@ impl ModelClientSession {
 
     pub fn begin_logical_request(&mut self) -> Box<dyn model_service_api::LogicalRequestScope> {
         let id = next_logical_request_id();
-        let mut state = self.logical_request.lock().expect("logical request state");
+        let mut state = self
+            .logical_request
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         debug_assert!(state.id.is_none(), "logical request lifecycle overlaps");
         state.id = Some(id);
         state.next_send_ordinal = 0;
@@ -183,7 +186,10 @@ impl ModelClientSession {
     fn next_provider_attempt_context(&mut self) -> model_service_api::ProviderAttemptContext {
         // Direct model-service consumers that do not use thread-service still
         // receive a well-formed single-request correlation.
-        let mut state = self.logical_request.lock().expect("logical request state");
+        let mut state = self
+            .logical_request
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let logical_request_id = state.id.unwrap_or_else(|| {
             let id = next_logical_request_id();
             state.id = Some(id);
@@ -1054,12 +1060,29 @@ impl ModelClientSession {
             .await
         {
             Ok(WebsocketStreamOutcome::Stream { mut stream, .. }) => {
+                let mut completed = false;
                 while let Some(event) = stream.next().await {
                     match event {
-                        Ok(ResponseEvent::Completed { .. }) => break,
+                        Ok(ResponseEvent::Completed { .. }) => {
+                            completed = true;
+                            break;
+                        }
                         Err(err) => return Err(err),
                         _ => {}
                     }
+                }
+                if !completed {
+                    // An early EOF before `response.completed` means the
+                    // prewarmed socket did not carry a complete response;
+                    // treat it like any other websocket failure instead of
+                    // keeping a possibly unusable connection as warmed up.
+                    transport_state.mark_websocket_unhealthy();
+                    self.websocket_transport_state = None;
+                    self.websocket_session = WebsocketSession::default();
+                    return Err(ProtocolErr::Stream(
+                        "websocket prewarm ended before response.completed".into(),
+                        None,
+                    ));
                 }
                 Ok(())
             }

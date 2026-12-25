@@ -57,7 +57,7 @@ thread_local! {
 /// HTTP model requests consistent with the per-request WS/image paths, while
 /// request-specific headers (e.g. the ChatGPT compatibility `user-agent`) still
 /// win because we only fill gaps.
-fn with_fresh_identity_headers(mut headers: http::HeaderMap) -> http::HeaderMap {
+pub(crate) fn with_fresh_identity_headers(mut headers: http::HeaderMap) -> http::HeaderMap {
     for (name, value) in transport_client_identity::default_headers() {
         if let Some(name) = name {
             headers.entry(name).or_insert(value);

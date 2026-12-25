@@ -66,7 +66,7 @@ fn parse_list_models_response(
         .map_err(|error| {
             ApiError::Stream(format!(
                 "failed to decode models response: {error}; body: {}",
-                String::from_utf8_lossy(&response.body)
+                crate::decode_error_body_preview(&response.body)
             ))
         })?;
 

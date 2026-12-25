@@ -35,6 +35,9 @@ use mantle::runtime_base_url;
 pub(crate) struct AmazonBedrockModelProvider {
     pub(crate) info: ModelProviderInfo,
     pub(crate) aws: ModelProviderAwsAuthInfo,
+    /// Loaded AWS SDK auth context, shared by every request path so each
+    /// provider loads the AWS config/credential chain once.
+    auth_context: Arc<tokio::sync::OnceCell<aws_auth::AwsAuthContext>>,
 }
 
 impl AmazonBedrockModelProvider {
@@ -49,6 +52,7 @@ impl AmazonBedrockModelProvider {
         Self {
             info: provider_info,
             aws,
+            auth_context: Arc::new(tokio::sync::OnceCell::new()),
         }
     }
 }
@@ -93,10 +97,11 @@ impl ModelProvider for AmazonBedrockModelProvider {
     fn request_setup(&self) -> ModelProviderFuture<'_, Result<ModelProviderRequestSetup>> {
         Box::pin(async move {
             let mut api_provider_info = self.info.clone();
-            api_provider_info.base_url = Some(runtime_base_url(&self.aws).await?);
+            api_provider_info.base_url =
+                Some(runtime_base_url(&self.aws, &self.auth_context).await?);
             let api_provider =
                 model_provider_info_to_api_provider(&api_provider_info, /*auth_mode*/ None)?;
-            let api_auth = resolve_provider_auth(&self.aws).await?;
+            let api_auth = resolve_provider_auth(&self.aws, &self.auth_context).await?;
             Ok(ModelProviderRequestSetup {
                 auth: None,
                 auth_source: model_service_api::ModelProviderRequestAuthSource::ProviderConfigured,
@@ -109,17 +114,20 @@ impl ModelProvider for AmazonBedrockModelProvider {
     fn api_provider(&self) -> ModelProviderFuture<'_, Result<Provider>> {
         Box::pin(async move {
             let mut api_provider_info = self.info.clone();
-            api_provider_info.base_url = Some(runtime_base_url(&self.aws).await?);
+            api_provider_info.base_url =
+                Some(runtime_base_url(&self.aws, &self.auth_context).await?);
             model_provider_info_to_api_provider(&api_provider_info, /*auth_mode*/ None)
         })
     }
 
     fn runtime_base_url(&self) -> ModelProviderFuture<'_, Result<Option<String>>> {
-        Box::pin(async move { Ok(Some(runtime_base_url(&self.aws).await?)) })
+        Box::pin(async move {
+            Ok(Some(runtime_base_url(&self.aws, &self.auth_context).await?))
+        })
     }
 
     fn api_auth(&self) -> ModelProviderFuture<'_, Result<SharedAuthProvider>> {
-        Box::pin(async move { resolve_provider_auth(&self.aws).await })
+        Box::pin(async move { resolve_provider_auth(&self.aws, &self.auth_context).await })
     }
 
     fn models_manager(
