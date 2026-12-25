@@ -193,7 +193,7 @@ pub(crate) fn parse_uuid_from_rollout_path(path: &Path) -> Option<uuid::Uuid> {
         })
 }
 
-fn base_rollout_stem(path: &Path) -> Option<String> {
+pub fn base_rollout_stem(path: &Path) -> Option<String> {
     let stem = path.file_stem()?.to_string_lossy();
     match stem.find(".compact-") {
         Some(index) => Some(stem[..index].to_string()),

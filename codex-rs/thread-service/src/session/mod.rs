@@ -1090,12 +1090,8 @@ impl Session {
         if let Ok(Some(rollout_path)) = self.current_rollout_path().await
             && let Ok(Some(role)) = crate::role_file::read_role_file(&rollout_path).await
         {
-            if role.description.is_some() {
-                snapshot.root_agent_role_description = role.description;
-            }
-            if role.instructions.is_some() {
-                snapshot.root_agent_role_instructions = role.instructions;
-            }
+            snapshot.root_agent_role_description = role.description;
+            snapshot.root_agent_role_instructions = role.instructions;
         }
         snapshot
     }

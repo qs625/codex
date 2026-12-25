@@ -1,4 +1,5 @@
 use super::*;
+use std::path::Path;
 
 impl SessionConfiguration {
     pub(crate) fn approval_policy_is_session_override(config: &Config) -> bool {
@@ -30,15 +31,24 @@ impl SessionConfiguration {
             .permission_profile()
             .clone()
             .materialize_project_roots_with_workspace_roots(&self.workspace_roots);
-        match self
-            .agent_role_file_path
-            .as_deref()
-            .and_then(Path::parent)
-            .and_then(|path| AbsolutePathBuf::from_absolute_path(path).ok())
-        {
-            Some(thread_container) => add_thread_directory_write_access(
+        let Some(role_path) = self.agent_role_file_path.as_deref() else {
+            return permission_profile;
+        };
+        let Some(role_path) = AbsolutePathBuf::from_absolute_path(role_path).ok() else {
+            return permission_profile;
+        };
+        let Some(parent) = role_path.as_path().parent() else {
+            return permission_profile;
+        };
+        let writable_root = if rollout::is_session_container_path(parent) {
+            AbsolutePathBuf::from_absolute_path(parent).ok()
+        } else {
+            Some(role_path)
+        };
+        match writable_root {
+            Some(root) => add_thread_directory_write_access(
                 permission_profile,
-                &thread_container,
+                &root,
                 self.cwd.as_path(),
             ),
             None => permission_profile,

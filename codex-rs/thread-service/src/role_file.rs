@@ -38,10 +38,8 @@ pub fn role_file_path_for_rollout(rollout_path: &Path) -> PathBuf {
         return container_path.join(ROLE_FILE_NAME);
     }
     let parent = rollout_path.parent().unwrap_or_else(|| Path::new(""));
-    let stem = container_path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or(ROLE_FILE_NAME);
+    let stem = rollout::base_rollout_stem(&container_path)
+        .unwrap_or_else(|| ROLE_FILE_NAME.to_string());
     parent.join(format!("{stem}.role.md"))
 }
 
@@ -65,6 +63,7 @@ pub fn parse_role_file(contents: &str) -> RoleFile {
 }
 
 /// Render a role file from a description and instructions body.
+#[cfg(test)]
 pub fn render_role_file(description: Option<&str>, instructions: &str) -> String {
     let instructions = instructions.trim();
     match normalize_optional(description.unwrap_or_default().to_string()) {
@@ -88,6 +87,27 @@ pub async fn read_role_file(rollout_path: &Path) -> std::io::Result<Option<RoleF
     };
     let role = parse_role_file(&contents);
     Ok(role.has_content().then_some(role))
+}
+
+/// Ensure the role file exists so sandbox policies that grant an exact-file
+/// writable root can bind or allow it before the agent edits it. The placeholder
+/// is empty and therefore still falls back to durable metadata when read.
+pub async fn ensure_role_file_exists(rollout_path: &Path) -> std::io::Result<PathBuf> {
+    let path = role_file_path_for_rollout(rollout_path);
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    match tokio::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&path)
+        .await
+    {
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(err) => return Err(err),
+    }
+    Ok(path)
 }
 
 /// Write the thread's `role.md`, creating the thread directory if necessary.

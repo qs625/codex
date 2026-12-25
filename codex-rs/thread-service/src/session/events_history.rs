@@ -1347,13 +1347,16 @@ pub(super) struct AgentRoleDeveloperInstructions {
 fn agent_role_display_text(role: &AgentRoleDeveloperInstructions) -> String {
     let instructions = role.instructions.trim();
     let mut text = instructions.to_string();
-    text.push_str("\n\n## Maintaining This Role\n\n");
     if let Some(path) = role.role_file_path.as_ref() {
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str("## Maintaining This Role\n\n");
         text.push_str(&format!("Role file: {}\n\n", path.display()));
+        text.push_str(
+            "Keep this role file current when your standing duties change. Use YAML frontmatter with a `description:` field for a one-line summary of what you are for, followed by the standing instructions that define how you should work. Put lasting responsibilities and working expectations here; keep task-specific notes and one-off requests in the conversation or project memory instead.",
+        );
     }
-    text.push_str(
-        "Keep this role file current when your standing duties change. Use YAML frontmatter with a `description:` field for a one-line summary of what you are for, followed by the standing instructions that define how you should work. Put lasting responsibilities and working expectations here; keep task-specific notes and one-off requests in the conversation or project memory instead.",
-    );
     text
 }
 
@@ -2104,9 +2107,9 @@ impl Session {
     }
 
     /// Resolve the thread's latest role from its `role.md`, falling back to
-    /// legacy durable metadata for threads created before role files existed.
-    /// The returned instructions may be pending until the next successful
-    /// compact; the model-facing base instructions come from the applied base.
+    /// legacy durable metadata when the file is missing, empty, or unreadable.
+    /// The returned role may be pending until the next successful compact; the
+    /// model-facing base instructions come from the applied base.
     async fn current_agent_role_developer_instructions(
         &self,
     ) -> Option<AgentRoleDeveloperInstructions> {
@@ -2151,12 +2154,13 @@ impl Session {
                 (None, None)
             }
         };
+        let role_file_path = role_file.as_ref().and_then(|_| role_file_path.clone());
         let (description, instructions) = match role_file {
             Some(role) => (role.description, role.instructions),
             None => (metadata_description, metadata_instructions),
         };
         let instructions = instructions.as_deref().map(str::trim).unwrap_or_default();
-        if instructions.is_empty() {
+        if instructions.is_empty() && description.is_none() {
             return None;
         }
         Some(AgentRoleDeveloperInstructions {
@@ -3036,7 +3040,8 @@ impl Session {
         }
         if let Some(role) = pending_agent_role.as_ref() {
             state.session_configuration.agent_role_description = role.description.clone();
-            state.session_configuration.agent_role_instructions = Some(role.instructions.clone());
+            state.session_configuration.agent_role_instructions =
+                (!role.instructions.is_empty()).then(|| role.instructions.clone());
             state.session_configuration.agent_role_file_path = role.role_file_path.clone();
         }
         state.session_configuration.user_instructions = UserInstructionsAssembly::restored(
@@ -3051,6 +3056,12 @@ impl Session {
             .base_instructions
             .clone();
         let applied_base_changed = applied_base_instructions != previous_base_instructions;
+        let applied_role = pending_agent_role.as_ref().map(|role| {
+            (
+                role.description.clone(),
+                (!role.instructions.is_empty()).then(|| role.instructions.clone()),
+            )
+        });
         // `user_instructions` feeds the per-turn context, so a turn built
         // concurrently must not publish stale instructions. Under the lock this
         // path has no unlocked side effects, so assignment and commit advance
@@ -3064,21 +3075,39 @@ impl Session {
             Some(compact_window_start),
         );
         drop(state);
-        if applied_base_changed && let Some(live_thread) = self.live_thread() {
+        if (applied_base_changed || applied_role.is_some())
+            && let Some(live_thread) = self.live_thread()
+        {
+            let metadata_patch = if applied_base_changed {
+                thread_store_api::ThreadMetadataPatch {
+                    applied_base_instructions: Some(Some(applied_base_instructions.clone())),
+                    agent_role_description: applied_role
+                        .as_ref()
+                        .map(|(description, _)| description.clone()),
+                    agent_role_instructions: applied_role
+                        .as_ref()
+                        .map(|(_, instructions)| instructions.clone()),
+                    ..Default::default()
+                }
+            } else {
+                thread_store_api::ThreadMetadataPatch {
+                    agent_role_description: applied_role
+                        .as_ref()
+                        .map(|(description, _)| description.clone()),
+                    agent_role_instructions: applied_role
+                        .as_ref()
+                        .map(|(_, instructions)| instructions.clone()),
+                    ..Default::default()
+                }
+            };
             if let Err(err) = live_thread
-                .update_metadata(
-                    thread_store_api::ThreadMetadataPatch {
-                        applied_base_instructions: Some(Some(applied_base_instructions.clone())),
-                        ..Default::default()
-                    },
-                    /*include_archived*/ true,
-                )
+                .update_metadata(metadata_patch, /*include_archived*/ true)
                 .await
             {
                 tracing::warn!(
                     thread_id = %self.conversation_id,
                     error = %err,
-                    "failed to persist applied base instructions after compaction"
+                    "failed to persist applied role metadata after compaction"
                 );
             }
         }
@@ -3615,10 +3644,11 @@ impl Session {
         }
         if !separate_guardian_developer_message
             && let Some(agent_role_instructions) = agent_role_instructions.as_ref()
-            && !developer_instructions_contains_section(
-                turn_context.developer_instructions.as_deref(),
-                &agent_role_instructions.instructions,
-            )
+            && (agent_role_instructions.instructions.is_empty()
+                || !developer_instructions_contains_section(
+                    turn_context.developer_instructions.as_deref(),
+                    &agent_role_instructions.instructions,
+                ))
         {
             push_display_only_init_context_section(
                 &mut display_section_drafts,

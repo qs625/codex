@@ -2489,7 +2489,7 @@ instruction_files = [
         thread_visible_texts(&thread)
             .iter()
             .all(|text| !text.contains(ROLE_BODY)),
-        "role files must not be discovered into injected init context, got {:?}",
+        "legacy agent role files must not be discovered into injected init context, got {:?}",
         thread_visible_texts(&thread)
     );
 

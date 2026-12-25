@@ -279,16 +279,22 @@ impl Session {
                 None
             };
             if let Some(rollout_path) = rollout_path.as_ref() {
-                session_configuration.agent_role_file_path =
-                    Some(crate::role_file::role_file_path_for_rollout(rollout_path));
+                let role_file_path = match crate::role_file::ensure_role_file_exists(rollout_path).await {
+                    Ok(path) => path,
+                    Err(err) => {
+                        tracing::warn!(
+                            thread_id = %init.thread_id,
+                            error = %err,
+                            "failed to prepare thread role file during session startup"
+                        );
+                        crate::role_file::role_file_path_for_rollout(rollout_path)
+                    }
+                };
+                session_configuration.agent_role_file_path = Some(role_file_path);
                 match crate::role_file::read_role_file(rollout_path).await {
                     Ok(Some(role)) => {
-                        if role.description.is_some() {
-                            session_configuration.agent_role_description = role.description;
-                        }
-                        if role.instructions.is_some() {
-                            session_configuration.agent_role_instructions = role.instructions;
-                        }
+                        session_configuration.agent_role_description = role.description;
+                        session_configuration.agent_role_instructions = role.instructions;
                     }
                     Ok(None) => {}
                     Err(err) => {
