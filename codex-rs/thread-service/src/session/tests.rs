@@ -349,6 +349,7 @@ include!("tests/runtime_features.rs");
 include!("tests/permissions_and_tools.rs");
 include!("tests/context_and_history.rs");
 include!("tests/tool_dispatch_regressions.rs");
+include!("tests/mcp_post_tool_use_tests.rs");
 #[path = "tests/code_mode_cells.rs"]
 mod code_mode_cells;
 
