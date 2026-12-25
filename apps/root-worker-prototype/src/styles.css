@@ -230,17 +230,20 @@ a,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
+  width: 0;
   height: 18px;
-  flex: 0 0 18px;
-  margin-left: 2px;
+  flex: 0 0 0;
+  /* The tab is a 6px-gap flex row; the negative margin cancels the gap the
+     collapsed button would otherwise still contribute, so it reserves no
+     space at all until the tab reveals it. */
+  margin-left: -6px;
   border-radius: 5px;
   color: #a8a29e;
-  /* Hidden until the tab is active, hovered or holds keyboard focus. The
-     button keeps its box so the tab label never shifts when it appears. */
+  /* Hidden and collapsed until the tab is active, hovered or holds keyboard
+     focus, so inactive tabs do not reserve space for the close button. */
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease;
+  transition: opacity 120ms ease, width 120ms ease, margin-left 120ms ease;
   -webkit-app-region: no-drag;
 }
 
@@ -253,6 +256,9 @@ a,
 .workspace-tab.active .workspace-tab-close,
 .workspace-tab:hover .workspace-tab-close,
 .workspace-tab:focus-within .workspace-tab-close {
+  width: 18px;
+  flex: 0 0 18px;
+  margin-left: 2px;
   opacity: 1;
   pointer-events: auto;
 }
