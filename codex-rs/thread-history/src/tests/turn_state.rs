@@ -292,6 +292,67 @@ fn late_turn_aborted_does_not_interrupt_active_turn() {
 }
 
 #[test]
+fn late_turn_events_for_forgotten_turn_do_not_touch_active_turn() {
+    let mut builder = ThreadHistoryBuilder::new();
+    builder.handle_event(&EventMsg::TurnStarted(TurnStartedEvent {
+        turn_id: "turn-a".into(),
+        started_at: None,
+        model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }));
+    builder.handle_event(&EventMsg::UserMessage(UserMessageEvent {
+        message: "first".into(),
+        images: None,
+        text_elements: Vec::new(),
+        local_images: Vec::new(),
+        skills: Vec::new(),
+    }));
+    builder.handle_event(&EventMsg::TurnComplete(TurnCompleteEvent {
+        turn_id: "turn-a".into(),
+        last_agent_message: None,
+        completed_at: None,
+        duration_ms: None,
+        time_to_first_token_ms: None,
+    }));
+    // Simulate the live builder forgetting the finished turn.
+    builder.reset();
+    builder.handle_event(&EventMsg::TurnStarted(TurnStartedEvent {
+        turn_id: "turn-b".into(),
+        started_at: None,
+        model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }));
+    builder.handle_event(&EventMsg::UserMessage(UserMessageEvent {
+        message: "second".into(),
+        images: None,
+        text_elements: Vec::new(),
+        local_images: Vec::new(),
+        skills: Vec::new(),
+    }));
+
+    builder.handle_event(&EventMsg::TurnAborted(TurnAbortedEvent {
+        turn_id: Some("turn-a".into()),
+        reason: TurnAbortReason::Replaced,
+        completed_at: Some(10),
+        duration_ms: Some(5),
+    }));
+    let snapshot = builder.active_turn_snapshot().expect("turn-b stays active");
+    assert_eq!(snapshot.id, "turn-b");
+    assert_eq!(snapshot.status, TurnStatus::InProgress);
+
+    builder.handle_event(&EventMsg::TurnComplete(TurnCompleteEvent {
+        turn_id: "turn-a".into(),
+        last_agent_message: None,
+        completed_at: Some(11),
+        duration_ms: Some(6),
+        time_to_first_token_ms: None,
+    }));
+    let snapshot = builder.active_turn_snapshot().expect("turn-b stays active");
+    assert_eq!(snapshot.id, "turn-b");
+    assert_eq!(snapshot.status, TurnStatus::InProgress);
+}
+
+#[test]
 fn preserves_compaction_only_turn() {
     let items = vec![
         RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
@@ -1756,7 +1817,9 @@ fn late_rolled_back_compaction_completion_does_not_rebind_context_bound_turn() {
 
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0].id, "turn-new-compact");
-    assert_eq!(turns[0].items, compaction_pair("item-1", "new summary"));
+    // `next_item_index` stays monotonic across rollback, so the new compaction
+    // does not reuse the rolled-back turn's `item-1`.
+    assert_eq!(turns[0].items, compaction_pair("item-2", "new summary"));
 }
 
 #[test]

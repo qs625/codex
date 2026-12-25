@@ -1391,4 +1391,12 @@ fn mcp_input_without_source_projects_with_derived_id() {
     assert!(id.starts_with("mcp-input-"));
     assert_eq!(*source, None);
     assert_eq!(server_name, "github");
+
+    // Replaying the same rollout must derive the same id.
+    let replay = build_turns_from_rollout_items(std::slice::from_ref(&item));
+    let replay_items = replay.iter().flat_map(|turn| turn.items.iter()).collect::<Vec<_>>();
+    let [ThreadItem::McpInput { id: replay_id, .. }] = replay_items.as_slice() else {
+        panic!("expected one projected McpInput item on replay, got {replay_items:?}");
+    };
+    assert_eq!(id, replay_id);
 }

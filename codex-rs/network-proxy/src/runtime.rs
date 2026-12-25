@@ -188,6 +188,12 @@ impl NetworkProxyState {
         Ok(guard.config.clone())
     }
 
+    /// Best-effort synchronous read of the live config, for sync accessors that cannot `.await`
+    /// `reload_if_needed` (returns `None` if the state lock is momentarily contended).
+    pub(crate) fn try_current_cfg(&self) -> Option<NetworkProxyConfig> {
+        self.state.try_read().ok().map(|guard| guard.config.clone())
+    }
+
     #[cfg(test)]
     pub(crate) async fn current_patterns(&self) -> Result<(Vec<String>, Vec<String>)> {
         self.reload_if_needed().await?;
@@ -212,12 +218,16 @@ impl NetworkProxyState {
 
         match self.reloader.reload_now().await {
             Ok(mut new_state) => {
+                validate_policy_against_constraints(&new_state.config, &new_state.constraints)
+                    .map_err(anyhow::Error::from)
+                    .context("reloaded network proxy config violates constraints")?;
                 // Policy changes are operationally sensitive; logging diffs makes changes traceable
                 // without needing to dump full config blobs (which can include unrelated settings).
                 log_policy_changes(&previous_cfg, &new_state.config);
                 {
                     let mut guard = self.state.write().await;
                     new_state.blocked = guard.blocked.clone();
+                    new_state.blocked_total = guard.blocked_total;
                     *guard = new_state;
                 }
                 let source = self.reloader.source_label();
@@ -234,8 +244,24 @@ impl NetworkProxyState {
 
     pub async fn replace_config_state(&self, mut new_state: ConfigState) -> Result<()> {
         self.reload_if_needed().await?;
+        validate_policy_against_constraints(&new_state.config, &new_state.constraints)
+            .map_err(anyhow::Error::from)
+            .context("network proxy config state violates constraints")?;
         let mut guard = self.state.write().await;
         log_policy_changes(&guard.config, &new_state.config);
+        // Keep the existing MITM state (and its per-host certificate cache / upstream client)
+        // when the MITM-relevant settings did not change, instead of rebuilding it on every
+        // config update.
+        if let Some(existing) = guard.mitm.as_ref()
+            && new_state.config.network.mitm
+            && guard.config.network.mitm
+            && new_state.config.network.allow_upstream_proxy
+                == guard.config.network.allow_upstream_proxy
+            && new_state.config.network.allow_local_binding
+                == guard.config.network.allow_local_binding
+        {
+            new_state.mitm = Some(existing.clone());
+        }
         new_state.blocked = guard.blocked.clone();
         new_state.blocked_total = guard.blocked_total;
         *guard = new_state;

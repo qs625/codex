@@ -19,6 +19,7 @@ use rama_tls_rustls::dep::rcgen::PKCS_ECDSA_P256_SHA256;
 use rama_tls_rustls::dep::rcgen::SanType;
 use rama_tls_rustls::dep::rustls;
 use rama_tls_rustls::server::TlsAcceptorData;
+use std::collections::HashMap;
 use std::fs;
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -26,12 +27,18 @@ use std::io::Write;
 use std::net::IpAddr;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 use tracing::info;
 
+/// Upper bound on cached per-host MITM leaf certs; when exceeded the cache is cleared so
+/// long-lived proxies do not grow without bound.
+const MAX_CACHED_HOST_CERTS: usize = 512;
+
 pub(super) struct ManagedMitmCa {
     issuer: Issuer<'static, KeyPair>,
+    host_acceptors: Mutex<HashMap<String, TlsAcceptorData>>,
 }
 
 impl ManagedMitmCa {
@@ -40,10 +47,23 @@ impl ManagedMitmCa {
         let ca_key = KeyPair::from_pem(&ca_key_pem).context("failed to parse CA key")?;
         let issuer: Issuer<'static, KeyPair> =
             Issuer::from_ca_cert_pem(&ca_cert_pem, ca_key).context("failed to parse CA cert")?;
-        Ok(Self { issuer })
+        Ok(Self {
+            issuer,
+            host_acceptors: Mutex::new(HashMap::new()),
+        })
     }
 
     pub(super) fn tls_acceptor_data_for_host(&self, host: &str) -> Result<TlsAcceptorData> {
+        if let Some(cached) = self
+            .host_acceptors
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(host)
+            .cloned()
+        {
+            return Ok(cached);
+        }
+
         let (cert_pem, key_pem) = issue_host_certificate_pem(host, &self.issuer)?;
         let cert = CertificateDer::from_pem_slice(cert_pem.as_bytes())
             .context("failed to parse host cert PEM")?;
@@ -59,7 +79,16 @@ impl ManagedMitmCa {
             ApplicationProtocol::HTTP_11.as_bytes().to_vec(),
         ];
 
-        Ok(TlsAcceptorData::from(server_config))
+        let acceptor_data = TlsAcceptorData::from(server_config);
+        let mut cache = self
+            .host_acceptors
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache.len() >= MAX_CACHED_HOST_CERTS {
+            cache.clear();
+        }
+        cache.insert(host.to_string(), acceptor_data.clone());
+        Ok(acceptor_data)
     }
 }
 

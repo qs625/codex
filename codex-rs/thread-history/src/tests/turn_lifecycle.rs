@@ -305,7 +305,7 @@ fn drops_last_turns_on_thread_rollback() {
         turns[1].items,
         vec![
             ThreadItem::UserMessage {
-                id: "item-3".into(),
+                id: "item-5".into(),
                 content: vec![UserInput::Text {
                     text: "Third".into(),
                     text_elements: Vec::new(),
@@ -314,7 +314,7 @@ fn drops_last_turns_on_thread_rollback() {
                 created_at_ms: None,
             },
             ThreadItem::AgentMessage {
-                id: "item-4".into(),
+                id: "item-6".into(),
                 text: "A3".into(),
                 phase: None,
                 memory_citation: None,

@@ -126,3 +126,41 @@ async fn mitm_policy_rechecks_local_private_target_after_connect() {
     assert_eq!(blocked[0].host, "10.0.0.1");
     assert_eq!(blocked[0].port, Some(443));
 }
+
+#[tokio::test]
+async fn mitm_policy_rechecks_denylist_after_connect() {
+    let app_state = Arc::new(network_proxy_state_for_policy({
+        let mut network = NetworkProxySettings::default();
+        network.set_allowed_domains(vec!["example.com".to_string()]);
+        network
+    }));
+    let ctx = policy_ctx(
+        app_state.clone(),
+        NetworkMode::Full,
+        "example.com",
+        /*target_port*/ 443,
+    );
+    // Simulate a hot reload that adds a deny rule while the MITM tunnel is already open.
+    app_state
+        .add_denied_domain("example.com")
+        .await
+        .expect("deny rule should apply");
+
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/")
+        .header(HOST, "example.com")
+        .body(Body::empty())
+        .unwrap();
+
+    let response = mitm_blocking_response(&req, &ctx)
+        .await
+        .unwrap()
+        .expect("denylisted target should be blocked on inner request");
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let blocked = app_state.drain_blocked().await.unwrap();
+    assert_eq!(blocked.len(), 1);
+    assert_eq!(blocked[0].reason, crate::reasons::REASON_DENIED);
+    assert_eq!(blocked[0].host, "example.com");
+}
