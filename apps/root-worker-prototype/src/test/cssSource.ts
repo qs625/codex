@@ -144,3 +144,20 @@ export function cascadedCssValue(rules: CssRule[], selector: string, property: s
   }
   return value;
 }
+
+export function cssSelectors(cssText: string): string[] {
+  return parseCss(cssText).map((rule) => rule.selector);
+}
+
+export function assertCssSelectorAbsent(rules: CssRule[], selector: string): void {
+  assert.equal(hasCssSelector(rules, selector), false, `unexpected CSS rule for ${selector}`);
+}
+
+export function assertCssPropertyAbsent(
+  rules: CssRule[],
+  selector: string,
+  property: string,
+): void {
+  const declarations = cssRule(rules, selector);
+  assert.equal(declarations.has(property), false, `${selector} must not declare ${property}`);
+}

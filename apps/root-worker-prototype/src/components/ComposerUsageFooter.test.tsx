@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import {
+  assertIdentifiersAbsent,
+  assertStringsAbsent,
+  compactText,
+  findNodes,
+  jsxElements,
+  parseSourceFile,
+} from "../test/tsxSource";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { localeStore } from "../i18n";
@@ -89,31 +97,68 @@ test("context trigger title carries the compact threshold for assistive tech", (
 test("context popover no longer renders the compact threshold text block", () => {
   // The popover only lays out client-side (effects), so guard the source: the
   // text block and its class must be gone from the component.
-  const source = readFileSync(new URL("./ComposerUsageFooter.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /composer-context-compact-threshold/);
+  const source = parseSourceFile(new URL("./ComposerUsageFooter.tsx", import.meta.url));
+  assertStringsAbsent(source, ["composer-context-compact-threshold"]);
 });
 
 test("usage popovers keep only values: no titles, close buttons or explanations", () => {
-  const source = readFileSync(new URL("./ComposerUsageFooter.tsx", import.meta.url), "utf8");
+  const source = parseSourceFile(new URL("./ComposerUsageFooter.tsx", import.meta.url));
   // Headers, close button, cache title/status/coverage and the context metadata
   // note were removed from the popovers; only concrete numbers stay.
-  assert.doesNotMatch(source, /composer-usage-popover > header|<header>/);
-  assert.doesNotMatch(source, /t\("close"\)/);
-  assert.doesNotMatch(source, /cache\.title|cacheStatus|cache\.coverage|cache\.explanation/);
-  assert.doesNotMatch(source, /t\("updating"\)/);
-  assert.doesNotMatch(source, /t\("metadataUnavailable"\)/);
+  assert.equal(jsxElements(source, "header").length, 0, "no <header> in the footer popovers");
+  assert.equal(
+    findNodes(source, ts.isCallExpression).some(
+      (call) => call.arguments[0]?.getText() === '"close"',
+    ),
+    false,
+    "no close label lookup",
+  );
+  assertIdentifiersAbsent(source, ["cacheStatus"]);
+  assert.equal(
+    findNodes(source, ts.isPropertyAccessExpression).some(
+      (access) => ["title", "coverage", "explanation"].includes(access.name.text) &&
+        access.expression.getText() === "cache",
+    ),
+    false,
+    "no cache title/coverage/explanation lookups",
+  );
+  for (const key of ["updating", "metadataUnavailable"]) {
+    assert.equal(
+      findNodes(source, ts.isCallExpression).some(
+        (call) => call.arguments[0]?.getText() === `"${key}"`,
+      ),
+      false,
+      `no ${key} label lookup`,
+    );
+  }
   // Sample counts stay for both generation metrics.
-  assert.match(source, /ttftSamples/);
-  assert.match(source, /outputSamples/);
+  assert.ok(compactText(source).includes("ttftSamples"));
+  assert.ok(compactText(source).includes("outputSamples"));
 });
 
 test("usage popovers open on hover without a click-pin state", () => {
-  const source = readFileSync(new URL("./ComposerUsageFooter.tsx", import.meta.url), "utf8");
+  const source = parseSourceFile(new URL("./ComposerUsageFooter.tsx", import.meta.url));
   for (const panel of ["context", "cache", "generation"]) {
-    assert.match(source, new RegExp(`onMouseEnter=\\{\\(\\) => scheduleHoverOpen\\("${panel}"\\)\\}`));
-    assert.match(source, new RegExp(`onFocus=\\{\\(\\) => \\{ cancelHoverOpen\\(\\); cancelHoverClose\\(\\); show\\("${panel}"\\); \\}\\}`));
+    assert.ok(
+      findNodes(source, ts.isJsxAttribute).some(
+        (attribute) =>
+          attribute.name.getText() === "onMouseEnter" &&
+          compactText(attribute.initializer ?? attribute) ===
+            `{()=>scheduleHoverOpen("${panel}")}`,
+      ),
+      `${panel} trigger opens on mouse enter`,
+    );
+    assert.ok(
+      findNodes(source, ts.isJsxAttribute).some(
+        (attribute) =>
+          attribute.name.getText() === "onFocus" &&
+          compactText(attribute.initializer ?? attribute) ===
+            `{()=>{cancelHoverOpen();cancelHoverClose();show("${panel}");}}`,
+      ),
+      `${panel} trigger opens on focus`,
+    );
   }
-  assert.doesNotMatch(source, /generationPinned/);
+  assertIdentifiersAbsent(source, ["generationPinned"]);
 });
 
 test("footer triggers drop the click-pin popup semantics", () => {
@@ -142,6 +187,21 @@ test("footer triggers show only the numbers: no cache scope or partial marker", 
   assert.match(markup, /composer-cache-trigger[^>]*>Cache <strong[^>]*>25\.0%<\/strong><\/button>/);
   assert.match(markup, /composer-generation-trigger[^>]*>.*?TTFT <strong>2\.1 s<\/strong>.*?Gen <strong>42 tok\/s<\/strong><\/span><\/button>/);
   assert.doesNotMatch(markup, /composer-usage-scope|Partial/);
-  const source = readFileSync(new URL("./ComposerUsageFooter.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /cache\.scope\b|composer-usage-scope|ttftPartial|outputPartial|t\("partial"\)/);
+  const source = parseSourceFile(new URL("./ComposerUsageFooter.tsx", import.meta.url));
+  assertIdentifiersAbsent(source, ["ttftPartial", "outputPartial"]);
+  assertStringsAbsent(source, ["composer-usage-scope"]);
+  assert.equal(
+    findNodes(source, ts.isCallExpression).some(
+      (call) => call.arguments[0]?.getText() === '"partial"',
+    ),
+    false,
+    "no partial label lookup",
+  );
+  assert.equal(
+    findNodes(source, ts.isPropertyAccessExpression).some(
+      (access) => access.name.text === "scope" && access.expression.getText() === "cache",
+    ),
+    false,
+    "no cache.scope lookup",
+  );
 });

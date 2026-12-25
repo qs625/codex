@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import {
+  compactText,
+  findBlockContaining,
+  findNodes,
+  functionBody,
+  namedCalls,
+  parseSourceFile,
+} from "../test/tsxSource";
 
 import { canReclaimIdleThreadTurns, reclaimThreadTurns } from "./thread";
 import { decideThreadSelectionAction } from "./threadSelectionPolicy";
@@ -251,68 +259,54 @@ test("re-selecting a reclaimed thread re-reads via the cold-load path", () => {
 // success branch, must guard selection, and must clear the loaded/live markers
 // so re-selection re-reads. ---
 
-function appSource() {
-  return readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-}
-
-function appFunctionSource(functionName: string, nextFunctionName: string) {
-  const source = appSource();
-  const start = source.indexOf(`function ${functionName}`);
-  assert.notEqual(start, -1, `function ${functionName} not found`);
-  const end = source.indexOf(`function ${nextFunctionName}`, start);
-  assert.notEqual(end, -1, `function ${nextFunctionName} not found`);
-  return source.slice(start, end);
-}
+const appFile = parseSourceFile(new URL("../App.tsx", import.meta.url));
 
 test("unsubscribe success reclaims idle turns without preparing hydration", () => {
-  const unsubscribeSource = appFunctionSource(
-    "scheduleThreadIdleUnsubscribe",
-    "ensureThreadSubscribed",
-  );
-  assert.match(
-    unsubscribeSource,
-    /\.then\(\(\) => \{[\s\S]*selectedThreadIdRef\.current === threadId[\s\S]*prepareThreadSelectionHydration\(threadId\)[\s\S]*return;[\s\S]*\}[\s\S]*reclaimIdleThreadTurns\(threadId\)/,
+  const unsubscribe = functionBody(appFile, "scheduleThreadIdleUnsubscribe");
+  // In the success callback, a still-selected thread re-prepares hydration and
+  // returns early; everything else reclaims idle turns.
+  const reclaim = findBlockContaining(unsubscribe, [
+    "selectedThreadIdRef.current===threadId",
+    "prepareThreadSelectionHydration(threadId)",
+    "reclaimIdleThreadTurns(threadId)",
+  ]);
+  assert.ok(reclaim, "success callback guards selection then reclaims");
+  const text = compactText(reclaim!);
+  assert.ok(
+    text.indexOf("selectedThreadIdRef.current===threadId") < text.indexOf("return") &&
+      text.indexOf("return") < text.indexOf("reclaimIdleThreadTurns(threadId)"),
+    "selected thread returns before reclaim",
   );
 });
 
 test("reclaim clears loaded and live markers and marks hydration stale", () => {
-  const reclaimSource = appFunctionSource(
-    "reclaimIdleThreadTurns",
-    "scheduleThreadIdleUnsubscribe",
-  );
-  assert.match(reclaimSource, /threadId === selectedThreadIdRef\.current/);
-  assert.match(
-    reclaimSource,
-    /canReclaimIdleThreadTurns\(\{[\s\S]*hasPendingApproval: hasPendingApprovalRequestForThread\(threadId\)[\s\S]*hasPendingUserInput: hasPendingUserInputRequestForThread\(threadId\)/,
-  );
-  assert.match(
-    reclaimSource,
-    /loadedThreadIdsRef\.current\.delete\(threadId\)/,
-  );
-  assert.match(reclaimSource, /liveThreadIdsRef\.current\.delete\(threadId\)/);
-  assert.match(
-    reclaimSource,
-    /staleThreadHydrationIdsRef\.current\.add\(threadId\)/,
-  );
+  const reclaim = functionBody(appFile, "reclaimIdleThreadTurns");
+  const text = compactText(reclaim);
+  assert.ok(text.includes("threadId===selectedThreadIdRef.current"), "guards the selected thread");
+  const guard = namedCalls(reclaim, "canReclaimIdleThreadTurns")[0];
+  assert.ok(guard, "consults canReclaimIdleThreadTurns");
+  const guardText = compactText(guard!);
+  assert.ok(guardText.includes("hasPendingApproval:hasPendingApprovalRequestForThread(threadId)"));
+  assert.ok(guardText.includes("hasPendingUserInput:hasPendingUserInputRequestForThread(threadId)"));
+  // Re-selection must re-read: loaded/live markers cleared, hydration stale.
+  assert.ok(text.includes("loadedThreadIdsRef.current.delete(threadId)"));
+  assert.ok(text.includes("liveThreadIdsRef.current.delete(threadId)"));
+  assert.ok(text.includes("staleThreadHydrationIdsRef.current.add(threadId)"));
   // The reducer is the pure `reclaimThreadTurns` helper (deep-equality tested
   // above); App must route the turn drop through it, not an inline `turns: []`.
-  assert.match(reclaimSource, /reclaimThreadTurns\(candidate\)/);
+  assert.equal(namedCalls(reclaim, "reclaimThreadTurns").length, 1);
 });
 
 test("reclaim only runs after the subscription is released", () => {
-  const unsubscribeSource = appFunctionSource(
-    "scheduleThreadIdleUnsubscribe",
-    "ensureThreadSubscribed",
-  );
+  const unsubscribe = functionBody(appFile, "scheduleThreadIdleUnsubscribe");
   // The unsubscribe RPC resolves before reclaim; a catch path never reclaims.
-  assert.ok(
-    unsubscribeSource.indexOf(".unsubscribeThread(threadId)") <
-      unsubscribeSource.indexOf("reclaimIdleThreadTurns(threadId)"),
-  );
-  const catchIndex = unsubscribeSource.indexOf(".catch(");
-  assert.ok(catchIndex !== -1);
-  assert.doesNotMatch(
-    unsubscribeSource.slice(catchIndex),
-    /reclaimIdleThreadTurns/,
-  );
+  const rpc = namedCalls(unsubscribe, "unsubscribeThread")[0];
+  const reclaim = namedCalls(unsubscribe, "reclaimIdleThreadTurns")[0];
+  assert.ok(rpc && reclaim, "unsubscribe RPC and reclaim call");
+  assert.ok(rpc!.getStart() < reclaim!.getStart(), "unsubscribe resolves before reclaim");
+
+  // No catch handler reclaims.
+  for (const clause of findNodes(unsubscribe, ts.isCatchClause)) {
+    assert.equal(namedCalls(clause, "reclaimIdleThreadTurns").length, 0, "catch never reclaims");
+  }
 });

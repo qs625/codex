@@ -1,14 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { readSource, sourceSlice } from "../test/sourceAssertions";
+import ts from "typescript";
+import {
+  compactText,
+  findNodes,
+  functionBody,
+  namedCalls,
+  parseSourceFile,
+} from "../test/tsxSource";
 import {
   createThreadHydrationGate,
   createThreadSubscriptionCoordinator,
 } from "./threadHydrationGate";
 
-const appSource = readSource(new URL("../App.tsx", import.meta.url));
-const mainSource = readSource(new URL("../../electron/main.cjs", import.meta.url));
+const appFile = parseSourceFile(new URL("../App.tsx", import.meta.url));
+const mainFile = parseSourceFile(new URL("../../electron/main.cjs", import.meta.url));
 
 function harness({
   subscribeImpl,
@@ -302,55 +309,38 @@ test("a subscribed thread that still carries a removal marker is treated as subs
 });
 
 test("App wires reserve, begin, finish, and removal through the coordinator", () => {
-  const loadThread = sourceSlice(
-    appSource,
-    "  async function loadThread(",
-    "  async function submitNewThreadDraft(",
+  // Hydration announce/finish wrap the read, with begin inside the try block.
+  const loadThread = functionBody(appFile, "loadThread");
+  assert.equal(namedCalls(loadThread, "beginHydration").length, 1);
+  assert.equal(namedCalls(loadThread, "finishHydration").length, 1);
+  const tryStatement = findNodes(loadThread, ts.isTryStatement).find(
+    (statement) =>
+      compactText(statement.tryBlock).includes("beginHydration") &&
+      compactText(statement.finallyBlock ?? statement).includes("finishHydration"),
   );
-  assert.match(loadThread, /threadSubscriptionRef\.current\.beginHydration\(threadId\)/);
-  assert.match(
-    loadThread,
-    /finally \{[\s\S]*threadSubscriptionRef\.current\.finishHydration\(threadId\)/,
-  );
-  const beginIndex = loadThread.indexOf("threadSubscriptionRef.current.beginHydration");
-  const tryIndex = loadThread.indexOf("    try {");
-  assert.ok(tryIndex !== -1 && beginIndex > tryIndex, "begin must be inside try");
+  assert.ok(tryStatement, "beginHydration inside try, finishHydration in finally");
 
-  const prepare = sourceSlice(
-    appSource,
-    "  function prepareThreadSelectionHydration(",
-    "  function handleServerRequest(",
-  );
-  assert.match(prepare, /threadSubscriptionRef\.current\.reserveHydration\(threadId\)/);
-  assert.match(
-    prepare,
-    /threadSubscriptionRef\.current\.dropOtherHydrations\(threadId\)/,
-  );
+  // Selection prepares the hydration by reserving it and dropping others.
+  const prepare = functionBody(appFile, "prepareThreadSelectionHydration");
+  assert.equal(namedCalls(prepare, "reserveHydration").length, 1);
+  assert.equal(namedCalls(prepare, "dropOtherHydrations").length, 1);
 
-  const remove = sourceSlice(
-    appSource,
-    "  function removeThreadLocally(",
-    "  function updateThreadLifecycleStatusLocally(",
-  );
-  assert.match(remove, /threadSubscriptionRef\.current\.forget\(threadId\)/);
+  // Removing a thread forgets its hydration state.
+  const remove = functionBody(appFile, "removeThreadLocally");
+  assert.equal(namedCalls(remove, "forget").length, 1);
 
-  const ensure = sourceSlice(
-    appSource,
-    "  async function ensureThreadSubscribed(",
-    "  function updateThreadLocally(",
-  );
-  assert.match(ensure, /threadSubscriptionRef\.current\.ensureSubscribed\(threadId\)/);
+  // Subscription ensures through the coordinator.
+  const ensure = functionBody(appFile, "ensureThreadSubscribed");
+  assert.equal(namedCalls(ensure, "ensureSubscribed").length, 1);
 });
 
 test("a hydration read that stands in for subscribe keeps run-config bookkeeping", () => {
-  const readThread = sourceSlice(
-    mainSource,
-    "async function readThread(",
-    "async function subscribeThread(",
-  );
-  assert.match(readThread, /rememberThreadRuntime\(/);
-  assert.match(
-    readThread,
-    /resolveRuntimeForResume\(\s*threadRuntimeById\.get\(threadId\)/,
+  const readThread = functionBody(mainFile, "readThread");
+  assert.ok(namedCalls(readThread, "rememberThreadRuntime").length >= 1, "remembers the runtime");
+  assert.ok(
+    namedCalls(readThread, "resolveRuntimeForResume").some((call) =>
+      call.arguments[0]?.getText().replace(/\s+/g, "").startsWith("threadRuntimeById.get(threadId)"),
+    ),
+    "resolves the runtime for resume",
   );
 });

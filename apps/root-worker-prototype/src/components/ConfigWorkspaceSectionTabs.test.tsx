@@ -2,7 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readSource } from "../test/sourceAssertions";
+import ts from "typescript";
+import {
+  assertIdentifiersAbsent,
+  compactText,
+  findNodes,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  parseSourceFile,
+} from "../test/tsxSource";
 import { configWorkspaceSections, type ConfigWorkspaceSection } from "../lib/configWorkspace";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
@@ -67,10 +76,34 @@ test("arrow-key navigation cycles only through the visible sections", () => {
 });
 
 test("ConfigWorkspace renders tabs from the scope's visible sections, not a fixed list", () => {
-  const source = readSource(new URL("./ConfigWorkspace.tsx", import.meta.url));
-  assert.match(source, /const visibleSections = configWorkspaceSections\(scope\);/);
-  assert.match(source, /<ConfigWorkspaceSectionTabs sections=\{visibleSections\}/);
-  assert.doesNotMatch(source, /const sections: Section\[\]/);
+  const workspace = parseSourceFile(new URL("./ConfigWorkspace.tsx", import.meta.url));
+
+  // Tabs come from the scope's visible sections, not a hard-coded list.
+  const visible = findNodes(workspace, ts.isVariableDeclaration).find(
+    (declaration) => declaration.name.getText() === "visibleSections",
+  );
+  assert.ok(visible, "visibleSections declaration");
+  assert.equal(
+    namedCalls(visible!.initializer!, "configWorkspaceSections")[0]?.arguments[0]?.getText(),
+    "scope",
+  );
+  const tabs = jsxElements(workspace, "ConfigWorkspaceSectionTabs");
+  assert.equal(tabs.length, 1, "single tabs render site");
+  assert.equal(jsxPropExpression(tabs[0]!, "sections")?.getText(), "visibleSections");
+
+  // No hard-coded Section[] list survives.
+  assert.equal(
+    findNodes(workspace, ts.isVariableDeclaration).some(
+      (declaration) =>
+        declaration.name.getText() === "sections" &&
+        declaration.type?.getText().replace(/\s+/g, "") === "Section[]",
+    ),
+    false,
+    "no fixed sections list",
+  );
+
   // A thread's own config drops User-layer sections from the initial state.
-  assert.match(source, /configWorkspaceSections\("thread"\)\.includes\(initial\)/);
+  assert.ok(
+    compactText(workspace).includes('configWorkspaceSections("thread").includes(initial)'),
+  );
 });
