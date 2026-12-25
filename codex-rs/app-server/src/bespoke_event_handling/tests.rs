@@ -16,7 +16,6 @@
     use utils_absolute_path::test_support::test_path_buf;
     use core_test_support::load_default_config_for_test;
     use protocol::items::HookPromptFragment;
-    use protocol::items::build_hook_prompt_message;
     use protocol::models::FileSystemPermissions as CoreFileSystemPermissions;
     use protocol::models::NetworkPermissions as CoreNetworkPermissions;
     use protocol::permissions::FileSystemAccessMode;

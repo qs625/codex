@@ -1273,38 +1273,39 @@ use super::*;
         Ok(())
     }
 
-    #[tokio::test]
-    async fn test_hook_prompt_response_item_emits_item_completed() -> Result<()> {
-        let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
-        let outgoing = Arc::new(OutgoingMessageSender::new(
-            tx,
-            analytics::AnalyticsEventsClient::disabled(),
-        ));
-        let conversation_id = ThreadId::new();
-        let outgoing = ThreadScopedOutgoingMessageSender::new(
-            outgoing,
-            vec![ConnectionId(1)],
-            conversation_id,
-        );
-        let item = build_hook_prompt_message(&[
-            HookPromptFragment::from_single_hook("Retry with tests.", "hook-run-1"),
-            HookPromptFragment::from_single_hook("Then summarize cleanly.", "hook-run-2"),
-        ])
-        .expect("hook prompt message");
+    #[test]
+    fn hook_prompt_item_completed_projects_to_thread_item() {
+        let thread_id = ThreadId::new();
+        let notification = item_event_to_server_notification(
+            EventMsg::ItemCompleted(protocol::protocol::ItemCompletedEvent {
+                thread_id,
+                turn_id: "turn-1".to_string(),
+                item: protocol::items::TurnItem::HookPrompt(protocol::items::HookPromptItem {
+                    id: "hook-prompt-1".to_string(),
+                    fragments: vec![
+                        HookPromptFragment::from_single_hook("Retry with tests.", "hook-run-1"),
+                        HookPromptFragment::from_single_hook(
+                            "Then summarize cleanly.",
+                            "hook-run-2",
+                        ),
+                    ],
+                }),
+                completed_at_ms: 42,
+            }),
+            &thread_id.to_string(),
+            "turn-1",
+        )
+        .expect("hook prompt item completed should project");
 
-        maybe_emit_hook_prompt_item_completed(conversation_id, "turn-1", &item, &outgoing).await;
-
-        let msg = recv_broadcast_message(&mut rx).await?;
-        match msg {
-            OutgoingMessage::AppServerNotification(ServerNotification::ItemCompleted(
-                notification,
-            )) => {
-                assert_eq!(notification.thread_id, conversation_id.to_string());
+        match notification {
+            ServerNotification::ItemCompleted(notification) => {
+                assert_eq!(notification.thread_id, thread_id.to_string());
                 assert_eq!(notification.turn_id, "turn-1");
+                assert_eq!(notification.completed_at_ms, 42);
                 assert_eq!(
                     notification.item,
                     ThreadItem::HookPrompt {
-                        id: notification.item.id().to_string(),
+                        id: "hook-prompt-1".to_string(),
                         fragments: vec![
                             app_server_protocol::HookPromptFragment {
                                 text: "Retry with tests.".into(),
@@ -1318,8 +1319,6 @@ use super::*;
                     }
                 );
             }
-            other => bail!("unexpected message: {other:?}"),
+            other => panic!("unexpected notification: {other:?}"),
         }
-        assert!(rx.try_recv().is_err(), "no extra messages expected");
-        Ok(())
     }

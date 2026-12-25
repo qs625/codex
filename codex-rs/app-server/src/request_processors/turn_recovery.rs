@@ -1,5 +1,6 @@
 use super::*;
 use crate::request_processors::thread_processor::compact_native_turn_resume_display_input;
+use crate::request_processors::thread_processor::live_thread_listener_handle_or_warn;
 use crate::request_processors::thread_processor::prepare_persisted_display_projection_owned;
 use crate::request_processors::thread_processor::thread_id_for_display_projection;
 
@@ -147,12 +148,12 @@ impl TurnRequestProcessor {
         {
             return Err(thread_closing_error(thread_id));
         }
-        let live_before = self
-            .live_thread_listener
-            .live_thread_listener_handle(thread_id)
-            .await
-            .ok()
-            .flatten();
+        let live_before = live_thread_listener_handle_or_warn(
+            self.live_thread_listener.as_ref(),
+            thread_id,
+            "turn recovery live handle probe",
+        )
+        .await;
         let live_before_present = live_before.is_some();
         mark(&mut phases.resume.lap, &mut phases.resume.live_handle);
         let projected = if live_before.is_some() {
@@ -179,12 +180,12 @@ impl TurnRequestProcessor {
                 Ok(true) => return Ok("loaded_projected"),
                 Ok(false) => {}
                 Err(error) => {
-                    if self
-                        .live_thread_listener
-                        .live_thread_listener_handle(thread_id)
-                        .await
-                        .ok()
-                        .flatten()
+                    if live_thread_listener_handle_or_warn(
+                        self.live_thread_listener.as_ref(),
+                        thread_id,
+                        "turn recovery owner recheck after repair failure",
+                    )
+                    .await
                         .is_some_and(|current| Arc::ptr_eq(&owner, &current))
                     {
                         return Err(error);
@@ -279,13 +280,13 @@ impl TurnRequestProcessor {
             return Err(thread_closing_error(thread_id));
         }
         if let Some(expected) = expected_owner.as_ref()
-            && !self
-                .live_thread_listener
-                .live_thread_listener_handle(thread_id)
-                .await
-                .ok()
-                .flatten()
-                .is_some_and(|current| Arc::ptr_eq(expected, &current))
+            && !live_thread_listener_handle_or_warn(
+                self.live_thread_listener.as_ref(),
+                thread_id,
+                "turn recovery projected owner check",
+            )
+            .await
+            .is_some_and(|current| Arc::ptr_eq(expected, &current))
         {
             return Ok(false);
         }
@@ -606,12 +607,15 @@ impl TurnRequestProcessor {
             .await
             .map_err(|err| internal_error(format!("failed to inspect recovery thread: {err}")))?;
         let persisted_system_thread = match self.state_db.as_ref() {
-            Some(state_db) => state_db
-                .get_thread(thread_id)
+            Some(state_db) => {
+                crate::request_processors::thread_processor::state_db_get_thread_or_warn(
+                    state_db,
+                    thread_id,
+                    "client recovery record persisted metadata",
+                )
                 .await
-                .ok()
-                .flatten()
-                .is_some_and(|metadata| metadata.system_thread.is_some()),
+                .is_some_and(|metadata| metadata.system_thread.is_some())
+            }
             None => false,
         };
         if !(persisted_system_thread || presentation_identity.name.as_deref() == Some("/self"))
