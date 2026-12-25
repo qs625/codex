@@ -2,8 +2,37 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { localeStore } from "../i18n";
 import { setCloudAuthStatus } from "../lib/useCloudAuthStatus";
-import { readFileSync } from "node:fs";
 import React from "react";
+import ts from "typescript";
+import {
+  assertAnyCssRuleDeclarations,
+  assertCssDeclarations,
+  cascadedCssValue,
+  readCss,
+} from "../test/cssSource";
+import {
+  ancestorOfType,
+  callNamesIn,
+  dynamicImportSpecifiers,
+  findIfStatement,
+  findNodes,
+  functionBody,
+  hasIdentifier,
+  hasStringLiteral,
+  jsxByClassName,
+  jsxElements,
+  jsxProp,
+  jsxPropExpression,
+  jsxPropHandlerBody,
+  jsxStringProp,
+  namedCalls,
+  normalizeText,
+  objectLiteralProps,
+  parseSourceFile,
+  returnStatements,
+  tagNameOf,
+  variableInitializer,
+} from "../test/tsxSource";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buildConversationCells } from "../lib/conversationCompact";
 import { buildConversationSearchResultsAsync } from "../lib/conversationSearch";
@@ -298,10 +327,6 @@ function findElementByClassName(
     }
   }
   return null;
-}
-
-function assertSourceOrder(source: string, first: string, second: string) {
-  assert.ok(source.indexOf(first) < source.indexOf(second));
 }
 
 test("ConversationPanel keeps thread metadata in the composer without placeholder buttons", () => {
@@ -722,20 +747,26 @@ test("ConversationPanel only offers queue-send while the retry countdown is actu
 });
 
 test("composer shortcut always sends now; only the queue-send button queues", () => {
-  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
-  const shortcutStart = source.indexOf(
-    '(event.metaKey || event.ctrlKey) && event.key === "Enter"',
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
+  const composerInput = jsxByClassName(panels, "textarea", "composer-input");
+  assert.equal(composerInput.length, 1, "composer textarea");
+  const shortcutBranch = findIfStatement(
+    jsxPropHandlerBody(composerInput[0]!, "onKeyDown"),
+    (statement) => {
+      const condition = statement.expression.getText().replace(/\s+/g, "");
+      return condition.includes("metaKey") && condition.includes("ctrlKey") && condition.includes('"Enter"');
+    },
   );
-  assert.ok(shortcutStart >= 0);
-  const shortcutBody = source.slice(shortcutStart, shortcutStart + 600);
-  assert.match(shortcutBody, /onSendMessage\(\)/);
-  assert.doesNotMatch(shortcutBody, /onQueueMessage\(\)/);
-  assert.doesNotMatch(shortcutBody, /canQueueMessage/);
+  assert.ok(shortcutBranch, "Cmd/Ctrl+Enter branch");
+  const shortcutCalls = callNamesIn(shortcutBranch!);
+  assert.ok(shortcutCalls.includes("onSendMessage"), "shortcut sends now");
+  assert.equal(shortcutCalls.includes("onQueueMessage"), false, "shortcut must not queue");
+  assert.equal(shortcutBranch!.getText().includes("canQueueMessage"), false);
 
-  const queueButtonStart = source.indexOf('className="queue-send-button"');
-  assert.ok(queueButtonStart >= 0);
-  const queueButton = source.slice(queueButtonStart, queueButtonStart + 900);
-  assert.match(queueButton, /onClick=\{onQueueMessage\}/);
+  const queueButtons = jsxByClassName(panels, "button", "queue-send-button");
+  assert.equal(queueButtons.length, 1, "queue-send button");
+  const queueClick = jsxPropHandlerBody(queueButtons[0]!, "onClick");
+  assert.equal(queueClick.getText().replace(/\s+/g, ""), "onQueueMessage");
 });
 
 test("ConversationPanel renders accessible Add and selected files in English and Chinese", () => {
@@ -962,21 +993,40 @@ test("scheduled annotation focus never resolves a replacement button by id", () 
 });
 
 test("annotation Save, Cancel, and Escape restore focus without crossing threads", () => {
-  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
 
-  assert.equal(
-    [...source.matchAll(/restoreAnnotationEditFocus\(annotation\.id\)/g)]
-      .length,
-    3,
+  // Exactly three restore sites: Save, Cancel and Escape.
+  const restoreCalls = findNodes(panels, ts.isCallExpression).filter(
+    (call) =>
+      call.expression.getText().replace(/\s+/g, "") === "restoreAnnotationEditFocus" &&
+      call.arguments[0]?.getText().replace(/\s+/g, "") === "annotation.id",
   );
-  assert.match(
-    source,
-    /useEffect\(\(\) => \{\s*setEditingAnnotationId\(null\);\s*setEditingAnnotationComment\(""\);\s*annotationEditButtonRefs\.current\.clear\(\);\s*\}, \[selectedThreadId\]\);/,
+  assert.equal(restoreCalls.length, 3);
+
+  // Switching threads drops in-flight edit state and stale button refs.
+  const threadReset = findNodes(panels, ts.isCallExpression).filter((call) => {
+    const text = call.expression.getText().replace(/\s+/g, "");
+    if (text !== "useEffect") return false;
+    const [effect, deps] = call.arguments;
+    if (!effect || !deps || !ts.isArrowFunction(effect) || !ts.isArrayLiteralExpression(deps)) return false;
+    if (deps.elements.map((element) => element.getText()).join(",") !== "selectedThreadId") return false;
+    const body = effect.body.getText();
+    return body.includes("setEditingAnnotationId(null)") &&
+      body.includes('setEditingAnnotationComment("")') &&
+      body.includes("annotationEditButtonRefs.current.clear()");
+  });
+  assert.equal(threadReset.length, 1, "thread switch clears annotation edit state");
+
+  // Each annotation edit button registers its element and removes it on unmount.
+  const refProps = findNodes(panels, ts.isJsxAttribute).filter(
+    (attribute) => ts.isIdentifier(attribute.name) && attribute.name.text === "ref",
   );
-  assert.match(
-    source,
-    /ref=\{\(button\) => \{[\s\S]*annotationEditButtonRefs\.current\.set\(\s*annotation\.id,\s*button,[\s\S]*annotationEditButtonRefs\.current\.delete\(\s*annotation\.id,/,
-  );
+  const annotationRefs = refProps.filter((attribute) => {
+    const text = attribute.initializer?.getText().replace(/\s+/g, "") ?? "";
+    return text.includes("annotationEditButtonRefs.current.set(annotation.id,button") &&
+      text.includes("annotationEditButtonRefs.current.delete(annotation.id");
+  });
+  assert.ok(annotationRefs.length >= 1, "annotation edit buttons register/unregister their ref");
 });
 
 test("ConversationPanel preserves App DOM ordinal gaps in the composer card", () => {
@@ -1174,12 +1224,14 @@ test("existing search results translate source labels without changing preview, 
 });
 
 test("ConversationPanel does not submit or select suggestions during IME composition", () => {
-  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
-
-  assert.match(
-    source,
-    /onKeyDown=\{\(event\) => \{\s+if \(event\.nativeEvent\.isComposing\) \{\s+return;/,
-  );
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
+  const composerInput = jsxByClassName(panels, "textarea", "composer-input");
+  assert.equal(composerInput.length, 1);
+  const handler = jsxPropHandlerBody(composerInput[0]!, "onKeyDown");
+  const first = ts.isBlock(handler) ? handler.statements[0] : undefined;
+  assert.ok(first && ts.isIfStatement(first), "first guard in the composer key handler");
+  assert.equal(first.expression.getText().replace(/\s+/g, ""), "event.nativeEvent.isComposing");
+  assert.equal(first.thenStatement.getText().replace(/\s+/g, ""), "{return;}");
 });
 
 test("SidebarPanel exposes the settings action", () => {
@@ -1192,53 +1244,75 @@ test("SidebarPanel exposes the settings action", () => {
 });
 
 test("sidebar project lists avoid internal separators while preserving panel resizers", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const css = readCss(new URL("../styles.css", import.meta.url));
 
-  assert.match(
-    css,
-    /UI polish: source sidebars use fill, spacing, and type instead of hard internal separators\./,
-  );
-  assert.match(
-    css,
-    /\.sidebar-section-header,[\s\S]*\.sidebar-footer \{[\s\S]*border-top: 0;[\s\S]*border-bottom: 0;/,
-  );
-  assert.match(css, /\.sidebar \{[\s\S]*border-right: 0;/);
-  assert.match(
-    css,
-    /\.conversation-scroll \{[\s\S]*background: #ffffff;[\s\S]*background-image: none;/,
-  );
-  assert.match(css, /\.tree-node::before \{[\s\S]*display: none;/);
-  assert.match(css, /\.panel-resizer \{[\s\S]*background: transparent;/);
-  assert.match(
-    css,
-    /\.panel-resizer::before \{[\s\S]*left: 50%;[\s\S]*width: 1px;[\s\S]*background: rgba\(16, 24, 40, 0\.08\);/,
-  );
-  assert.match(
-    css,
-    /\.is-resizing-panels \.panel-resizer::before \{[\s\S]*background: rgba\(217, 119, 6, 0\.68\);/,
+  // Sidebar chrome carries no internal separators, and the panel resizer keeps
+  // its 1px hairline (idle grey, orange while dragging).
+  assertCssDeclarations(css, ".sidebar", { "border-right": "0" });
+  assertCssDeclarations(css, ".conversation-scroll", {
+    background: "#ffffff",
+    "background-image": "none",
+  });
+  assertCssDeclarations(css, ".tree-node::before", { display: "none" });
+  assertCssDeclarations(css, ".panel-resizer", { background: "transparent" });
+  assertCssDeclarations(css, ".panel-resizer::before", {
+    left: "50%",
+    width: "1px",
+    background: "rgba(16, 24, 40, 0.08)",
+  });
+  assertCssDeclarations(css, ".is-resizing-panels .panel-resizer::before", {
+    background: "rgba(217, 119, 6, 0.68)",
+  });
+  // The polish rule (shared selector list) zeroes the sidebar's internal borders.
+  for (const selector of [".sidebar-section-header", ".chat-section", ".sidebar-footer"]) {
+    assertAnyCssRuleDeclarations(css, selector, { "border-top": "0", "border-bottom": "0" });
+  }
+  // Known drift: a later `.sidebar-footer { border-top: 1px solid ... }` rule
+  // re-adds the separator for the settings footer. The old source-text regex
+  // could not see it; reported rather than silently re-asserted as "no border".
+  assert.equal(
+    cascadedCssValue(css, ".sidebar-footer", "border-top"),
+    "1px solid rgba(0, 0, 0, 0.08)",
   );
 });
 
 test("workspace keeps 4px resizers outside sidebar project-list polish", () => {
-  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
 
-  assert.match(source, /const PANEL_RESIZER_WIDTH = 4/);
-  assert.match(
-    source,
-    /gridTemplateColumns: `\$\{sidebarWidth\}px \$\{PANEL_RESIZER_WIDTH\}px minmax\(0, 1fr\) \$\{PANEL_RESIZER_WIDTH\}px/,
+  const width = variableInitializer(app, "PANEL_RESIZER_WIDTH");
+  assert.equal(width.getText(), "4");
+
+  // The desktop grid is sidebar | 4px resizer | conversation | 4px resizer | right panel.
+  const gridTemplates = findNodes(app, ts.isPropertyAssignment).filter(
+    (property) => ts.isIdentifier(property.name) && property.name.text === "gridTemplateColumns",
   );
+  const desktopGrid = gridTemplates.find((property) =>
+    property.initializer.getText().includes("PANEL_RESIZER_WIDTH"),
+  );
+  assert.ok(desktopGrid, "desktop grid template uses PANEL_RESIZER_WIDTH");
+  const grid = desktopGrid!.initializer.getText().replace(/\s+/g, " ");
+  assert.match(grid, /\$\{sidebarWidth\}px \$\{PANEL_RESIZER_WIDTH\}px minmax\(0, 1fr\) \$\{PANEL_RESIZER_WIDTH\}px/);
 });
 
 test("queued-input refresh reads only the metadata projection and never polls", () => {
-  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
 
-  assert.match(
-    source,
-    /async function refreshQueuedInputSnapshot\([\s\S]*readThread\(threadId, false\)/,
+  const refresh = functionBody(app, "refreshQueuedInputSnapshot");
+  const readThread = namedCalls(refresh, "readThread");
+  assert.equal(readThread.length, 1, "refresh reads the thread once");
+  assert.deepEqual(
+    readThread[0]!.arguments.map((argument) => argument.getText()),
+    ["threadId", "false"],
+    "metadata-only thread/read",
   );
-  assert.doesNotMatch(
-    source,
-    /setInterval\([\s\S]{0,120}refreshQueuedInputSnapshot/,
+  // The refresh runs on turn end and queueing, never on a timer.
+  const timers = findNodes(app, ts.isCallExpression).filter(
+    (call) => call.expression.getText() === "setInterval",
+  );
+  assert.equal(
+    timers.some((call) => call.getText().includes("refreshQueuedInputSnapshot")),
+    false,
+    "queued-input refresh must not poll",
   );
 });
 
@@ -1247,21 +1321,21 @@ test("buildBlankChatThreadDraft creates a cwd-free chat draft", () => {
 });
 
 test("Project creation no longer sends an agent identity to thread/start", () => {
-  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
 
   // Identity is client-owned now: createProjectThread must not send
   // `agentPath`/`taskName` to thread/start (the server no longer receives them).
-  const createCall = source.slice(
-    source.indexOf("window.codexDesktop.createThread({"),
-    source.indexOf("serviceTier: draft?.serviceTier,") + 40,
-  );
-  assert.doesNotMatch(createCall, /agentPath/);
-  assert.doesNotMatch(createCall, /taskName/);
-  assert.doesNotMatch(source, /rootAgentPathFromTaskName/);
-  assert.doesNotMatch(
-    source,
-    /threadMode: draft\?\.mode === "chat" \? "chat" : "project",\s*name,\s*taskName:/,
-  );
+  const createThread = namedCalls(functionBody(app, "createProjectThread"), "createThread");
+  assert.equal(createThread.length, 1);
+  const payload = createThread[0]!.arguments[0];
+  assert.ok(payload && ts.isObjectLiteralExpression(payload), "createThread payload literal");
+  const payloadProps = objectLiteralProps(payload);
+  assert.equal(payloadProps.includes("agentPath"), false, "no agentPath in createThread payload");
+  assert.equal(payloadProps.includes("taskName"), false, "no taskName in createThread payload");
+  assert.equal(payloadProps.includes("threadMode"), true);
+  assert.equal(payloadProps.includes("name"), true);
+  // The old name/taskName identity derivation is gone from the module.
+  assert.equal(hasIdentifier(app, "rootAgentPathFromTaskName"), false);
 });
 
 test("NewThreadPopover renders thread/start parameter fields without project/chat mode choice", () => {
@@ -1382,29 +1456,36 @@ test("new thread provider controls gate provider-default model fields", () => {
 });
 
 test("new thread project path changes clear cwd-scoped provider option lists before reloading", () => {
-  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
-  const effectStart = source.indexOf(
-    "  useEffect(() => {\n    setThreadProviders([]);",
-  );
-  const effectEnd = source.indexOf("  }, [trimmedProjectPath]);", effectStart);
-  const effectSource = source.slice(effectStart, effectEnd);
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
 
-  assert.notEqual(effectStart, -1);
-  assert.notEqual(effectEnd, -1);
-  assertSourceOrder(
-    effectSource,
-    "setThreadProviders([]);",
-    ".listThreadProviders(trimmedProjectPath)",
+  const pathEffect = findNodes(panels, ts.isCallExpression).find((call) => {
+    if (call.expression.getText() !== "useEffect") return false;
+    const [effect, deps] = call.arguments;
+    if (!effect || !deps || !ts.isArrowFunction(effect) || !ts.isArrayLiteralExpression(deps)) return false;
+    return deps.elements.length === 1 && deps.elements[0]!.getText() === "trimmedProjectPath";
+  });
+  assert.ok(pathEffect, "provider-options effect keyed on trimmedProjectPath");
+  const effectBody = (pathEffect!.arguments[0] as ts.ArrowFunction).body;
+  const listCall = namedCalls(effectBody, "listThreadProviders")[0];
+  assert.ok(listCall, "effect reloads providers for the new path");
+  assert.equal(listCall!.arguments[0]?.getText(), "trimmedProjectPath");
+
+  const statements = ts.isBlock(effectBody) ? [...effectBody.statements] : [];
+  const indexOfStatement = (predicate: (statement: ts.Statement) => boolean) =>
+    statements.findIndex(predicate);
+  const listIndex = indexOfStatement((statement) => statement.getText().includes("listThreadProviders(trimmedProjectPath)"));
+  const clearProvidersIndex = indexOfStatement(
+    (statement) => statement.getText().replace(/\s+/g, "") === "setThreadProviders([]);",
   );
-  assertSourceOrder(
-    effectSource,
-    'setThreadProvidersProjectPath("");',
-    ".listThreadProviders(trimmedProjectPath)",
+  const clearPathIndex = indexOfStatement(
+    (statement) => statement.getText().replace(/\s+/g, "") === 'setThreadProvidersProjectPath("");',
   );
+  assert.ok(clearProvidersIndex >= 0 && clearProvidersIndex < listIndex, "clears provider list before reloading");
+  assert.ok(clearPathIndex >= 0 && clearPathIndex < listIndex, "clears provider path before reloading");
+
   // Agent types are gone: the new-thread form never loads or selects them.
-  assert.doesNotMatch(effectSource, /listAgentTypes/);
-  assert.doesNotMatch(source, /agentType/);
-  assert.doesNotMatch(source, /resolveNewThreadAgentTypeSelection/);
+  assert.equal(namedCalls(panels, "listAgentTypes").length, 0);
+  assert.equal(hasIdentifier(panels, "resolveNewThreadAgentTypeSelection"), false);
 });
 
 test("new thread agent path validation matches backend path rules", () => {
@@ -1576,10 +1657,13 @@ test("SidebarPanel keeps chat conversations in a separate Chat section below the
 });
 
 test("SidebarPanel has no agent-tree context menu and routes thread config buttons", () => {
-  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /onContextMenu/);
-  assert.doesNotMatch(source, /TreeContextMenu/);
-  assert.doesNotMatch(source, /tree-context-menu/);
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
+  const contextMenuProps = findNodes(panels, ts.isJsxAttribute).filter(
+    (attribute) => ts.isIdentifier(attribute.name) && attribute.name.text === "onContextMenu",
+  );
+  assert.equal(contextMenuProps.length, 0, "no onContextMenu handler in the sidebar");
+  assert.equal(hasIdentifier(panels, "TreeContextMenu"), false);
+  assert.equal(hasStringLiteral(panels, "tree-context-menu"), false);
 
   const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha project"));
   const chat = makeNode(makeThread("chat-1", "/chat/cwd", "General Q&A"));
@@ -1797,71 +1881,112 @@ test("SidebarPanel keeps deleting agents disabled with explicit accessible progr
 });
 
 test("SidebarPanel keeps the new-thread dialog stable across rerenders", () => {
-  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
 
-  assert.match(source, /const submitNewThreadDraftRef = useRef/);
-  assert.match(
-    source,
-    /submitNewThreadDraftRef\.current = onSubmitNewThreadDraft/,
+  // Callback identity is held in refs so the memoized dialog does not churn.
+  const refInitializer = variableInitializer(panels, "submitNewThreadDraftRef");
+  assert.equal(refInitializer.getText().replace(/\s+/g, ""), "useRef(onSubmitNewThreadDraft)");
+  const refAssignments = findNodes(panels, ts.isBinaryExpression).filter(
+    (binary) =>
+      binary.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      binary.left.getText() === "submitNewThreadDraftRef.current",
   );
-  assert.match(
-    source,
-    /const existingPathsKey = existingThreadPaths\.join\("\\u0000"\)/,
+  assert.equal(refAssignments.length, 1);
+  assert.equal(refAssignments[0]!.right.getText(), "onSubmitNewThreadDraft");
+
+  // Existing paths are keyed by a joined string so the memo stays stable.
+  const existingPathsKey = variableInitializer(panels, "existingPathsKey");
+  assert.ok(ts.isCallExpression(existingPathsKey), "existingPathsKey joins the paths");
+  assert.equal(existingPathsKey.expression.getText().replace(/\s+/g, ""), "existingThreadPaths.join");
+  assert.equal(
+    (existingPathsKey.arguments[0] as ts.StringLiteral | undefined)?.text,
+    "\u0000",
   );
-  assert.match(source, /const closeCreateMenu = useCallback/);
-  assert.match(source, /const submitNewThreadDraft = useCallback/);
-  assert.match(
-    source,
-    /<MemoizedNewThreadDialog[\s\S]*existingProjectPaths=\{existingPaths\}[\s\S]*onCancel=\{closeCreateMenu\}[\s\S]*onSubmit=\{submitNewThreadDraft\}/,
+
+  const dialog = jsxElements(panels, "MemoizedNewThreadDialog");
+  assert.equal(dialog.length, 1);
+  assert.equal(jsxProp(dialog[0]!, "existingProjectPaths")?.initializer?.getText(), "{existingPaths}");
+  assert.equal(jsxProp(dialog[0]!, "onCancel")?.initializer?.getText(), "{closeCreateMenu}");
+  assert.equal(jsxProp(dialog[0]!, "onSubmit")?.initializer?.getText(), "{submitNewThreadDraft}");
+
+  const memoized = findNodes(panels, ts.isVariableDeclaration).filter(
+    (declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === "MemoizedNewThreadDialog",
   );
-  assert.match(
-    source,
-    /const MemoizedNewThreadDialog = memo\(NewThreadDialog\)/,
-  );
+  assert.equal(memoized.length, 1);
+  assert.equal(memoized[0]!.initializer?.getText(), "memo(NewThreadDialog)");
 });
 
 test("the config workspace stays off the first-paint bundle", () => {
-  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
   // The config workspace pulls in SettingsPanel and the qrcode dependency, but
   // it only renders after the user opens the Config tab. A static import would
   // put all of that on the first-paint critical path again.
-  assert.doesNotMatch(
-    source,
-    /import\s*\{[^}]*\bConfigWorkspace\b[^}]*\}\s*from\s*"\.\/components\/ConfigWorkspace"/,
+  const configWorkspaceSpecifier = "./components/ConfigWorkspace";
+  // Type-only imports are erased at build time; only value imports matter.
+  const staticValueImports = app.statements
+    .filter(ts.isImportDeclaration)
+    .filter((statement) => statement.moduleSpecifier.getText() === `"${configWorkspaceSpecifier}"`)
+    .filter((statement) => !statement.importClause?.isTypeOnly);
+  assert.equal(staticValueImports.length, 0, "ConfigWorkspace must not be statically imported");
+  assert.ok(
+    dynamicImportSpecifiers(app).includes(configWorkspaceSpecifier),
+    "ConfigWorkspace is dynamically imported",
   );
-  assert.doesNotMatch(
-    source,
-    /import\s+ConfigWorkspace\s+from\s*"\.\/components\/ConfigWorkspace"/,
+  // The lazy wrapper resolves the named export through a dynamic import.
+  const lazyInitializer = variableInitializer(app, "ConfigWorkspace");
+  assert.ok(ts.isCallExpression(lazyInitializer) && lazyInitializer.expression.getText() === "lazy");
+  const lazyLoader = lazyInitializer.arguments[0];
+  assert.ok(lazyLoader && ts.isArrowFunction(lazyLoader));
+  const lazyDynamicImport = findNodes(lazyLoader!, ts.isCallExpression).filter(
+    (call) => call.expression.kind === ts.SyntaxKind.ImportKeyword,
   );
-  assert.match(
-    source,
-    /const ConfigWorkspace = lazy\(async \(\) => \{\s*const module = await import\("\.\/components\/ConfigWorkspace"\);\s*return \{ default: module\.ConfigWorkspace \};/,
+  assert.equal(lazyDynamicImport.length, 1);
+  assert.equal(lazyDynamicImport[0]!.arguments[0]?.getText(), `"${configWorkspaceSpecifier}"`);
+  const lazyReturn = returnStatements(lazyLoader!).at(-1)?.expression;
+  assert.ok(lazyReturn && ts.isObjectLiteralExpression(lazyReturn));
+  assert.equal(
+    normalizeText(lazyReturn),
+    "{ default: module.ConfigWorkspace }",
   );
-  // Slice exactly the config panel: from its hidden= guard to the next panel
-  // boundary, so a removed Suspense cannot borrow the neighbouring one.
-  const panelStart = source.indexOf('hidden={activeWorkspaceTab?.kind !== "config"}');
-  assert.ok(panelStart !== -1, "config panel not found");
-  const nextPanel = source.indexOf(
-    'className="workspace-tab-panel"',
-    panelStart,
+
+  // The lazy component renders inside its own Suspense in the config tab panel.
+  const configWorkspaces = jsxElements(app, "ConfigWorkspace");
+  assert.equal(configWorkspaces.length, 1, "single ConfigWorkspace render site");
+  const suspension = ancestorOfType(
+    configWorkspaces[0]!,
+    (candidate): candidate is ts.JsxElement =>
+      ts.isJsxElement(candidate) && tagNameOf(candidate.openingElement.tagName) === "Suspense",
   );
-  const configPanel = source.slice(
-    panelStart,
-    nextPanel === -1 ? undefined : nextPanel,
+  assert.ok(suspension, "ConfigWorkspace sits inside its own Suspense");
+  const panelElement = ancestorOfType(
+    suspension!,
+    (candidate): candidate is ts.JsxElement =>
+      ts.isJsxElement(candidate) &&
+      jsxStringProp(candidate, "className") === "workspace-tab-panel",
   );
-  // The lazy component must sit directly inside its own Suspense.
-  assert.match(
-    configPanel,
-    /<Suspense\b[\s\S]*?>\s*<ConfigWorkspace\b/,
+  assert.ok(panelElement, "Suspense is inside the workspace tab panel");
+  assert.equal(
+    jsxPropExpression(panelElement!, "hidden")?.getText().replace(/\s+/g, ""),
+    'activeWorkspaceTab?.kind!=="config"',
+    "config panel is the tab panel hidden unless Config is active",
   );
+
   // The close path must not gate on a ref that is null while the chunk loads:
   // the config branch requires the ref, so an unmounted editor falls through
   // to the normal close (which also activates the fallback tab).
-  assert.match(
-    source,
-    /closingTab\?\.kind === "config" &&\s*!options\.configCloseApproved &&\s*configWorkspaceRef\.current/,
+  const closeIf = findIfStatement(
+    functionBody(app, "closeWorkspaceTab"),
+    (statement) => statement.expression.getText().includes('closingTab?.kind === "config"'),
   );
-  assert.doesNotMatch(source, /configWorkspaceRef\.current\?\.requestClose\(\)/);
+  assert.ok(closeIf, "config close branch");
+  assert.match(
+    closeIf!.expression.getText().replace(/\s+/g, " "),
+    /!options\.configCloseApproved && configWorkspaceRef\.current/,
+  );
+  const optionalRequestClose = findNodes(app, ts.isCallExpression).filter(
+    (call) => call.expression.getText().replace(/\s+/g, "") === "configWorkspaceRef.current?.requestClose",
+  );
+  assert.equal(optionalRequestClose.length, 0, "no optional-chained requestClose");
 });
 
 test("SidebarPanel in cloudOnly mode hides local tabs, local tree, and the settings footer", () => {

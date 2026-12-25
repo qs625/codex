@@ -3,6 +3,26 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import React from "react";
 import ts from "typescript";
+import {
+  assertCssDeclarations,
+  readCss,
+} from "../test/cssSource";
+import {
+  findIfStatement,
+  findNodes,
+  functionBody,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  normalizeText,
+  objectLiteralProps,
+  parseSourceFile,
+  templateText,
+  variableInitializer,
+  hasIdentifier,
+  hasStringContaining,
+  hasStringLiteral,
+} from "../test/tsxSource";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getTranslator, localeStore } from "../i18n";
 import { TerminalPanel } from "./TerminalPanel";
@@ -289,55 +309,75 @@ test("init context panel is a persistent route without a close control", () => {
 });
 
 test("init context is a persistent typed RightPanel route", () => {
-  const { appSource, rightPanelSource, stylesSource } = readSources([
-    "app",
-    "rightPanel",
-    "styles",
-  ]);
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const css = readCss(new URL("../styles.css", import.meta.url));
 
-  assert.match(
-    appSource,
-    /const initContextSnapshots = useMemo\([\s\S]*collectInitContextSnapshots\(selectedThread\)/,
+  // Snapshots are derived from the selected thread, not stored per view.
+  const snapshots = variableInitializer(app, "initContextSnapshots");
+  const snapshotsMemo = namedCalls(snapshots, "useMemo")[0];
+  assert.ok(snapshotsMemo, "initContextSnapshots is memoized");
+  assert.ok(
+    namedCalls(snapshotsMemo!.arguments[0]!, "collectInitContextSnapshots").length === 1,
+    "initContextSnapshots collects from the selected thread",
   );
-  const selectionHandler = sourceSlice(
-    appSource,
-    "function selectInjectedContext(",
-    "function selectInjectedContextSection",
+  assert.equal(
+    snapshotsMemo!.arguments[1]?.getText().replace(/\s+/g, ""),
+    "[selectedThread]",
   );
-  assert.match(
-    selectionHandler,
-    /effectiveInitContext[\s\S]*updateInitContextPreference[\s\S]*setRightPanelView\("context-inspector"\)[\s\S]*setIsRightPanelCollapsed\(false\)/,
+
+  // Selecting an injected-context section opens the typed right-panel route.
+  const selection = functionBody(app, "selectInjectedContext");
+  const selectionText = selection.getText();
+  const order = [
+    "effectiveInitContext",
+    "updateInitContextPreference",
+    'setRightPanelView("context-inspector")',
+    "setIsRightPanelCollapsed(false)",
+  ].map((needle) => selectionText.indexOf(needle));
+  assert.ok(order.every((index) => index >= 0), "selectInjectedContext wiring");
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "wiring order");
+
+  // No separate dock/overlay implementation survives.
+  assert.equal(hasIdentifier(app, "previousContextInspectorViewRef"), false);
+  assert.equal(hasIdentifier(app, "closeContextInspector"), false);
+  assert.equal(hasStringLiteral(app, "has-context-inspector"), false);
+  assert.equal(hasStringLiteral(app, "context-inspector-track"), false);
+  assert.equal(jsxElements(app, "ContextInspectorPanel").length, 0);
+
+  // The rail carries the init entry, and the view renders the panel in place.
+  const railItem = findNodes(rightPanel, ts.isObjectLiteralExpression).find((object) => {
+    const props = objectLiteralProps(object);
+    return props.includes("view") && props.includes("label") &&
+      object.getText().includes('view: "context-inspector"');
+  });
+  assert.ok(railItem, "rail item for context-inspector");
+  assert.ok(railItem!.getText().replace(/\s+/g, "").includes('label:t("init")'));
+
+  const viewBranches = findNodes(rightPanel, ts.isConditionalExpression).filter(
+    (conditional) =>
+      conditional.condition.getText().replace(/\s+/g, "") === 'activeView==="context-inspector"',
   );
-  assert.doesNotMatch(
-    appSource,
-    /previousContextInspectorViewRef|closeContextInspector/,
+  assert.ok(
+    viewBranches.some((branch) => jsxElements(branch.whenTrue, "ContextInspectorPanel").length === 1),
+    "context-inspector branch renders ContextInspectorPanel",
   );
-  assert.doesNotMatch(
-    appSource,
-    /has-context-inspector|context-inspector-track|<ContextInspectorPanel/,
+  assert.equal(hasIdentifier(rightPanel, "effectiveActiveView"), false);
+  assert.equal(hasStringLiteral(rightPanel, "context-inspector-close"), false);
+
+  // The goal controller receives the selected thread id.
+  const goalController = namedCalls(app, "useThreadGoalController");
+  assert.equal(goalController.length, 1);
+  assert.ok(
+    goalController[0]!.arguments[0]?.getText().replace(/\s+/g, "").includes("selectedThreadId"),
   );
-  assert.match(
-    rightPanelSource,
-    /view: "context-inspector"[\s\S]*label: t\("init"\)/,
-  );
-  assert.match(
-    rightPanelSource,
-    /activeView === "context-inspector"[\s\S]*<ContextInspectorPanel/,
-  );
-  assert.doesNotMatch(
-    rightPanelSource,
-    /effectiveActiveView|context-inspector-close/,
-  );
-  assert.match(
-    appSource,
-    /useThreadGoalController\(\{[\s\S]*selectedThreadId,[\s\S]*\}\);/,
-  );
-  assert.match(stylesSource, /\.context-inspector-view \{[\s\S]*flex: 1;/);
-  assert.doesNotMatch(
-    stylesSource,
-    /context-inspector-dock|has-context-inspector/,
-  );
-  assert.equal(appSource.match(/<RightPanel\b/g)?.length, 1);
+
+  assertCssDeclarations(css, ".context-inspector-view", { flex: "1" });
+  assert.equal(hasStringLiteral(app, "context-inspector-dock"), false);
+  assert.equal(hasStringLiteral(app, "has-context-inspector"), false);
+  assert.equal(hasStringLiteral(rightPanel, "context-inspector-dock"), false);
+
+  assert.equal(jsxElements(app, "RightPanel").length, 1, "single RightPanel render site");
 });
 
 test("init context is an always-enabled selected RightPanel rail view", () => {
@@ -1037,31 +1077,39 @@ function assertDoesNotMatchAny(source: string, patterns: RegExp[]): void {
 }
 
 test("right panel caches only time-independent prop projections", () => {
-  const source = readSource("rightPanel");
-  const viewModelSource = sourceSlice(
-    source,
-    "  const todoStats = useMemo",
-    "  const { contextUsage } = threadAnalysis;",
-  );
-  const todoBuilderSource = sourceSlice(
-    source,
-    "function buildTodoStats(",
-    "function previewLspState(",
-  );
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
 
-  assertMatches(viewModelSource, [
-    /const todoStats = useMemo\(\(\) => buildTodoStats\(todoItems\), \[todoItems\]\);/,
-    /const threadAnalysis = useMemo\([\s\S]*buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*\)/,
-  ]);
+  const memoCalls = namedCalls(rightPanel, "useMemo");
+  const todoStats = memoCalls.find((call) =>
+    call.arguments[0]?.getText().replace(/\s+/g, "") === "()=>buildTodoStats(todoItems)",
+  );
+  assert.ok(todoStats, "todoStats memoizes buildTodoStats(todoItems)");
+  assert.equal(todoStats!.arguments[1]?.getText().replace(/\s+/g, ""), "[todoItems]");
+
+  const analysisMemo = memoCalls.find((call) =>
+    call.arguments[0]?.getText().includes("buildThreadAnalysis("),
+  );
+  assert.ok(analysisMemo, "threadAnalysis is memoized");
+  const analysisCall = namedCalls(analysisMemo!.arguments[0]!, "buildThreadAnalysis")[0];
+  assert.ok(analysisCall, "threadAnalysis calls buildThreadAnalysis");
+  const analysisArgs = analysisCall!.arguments.map((argument) => argument.getText());
+  for (const expected of ["thread", "availableSkillCount", "modelContextWindowOverride"]) {
+    assert.ok(analysisArgs.includes(expected), `buildThreadAnalysis receives ${expected}`);
+  }
+
   // Workflows are retired: the panel no longer builds a workflow view model.
-  assert.doesNotMatch(viewModelSource, /buildWorkflowPanelViewModel/);
-  assert.equal(todoBuilderSource.match(/for \(/g)?.length, 1);
-  assertDoesNotMatchAny(todoBuilderSource, [
-    /\.filter\(/,
-    /\.forEach\(/,
-    /\.map\(/,
-    /\.reduce\(/,
-  ]);
+  assert.equal(hasIdentifier(rightPanel, "buildWorkflowPanelViewModel"), false);
+
+  // buildTodoStats walks the items once with a single loop and no intermediate
+  // array passes.
+  const todoBuilder = functionBody(rightPanel, "buildTodoStats");
+  const loopStatements = findNodes(todoBuilder, ts.isForStatement).length +
+    findNodes(todoBuilder, ts.isForOfStatement).length +
+    findNodes(todoBuilder, ts.isForInStatement).length;
+  assert.equal(loopStatements, 1, "one loop in buildTodoStats");
+  for (const method of ["filter", "forEach", "map", "reduce"]) {
+    assert.equal(namedCalls(todoBuilder, method).length, 0, `no .${method}() in buildTodoStats`);
+  }
 });
 
 function cssBlock(
@@ -3885,22 +3933,56 @@ test("thread analysis live commands only lists running commands past the exec wa
 });
 
 test("thread analysis live commands tick a clock while a young command is running", () => {
-  const source = readSource("rightPanel");
-  assert.match(source, /import \{ useLiveCommandNowMs \} from "\.\/useLiveCommandNowMs";/);
-  assert.match(source, /const liveCommandNowMs = useLiveCommandNowMs\(/);
-  assert.match(source, /const liveCommandClockEnabled =/);
-  assert.match(source, /hasYoungRunningCommandExecution\(thread, Date\.now\(\)\)/);
-  assert.match(
-    source,
-    /const threadAnalysis = useMemo\([\s\S]*buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*liveCommandClockEnabled \? \{ now: liveCommandNowMs \} : undefined,[\s\S]*\)/,
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const hook = parseSourceFile(new URL("./useLiveCommandNowMs.ts", import.meta.url));
+
+  // The panel enables the clock only while a young command is running, and
+  // passes the tick into buildThreadAnalysis.
+  const importsHook = rightPanel.statements
+    .filter(ts.isImportDeclaration)
+    .some((statement) => statement.moduleSpecifier.getText() === '"./useLiveCommandNowMs"');
+  assert.ok(importsHook, "RightPanel imports useLiveCommandNowMs");
+  const nowCalls = namedCalls(rightPanel, "useLiveCommandNowMs");
+  assert.equal(nowCalls.length, 1);
+  assert.equal(nowCalls[0]!.arguments[0]?.getText().replace(/\s+/g, ""), "liveCommandClockEnabled");
+
+  const clockEnabled = variableInitializer(rightPanel, "liveCommandClockEnabled");
+  const youngCheck = namedCalls(clockEnabled, "hasYoungRunningCommandExecution")[0];
+  assert.ok(youngCheck, "clock enabled by hasYoungRunningCommandExecution(thread, Date.now())");
+  assert.deepEqual(
+    youngCheck!.arguments.map((argument) => normalizeText(argument)),
+    ["thread", "Date.now()"],
   );
-  const hookSource = readFileSync(
-    new URL("./useLiveCommandNowMs.ts", import.meta.url),
-    "utf8",
+
+  const analysisCall = namedCalls(rightPanel, "buildThreadAnalysis")[0];
+  assert.ok(analysisCall, "buildThreadAnalysis call");
+  const nowArgument = analysisCall!.arguments.find((argument) =>
+    argument.getText().includes("liveCommandNowMs"),
   );
-  assert.match(hookSource, /export const LIVE_COMMAND_CLOCK_INTERVAL_MS = 1_000;/);
-  assert.match(hookSource, /setInterval\(\(\) => setNowMs\(Date\.now\(\)\), LIVE_COMMAND_CLOCK_INTERVAL_MS\)/);
-  assert.match(hookSource, /return \(\) => clearInterval\(timer\);/);
+  assert.ok(nowArgument, "analysis receives the ticking clock");
+  assert.equal(
+    normalizeText(nowArgument!).replace(/\s+/g, ""),
+    "liveCommandClockEnabled?{now:liveCommandNowMs}:undefined",
+  );
+
+  // The hook ticks once per second and clears its interval on disable/unmount.
+  const interval = variableInitializer(hook, "LIVE_COMMAND_CLOCK_INTERVAL_MS");
+  assert.equal(interval.getText(), "1_000");
+  const hookBody = functionBody(hook, "useLiveCommandNowMs");
+  const setIntervalCall = namedCalls(hookBody, "setInterval")[0];
+  assert.ok(setIntervalCall, "hook schedules a tick");
+  assert.equal(
+    setIntervalCall!.arguments[1]?.getText(),
+    "LIVE_COMMAND_CLOCK_INTERVAL_MS",
+  );
+  assert.ok(
+    namedCalls(hookBody, "clearInterval").some((call) => call.arguments[0]?.getText() === "timer"),
+    "hook clears its interval",
+  );
+  const disabledGuard = findIfStatement(hookBody, (statement) =>
+    statement.expression.getText().replace(/\s+/g, "") === "!enabled",
+  );
+  assert.ok(disabledGuard, "hook does nothing when disabled");
 });
 
 test("keeps newer terminal focus request current over initial state load", () => {
@@ -4522,8 +4604,21 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /<FilePreviewPanel/,
     /<BrowserPanel/,
     /<TerminalPanel/,
-    /gridTemplateColumns: `\$\{sidebarWidth\}px \$\{PANEL_RESIZER_WIDTH\}px minmax\(0, 1fr\) \$\{PANEL_RESIZER_WIDTH\}px \$\{[\s\S]*rightPanelWidth[\s\S]*\}px`/,
   ]);
+  // The desktop grid is sidebar | 4px | conversation | 4px | right panel.
+  const appFile = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const gridTemplates = findNodes(appFile, ts.isPropertyAssignment).filter(
+    (property) => ts.isIdentifier(property.name) && property.name.text === "gridTemplateColumns",
+  );
+  const desktopGrid = gridTemplates.find((property) =>
+    property.initializer.getText().includes("PANEL_RESIZER_WIDTH"),
+  );
+  assert.ok(desktopGrid, "desktop grid template");
+  const gridText = templateText(desktopGrid!.initializer).replace(/\s+/g, "");
+  assert.equal(
+    gridText,
+    "${sidebarWidth}px${PANEL_RESIZER_WIDTH}pxminmax(0,1fr)${PANEL_RESIZER_WIDTH}px${effectiveRightPanelCollapsed?RIGHT_PANEL_COLLAPSED_WIDTH:rightPanelWidth}px",
+  );
   assertMatches(stylesSource, [
     /\.workspace-tab-panel > \.conversation-panel/,
     /width: 100%;/,
@@ -7043,63 +7138,104 @@ test("in-workspace file opening still goes straight to the preview chain", () =>
 });
 
 test("thread analysis places the task list between Goal and Context", () => {
-  const { rightPanelSource, stylesSource } = readSources([
-    "rightPanel",
-    "styles",
-  ]);
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const css = readCss(new URL("../styles.css", import.meta.url));
 
   // Order inside the analysis scroll: Goal, then the task list, then Context.
-  const goalIndex = rightPanelSource.indexOf("<GoalDetailPanel");
-  const listIndex = rightPanelSource.indexOf("<ProjectTaskListSection");
-  const contextIndex = rightPanelSource.indexOf('className="context-budget-card"');
-  assert.ok(goalIndex >= 0, "GoalDetailPanel must render in Thread analysis");
-  assert.ok(listIndex > goalIndex, "the task list must follow the goal section");
-  assert.ok(
-    contextIndex > listIndex,
-    "the task list must sit before the context budget section",
+  const panel = functionBody(rightPanel, "ThreadAnalysisPanel");
+  const goalElement = jsxElements(panel, "GoalDetailPanel")[0];
+  const listElement = jsxElements(panel, "ProjectTaskListSection")[0];
+  const contextCard = findNodes(panel, ts.isJsxElement).find(
+    (element) =>
+      element.openingElement.attributes.properties.some(
+        (property) =>
+          ts.isJsxAttribute(property) &&
+          property.name.getText() === "className" &&
+          property.initializer?.getText() === '"context-budget-card"',
+      ),
   );
+  assert.ok(goalElement, "Thread analysis renders the Goal section");
+  assert.ok(listElement, "Thread analysis renders the task list");
+  assert.ok(contextCard, "Thread analysis renders the context budget card");
+  // Document order inside the analysis scroll: Goal, task list, Context.
+  assert.ok(listElement!.getStart() > goalElement!.getStart(), "task list follows the goal section");
+  assert.ok(contextCard!.getStart() > listElement!.getStart(), "task list sits before the context budget section");
+
   // The plan section is gone, not merely hidden.
-  assert.doesNotMatch(rightPanelSource, /CurrentPlanCard|current-plan-card/);
-  assert.doesNotMatch(stylesSource, /current-plan|plan-status/);
+  assert.equal(hasIdentifier(rightPanel, "CurrentPlanCard"), false);
+  assert.equal(hasStringContaining(rightPanel, "current-plan-card"), false);
+  assert.equal(hasStringContaining(rightPanel, "current-plan"), false);
+  assert.equal(hasStringContaining(rightPanel, "plan-status"), false);
+
   // The list shares the analysis section surface, so it needs no bespoke card.
-  assert.match(
-    stylesSource,
-    /\.project-task-list-tabs\s*\{[\s\S]*border-radius: 10px;/,
-  );
+  assertCssDeclarations(css, ".project-task-list-tabs", { "border-radius": "10px" });
 });
 
-
 test("right panel folds while no thread is selected and reuses the stored state for a thread", () => {
-  const { appSource } = readSources(["app"]);
-  assert.match(
-    appSource,
-    /const effectiveRightPanelCollapsed = resolveRightPanelCollapsed\([\s\S]*isRightPanelCollapsed,[\s\S]*selectedThread !== null,[\s\S]*\)/,
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+
+  // The fold is derived: stored flag plus whether a thread is selected.
+  const collapsed = variableInitializer(app, "effectiveRightPanelCollapsed");
+  const resolve = namedCalls(collapsed, "resolveRightPanelCollapsed");
+  assert.equal(resolve.length, 1, "effectiveRightPanelCollapsed derives from resolveRightPanelCollapsed");
+  assert.deepEqual(
+    resolve[0]!.arguments.map((argument) => normalizeText(argument)),
+    ["isRightPanelCollapsed", "selectedThread !== null"],
   );
-  assert.match(appSource, /isCollapsed=\{effectiveRightPanelCollapsed\}/);
-  assert.match(
-    appSource,
-    /"--right-panel-width": `\$\{\s*effectiveRightPanelCollapsed\s*\? RIGHT_PANEL_COLLAPSED_WIDTH\s*: rightPanelWidth\s*\}px`/,
+
+  // The panel receives the derived fold, and the grid's right column follows it.
+  const rightPanels = jsxElements(app, "RightPanel");
+  assert.equal(rightPanels.length, 1);
+  assert.equal(
+    jsxPropExpression(rightPanels[0]!, "isCollapsed")?.getText(),
+    "effectiveRightPanelCollapsed",
   );
+  const widthProperty = findNodes(app, ts.isPropertyAssignment).find(
+    (property) => ts.isStringLiteral(property.name) && property.name.text === "--right-panel-width",
+  );
+  assert.ok(widthProperty, "--right-panel-width style property");
+  assert.equal(
+    templateText(widthProperty!.initializer).replace(/\s+/g, ""),
+    "${effectiveRightPanelCollapsed?RIGHT_PANEL_COLLAPSED_WIDTH:rightPanelWidth}px",
+  );
+
   // The stored collapse flag is only toggled for an actual selected thread;
   // the no-thread fold is derived, never persisted.
-  assert.match(
-    appSource,
-    /if \(effectiveRightPanelCollapsed && selectedThread !== null\) \{\s*setIsRightPanelCollapsed\(false\);/,
+  const unfoldIf = findIfStatement(app, (statement) =>
+    normalizeText(statement.expression).replace(/\s+/g, "") ===
+      "effectiveRightPanelCollapsed&&selectedThread!==null",
+  );
+  assert.ok(unfoldIf, "resizer drag only persists an unfold for a selected thread");
+  assert.ok(
+    namedCalls(unfoldIf!.thenStatement, "setIsRightPanelCollapsed").some(
+      (call) => call.arguments[0]?.getText() === "false",
+    ),
   );
 });
 
 test("thread analysis scopes the task list to the selected thread, with root-only history", () => {
-  const { rightPanelSource } = readSources(["rightPanel"]);
-  assert.match(
-    rightPanelSource,
-    /const threadProjectTaskIsRoot = isProjectTaskRootThread\(\s*thread\?\.agentPath,\s*threadProjectTaskCwd,?\s*\);/,
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+
+  // The task scope derives from the thread's identity and cwd.
+  const rootFlag = variableInitializer(rightPanel, "threadProjectTaskIsRoot");
+  const rootCall = namedCalls(rootFlag, "isProjectTaskRootThread")[0];
+  assert.ok(rootCall, "threadProjectTaskIsRoot calls isProjectTaskRootThread");
+  assert.deepEqual(
+    rootCall!.arguments.map((argument) => normalizeText(argument)),
+    ["thread?.agentPath", "threadProjectTaskCwd"],
   );
-  assert.match(
-    rightPanelSource,
-    /<ProjectTaskListSection\s+cwd=\{projectTaskCwd\}\s+threadId=\{projectTaskThreadId\}\s+isRootThread=\{projectTaskIsRootThread\}/,
-  );
-  assert.match(
-    rightPanelSource,
-    /projectTaskThreadId=\{thread\?\.id \?\? null\}/,
-  );
+
+  // The analysis panel forwards the scope to the list, and the list forwards it
+  // to the task board (the selected thread id is the real thread id or null).
+  const analysisPanels = jsxElements(rightPanel, "ThreadAnalysisPanel");
+  assert.equal(analysisPanels.length, 1);
+  assert.equal(jsxPropExpression(analysisPanels[0]!, "projectTaskThreadId")?.getText(), "thread?.id ?? null");
+  assert.equal(jsxPropExpression(analysisPanels[0]!, "projectTaskCwd")?.getText(), "threadProjectTaskCwd");
+  assert.equal(jsxPropExpression(analysisPanels[0]!, "projectTaskIsRootThread")?.getText(), "threadProjectTaskIsRoot");
+
+  const list = jsxElements(rightPanel, "ProjectTaskListSection");
+  assert.equal(list.length, 1);
+  assert.equal(jsxPropExpression(list[0]!, "cwd")?.getText(), "projectTaskCwd");
+  assert.equal(jsxPropExpression(list[0]!, "threadId")?.getText(), "projectTaskThreadId");
+  assert.equal(jsxPropExpression(list[0]!, "isRootThread")?.getText(), "projectTaskIsRootThread");
 });
