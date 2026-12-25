@@ -282,8 +282,11 @@ pub struct Config {
     /// Optional redirect URI to use during MCP OAuth login.
     ///
     /// When set, this URI is used in the OAuth authorization request instead
-    /// of the local listener address. The local callback listener still binds
-    /// to 127.0.0.1 (using `mcp_oauth_callback_port` when provided).
+    /// of the local listener address. The local callback listener binds to
+    /// 127.0.0.1 for loopback URL hosts (`localhost`, `127.0.0.1`, `::1`) and
+    /// to 0.0.0.0 otherwise so non-local callback URLs (for example a devbox
+    /// ingress) can reach it. `mcp_oauth_callback_port` still selects the
+    /// listener port when provided.
     pub mcp_oauth_callback_url: Option<String>,
 
     /// Combined provider map (defaults plus user-defined providers).

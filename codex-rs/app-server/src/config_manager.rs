@@ -284,9 +284,11 @@ impl ConfigManager {
     }
 
     pub(crate) async fn load_default_config(&self) -> std::io::Result<Config> {
-        let mut config = Config::load_default_with_cli_overrides_for_codex_home(
+        let mut config = Config::load_default_preserving_requirements(
             self.codex_home.clone(),
             self.current_cli_overrides(),
+            self.loader_overrides.clone(),
+            self.current_cloud_requirements(),
         )
         .await?;
         if self.loader_overrides.user_config_path.is_some()

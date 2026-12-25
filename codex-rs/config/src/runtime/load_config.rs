@@ -782,11 +782,20 @@ impl Config {
             .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidData, message))?;
         let mut configured_model_providers = cfg.model_providers;
         for model_option in &model_options {
-            if model_option.has_inline_provider_config()
-                && !configured_model_providers.contains_key(&model_option.provider)
-            {
-                configured_model_providers
-                    .insert(model_option.provider.clone(), model_option.to_provider_info());
+            if model_option.has_inline_provider_config() {
+                if configured_model_providers.contains_key(&model_option.provider) {
+                    let message = format!(
+                        "model_options inline provider config for `{}` is ignored because \
+                         `[model_providers.{}]` is already configured; the `model_providers` \
+                         entry takes precedence.",
+                        model_option.provider, model_option.provider
+                    );
+                    tracing::warn!("{message}");
+                    startup_warnings.push(message);
+                } else {
+                    configured_model_providers
+                        .insert(model_option.provider.clone(), model_option.to_provider_info());
+                }
             }
         }
         validate_model_providers(&configured_model_providers)

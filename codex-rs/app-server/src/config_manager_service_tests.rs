@@ -1104,6 +1104,93 @@ async fn load_default_config_preserves_selected_user_config_path_after_load_erro
 }
 
 #[tokio::test]
+async fn load_default_config_preserves_cloud_requirements_after_load_error() {
+    use protocol::protocol::AskForApproval as CoreAskForApproval;
+
+    let tmp = tempdir().expect("tempdir");
+    std::fs::write(config_path(&tmp), "model = \"unterminated").unwrap();
+
+    let service = ConfigManager::new_for_tests(
+        tmp.path().to_path_buf(),
+        vec![],
+        LoaderOverrides::without_managed_config_for_tests(),
+        CloudRequirementsLoader::new(async {
+            Ok(Some(ConfigRequirementsToml {
+                allowed_approval_policies: Some(vec![CoreAskForApproval::Never]),
+                ..Default::default()
+            }))
+        }),
+    );
+
+    service
+        .load_latest_config(/*fallback_cwd*/ None)
+        .await
+        .expect_err("invalid config.toml should fail to load");
+    let config = service
+        .load_default_config()
+        .await
+        .expect("default config loads after config error");
+
+    assert_eq!(
+        config.permissions.approval_policy.value(),
+        CoreAskForApproval::Never
+    );
+    assert!(
+        config
+            .permissions
+            .approval_policy
+            .can_set(&CoreAskForApproval::OnRequest)
+            .is_err(),
+        "cloud requirements must still constrain the fallback default config"
+    );
+}
+
+#[tokio::test]
+async fn load_default_config_preserves_system_requirements_after_load_error() {
+    use protocol::protocol::AskForApproval as CoreAskForApproval;
+
+    let tmp = tempdir().expect("tempdir");
+    std::fs::write(config_path(&tmp), "model = \"unterminated").unwrap();
+    let requirements_path = tmp.path().join("requirements.toml");
+    std::fs::write(
+        &requirements_path,
+        "allowed_approval_policies = [\"never\"]\n",
+    )
+    .unwrap();
+
+    let mut loader_overrides = LoaderOverrides::without_managed_config_for_tests();
+    loader_overrides.system_requirements_path = Some(requirements_path);
+    let service = ConfigManager::new_for_tests(
+        tmp.path().to_path_buf(),
+        vec![],
+        loader_overrides,
+        CloudRequirementsLoader::default(),
+    );
+
+    service
+        .load_latest_config(/*fallback_cwd*/ None)
+        .await
+        .expect_err("invalid config.toml should fail to load");
+    let config = service
+        .load_default_config()
+        .await
+        .expect("default config loads after config error");
+
+    assert_eq!(
+        config.permissions.approval_policy.value(),
+        CoreAskForApproval::Never
+    );
+    assert!(
+        config
+            .permissions
+            .approval_policy
+            .can_set(&CoreAskForApproval::OnRequest)
+            .is_err(),
+        "system requirements.toml must still constrain the fallback default config"
+    );
+}
+
+#[tokio::test]
 async fn invalid_user_value_rejected_even_if_overridden_by_managed() {
     let tmp = tempdir().expect("tempdir");
     std::fs::write(config_path(&tmp), "model = \"user\"").unwrap();

@@ -1478,7 +1478,10 @@ base_url = "https://images.example.test/v1"
         );
         std::fs::write(home.join("config.toml"), user_config("providerA"))?;
         let path = folder.join("config.toml");
-        std::fs::write(&path, "model='A'\nmodel_options=[{model='entryA',provider='openai'}]\n")?;
+        // `model_options` is on the project-local denylist (it can synthesize
+        // providers with credential destinations), so use another project-layer
+        // field to prove the snapshot never pairs old values with a new version.
+        std::fs::write(&path, "model='A'\nmodel_reasoning_effort='low'\n")?;
         let (mut processor, runtime) = test_processor(&temp)?;
         processor.config_manager = ConfigManager::without_managed_config_for_tests(home.clone());
         let metadata = std::fs::metadata(&cwd)?;
@@ -1491,7 +1494,7 @@ base_url = "https://images.example.test/v1"
         let response = processor.workspace_read_prepared(ConfigWorkspaceReadParams {
             thread_id: Some("test".into()), scope: ConfigWorkspaceScope::Thread,
         }, || {
-            std::fs::write(&path, "model='B'\nmodel_options=[{model='entryB',provider='openai'}]\n").unwrap();
+            std::fs::write(&path, "model='B'\nmodel_reasoning_effort='high'\n").unwrap();
             std::fs::write(home.join("config.toml"), user_config("providerB")).unwrap();
         })
             .await.map_err(|error| anyhow::anyhow!(error.message))?;
@@ -1499,27 +1502,27 @@ base_url = "https://images.example.test/v1"
             app_server_protocol::ConfigLayerSource::Project {
                 dot_codex_folder: AbsolutePathBuf::from_absolute_path(folder)?,
             },
-            toml::from_str("model='B'\nmodel_options=[{model='entryB',provider='openai'}]\n")?,
+            toml::from_str("model='B'\nmodel_reasoning_effort='high'\n")?,
         );
         assert_eq!(response.values.get("model"), Some(&serde_json::json!("B")));
         assert_eq!(response.effective_values.get("model"), Some(&serde_json::json!("B")));
+        assert_eq!(
+            response.values.get("model_reasoning_effort"),
+            Some(&serde_json::json!("high"))
+        );
         assert_eq!(response.inherited_values.get("model"), Some(&serde_json::json!("user inherited")));
         assert!(!response.inherited_values.contains_key("model_options"));
         assert!(!response.inherited_values.contains_key("model_providers"));
         assert_eq!(response.target.unwrap().version, expected.version);
         assert_eq!(response.origins.get("model").unwrap().version, expected.version);
-        // Provider catalog rows are emitted first and configured-only rows are
-        // appended afterwards, so look configured entries up by identity
-        // instead of position.
-        let entry_b = response
-            .model_options
-            .iter()
-            .find(|row| row.model == "entryB")
-            .expect("configured entryB row");
-        assert_eq!(entry_b.provider, "openai");
-        assert_eq!(
-            entry_b.source,
-            Some(ConfigWorkspaceModelSource::Configured)
+        // Project-local `model_options` is stripped before projection, so the
+        // selected project layer contributes no configured model rows.
+        assert!(
+            response
+                .model_options
+                .iter()
+                .all(|row| row.source != Some(ConfigWorkspaceModelSource::Configured)),
+            "project-local model_options must not surface in the workspace read"
         );
         assert_eq!(response.providers.iter().find(|provider| provider.id == "custom").unwrap().name.as_deref(), Some("providerB"));
         Ok(())
