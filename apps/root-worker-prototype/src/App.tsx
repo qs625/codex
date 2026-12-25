@@ -4422,19 +4422,11 @@ function App() {
   }
 
   function openConfigWorkspace() {
-    if (webRuntime) {
-      // The web client has no local config workspace: signing in is the
-      // control-plane /login redirect (which returns to the app), signing out
-      // is the control-plane logout. Never open the local config workspace.
-      if (cloudAuthRef.current.state === "loggedIn") {
-        void window.codexDesktop.cloudLogout?.();
-      } else {
-        void requestCloudLogin();
-      }
-      return;
-    }
-    // The settings entry always opens the local (User) config; a thread's own
-    // config is reached explicitly from its sidebar row.
+    // The settings entry always opens the User config; a thread's own config is
+    // reached explicitly from its sidebar row. In the web client the User
+    // config is the selected cloud thread's sandbox app-server (the bridge
+    // routes every config request over that thread's WebSocket), so the same
+    // workspace renders the sandbox's Config/Providers sections.
     setPendingThreadConfig(null);
     configWorkspaceRef.current?.requestUserConfig();
     upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
@@ -4445,10 +4437,27 @@ function App() {
   openConfigWorkspaceRef.current = openConfigWorkspace;
 
   function openThreadConfig(threadId: string) {
+    const cloud = cloudThreadIdsRef.current.has(threadId);
     if (webRuntime) {
+      // The web client has no local app-server: the config workspace always
+      // reads the selected cloud thread's sandbox. Select the thread the gear
+      // belongs to, then open its User config so the Providers registry is
+      // reachable (the sandbox's User layer is where cloud providers live).
+      if (selectedThreadIdRef.current !== threadId) {
+        if (cloud) openCloudThread(threadId);
+        else selectThread(threadId);
+        // Selecting the thread reloads the User config for it (the workspace
+        // reads `selectedThreadId`); no pinned thread scope is needed here.
+      } else {
+        setPendingThreadConfig(null);
+        configWorkspaceRef.current?.requestUserConfig();
+      }
+      upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
+      if (cloud) {
+        void connectCloudThreadForConversation(threadId).catch(() => {});
+      }
       return;
     }
-    const cloud = cloudThreadIdsRef.current.has(threadId);
     const requestConfig = () => {
       if (configWorkspaceRef.current) configWorkspaceRef.current.requestThreadConfig(threadId);
       else setPendingThreadConfig({ threadId });
@@ -4467,6 +4476,16 @@ function App() {
   }
 
   function openAccountSettings() {
+    if (webRuntime) {
+      // The web client signs in through the control plane's /login redirect and
+      // signs out through its logout route; there is no local account section.
+      if (cloudAuthRef.current.state === "loggedIn") {
+        void window.codexDesktop.cloudLogout?.();
+      } else {
+        void requestCloudLogin();
+      }
+      return;
+    }
     openConfigSection("account");
   }
 
@@ -4486,17 +4505,12 @@ function App() {
     function openSettings(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key === ",") {
         event.preventDefault();
-        // The web client has no local config workspace; Cmd+, must not turn
-        // into a surprise sign-out through the account action.
-        if (webRuntime) {
-          return;
-        }
         openConfigWorkspaceRef.current();
       }
     }
     window.addEventListener("keydown", openSettings);
     return () => window.removeEventListener("keydown", openSettings);
-  }, [webRuntime]);
+  }, []);
 
   function activateWorkspaceTab(tab: WorkspaceObjectTab) {
     if (tab.kind === "conversation" && tab.threadId) {
@@ -5704,7 +5718,7 @@ function App() {
                 onSelect={(threadId) => openCloudThread(threadId)}
                 onRetry={cloudAgentSnapshot.reload}
                 onDelete={(threadId) => void deleteCloudThread(threadId)}
-                onOpenThreadConfig={webRuntime ? undefined : sidebarOnOpenThreadConfig}
+                onOpenThreadConfig={sidebarOnOpenThreadConfig}
                 deletingThreadIds={cloudDeletingThreadIds}
                 deleteError={cloudDeleteError}
                 onDismissDeleteError={() => setCloudDeleteError(null)}
@@ -5963,6 +5977,7 @@ function App() {
                     if (cloudThreadIdsRef.current.has(threadId)) openCloudThread(threadId);
                     else selectThread(threadId);
                   }}
+                  webRuntime={webRuntime}
                 />
               </Suspense>
             </div>}
