@@ -33,6 +33,7 @@ use protocol::protocol::ThreadRolledBackEvent;
 use protocol::protocol::TurnAbortReason;
 use protocol::protocol::WarningEvent;
 use protocol::request_permissions::RequestPermissionsResponse;
+use rollout_trace_api::RolloutStatus;
 
 use crate::user_turn_submission_from_op;
 use context_manager::is_user_turn_boundary;
@@ -792,11 +793,37 @@ async fn shutdown_with_abort_reason(
     sess.services
         .rollout_thread_trace
         .record_protocol_event(&event.msg);
+    // Read the terminal-error fact before delivering ShutdownComplete: the
+    // delivery itself clears it as part of starting a clean shutdown.
+    let had_terminal_error = sess.last_system_error_message.lock().await.is_some();
+    let agent_status = sess.agent_status.borrow().clone();
     sess.deliver_event_raw(event).await;
     sess.services
         .rollout_thread_trace
-        .record_ended(rollout_trace_api::RolloutStatus::Completed);
+        .record_ended(rollout_status_for_shutdown(
+            &agent_status,
+            had_terminal_error,
+        ));
     true
+}
+
+/// Maps how a session ended to the coarse rollout status recorded in its trace.
+///
+/// Shutdown does not itself make a rollout successful: only a last turn that
+/// actually completed counts as `Completed`. A terminal error is `Failed`, and
+/// everything else (a turn interrupted by shutdown, a session closed before it
+/// ran anything, a repeated shutdown) is `Aborted`.
+fn rollout_status_for_shutdown(
+    agent_status: &protocol::protocol::AgentStatus,
+    had_terminal_error: bool,
+) -> RolloutStatus {
+    use protocol::protocol::AgentStatus;
+    match agent_status {
+        AgentStatus::Completed(_) => RolloutStatus::Completed,
+        AgentStatus::Errored(_) => RolloutStatus::Failed,
+        _ if had_terminal_error => RolloutStatus::Failed,
+        _ => RolloutStatus::Aborted,
+    }
 }
 
 pub(super) async fn submission_loop(
@@ -1006,4 +1033,149 @@ pub(super) fn submission_dispatch_span(sub: &Submission) -> tracing::Span {
         );
     }
     dispatch_span
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::tests::attach_thread_persistence;
+    use crate::session::tests::make_session_and_context;
+    use pretty_assertions::assert_eq;
+    use protocol::protocol::SessionSource;
+    use std::path::Path;
+    use std::path::PathBuf;
+
+    fn trace_bundle_dir(root: &Path) -> PathBuf {
+        let mut entries = std::fs::read_dir(root)
+            .expect("read trace root")
+            .map(|entry| entry.expect("trace entry").path())
+            .collect::<Vec<_>>();
+        entries.sort();
+        assert_eq!(entries.len(), 1, "one root session writes one trace bundle");
+        entries.remove(0)
+    }
+
+    fn attach_trace(session: &mut Session, root: &Path) {
+        session.services.rollout_thread_trace =
+            rollout_trace::ThreadTraceContext::start_root_in_root_for_test(
+                root,
+                rollout_trace::ThreadStartedTraceMetadata {
+                    thread_id: session.conversation_id.to_string(),
+                    agent_path: "/root".to_string(),
+                    task_name: None,
+                    nickname: None,
+                    agent_role: None,
+                    session_source: SessionSource::Exec,
+                    cwd: PathBuf::from("/workspace"),
+                    rollout_path: None,
+                    model: "gpt-test".to_string(),
+                    provider_name: "test-provider".to_string(),
+                    approval_policy: "never".to_string(),
+                    sandbox_policy: "danger-full-access".to_string(),
+                },
+            )
+            .expect("start trace");
+    }
+
+    #[tokio::test]
+    async fn shutdown_trace_records_aborted_when_last_turn_did_not_complete() -> anyhow::Result<()>
+    {
+        let trace_root = tempfile::tempdir()?;
+        let (mut session, turn) = make_session_and_context().await;
+        attach_thread_persistence(&mut session).await;
+        attach_trace(&mut session, trace_root.path());
+        let session = Arc::new(session);
+        let _ = session.self_weak.set(Arc::downgrade(&session));
+        session
+            .deliver_event_raw(Event {
+                id: turn.sub_id.clone(),
+                msg: EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {
+                    turn_id: turn.sub_id.clone(),
+                    started_at: None,
+                    model_context_window: None,
+                    collaboration_mode_kind: protocol::config_types::ModeKind::Default,
+                }),
+            })
+            .await;
+
+        assert!(shutdown(&session, "shutdown-aborted".to_string()).await);
+
+        let bundle = trace_bundle_dir(trace_root.path());
+        let replayed = rollout_trace::replay_bundle(&bundle)?;
+        assert_eq!(replayed.status, rollout_trace::RolloutStatus::Aborted);
+        assert_eq!(
+            replayed.threads[&session.conversation_id.to_string()]
+                .execution
+                .status,
+            rollout_trace::ExecutionStatus::Aborted
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn shutdown_trace_records_completed_after_a_finished_turn() -> anyhow::Result<()> {
+        let trace_root = tempfile::tempdir()?;
+        let (mut session, turn) = make_session_and_context().await;
+        attach_thread_persistence(&mut session).await;
+        attach_trace(&mut session, trace_root.path());
+        let session = Arc::new(session);
+        let _ = session.self_weak.set(Arc::downgrade(&session));
+        session
+            .deliver_event_raw(Event {
+                id: turn.sub_id.clone(),
+                msg: EventMsg::TurnComplete(protocol::protocol::TurnCompleteEvent {
+                    turn_id: turn.sub_id.clone(),
+                    last_agent_message: Some("done".to_string()),
+                    completed_at: None,
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                }),
+            })
+            .await;
+
+        assert!(shutdown(&session, "shutdown-completed".to_string()).await);
+
+        let bundle = trace_bundle_dir(trace_root.path());
+        let replayed = rollout_trace::replay_bundle(&bundle)?;
+        assert_eq!(replayed.status, rollout_trace::RolloutStatus::Completed);
+        assert_eq!(
+            replayed.threads[&session.conversation_id.to_string()]
+                .execution
+                .status,
+            rollout_trace::ExecutionStatus::Completed
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn shutdown_trace_records_failed_after_terminal_error() -> anyhow::Result<()> {
+        let trace_root = tempfile::tempdir()?;
+        let (mut session, _turn) = make_session_and_context().await;
+        attach_thread_persistence(&mut session).await;
+        attach_trace(&mut session, trace_root.path());
+        let session = Arc::new(session);
+        let _ = session.self_weak.set(Arc::downgrade(&session));
+        session
+            .deliver_event_raw(Event {
+                id: "terminal-error".to_string(),
+                msg: EventMsg::Error(ErrorEvent {
+                    message: "terminal failure".to_string(),
+                    codex_error_info: Some(ErrorInfo::Other),
+                }),
+            })
+            .await;
+
+        assert!(shutdown(&session, "shutdown-failed".to_string()).await);
+
+        let bundle = trace_bundle_dir(trace_root.path());
+        let replayed = rollout_trace::replay_bundle(&bundle)?;
+        assert_eq!(replayed.status, rollout_trace::RolloutStatus::Failed);
+        assert_eq!(
+            replayed.threads[&session.conversation_id.to_string()]
+                .execution
+                .status,
+            rollout_trace::ExecutionStatus::Failed
+        );
+        Ok(())
+    }
 }

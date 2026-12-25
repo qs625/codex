@@ -3743,10 +3743,18 @@ impl RolloutWriterState {
                     write_result = Err(err);
                     break;
                 }
-                self.prepare_segment_for_compaction().await?;
+                // A failure here must still drain the prefix that already reached
+                // the old segment: the recovery path retries write_pending_once
+                // immediately, and leaving written items in pending_items would
+                // write them a second time.
+                if let Err(err) = self.prepare_segment_for_compaction().await {
+                    write_result = Err(err);
+                    break;
+                }
             }
             let Some(writer) = self.writer.as_mut() else {
-                return Err(IoError::other("rollout writer is not open"));
+                write_result = Err(IoError::other("rollout writer is not open"));
+                break;
             };
             let compact_already_written = item_starts_segment
                 && self
