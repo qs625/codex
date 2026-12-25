@@ -342,7 +342,14 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner()
     // The foreground exec yield is a fixed 10s default; shrink it for this test
     // so the cell hands off to the background quickly, then emits its terminal.
     let _restore_yield = code_mode::set_exec_yield_time_ms_for_test(200);
-    let script = "await new Promise(r => setTimeout(r, 500)); text('after-normal-done');";
+    // The cell must still be running when the initial turn completes. If it
+    // finishes while that turn is still active (e.g. while the second model
+    // request is in flight), the terminal notification is drained into the
+    // *current* turn instead of waking a fresh continuation turn, and this test
+    // then waits for a TurnStarted that never comes. Keep a wide margin over the
+    // 200ms foreground yield so the 500ms race cannot re-appear on a slow CI
+    // runner.
+    let script = "await new Promise(r => setTimeout(r, 2000)); text('after-normal-done');";
     mount_sse_sequence(&server, vec![
         sse(vec![
             ev_response_created("cell-call"),
@@ -371,7 +378,7 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner()
     let mut saw_cell_text = false;
     let mut continuation = None;
     let mut cache_checkpoints = Vec::new();
-    tokio::time::timeout(Duration::from_secs(15), async {
+    let continuation_loop = tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             let event = test.codex.next_event().await?;
             match event.msg {
@@ -396,7 +403,19 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner()
             }
         }
         Ok::<_, protocol::error::ProtocolErr>(())
-    }).await??;
+    }).await;
+    // Report a timeout/failure directly: if it propagated as an `Err` out of
+    // this function, `server` would be dropped first and wiremock's drop-time
+    // expectation check would panic with "Expected == 3, matched 2" and hide
+    // the real cause.
+    match continuation_loop {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => panic!("continuation event loop failed: {err:?}"),
+        Err(_) => panic!(
+            "timed out waiting for the automatic continuation turn: cell_origin={cell_origin:?}, \
+             continuation={continuation:?}, saw_cell_text={saw_cell_text}"
+        ),
+    }
     assert!(cell_origin.is_some());
     assert!(saw_cell_text);
     assert!(continuation.is_some());
