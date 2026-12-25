@@ -16,10 +16,10 @@ registerHooks({
 });
 const { ConfigWorkspace } = await import("./ConfigWorkspace");
 
-function render(pendingThreadConfig?: { threadId: string } | null) {
+function render(pendingThreadConfig?: { threadId: string } | null, cloudThreadIds?: ReadonlySet<string>) {
   return renderToStaticMarkup(
     <ConfigWorkspace selectedThreadId="A" isActive onCloseApproved={() => {}} onOpenFile={() => {}}
-      onShowThread={() => {}} pendingThreadConfig={pendingThreadConfig} />,
+      onShowThread={() => {}} pendingThreadConfig={pendingThreadConfig} cloudThreadIds={cloudThreadIds} />,
   );
 }
 
@@ -47,6 +47,25 @@ test("the local User config keeps all seven tabs", () => {
   const markup = render(null);
   assert.deepEqual(tabs(markup), ["account", "config", "providers", "instructions", "compact", "skills", "application"]);
   assert.doesNotMatch(markup, /class="config-workspace-header"/);
+});
+
+test("a pinned cloud thread also exposes Providers, since its User layer lives on the sandbox", () => {
+  const previous = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const cloud = new Set(["cloud-1"]);
+    const markup = render({ threadId: "cloud-1" }, cloud);
+    assert.deepEqual(tabs(markup), ["config", "providers", "instructions", "compact", "skills"]);
+    assert.doesNotMatch(markup, /data-section="account"/);
+    assert.doesNotMatch(markup, /data-section="application"/);
+    assert.match(markup, /class="config-workspace-header"/);
+    // A local thread keeps its project-layer tabs only, even when other
+    // threads are cloud threads.
+    const local = render({ threadId: "A" }, cloud);
+    assert.deepEqual(tabs(local), ["config", "instructions", "compact", "skills"]);
+  } finally {
+    localeStore.setPreference(previous);
+  }
 });
 
 test("a thread opened while a User-layer section is remembered starts on Config", () => {

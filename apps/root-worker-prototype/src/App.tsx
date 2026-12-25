@@ -6003,6 +6003,7 @@ function App() {
                   onSaved={refreshRunModels}
                   selectedThreadId={selectedThreadId}
                   pendingThreadConfig={pendingThreadConfig}
+                  cloudThreadIds={cloudThreadIds}
                   isActive={activeWorkspaceTab?.kind === "config"}
                   onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
                   onOpenFile={(path) => void openFilePathInWorkspace(path)}

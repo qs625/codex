@@ -30,7 +30,9 @@ function harness({ connected = true, known = true, remoteError = null } = {}) {
   };
   const previewResource = async (payload, { discover, read }) => {
     const before = await discover(payload.request);
-    assert.equal(before.kind, "remote");
+    // A cloud thread's previews discover through its remote app-server; every
+    // other request stays on the local app-server.
+    assert.equal(before.kind, payload.request?.threadId === "cloud-1" ? "remote" : "local");
     const content = await read(payload.path, 256 * 1024);
     return { path: payload.path, content };
   };
@@ -43,16 +45,57 @@ function harness({ connected = true, known = true, remoteError = null } = {}) {
   return { calls, transport };
 }
 
-test("User-layer config always reads the local app-server, even while a cloud thread is selected", async () => {
+test("a cloud thread's User layer (providers, model defaults) reads and writes through its remote app-server", async () => {
   const { calls, transport } = harness();
+  assert.equal(workspaceConfigRoute("user", "cloud-1", { isRemoteThread: () => true, isKnownRemoteThread: () => true }), "remote");
   const payload = { scope: "user", threadId: "cloud-1" };
-  assert.equal(workspaceConfigRoute("user", "cloud-1", { isRemoteThread: () => true, isKnownRemoteThread: () => true }), "local");
   await transport.read(payload);
   await transport.write({ ...payload, context: { threadId: "cloud-1" } });
+  assert.deepEqual(calls.map((call) => [call.kind, call.threadId, call.method]), [
+    ["remote", "cloud-1", "config/workspace/read"],
+    ["remote", "cloud-1", "config/workspace/write"],
+  ]);
+});
+
+test("a cloud thread's User-layer resource preview discovers and reads on the sandbox", async () => {
+  const { calls, transport } = harness();
+  const result = await transport.readResource({
+    request: { scope: "user", threadId: "cloud-1" },
+    context: { threadId: "cloud-1", filesystem: "local" },
+    section: "skills",
+    path: "/root/.morpheus/skills/one/SKILL.md",
+  });
+  assert.deepEqual(result, { path: "/root/.morpheus/skills/one/SKILL.md", content: "# Skill" });
+  assert.deepEqual(calls.map((call) => [call.kind, call.method]), [
+    ["remote", "config/workspace/read"],
+    ["remote", "fs/readFile"],
+  ]);
+});
+
+test("the local settings entry (no thread) and local threads keep the local app-server", async () => {
+  const { calls, transport } = harness();
+  await transport.read({ scope: "user", threadId: null });
+  await transport.write({ scope: "user", threadId: null, context: { threadId: null } });
+  await transport.read({ scope: "user", threadId: "local-1" });
+  await transport.write({ scope: "user", context: { threadId: "local-1" } });
+  const preview = await transport.readResource({
+    request: { scope: "user", threadId: null },
+    context: { threadId: null },
+    section: "skills",
+    path: "/home/skills/one/SKILL.md",
+  });
+  assert.deepEqual(preview, { path: "/home/skills/one/SKILL.md", content: "local:/home/skills/one/SKILL.md" });
   assert.deepEqual(calls.map((call) => [call.kind, call.method]), [
     ["local", "config/workspace/read"],
     ["local", "config/workspace/write"],
+    ["local", "config/workspace/read"],
+    ["local", "config/workspace/write"],
+    ["local", "config/workspace/read"],
   ]);
+  const cloudOnly = { isRemoteThread: (id) => id === "cloud-1", isKnownRemoteThread: (id) => id === "cloud-1" };
+  assert.equal(workspaceConfigRoute("user", null, cloudOnly), "local");
+  assert.equal(workspaceConfigRoute("user", "local-1", cloudOnly), "local");
+  assert.equal(workspaceConfigRoute("thread", "local-1", cloudOnly), "local");
 });
 
 test("a connected cloud thread reads and writes through its remote app-server", async () => {
@@ -76,7 +119,17 @@ test("a known cloud thread with a closed connection fails instead of reading loc
     assert.equal(error.workspaceRemote, true);
     return true;
   });
+  await assert.rejects(transport.read({ scope: "user", threadId: "cloud-1" }), (error) => {
+    assert.equal(error.message, REMOTE_NOT_CONNECTED_MESSAGE);
+    return true;
+  });
+  await assert.rejects(transport.write({ scope: "user", context: { threadId: "cloud-1" } }), (error) => {
+    assert.equal(error.message, REMOTE_NOT_CONNECTED_MESSAGE);
+    assert.equal(error.workspaceRemote, true);
+    return true;
+  });
   await assert.rejects(transport.readResource({ request: { scope: "thread", threadId: "cloud-1" } }), /Cloud thread connection is not open/);
+  await assert.rejects(transport.readResource({ request: { scope: "user", threadId: "cloud-1" } }), /Cloud thread connection is not open/);
   assert.deepEqual(calls, []);
 });
 

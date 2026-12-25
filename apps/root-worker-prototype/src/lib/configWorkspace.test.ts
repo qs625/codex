@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
   buildWorkspaceWrite, canRemoveProvider, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
+  configWorkspaceLayer, configWorkspaceRequestThreadId, configWorkspaceSections,
   effectiveContextOverride, mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
   pruneDraft, snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
@@ -552,4 +553,40 @@ test("pruneDraft drops what a readback already reflects and keeps in-flight edit
   const contextRead = structuredClone(before);
   contextRead.modelOptions[0] = { ...contextRead.modelOptions[0]!, contextWindow: 32_000 };
   assert.deepEqual(pruneDraft(before, contextRead, context, context).models, {});
+});
+
+test("a cloud thread's Config and Providers sections edit its sandbox User layer, its other sections the project layer", () => {
+  // Local User config (no thread pinned) is always the local User layer.
+  for (const section of configWorkspaceSections("user")) {
+    assert.equal(configWorkspaceLayer(null, section, false), "user");
+    assert.equal(configWorkspaceLayer(null, section, true), "user");
+  }
+  // A local thread keeps every section on its project layer.
+  for (const section of configWorkspaceSections("thread")) {
+    assert.equal(configWorkspaceLayer("local-1", section, false), "thread");
+  }
+  // A cloud thread's model/provider sections read the sandbox User layer
+  // through the thread; its instructions/compact/skills keep the project layer.
+  assert.equal(configWorkspaceLayer("cloud-1", "config", true), "user");
+  assert.equal(configWorkspaceLayer("cloud-1", "providers", true), "user");
+  assert.equal(configWorkspaceLayer("cloud-1", "instructions", true), "thread");
+  assert.equal(configWorkspaceLayer("cloud-1", "compact", true), "thread");
+  assert.equal(configWorkspaceLayer("cloud-1", "skills", true), "thread");
+  // Providers is only visible for a cloud thread, never for a local one.
+  assert.deepEqual(configWorkspaceSections("thread", true), ["config", "providers", "instructions", "compact", "skills"]);
+  assert.deepEqual(configWorkspaceSections("thread", false), ["config", "instructions", "compact", "skills"]);
+  assert.deepEqual(configWorkspaceSections("user", true), configWorkspaceSections("user"));
+});
+
+test("an unpinned config request names the selected thread only when the transport can serve it", () => {
+  // Desktop: a local selection inherits into the User config; a cloud thread id
+  // only names a sandbox app-server and is never sent to the local one.
+  assert.equal(configWorkspaceRequestThreadId(null, false, false), null);
+  assert.equal(configWorkspaceRequestThreadId("local-1", false, false), "local-1");
+  assert.equal(configWorkspaceRequestThreadId("cloud-1", true, false), null);
+  // Web: there is no local app-server, so every request must name the selected
+  // cloud thread whose sandbox owns the config.
+  assert.equal(configWorkspaceRequestThreadId(null, false, true), null);
+  assert.equal(configWorkspaceRequestThreadId("cloud-1", true, true), "cloud-1");
+  assert.equal(configWorkspaceRequestThreadId("local-1", false, true), "local-1");
 });

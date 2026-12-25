@@ -90,6 +90,14 @@ test("ConfigWorkspace receives the web runtime flag", () => {
   assert.equal(jsxPropExpression(workspace!, "webRuntime")?.getText(), "webRuntime");
 });
 
+test("ConfigWorkspace receives the cloud thread ids in both runtimes", () => {
+  const workspace = jsxElements(app, "ConfigWorkspace")[0];
+  assert.ok(workspace, "ConfigWorkspace render site");
+  // The prop is not gated on webRuntime: the desktop client needs it to know
+  // which pinned threads expose their sandbox User layer (Providers).
+  assert.equal(jsxPropExpression(workspace!, "cloudThreadIds")?.getText(), "cloudThreadIds");
+});
+
 test("ConfigWorkspace hides local-only settings and source-file opening in the web client", () => {
   const settingsPanels = jsxElements(configWorkspace, "SettingsPanel");
   assert.equal(settingsPanels.length, 1);

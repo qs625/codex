@@ -75,18 +75,40 @@ test("arrow-key navigation cycles only through the visible sections", () => {
   assert.equal(nextVisibleSection(user, "providers", 1), "instructions");
 });
 
+test("a cloud thread adds Providers to its own sections, keeping the User-layer order", () => {
+  const cloud = configWorkspaceSections("thread", true);
+  assert.deepEqual(cloud, ["config", "providers", "instructions", "compact", "skills"]);
+  assert.equal(nextVisibleSection(cloud, "config", 1), "providers");
+  assert.equal(nextVisibleSection(cloud, "providers", 1), "instructions");
+  assert.equal(nextVisibleSection(cloud, "config", -1), "skills");
+  // Account and Application stay local-only even on a cloud thread.
+  assert.equal(cloud.includes("account"), false);
+  assert.equal(cloud.includes("application"), false);
+  // A local thread is unchanged.
+  assert.deepEqual(configWorkspaceSections("thread", false), ["config", "instructions", "compact", "skills"]);
+});
+
 test("ConfigWorkspace renders tabs from the scope's visible sections, not a fixed list", () => {
   const workspace = parseSourceFile(new URL("./ConfigWorkspace.tsx", import.meta.url));
 
-  // Tabs come from the scope's visible sections, not a hard-coded list.
+  // Tabs come from the pinned thread's visible sections, not a hard-coded list.
   const visible = findNodes(workspace, ts.isVariableDeclaration).find(
     (declaration) => declaration.name.getText() === "visibleSections",
   );
   assert.ok(visible, "visibleSections declaration");
   assert.equal(
-    namedCalls(visible!.initializer!, "configWorkspaceSections")[0]?.arguments[0]?.getText(),
-    "scope",
+    namedCalls(visible!.initializer!, "visibleSectionsFor")[0]?.arguments[0]?.getText(),
+    "threadTarget",
   );
+  // The visible sections come from the layer-aware helper, which takes the
+  // cloud-thread flag so a cloud thread can expose its Providers tab.
+  const helper = findNodes(workspace, ts.isVariableDeclaration).find(
+    (declaration) => declaration.name.getText() === "visibleSectionsFor",
+  );
+  assert.ok(helper, "visibleSectionsFor declaration");
+  const helperCalls = namedCalls(helper!.initializer!, "configWorkspaceSections");
+  assert.equal(helperCalls.length, 1);
+  assert.equal(helperCalls[0]!.arguments[1]?.getText(), "isCloudThread(threadId)");
   const tabs = jsxElements(workspace, "ConfigWorkspaceSectionTabs");
   assert.equal(tabs.length, 1, "single tabs render site");
   assert.equal(jsxPropExpression(tabs[0]!, "sections")?.getText(), "visibleSections");
@@ -104,6 +126,6 @@ test("ConfigWorkspace renders tabs from the scope's visible sections, not a fixe
 
   // A thread's own config drops User-layer sections from the initial state.
   assert.ok(
-    compactText(workspace).includes('configWorkspaceSections("thread").includes(initial)'),
+    compactText(workspace).includes("pending&&!visibleSectionsFor(pending).includes(initial)"),
   );
 });
