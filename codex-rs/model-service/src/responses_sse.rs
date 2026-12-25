@@ -669,10 +669,15 @@ async fn process_sse(
                     http_status,
                     received_events,
                     last_event_type = ?last_event_type,
+                    had_response_error = response_error.is_some(),
                     idle_timeout_ms = idle_timeout.as_millis(),
                     "SSE idle timeout before response.completed"
                 );
-                terminal_error.send(Err(ApiError::Stream("idle timeout waiting for SSE".into())));
+                let mut error = response_error.unwrap_or(ApiError::Stream(
+                    "idle timeout waiting for SSE".into(),
+                ));
+                model_service_api::attach_model_input_source(&mut error, &input_sources);
+                terminal_error.send(Err(error));
                 return;
             }
         };
@@ -787,13 +792,33 @@ fn try_parse_retry_after(error: &Error) -> Option<Duration> {
             let unit = unit.as_str().to_ascii_lowercase();
 
             if unit == "s" || unit.starts_with("second") {
-                return Some(Duration::from_secs_f64(value));
+                return Some(parse_retry_after_duration(value, RetryAfterUnit::Seconds));
             } else if unit == "ms" {
-                return Some(Duration::from_millis(value as u64));
+                return Some(parse_retry_after_duration(value, RetryAfterUnit::Milliseconds));
             }
         }
     }
     None
+}
+
+enum RetryAfterUnit {
+    Seconds,
+    Milliseconds,
+}
+
+/// Upper bound for a provider-supplied retry delay.
+///
+/// Provider error messages are untrusted input: a value large enough to
+/// overflow `Duration` must not panic the SSE reader task, and a server asking
+/// us to wait years should be capped instead of parking the turn forever.
+const MAX_RETRY_AFTER_DELAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+fn parse_retry_after_duration(value: f64, unit: RetryAfterUnit) -> Duration {
+    let delay = match unit {
+        RetryAfterUnit::Seconds => Duration::try_from_secs_f64(value).unwrap_or(MAX_RETRY_AFTER_DELAY),
+        RetryAfterUnit::Milliseconds => Duration::from_millis(value as u64),
+    };
+    delay.min(MAX_RETRY_AFTER_DELAY)
 }
 
 fn is_context_window_error(error: &Error) -> bool {
@@ -1209,5 +1234,45 @@ mod gateway_error_retry_tests {
             ),
             ApiError::InvalidModelInput(_)
         ));
+    }
+
+    #[test]
+    fn huge_retry_after_values_do_not_panic_and_are_clamped() {
+        let error = api_error_from_response_error(Error {
+            r#type: None,
+            code: Some("rate_limit_exceeded".to_string()),
+            param: None,
+            message: Some("Rate limit reached: try again in 99999999999999999999 s".to_string()),
+        });
+        let ApiError::Retryable { delay, .. } = error else {
+            panic!("expected rate limit error to stay retryable");
+        };
+        let delay = delay.expect("seconds form should still yield a bounded delay");
+        assert!(delay > Duration::ZERO);
+        assert!(delay <= MAX_RETRY_AFTER_DELAY);
+
+        let error = api_error_from_response_error(Error {
+            r#type: None,
+            code: Some("rate_limit_exceeded".to_string()),
+            param: None,
+            message: Some("Rate limit reached: try again in 99999999999999999999 ms".to_string()),
+        });
+        let ApiError::Retryable { delay, .. } = error else {
+            panic!("expected rate limit error to stay retryable");
+        };
+        let delay = delay.expect("milliseconds form should still yield a bounded delay");
+        assert!(delay > Duration::ZERO);
+        assert!(delay <= MAX_RETRY_AFTER_DELAY);
+    }
+
+    #[test]
+    fn retry_after_preserves_normal_provider_delay() {
+        let delay = try_parse_retry_after(&Error {
+            r#type: None,
+            code: Some("rate_limit_exceeded".to_string()),
+            param: None,
+            message: Some("try again in 1.5s".to_string()),
+        });
+        assert_eq!(delay, Some(Duration::from_millis(1500)));
     }
 }

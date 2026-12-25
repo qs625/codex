@@ -47,7 +47,21 @@ fn model_cache_path(codex_home: &PathBuf, provider: Option<&str>) -> PathBuf {
                     }
                 })
                 .collect();
-            codex_home.join(format!("models_cache.{sanitized}.json"))
+            if sanitized == provider {
+                codex_home.join(format!("models_cache.{sanitized}.json"))
+            } else {
+                // Distinct provider ids can collapse to the same sanitized
+                // name (`a.b` and `a_b`). Append a short hash of the original
+                // id only when sanitizing changed it, so existing simple
+                // provider ids keep their historical file name.
+                use sha2::Digest;
+                let digest: [u8; 32] = sha2::Sha256::digest(provider.as_bytes()).into();
+                let short_hash: String = digest[..4]
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                codex_home.join(format!("models_cache.{sanitized}.{short_hash}.json"))
+            }
         }
     }
 }

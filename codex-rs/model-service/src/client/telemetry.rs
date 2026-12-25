@@ -235,29 +235,38 @@ impl ApiTelemetry {
         self,
         observer: Option<model_service_api::SharedRequestRetryObserver>,
     ) -> Self {
-        if let Ok(mut slot) = self.request_retry_observer.lock() {
-            *slot = observer;
-        }
+        let mut slot = self
+            .request_retry_observer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = observer;
+        drop(slot);
         self
     }
 
     pub(super) fn latest_http_attempt_context(&self) -> Option<ProviderAttemptTiming> {
-        self.latest_http_attempt
+        let guard = self
+            .latest_http_attempt
             .lock()
-            .ok()
-            .and_then(|context| context.as_ref().map(|(timing, _)| *timing))
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.as_ref().map(|(timing, _)| *timing)
     }
 
     pub(super) fn latest_http_usage_attempt(
         &self,
     ) -> Option<Arc<dyn model_service_api::ModelUsageAttempt>> {
-        self.latest_http_attempt.lock().ok()
-            .and_then(|value| value.as_ref().and_then(|(_, usage)| usage.clone()))
+        let guard = self
+            .latest_http_attempt
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.as_ref().and_then(|(_, usage)| usage.clone())
     }
 
     fn next_attempt_context(&self) -> Option<model_service_api::ProviderAttemptContext> {
         let state = self.logical_request.as_ref()?;
-        let mut state = state.lock().ok()?;
+        let mut state = state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let id = state.id.unwrap_or_else(|| {
             let id = super::turn_session::next_logical_request_id();
             state.id = Some(id);
@@ -300,8 +309,8 @@ impl RequestTelemetry for ApiTelemetry {
         let context = self
             .prepared_http_attempt
             .lock()
-            .ok()
-            .and_then(|mut prepared| prepared.take())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
             .or_else(|| self.next_attempt_context());
         let Some(context) = context else {
             return;
@@ -309,20 +318,30 @@ impl RequestTelemetry for ApiTelemetry {
         let usage = self.usage_invocation.as_ref().map(|invocation| {
             invocation.begin_attempt(context, model_service_api::ModelUsageTransport::Http)
         });
-        if let Ok(mut attempts) = self.http_attempts.lock() {
-            attempts.insert(attempt, (context, Instant::now(), usage));
-        }
+        let mut attempts = self
+            .http_attempts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        attempts.insert(attempt, (context, Instant::now(), usage));
     }
 
     fn on_request_transport_invoked(&self, attempt: u64, request: &transport_client_types::Request) {
-        if let Some(context) = self.http_attempts.lock().ok()
-            .and_then(|attempts| attempts.get(&attempt).map(|(context, _, _)| *context))
-        {
+        let context = self
+            .http_attempts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&attempt)
+            .map(|(context, _, _)| *context);
+        if let Some(context) = context {
             crate::ProviderPhase::attempt_event("http_transport", "invoked", context);
             crate::phase_trace::http_wire_facts(request, context);
         }
-        let usage = self.http_attempts.lock().ok()
-            .and_then(|attempts| attempts.get(&attempt).and_then(|(_, _, usage)| usage.clone()));
+        let usage = self
+            .http_attempts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&attempt)
+            .and_then(|(_, _, usage)| usage.clone());
         if let Some(usage) = usage {
             usage.possible_send();
             usage.send_started();
@@ -333,9 +352,13 @@ impl RequestTelemetry for ApiTelemetry {
         if !crate::ProviderPhase::enabled() {
             return;
         }
-        let Some(context) = self.http_attempts.lock().ok()
-            .and_then(|attempts| attempts.get(&attempt).map(|(context, _, _)| *context))
-        else {
+        let context = self
+            .http_attempts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&attempt)
+            .map(|(context, _, _)| *context);
+        let Some(context) = context else {
             return;
         };
         let logical_request_id = context.logical_request_id;
@@ -353,11 +376,12 @@ impl RequestTelemetry for ApiTelemetry {
         delay: Duration,
         error: &TransportError,
     ) {
-        let observer = self
+        let slot = self
             .request_retry_observer
             .lock()
-            .ok()
-            .and_then(|slot| slot.clone());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let observer = slot.clone();
+        drop(slot);
         if let Some(observer) = observer {
             observer.on_request_retry_scheduled(retry_ordinal, delay, error);
         }
@@ -374,7 +398,11 @@ impl RequestTelemetry for ApiTelemetry {
         // hidden retry-policy attempts.  Keep the trace-safe boundary numeric
         // and fixed-enum only; error payloads remain in the legacy telemetry.
         let completed_at = Instant::now();
-        let observed = self.http_attempts.lock().ok().and_then(|mut attempts| attempts.remove(&attempt));
+        let observed = self
+            .http_attempts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&attempt);
         let usage_attempt = observed.as_ref().and_then(|(_, _, usage)| usage.clone());
         if let (Some(usage), Some(error)) = (usage_attempt.as_ref(), error) {
             if matches!(error, TransportError::Build(_)) {
@@ -392,24 +420,29 @@ impl RequestTelemetry for ApiTelemetry {
         let started_at = attempt_timing
             .map(|timing| timing.send_started)
             .unwrap_or_else(|| completed_at.checked_sub(duration).unwrap_or(completed_at));
-        let observed_retry_gap_ms = self
-            .last_http_attempt_finished
-            .lock()
-            .ok()
-            .and_then(|mut last| {
-                let previous = last.replace(completed_at)?;
-                Some(started_at.saturating_duration_since(previous).as_millis() as u64)
-            })
-            .unwrap_or(0);
+        let observed_retry_gap_ms = {
+            let mut last = self
+                .last_http_attempt_finished
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            last.replace(completed_at)
+                .map(|previous| {
+                    started_at.saturating_duration_since(previous).as_millis() as u64
+                })
+                .unwrap_or(0)
+        };
         if let Some(timing) = attempt_timing {
             if let Some(error) = error {
                 let (class, status) = crate::phase_trace::PhaseFailure::http(error);
                 crate::ProviderPhase::failure("http_attempt", timing.context, class, status);
             }
             if error.is_none() {
-                if let Ok(mut latest) = self.latest_http_attempt.lock() {
-                    *latest = Some((timing, usage_attempt));
-                }
+                let mut latest = self
+                    .latest_http_attempt
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                *latest = Some((timing, usage_attempt));
+                drop(latest);
             }
             tracing::trace!(target: "codex_otel.trace_safe", event = "provider_attempt_send", transport = "http", logical_request_id = timing.context.logical_request_id, send_ordinal = timing.context.send_ordinal, request_wait_ms = duration.as_millis() as u64, observed_retry_gap_ms, outcome = if error.is_some() { "provider_failure" } else { "sent" });
             if error.is_some() {
@@ -465,15 +498,42 @@ impl RequestTelemetry for ApiTelemetry {
         );
     }
 
+    fn on_request_cancelled(&self, attempt: u64, duration: Duration) {
+        let observed = self
+            .http_attempts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&attempt);
+        let Some((context, _, usage_attempt)) = observed else {
+            return;
+        };
+        if let Some(usage) = usage_attempt.as_ref() {
+            usage.missing_terminal();
+        }
+        Self::emit_terminal(context, "caller_cancelled");
+        tracing::trace!(
+            target: "codex_otel.trace_safe",
+            event = "provider_attempt_send",
+            transport = "http",
+            logical_request_id = context.logical_request_id,
+            send_ordinal = context.send_ordinal,
+            request_wait_ms = duration.as_millis() as u64,
+            outcome = "caller_cancelled",
+        );
+    }
+
     fn on_request_serialize(&self, duration: Duration, succeeded: bool) {
         let Some(context) = self.next_attempt_context() else {
             return;
         };
         tracing::trace!(target: "codex_otel.trace_safe", event = "provider_request_serialize", logical_request_id = context.logical_request_id, send_ordinal = context.send_ordinal, serialize_ms = duration.as_millis() as u64, outcome = if succeeded { "succeeded" } else { "failed" });
         if succeeded {
-            if let Ok(mut prepared) = self.prepared_http_attempt.lock() {
-                *prepared = Some(context);
-            }
+            let mut prepared = self
+                .prepared_http_attempt
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *prepared = Some(context);
+            drop(prepared);
         } else {
             Self::emit_terminal(context, "provider_failure");
         }

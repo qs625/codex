@@ -209,7 +209,7 @@ fn parse_chat_response(body: &[u8]) -> Result<ChatCompletionsResponse, ApiError>
     let mut response: ChatCompletionsResponse = serde_json::from_slice(body).map_err(|e| {
         ApiError::Stream(format!(
             "failed to decode chat completions response: {e}; body: {}",
-            String::from_utf8_lossy(body)
+            crate::decode_error_body_preview(body)
         ))
     })?;
     response.source_cache = crate::source_usage::chat_cache(body);

@@ -170,7 +170,15 @@ where
             if let Some(telemetry) = telemetry.as_ref() {
                 telemetry.on_request_send_started(attempt);
             }
+            let mut guard = RequestTelemetryGuard {
+                telemetry: telemetry.clone(),
+                attempt,
+                started: start,
+                completed: false,
+            };
             let result = send(request, attempt).await;
+            guard.completed = true;
+            drop(guard);
             if let Some(telemetry) = telemetry.as_ref() {
                 let (status, error) = match &result {
                     Ok(response) => (Some(response.status()), None),
@@ -188,4 +196,26 @@ where
         },
     )
     .await
+}
+
+/// Reports an in-flight send that never produced a result because the future
+/// was dropped (caller cancellation or an outer timeout). Without this the
+/// attempt would stay in telemetry's in-flight table and its usage observation
+/// would never be finalized.
+struct RequestTelemetryGuard {
+    telemetry: Option<Arc<dyn RequestTelemetry>>,
+    attempt: u64,
+    started: Instant,
+    completed: bool,
+}
+
+impl Drop for RequestTelemetryGuard {
+    fn drop(&mut self) {
+        if self.completed {
+            return;
+        }
+        if let Some(telemetry) = self.telemetry.as_ref() {
+            telemetry.on_request_cancelled(self.attempt, self.started.elapsed());
+        }
+    }
 }

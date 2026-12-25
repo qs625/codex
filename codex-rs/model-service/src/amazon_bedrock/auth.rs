@@ -27,25 +27,39 @@ pub(super) enum BedrockAuthMethod {
     AwsSdkAuth { context: AwsAuthContext },
 }
 
+/// Resolve Bedrock auth, caching the loaded AWS SDK context for the lifetime of
+/// the provider.
+///
+/// Loading the AWS SDK config reads profile files and may probe the
+/// environment/metadata chain, so it is done once per provider instead of once
+/// per `request_setup`/`api_provider`/`api_auth`/`runtime_base_url` call.
+/// Failures are not cached: a later call retries the load.
 pub(super) async fn resolve_auth_method(
     aws: &ModelProviderAwsAuthInfo,
+    cached_context: &tokio::sync::OnceCell<AwsAuthContext>,
 ) -> Result<BedrockAuthMethod> {
     if let Some(token) = bearer_token_from_env() {
         let region = bearer_token_region_from_config(aws)?;
         return Ok(BedrockAuthMethod::EnvBearerToken { token, region });
     }
 
-    let config = aws_auth_config(aws);
-    let context = AwsAuthContext::load(config)
-        .await
-        .map_err(aws_auth_error_to_codex_error)?;
+    let context = cached_context
+        .get_or_try_init(|| async {
+            let config = aws_auth_config(aws);
+            AwsAuthContext::load(config)
+                .await
+                .map_err(aws_auth_error_to_codex_error)
+        })
+        .await?
+        .clone();
     Ok(BedrockAuthMethod::AwsSdkAuth { context })
 }
 
 pub(super) async fn resolve_provider_auth(
     aws: &ModelProviderAwsAuthInfo,
+    cached_context: &tokio::sync::OnceCell<AwsAuthContext>,
 ) -> Result<SharedAuthProvider> {
-    match resolve_auth_method(aws).await? {
+    match resolve_auth_method(aws, cached_context).await? {
         BedrockAuthMethod::EnvBearerToken { token, .. } => Ok(Arc::new(BearerAuthProvider {
             token: Some(token),
             account_id: None,

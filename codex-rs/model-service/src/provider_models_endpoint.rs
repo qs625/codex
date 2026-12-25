@@ -23,7 +23,6 @@ use transport_client::HttpTransport;
 use transport_client::Request;
 use transport_client::ReqwestTransport;
 use transport_client::Response;
-use transport_client::build_reqwest_client;
 use transport_client::run_with_retry;
 use transport_client_types::RequestTelemetry;
 use transport_client_types::TransportError;
@@ -152,7 +151,7 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
             .map(auth_types::RequestAuthSnapshot::auth_mode);
         let api_provider = model_provider_info_to_api_provider(&self.provider_info, auth_mode)?;
         let api_auth = resolve_provider_auth(auth.as_ref(), &self.provider_info)?;
-        let transport = ReqwestTransport::new(build_reqwest_client());
+        let transport = ReqwestTransport::new(crate::shared_reqwest_client());
         let auth_telemetry = auth_header_telemetry(api_auth.as_ref());
         let request_telemetry: Arc<dyn RequestTelemetry> = Arc::new(ModelsRequestTelemetry {
             auth_mode: auth_mode.map(|mode| TelemetryAuthMode::from(mode).to_string()),
@@ -230,6 +229,8 @@ async fn list_models_request(
         || {
             let mut request = provider.build_request(Method::GET, "models");
             request.headers.extend(extra_headers.clone());
+            request.headers =
+                crate::api_runtime_factory::with_fresh_identity_headers(request.headers);
             if let Some(client_version) = client_version {
                 append_client_version_query(&mut request, client_version);
             }
@@ -266,7 +267,7 @@ async fn list_models_request(
         decode_models_response(&response.body, sparse_model_defaults).map_err(|error| {
             model_service_api::ApiError::Stream(format!(
                 "failed to decode models response: {error}; body: {}",
-                String::from_utf8_lossy(&response.body)
+                crate::decode_error_body_preview(&response.body)
             ))
         })?;
 

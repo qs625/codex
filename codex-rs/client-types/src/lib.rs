@@ -80,6 +80,12 @@ pub trait RequestTelemetry: Send + Sync {
         duration: Duration,
     );
 
+    /// Observes an in-flight transport send whose future was dropped before
+    /// [`Self::on_request`] could record a result (caller cancellation or an
+    /// outer timeout). Default: no-op, so existing callers keep their previous
+    /// behavior.
+    fn on_request_cancelled(&self, _attempt: u64, _duration: Duration) {}
+
     /// Records serialization at the concrete client serde boundary.  Existing
     /// transport users need not implement it.
     fn on_request_serialize(&self, _duration: Duration, _succeeded: bool) {}
