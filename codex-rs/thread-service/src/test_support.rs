@@ -686,6 +686,10 @@ where F: FnOnce(&mut Config) {
     std::fs::create_dir_all(&codex_home)
         .unwrap_or_else(|err| panic!("create temp dir {codex_home:?}: {err}"));
     let mut config = build_test_config(&codex_home).await;
+    // Goals is enabled by default in production; tests that do not exercise
+    // goals should not pay for (or depend on) a sqlite state db. Goal tests
+    // re-enable it in `configure_config`.
+    config.features.disable(Feature::Goals);
     configure_config(&mut config);
     let state_db: Option<state_api::SharedStateDbRuntime> =
         if config.features.enabled(Feature::Goals) {

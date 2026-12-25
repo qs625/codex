@@ -1979,6 +1979,10 @@ where
 {
     let (tx_event, rx_event) = async_channel::unbounded();
     let mut config = build_test_config(codex_home).await;
+    // Goals is enabled by default in production; tests that do not exercise
+    // goals should not pay for (or depend on) a sqlite state db. Goal tests
+    // re-enable it in `configure_config`.
+    config.features.disable(Feature::Goals);
     configure_config(&mut config);
     let state_db: Option<crate::StateDbHandle> = if config.features.enabled(Feature::Goals) {
         Some(
