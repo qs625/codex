@@ -505,6 +505,26 @@ pub(super) async fn live_thread_info_or_warn(
     }
 }
 
+/// Read a live thread's listener handle, warning on failures other than
+/// "thread is not loaded".
+pub(crate) async fn live_thread_listener_handle_or_warn(
+    runtime: &dyn thread_service_api::LiveThreadListenerRuntime,
+    thread_id: ThreadId,
+    stage: &str,
+) -> Option<std::sync::Arc<dyn thread_service_api::LiveThreadListenerHandle>> {
+    match runtime.live_thread_listener_handle(thread_id).await {
+        Ok(handle) => handle,
+        Err(ProtocolErr::ThreadNotFound(_)) => None,
+        Err(err) => {
+            tracing::warn!(
+                thread_id = %thread_id,
+                "live_thread_listener_handle failed during {stage}: {err}"
+            );
+            None
+        }
+    }
+}
+
 /// Read persisted state-db thread metadata, warning on database failures
 /// instead of collapsing them into "no metadata row".
 pub(crate) async fn state_db_get_thread_or_warn(

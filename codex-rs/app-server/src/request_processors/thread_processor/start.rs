@@ -991,7 +991,12 @@ impl ThreadRequestProcessor {
         // parses and returns it, so the caller does not scan the segment again.
         let pending_unload = self.pending_thread_unloads.lock().await.contains(&thread_id);
         let finished = if !pending_unload
-            && let Ok(Some(owner)) = self.live_thread_listener.live_thread_listener_handle(thread_id).await
+            && let Some(owner) = live_thread_listener_handle_or_warn(
+                self.live_thread_listener.as_ref(),
+                thread_id,
+                "thread/read projected owner probe",
+            )
+            .await
             && let Some(stored) = {
                 let read_started = timings.trace_enabled.then(std::time::Instant::now);
                 let stored = self
@@ -1265,8 +1270,13 @@ impl ThreadRequestProcessor {
         if let Some(owner) = &expected_owner {
             let pending_unload = self.pending_thread_unloads.lock().await.contains(&thread_id);
             if pending_unload
-                || !self.live_thread_listener.live_thread_listener_handle(thread_id).await
-                    .ok().flatten().is_some_and(|current| Arc::ptr_eq(owner, &current))
+                || !live_thread_listener_handle_or_warn(
+                    self.live_thread_listener.as_ref(),
+                    thread_id,
+                    "native thread resume owner check",
+                )
+                .await
+                .is_some_and(|current| Arc::ptr_eq(owner, &current))
             {
                 return Ok(NativeResumeOutcome::Declined);
             }
@@ -1465,8 +1475,13 @@ impl ThreadRequestProcessor {
         {
             if let Some(owner) = expected_owner.as_ref() {
                 if self.pending_thread_unloads.lock().await.contains(&thread_id)
-                    || !self.live_thread_listener.live_thread_listener_handle(thread_id).await
-                        .ok().flatten().is_some_and(|current| Arc::ptr_eq(owner, &current))
+                    || !live_thread_listener_handle_or_warn(
+                        self.live_thread_listener.as_ref(),
+                        thread_id,
+                        "native thread resume owner recheck",
+                    )
+                    .await
+                    .is_some_and(|current| Arc::ptr_eq(owner, &current))
                 {
                     return Ok(NativeResumeOutcome::Declined);
                 }

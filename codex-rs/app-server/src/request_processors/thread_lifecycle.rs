@@ -20,11 +20,23 @@ const THREAD_UNLOADING_DELAY_MS_ENV: &str = "CODEX_APP_SERVER_THREAD_UNLOADING_D
 /// `agents.thread_idle_unload_sec` (default 1800s), then the compiled default.
 /// The configured path is validated at config load, so `0` cannot reach here.
 fn thread_unloading_delay(configured: Duration) -> Duration {
-    std::env::var(THREAD_UNLOADING_DELAY_MS_ENV)
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .map(Duration::from_millis)
-        .unwrap_or(configured)
+    let Ok(value) = std::env::var(THREAD_UNLOADING_DELAY_MS_ENV) else {
+        return configured;
+    };
+    match value.parse::<u64>() {
+        Ok(millis) => Duration::from_millis(millis),
+        Err(err) => {
+            static INVALID_OVERRIDE_WARNED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+            INVALID_OVERRIDE_WARNED.get_or_init(|| {
+                tracing::warn!(
+                    env = THREAD_UNLOADING_DELAY_MS_ENV,
+                    value = %value,
+                    "invalid thread unloading delay override; falling back to configured idle delay: {err}"
+                );
+            });
+            configured
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -198,7 +210,14 @@ pub(super) async fn ensure_conversation_listener(
         .await
     {
         Ok(info) => info.session_id,
-        Err(_) => return Err(thread_not_found_error(conversation_id)),
+        Err(ProtocolErr::ThreadNotFound(_)) => {
+            return Err(thread_not_found_error(conversation_id));
+        }
+        Err(err) => {
+            return Err(internal_error(format!(
+                "failed to read live thread info for listener {conversation_id}: {err}"
+            )));
+        }
     };
     if let Some(thread_state) = listener_task_context
         .thread_state_manager
@@ -226,7 +245,14 @@ pub(super) async fn ensure_conversation_listener(
     {
         Ok(Some(conversation)) => conversation,
         Ok(None) => return Ok(EnsureConversationListenerResult::Attached),
-        Err(_) => return Err(thread_not_found_error(conversation_id)),
+        Err(ProtocolErr::ThreadNotFound(_)) => {
+            return Err(thread_not_found_error(conversation_id));
+        }
+        Err(err) => {
+            return Err(internal_error(format!(
+                "failed to read live listener handle for thread {conversation_id}: {err}"
+            )));
+        }
     };
     let (thread_state, inserted_subscription) = {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
@@ -1918,6 +1944,27 @@ mod tests {
         );
         assert_eq!(runtime.info_calls.load(Ordering::SeqCst), 2);
         assert_eq!(runtime.snapshot_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn listener_attach_first_identity_internal_error_is_not_not_found() {
+        let thread_id = ThreadId::new();
+        let connection_id = ConnectionId(15);
+        let runtime = Arc::new(FakeListenerRuntime::new(vec![Err(
+            ProtocolErr::InvalidRequest("live registry unavailable".to_string()),
+        )]));
+        let context = listener_test_context(runtime.clone(), thread_id, connection_id).await;
+
+        let error = match ensure_conversation_listener(context, thread_id, connection_id).await {
+            Ok(_) => panic!("internal identity read failure should fail listener attach"),
+            Err(error) => error,
+        };
+
+        assert_eq!(error.code, crate::error_code::INTERNAL_ERROR_CODE);
+        assert!(error.message.contains("failed to read live thread info"));
+        assert!(!error.message.contains("thread not found"));
+        assert_eq!(runtime.info_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(runtime.listener_handle_calls.load(Ordering::SeqCst), 0);
     }
 
 

@@ -74,8 +74,6 @@ use sandboxing_api::policy_transforms::intersect_permission_profiles;
 use shell_utils::shlex_join;
 use utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;
-#[cfg(test)]
-use protocol::items::parse_hook_prompt_message;
 use protocol::models::AdditionalPermissionProfile as CoreAdditionalPermissionProfile;
 use protocol::protocol::ErrorInfo as CoreErrorInfo;
 use protocol::protocol::Event;
