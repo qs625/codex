@@ -1,79 +1,131 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { ToolInspectorPanel } from "./ToolInspector";
+import ts from "typescript";
+import {
+  ancestorOfType,
+  dynamicImportSpecifiers,
+  findNodes,
+  functionBody,
+  hasIdentifier,
+  hasStringContaining,
+  hasStringLiteral,
+  jsxElements,
+  jsxProp,
+  jsxPropExpression,
+  namedCalls,
+  normalizeText,
+  parseSourceFile,
+  returnStatements,
+  variableInitializer,
+} from "../test/tsxSource";
 import type { ThreadItem } from "../types";
 
 test("tool inspector is an independent workspace surface", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  const rightPanelSource = readFileSync(
-    new URL("./RightPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  const rightPanelViewSource = readFileSync(
-    new URL("../lib/rightPanelView.ts", import.meta.url),
-    "utf8",
-  );
-  const typesSource = readFileSync(new URL("../types.ts", import.meta.url), "utf8");
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const rightPanelView = parseSourceFile(new URL("../lib/rightPanelView.ts", import.meta.url));
+  const types = parseSourceFile(new URL("../types.ts", import.meta.url));
 
-  assert.match(
-    appSource,
-    /isToolInspectorOpen && selectedToolInspectorItem \? \([\s\S]*className="tool-inspector-layer"[\s\S]*<ToolInspectorPanel/,
+  // The inspector renders in its own overlay layer, gated on the open flag and
+  // the resolved selection.
+  const inspectorPanels = jsxElements(app, "ToolInspectorPanel");
+  assert.equal(inspectorPanels.length, 1, "single ToolInspectorPanel render site");
+  const layer = ancestorOfType(
+    inspectorPanels[0]!,
+    (candidate): candidate is ts.JsxElement =>
+      ts.isJsxElement(candidate) &&
+      candidate.openingElement.attributes.properties.some(
+        (property) =>
+          ts.isJsxAttribute(property) &&
+          ts.isIdentifier(property.name) &&
+          property.name.text === "className" &&
+          property.initializer?.getText().includes("tool-inspector-layer") === true,
+      ),
   );
-  assert.match(
-    appSource,
-    /isCreatingChatThread \|\|[\s\S]*isToolInspectorOpen && selectedToolInspectorItem != null/,
+  assert.ok(layer, "ToolInspectorPanel lives inside a tool-inspector-layer overlay");
+  const overlayCondition = ancestorOfType(layer!, ts.isConditionalExpression);
+  assert.ok(overlayCondition, "overlay is conditionally rendered");
+  assert.equal(
+    normalizeText(overlayCondition!.condition).replace(/\s+/g, ""),
+    "isToolInspectorOpen&&selectedToolInspectorItem",
   );
-  const selectHandler = appSource.slice(
-    appSource.indexOf("function selectToolTransaction"),
-    appSource.indexOf("function closeToolInspector"),
+
+  // ... and the shell treats an open inspector as a modal (blocks other UI).
+  const busy = findNodes(app, ts.isBinaryExpression).filter(
+    (binary) =>
+      binary.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
+      binary.getText().includes("isToolInspectorOpen && selectedToolInspectorItem != null"),
   );
-  assert.match(selectHandler, /toolInspectorTriggerRef\.current = trigger/);
-  assert.match(selectHandler, /setToolInspectorSelection\(selection\)/);
-  assert.match(selectHandler, /setIsToolInspectorOpen\(true\)/);
-  assert.doesNotMatch(
-    selectHandler,
-    /setRightPanelView|setIsRightPanelCollapsed|previousRightPanelView/,
-  );
-  const closeHandler = appSource.slice(
-    appSource.indexOf("function closeToolInspector"),
-    appSource.indexOf("function selectInjectedContext"),
-  );
-  assert.match(closeHandler, /setIsToolInspectorOpen\(false\)/);
-  assert.doesNotMatch(closeHandler, /setToolInspectorSelection\(null\)/);
-  assert.match(closeHandler, /data-tool-group-entry-ids/);
-  assert.doesNotMatch(closeHandler, /setRightPanelView|previousRightPanelView/);
-  assert.doesNotMatch(rightPanelSource, /ToolInspector|toolInspector/);
-  assert.doesNotMatch(rightPanelSource, /context-inspector-close/);
-  assert.doesNotMatch(
-    rightPanelSource,
-    /document\.getElementById\("tool-inspector-panel"\)[\s\S]*return;/,
-  );
-  assert.doesNotMatch(rightPanelViewSource, /tool-inspector/);
-  assert.doesNotMatch(
-    typesSource.slice(
-      typesSource.indexOf("export type RightPanelView"),
-      typesSource.indexOf("export type FilePanelView"),
+  assert.ok(busy.length >= 1, "inspector open is part of the shell's modal guard");
+
+  // Opening from a tool transaction captures the trigger and never touches the
+  // right panel.
+  const select = functionBody(app, "selectToolTransaction");
+  const selectCalls = namedCalls(select, "setToolInspectorSelection");
+  assert.equal(selectCalls.length, 1);
+  assert.equal(namedCalls(select, "setIsToolInspectorOpen")[0]?.arguments[0]?.getText(), "true");
+  assert.ok(
+    findNodes(select, ts.isBinaryExpression).some(
+      (binary) =>
+        binary.left.getText() === "toolInspectorTriggerRef.current" &&
+        binary.right.getText() === "trigger",
     ),
-    /tool-inspector/,
+    "opening records the trigger element",
   );
+  for (const forbidden of ["setRightPanelView", "setIsRightPanelCollapsed"]) {
+    assert.equal(namedCalls(select, forbidden).length, 0, `open must not call ${forbidden}`);
+  }
+  assert.equal(hasIdentifier(select, "previousRightPanelView"), false);
+
+  // Closing flips the open flag, keeps the selection (focus restoration needs
+  // it), and never touches the right panel either.
+  const close = functionBody(app, "closeToolInspector");
+  assert.equal(namedCalls(close, "setIsToolInspectorOpen")[0]?.arguments[0]?.getText(), "false");
+  assert.equal(namedCalls(close, "setToolInspectorSelection").length, 0);
+  assert.ok(hasStringContaining(close, "data-tool-group-entry-ids"));
+  for (const forbidden of ["setRightPanelView", "setIsRightPanelCollapsed"]) {
+    assert.equal(namedCalls(close, forbidden).length, 0, `close must not call ${forbidden}`);
+  }
+  assert.equal(hasIdentifier(close, "previousRightPanelView"), false);
+
+  // The right panel and the typed view union know nothing about the inspector.
+  assert.equal(hasIdentifier(rightPanel, "ToolInspector"), false);
+  assert.equal(hasIdentifier(rightPanel, "toolInspector"), false);
+  assert.equal(hasStringLiteral(rightPanel, "context-inspector-close"), false);
+  assert.equal(hasStringLiteral(rightPanelView, "tool-inspector"), false);
+  const rightPanelViewType = findNodes(types, ts.isTypeAliasDeclaration).find(
+    (alias) => alias.name.text === "RightPanelView",
+  );
+  assert.ok(rightPanelViewType, "RightPanelView type");
+  assert.equal(rightPanelViewType!.getText().includes("tool-inspector"), false);
 });
 
 test("tool inspector Escape handlers yield to an already-consumed top overlay", () => {
-  const source = readFileSync(new URL("./ToolInspector.tsx", import.meta.url), "utf8");
-  assert.equal(
-    source.match(
-      /event\.key !== "Escape" \|\| event\.defaultPrevented/g,
-    )?.length,
-    2,
+  const inspector = parseSourceFile(new URL("./ToolInspector.tsx", import.meta.url));
+
+  // Both Escape listeners bail on an already-prevented event and stop
+  // propagation once they handle it.
+  const escapeGuards = findNodes(inspector, ts.isIfStatement).filter((statement) => {
+    const text = statement.expression.getText().replace(/\s+/g, "");
+    return text === 'event.key!=="Escape"||event.defaultPrevented';
+  });
+  assert.equal(escapeGuards.length, 2, "two Escape guards");
+  const stops = namedCalls(inspector, "stopImmediatePropagation");
+  assert.equal(stops.length, 2, "both handlers stop propagation");
+  // The full-view / lightbox listener defers to the top overlay first.
+  const fullViewGuard = findNodes(inspector, ts.isIfStatement).find((statement) => {
+    const text = statement.expression.getText();
+    return text.includes('querySelector(".tool-inspector-full-view")') &&
+      text.includes('querySelector(".image-lightbox")');
+  });
+  assert.ok(fullViewGuard, "top-overlay guard");
+  assert.ok(
+    findNodes(fullViewGuard!.thenStatement, ts.isReturnStatement).length >= 1,
+    "guard returns without closing",
   );
-  assert.match(
-    source,
-    /querySelector\("\.tool-inspector-full-view"\) != null[\s\S]*querySelector\("\.image-lightbox"\) != null[\s\S]*return;/,
-  );
-  assert.equal(source.match(/event\.stopImmediatePropagation\(\)/g)?.length, 2);
 });
 
 test("ordinary inspector has one-row header and only Input and Result sections", () => {
@@ -269,56 +321,127 @@ test("inspector actions are icon buttons with accessible names and no captured-v
 
 
 test("tool and annotation inspectors dismiss on outside pointerdown while preserving trigger targets", () => {
-  const toolSource = readFileSync(new URL("./ToolInspector.tsx", import.meta.url), "utf8");
-  const annotationSource = readFileSync(
-    new URL("./AnnotationInputInspector.tsx", import.meta.url),
-    "utf8",
-  );
-  for (const source of [toolSource, annotationSource]) {
-    assert.match(source, /shouldDismissOnOutsidePointer/);
-    assert.match(source, /document\.addEventListener\("pointerdown", handleOutsidePointer, true\)/);
-    assert.match(source, /panelRef\.current\?\.contains\(target\)/);
-    assert.match(source, /onCloseRef\.current\(\)/);
+  const inspector = parseSourceFile(new URL("./ToolInspector.tsx", import.meta.url));
+  const annotation = parseSourceFile(new URL("./AnnotationInputInspector.tsx", import.meta.url));
+
+  for (const [label, file] of [["tool", inspector], ["annotation", annotation]] as const) {
+    assert.ok(
+      file.statements.some(
+        (statement) =>
+          ts.isImportDeclaration(statement) &&
+          statement.moduleSpecifier.getText() === '"../lib/outsidePointerDismiss"',
+      ),
+      `${label}: imports outsidePointerDismiss`,
+    );
+    assert.ok(namedCalls(file, "shouldDismissOnOutsidePointer").length >= 1, `${label}: uses the shared dismiss policy`);
+    const listener = namedCalls(file, "addEventListener").find((call) => {
+      const [type, , capture] = call.arguments;
+      return type?.getText() === '"pointerdown"' && capture?.getText() === "true";
+    });
+    assert.ok(listener, `${label}: listens for pointerdown in capture phase`);
+    assert.ok(
+      findNodes(file, ts.isPropertyAccessExpression).some(
+        (access) => access.getText().replace(/\s+/g, "") === "panelRef.current?.contains",
+      ) ||
+        findNodes(file, ts.isBinaryExpression).some((binary) =>
+          binary.getText().replace(/\s+/g, "").includes("panelRef.current?.contains"),
+        ),
+      `${label}: checks whether the target is inside the panel`,
+    );
+    assert.ok(
+      namedCalls(file, "contains").some((call) => call.expression.getText().includes("panelRef.current")),
+      `${label}: containment check uses panelRef`,
+    );
+    assert.ok(
+      findNodes(file, ts.isPropertyAccessExpression).some(
+        (access) => access.getText().replace(/\s+/g, "") === "onCloseRef.current",
+      ),
+      `${label}: calls the latest onClose through onCloseRef`,
+    );
   }
-  assert.match(toolSource, /data-tool-transaction-id/);
-  assert.match(toolSource, /data-tool-group-entry-ids/);
-  assert.match(toolSource, /tool-inspector-full-view/);
-  assert.match(toolSource, /image-lightbox/);
+
+  // The tool inspector's focus-restore fallbacks key off these data attributes.
+  assert.ok(hasStringContaining(inspector, "data-tool-transaction-id"));
+  assert.ok(hasStringContaining(inspector, "data-tool-group-entry-ids"));
+  assert.ok(hasStringContaining(inspector, "tool-inspector-full-view"));
+  assert.ok(hasStringContaining(inspector, "image-lightbox"));
 });
 
 test("copy button falls back to execCommand when the async clipboard rejects", () => {
-  const source = readFileSync(new URL("./ToolInspector.tsx", import.meta.url), "utf8");
-  assert.match(source, /navigator\.clipboard\?\.writeText/);
-  assert.match(source, /document\.execCommand\("copy"\)/);
-  assert.match(source, /textarea\.select\(\)/);
-  assert.match(source, /textarea\.setSelectionRange\(0, textarea\.value\.length\)/);
+  const inspector = parseSourceFile(new URL("./ToolInspector.tsx", import.meta.url));
+
+  assert.ok(
+    findNodes(inspector, ts.isPropertyAccessExpression).some(
+      (access) => access.getText().replace(/\s+/g, "") === "navigator.clipboard?.writeText",
+    ),
+    "prefers the async clipboard",
+  );
+  assert.ok(
+    namedCalls(inspector, "execCommand").some((call) => call.arguments[0]?.getText() === '"copy"'),
+    "falls back to execCommand(copy)",
+  );
+  assert.ok(namedCalls(inspector, "select").some((call) => call.expression.getText() === "textarea.select"));
+  const range = namedCalls(inspector, "setSelectionRange")[0];
+  assert.ok(range, "selects the whole textarea");
+  assert.deepEqual(
+    range!.arguments.map((argument) => normalizeText(argument)),
+    ["0", "textarea.value.length"],
+  );
 });
 
 test("the tool inspector stays off the first-paint bundle", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
   // It only mounts after the user opens a tool result, so a static import would
   // pull ~18KB back onto the critical path.
-  assert.doesNotMatch(
-    appSource,
-    /import\s*\{[^}]*\bToolInspectorPanel\b[^}]*\}\s*from\s*"\.\/components\/ToolInspector"/,
-  );
-  assert.match(
-    appSource,
-    /const ToolInspectorPanel = lazy\(async \(\) => \{\s*const module = await import\("\.\/components\/ToolInspector"\);\s*return \{ default: module\.ToolInspectorPanel \};/,
-  );
-  // Slice the inspector overlay exactly: it must be wrapped in its own
-  // Suspense with a fixed-size fallback, so the panel cannot collapse while
-  // the chunk loads.
-  const start = appSource.indexOf(
-    "isToolInspectorOpen && selectedToolInspectorItem ? (",
-  );
-  assert.ok(start !== -1, "tool inspector render site not found");
-  const end = appSource.indexOf(") : null}", start);
-  const overlay = appSource.slice(start, end);
-  assert.match(overlay, /<Suspense\b[\s\S]*?tool-inspector-loading[\s\S]*?<ToolInspectorPanel\b/);
-  assert.match(overlay, /role="status"/);
-});
+  const specifier = "./components/ToolInspector";
+  const staticValueImports = app.statements
+    .filter(ts.isImportDeclaration)
+    .filter((statement) => statement.moduleSpecifier.getText() === `"${specifier}"`)
+    .filter((statement) => !statement.importClause?.isTypeOnly);
+  assert.equal(staticValueImports.length, 0, "no static ToolInspector import");
+  assert.ok(dynamicImportSpecifiers(app).includes(specifier), "ToolInspector is dynamically imported");
 
+  const lazyInitializer = variableInitializer(app, "ToolInspectorPanel");
+  assert.ok(ts.isCallExpression(lazyInitializer) && lazyInitializer.expression.getText() === "lazy");
+  const loader = lazyInitializer.arguments[0];
+  assert.ok(loader && ts.isArrowFunction(loader));
+  const lazyImport = findNodes(loader!, ts.isCallExpression).filter(
+    (call) => call.expression.kind === ts.SyntaxKind.ImportKeyword,
+  );
+  assert.equal(lazyImport[0]?.arguments[0]?.getText(), `"${specifier}"`);
+  const lazyReturn = returnStatements(loader!).at(-1)?.expression;
+  assert.equal(normalizeText(lazyReturn!), "{ default: module.ToolInspectorPanel }");
+
+  // The overlay wraps the lazy panel in its own Suspense with a status fallback
+  // so the panel cannot collapse while the chunk loads.
+  const panels = jsxElements(app, "ToolInspectorPanel");
+  assert.equal(panels.length, 1);
+  const suspension = ancestorOfType(
+    panels[0]!,
+    (candidate): candidate is ts.JsxElement =>
+      ts.isJsxElement(candidate) &&
+      candidate.openingElement.tagName.getText() === "Suspense",
+  );
+  assert.ok(suspension, "panel is inside Suspense");
+  const fallback = jsxPropExpression(suspension!, "fallback");
+  assert.ok(fallback, "Suspense has a fallback");
+  assert.ok(
+    findNodes(fallback!, ts.isJsxElement).some(
+      (element) =>
+        element.openingElement.attributes.properties.some(
+          (property) =>
+            ts.isJsxAttribute(property) &&
+            property.name.getText() === "className" &&
+            property.initializer?.getText().includes("tool-inspector-loading") === true,
+        ),
+    ),
+    "fallback uses the tool-inspector-loading shell",
+  );
+  assert.equal(
+    jsxProp(fallback!, "role")?.initializer?.getText() ?? findNodes(fallback!, ts.isJsxAttribute).find((attribute) => attribute.name.getText() === "role")?.initializer?.getText(),
+    '"status"',
+  );
+});
 
 test("one result renders one continuous text block with one copy button and no footer row", () => {
   const markup = renderToStaticMarkup(
@@ -375,13 +498,48 @@ test("result section header carries the single copy button for command output", 
 });
 
 test("result copy button copies the merged result text once", () => {
-  const source = readFileSync(new URL("./ToolInspector.tsx", import.meta.url), "utf8");
-  assert.match(source, /const resultCopy = inspectorResultCopy\(item, model\)/);
-  assert.match(source, /\{resultCopy \? <CopyButton value=\{resultCopy\} label=\{resultCopyLabel\} \/> : null\}/);
-  assert.match(source, /const resultCopyLabel = model\.command[\s\S]*t\("copyOutput"\)[\s\S]*t\("copyError"\)[\s\S]*t\("copyFull"\)/);
-  assert.match(source, /function inspectorResultCopy\(/);
-  assert.match(source, /const text = parts[\s\S]*\.join\("\\n"\)/);
-  assert.doesNotMatch(source, /tool-inspector-value-footer/);
-  assert.doesNotMatch(source, /tool-inspector-section-actions/);
-  assert.doesNotMatch(source, /<CopyButton value=\{part\.text\} label=\{t\("copyText"\)\} \/>/);
+  const inspector = parseSourceFile(new URL("./ToolInspector.tsx", import.meta.url));
+
+  // One merged copy string per result, built once and handed to one CopyButton.
+  const resultCopy = variableInitializer(inspector, "resultCopy");
+  const copyCall = namedCalls(resultCopy, "inspectorResultCopy")[0];
+  assert.ok(copyCall, "resultCopy derives from inspectorResultCopy");
+  assert.deepEqual(
+    copyCall!.arguments.map((argument) => normalizeText(argument)),
+    ["item", "model"],
+  );
+
+  const copyButtons = jsxElements(inspector, "CopyButton");
+  const withResultCopy = copyButtons.filter(
+    (button) => jsxPropExpression(button, "value")?.getText() === "resultCopy",
+  );
+  assert.equal(withResultCopy.length, 1, "exactly one result-level CopyButton");
+  assert.equal(
+    jsxPropExpression(withResultCopy[0]!, "label")?.getText(),
+    "resultCopyLabel",
+  );
+
+  // The label switches between output / error / full.
+  const label = variableInitializer(inspector, "resultCopyLabel");
+  const labelText = label.getText();
+  for (const key of ['t("copyOutput")', 't("copyError")', 't("copyFull")']) {
+    assert.ok(labelText.includes(key), `label covers ${key}`);
+  }
+  assert.ok(labelText.includes("model.command"));
+
+  // The helper joins the parts with newlines.
+  const helper = functionBody(inspector, "inspectorResultCopy");
+  assert.ok(
+    namedCalls(helper, "join").some((call) => call.arguments[0]?.getText() === '"\\n"'),
+    "parts joined with newlines",
+  );
+
+  // No per-part copy button and no footer chrome.
+  assert.equal(hasStringLiteral(inspector, "tool-inspector-value-footer"), false);
+  assert.equal(hasStringLiteral(inspector, "tool-inspector-section-actions"), false);
+  assert.equal(
+    copyButtons.some((button) => jsxPropExpression(button, "value")?.getText() === "part.text"),
+    false,
+    "no per-part copy button",
+  );
 });

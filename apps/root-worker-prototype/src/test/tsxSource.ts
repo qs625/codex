@@ -281,6 +281,10 @@ export function hasStringLiteral(root: ts.Node, value: string): boolean {
   return stringLiterals(root).includes(value);
 }
 
+export function hasStringContaining(root: ts.Node, needle: string): boolean {
+  return stringLiterals(root).some((literal) => literal.includes(needle));
+}
+
 export function statementsOf(node: ts.Node): readonly ts.Statement[] {
   return ts.isBlock(node) ? node.statements : [];
 }
