@@ -161,3 +161,14 @@ export function assertCssPropertyAbsent(
   const declarations = cssRule(rules, selector);
   assert.equal(declarations.has(property), false, `${selector} must not declare ${property}`);
 }
+
+// A CSS custom property value (`--name: value`), looked up across all rules
+// (custom properties are usually declared on :root or a theme selector).
+export function cssCustomProperty(rules: CssRule[], name: string): string {
+  const property = name.startsWith("--") ? name : `--${name}`;
+  for (const rule of rules) {
+    const value = rule.declarations.get(property);
+    if (value !== undefined) return value;
+  }
+  assert.fail(`missing CSS custom property ${property}`);
+}
