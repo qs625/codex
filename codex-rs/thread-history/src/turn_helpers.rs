@@ -254,29 +254,6 @@ impl ThreadHistoryBuilder {
         true
     }
 
-    pub(super) fn upsert_item_in_turn_id_or_create(&mut self, turn_id: &str, item: ThreadItem) {
-        if self.item_was_superseded_by_compaction(turn_id, item.id()) {
-            return;
-        }
-        let item = match self.upsert_item_into_existing_turn(turn_id, item) {
-            Ok(()) => return,
-            Err(item) => item,
-        };
-
-        if let Some(turn) = self.current_turn.as_mut()
-            && turn.opened_explicitly
-            && matches!(turn.status, TurnStatus::InProgress)
-        {
-            upsert_turn_item(&mut turn.items, item);
-            return;
-        }
-
-        self.finish_current_turn();
-        let mut turn = self.new_turn(Some(turn_id.to_string()));
-        upsert_turn_item(&mut turn.items, item);
-        self.current_turn = Some(turn);
-    }
-
     pub(super) fn upsert_item_in_current_turn(&mut self, item: ThreadItem) {
         let turn_id = self.current_turn.as_ref().map(|turn| turn.id.clone());
         if turn_id

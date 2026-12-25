@@ -47,7 +47,8 @@ use tracing::warn;
 /// State needed to terminate a CONNECT tunnel and enforce policy on inner HTTPS requests.
 pub struct MitmState {
     ca: ManagedMitmCa,
-    upstream: UpstreamClient,
+    allow_upstream_proxy: bool,
+    allow_local_binding: bool,
     inspect: bool,
     max_body_bytes: usize,
 }
@@ -69,6 +70,7 @@ struct MitmPolicyContext {
 struct MitmRequestContext {
     policy: MitmPolicyContext,
     mitm: Arc<MitmState>,
+    upstream: UpstreamClient,
 }
 
 const MITM_INSPECT_BODIES: bool = false;
@@ -91,15 +93,10 @@ impl MitmState {
         // and issue per-host leaf certs so we can terminate TLS and apply policy.
         let ca = ManagedMitmCa::load_or_create()?;
 
-        let upstream = if config.allow_upstream_proxy {
-            UpstreamClient::from_env_proxy_with_allow_local_binding(config.allow_local_binding)
-        } else {
-            UpstreamClient::direct_with_allow_local_binding(config.allow_local_binding)
-        };
-
         Ok(Self {
             ca,
-            upstream,
+            allow_upstream_proxy: config.allow_upstream_proxy,
+            allow_local_binding: config.allow_local_binding,
             inspect: MITM_INSPECT_BODIES,
             max_body_bytes: MITM_MAX_BODY_BYTES,
         })
@@ -144,6 +141,14 @@ pub(crate) async fn mitm_tunnel(upgraded: Upgraded) -> Result<()> {
         .get::<NetworkMode>()
         .copied()
         .unwrap_or(NetworkMode::Full);
+    let upstream = if mitm.allow_upstream_proxy {
+        UpstreamClient::from_env_proxy_with_allow_local_binding(
+            mitm.allow_local_binding,
+            &app_state.listener_addrs(),
+        )
+    } else {
+        UpstreamClient::direct_with_allow_local_binding(mitm.allow_local_binding)
+    };
     let request_ctx = Arc::new(MitmRequestContext {
         policy: MitmPolicyContext {
             target_host,
@@ -152,6 +157,7 @@ pub(crate) async fn mitm_tunnel(upgraded: Upgraded) -> Result<()> {
             app_state,
         },
         mitm,
+        upstream,
     });
 
     let executor = upgraded
@@ -236,7 +242,7 @@ async fn forward_request(req: Request, request_ctx: &MitmRequestContext) -> Resu
     };
 
     let upstream_req = Request::from_parts(parts, body);
-    let upstream_resp = mitm.upstream.serve(upstream_req).await?;
+    let upstream_resp = request_ctx.upstream.serve(upstream_req).await?;
     respond_with_inspection(
         upstream_resp,
         inspect,

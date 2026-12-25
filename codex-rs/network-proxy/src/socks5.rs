@@ -32,6 +32,7 @@ use rama_net::stream::SocketInfo;
 use rama_socks5::Socks5Acceptor;
 use rama_socks5::server::DefaultConnector;
 use rama_socks5::server::DefaultUdpRelay;
+use rama_socks5::server::udp::RelayDirection;
 use rama_socks5::server::udp::RelayRequest;
 use rama_socks5::server::udp::RelayResponse;
 use rama_tcp::TcpStream;
@@ -106,7 +107,9 @@ async fn run_socks5_with_listener(
         }
     });
 
-    let socks_connector = DefaultConnector::default().with_connector(policy_tcp_connector);
+    let socks_connector = DefaultConnector::default()
+        .with_connector(policy_tcp_connector)
+        .with_service(service_fn(forward_socks_tcp));
     let base = Socks5Acceptor::new().with_connector(socks_connector);
 
     if enable_socks5_udp {
@@ -120,15 +123,31 @@ async fn run_socks5_with_listener(
             }
         }));
         let socks_acceptor = base.with_udp_associator(udp_relay);
-        listener
-            .serve(AddInputExtensionLayer::new(state).into_layer(socks_acceptor))
-            .await;
+        crate::listener::serve_listener(
+            listener,
+            AddInputExtensionLayer::new(state).into_layer(socks_acceptor),
+        )
+        .await;
     } else {
-        listener
-            .serve(AddInputExtensionLayer::new(state).into_layer(base))
-            .await;
+        crate::listener::serve_listener(
+            listener,
+            AddInputExtensionLayer::new(state).into_layer(base),
+        )
+        .await;
     }
     Ok(())
+}
+
+async fn forward_socks_tcp(
+    req: rama_net::proxy::ProxyRequest<TcpStream, TcpStream>,
+) -> Result<(), BoxError> {
+    crate::tunnel::forward_with_idle_timeout(
+        req.source,
+        req.target,
+        crate::timeouts::TUNNEL_IDLE_TIMEOUT,
+    )
+    .await
+    .map_err(|err| -> BoxError { err.into() })
 }
 
 async fn handle_socks5_tcp(
@@ -290,7 +309,19 @@ async fn handle_socks5_tcp(
 
     info!("SOCKS upstream dial started (host={host}, port={port})");
     let connect_started_at = Instant::now();
-    let result = tcp_connector.serve(req).await;
+    let result: Result<EstablishedClientConnection<TcpStream, TcpRequest>, BoxError> =
+        match tokio::time::timeout(
+            crate::timeouts::UPSTREAM_CONNECT_TIMEOUT,
+            tcp_connector.serve(req),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => Err(BoxError::from(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("SOCKS upstream dial to {host}:{port} timed out"),
+            ))),
+        };
     match &result {
         Ok(_) => info!(
             "SOCKS upstream dial established (host={host}, port={port}, elapsed_ms={})",
@@ -310,11 +341,23 @@ async fn inspect_socks5_udp(
     policy_decider: Option<Arc<dyn NetworkPolicyDecider>>,
 ) -> io::Result<RelayResponse> {
     let RelayRequest {
+        direction,
         server_address,
         payload,
         extensions,
-        ..
     } = request;
+
+    // The relay inspector is invoked for both directions: North is a reply
+    // coming back from the upstream server to the client. That reply was
+    // already authorized when the client request went out, so it must pass
+    // through without re-evaluating policy (or being blocked by a later config
+    // change) and without emitting duplicate audit events.
+    if direction == RelayDirection::North {
+        return Ok(RelayResponse {
+            maybe_payload: Some(payload),
+            extensions,
+        });
+    }
 
     let host = normalize_host(&server_address.ip_addr.to_string());
     let port = server_address.port;
@@ -507,11 +550,11 @@ mod tests {
     use async_trait::async_trait;
     use network_proxy_api::NetworkProxyConstraints;
     use pretty_assertions::assert_eq;
+    use rama_core::bytes::Bytes;
     use rama_core::extensions::Extensions;
     use rama_core::extensions::ExtensionsMut;
     use rama_net::address::HostWithPort;
     use rama_net::address::SocketAddress;
-    use rama_socks5::server::udp::RelayDirection;
     use std::net::IpAddr;
     use std::net::Ipv4Addr;
     use std::sync::Arc;
@@ -623,5 +666,33 @@ mod tests {
         assert_eq!(event.field("server.port"), Some("53"));
         assert_eq!(event.field("http.request.method"), Some("none"));
         assert_eq!(event.field("client.address"), Some("unknown"));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn inspect_socks5_udp_passes_north_reply_without_policy_evaluation() {
+        let state = state_for_settings(NetworkProxySettings {
+            enabled: true,
+            mode: NetworkMode::Limited,
+            ..NetworkProxySettings::default()
+        });
+        let payload = Bytes::from_static(b"reply-bytes");
+        let request = RelayRequest {
+            direction: RelayDirection::North,
+            server_address: SocketAddress::new(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)), 53),
+            payload: payload.clone(),
+            extensions: Extensions::new(),
+        };
+
+        let (result, events) = capture_events(|| async {
+            inspect_socks5_udp(request, state, /*policy_decider*/ None).await
+        })
+        .await;
+
+        let response = result.expect("north reply must pass through");
+        assert_eq!(response.maybe_payload, Some(payload));
+        assert!(
+            find_event_by_name(&events, POLICY_DECISION_EVENT_NAME).is_none(),
+            "north reply must not emit a policy decision audit event"
+        );
     }
 }

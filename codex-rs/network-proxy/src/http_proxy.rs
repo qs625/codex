@@ -29,6 +29,9 @@ use crate::runtime::unix_socket_permissions_supported;
 use crate::state::BlockedRequest;
 use crate::state::BlockedRequestArgs;
 use crate::state::NetworkProxyState;
+use crate::timeouts::TUNNEL_IDLE_TIMEOUT;
+use crate::timeouts::UPSTREAM_CONNECT_TIMEOUT;
+use crate::tunnel::forward_with_idle_timeout;
 use crate::upstream::UpstreamClient;
 use crate::upstream::proxy_for_connect;
 use anyhow::Context as _;
@@ -64,9 +67,7 @@ use rama_net::address::ProxyAddress;
 use rama_net::client::ConnectorService;
 use rama_net::client::EstablishedClientConnection;
 use rama_net::http::RequestContext;
-use rama_net::proxy::ProxyRequest;
 use rama_net::proxy::ProxyTarget;
-use rama_net::proxy::StreamForwardService;
 use rama_net::stream::SocketInfo;
 use rama_tcp::client::Request as TcpRequest;
 use rama_tcp::server::TcpListener;
@@ -146,9 +147,11 @@ async fn run_http_proxy_with_listener(
 
     info!("HTTP proxy listening on {addr}");
 
-    listener
-        .serve(AddInputExtensionLayer::new(state).into_layer(http_service))
-        .await;
+    crate::listener::serve_listener(
+        listener,
+        AddInputExtensionLayer::new(state).into_layer(http_service),
+    )
+    .await;
     Ok(())
 }
 
@@ -365,7 +368,7 @@ async fn http_connect_proxy(upgraded: Upgraded) -> Result<(), Infallible> {
     };
 
     let proxy = if allow_upstream_proxy {
-        proxy_for_connect()
+        proxy_for_connect(&app_state)
     } else {
         None
     };
@@ -413,33 +416,41 @@ async fn forward_connect_tunnel(
         .into_layer(proxy_connector);
     info!("CONNECT upstream dial started (target={authority})");
     let connect_started_at = Instant::now();
-    let EstablishedClientConnection { conn: target, .. } = match connector.connect(req).await {
-        Ok(connection) => {
-            info!(
-                "CONNECT upstream dial established (target={authority}, elapsed_ms={})",
-                connect_started_at.elapsed().as_millis()
-            );
-            connection
-        }
-        Err(err) => {
-            warn!(
-                "CONNECT upstream dial failed (target={authority}, elapsed_ms={})",
-                connect_started_at.elapsed().as_millis()
-            );
-            return Err(OpaqueError::from_boxed(err)
-                .with_context(|| format!("establish CONNECT tunnel to {authority}"))
+    let EstablishedClientConnection { conn: target, .. } =
+        match tokio::time::timeout(UPSTREAM_CONNECT_TIMEOUT, connector.connect(req)).await {
+            Err(_) => {
+                warn!(
+                    "CONNECT upstream dial timed out (target={authority}, elapsed_ms={})",
+                    connect_started_at.elapsed().as_millis()
+                );
+                return Err(OpaqueError::from_display(format!(
+                    "CONNECT upstream dial timed out for {authority}"
+                ))
                 .into_boxed());
-        }
-    };
+            }
+            Ok(result) => match result {
+                Ok(connection) => {
+                    info!(
+                        "CONNECT upstream dial established (target={authority}, elapsed_ms={})",
+                        connect_started_at.elapsed().as_millis()
+                    );
+                    connection
+                }
+                Err(err) => {
+                    warn!(
+                        "CONNECT upstream dial failed (target={authority}, elapsed_ms={})",
+                        connect_started_at.elapsed().as_millis()
+                    );
+                    return Err(OpaqueError::from_boxed(err)
+                        .with_context(|| format!("establish CONNECT tunnel to {authority}"))
+                        .into_boxed());
+                }
+            },
+        };
 
-    let proxy_req = ProxyRequest {
-        source: upgraded,
-        target,
-    };
     info!("CONNECT tunnel forwarding started (target={authority})");
     let forward_started_at = Instant::now();
-    StreamForwardService::default()
-        .serve(proxy_req)
+    forward_with_idle_timeout(upgraded, target, TUNNEL_IDLE_TIMEOUT)
         .await
         .map(|_| {
             info!(
@@ -452,7 +463,7 @@ async fn forward_connect_tunnel(
                 "CONNECT tunnel forwarding failed (target={authority}, elapsed_ms={})",
                 forward_started_at.elapsed().as_millis()
             );
-            OpaqueError::from_boxed(err.into())
+            OpaqueError::from_std(err)
                 .with_context(|| format!("forward CONNECT tunnel to {authority}"))
                 .into_boxed()
         })

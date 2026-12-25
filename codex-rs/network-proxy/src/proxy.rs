@@ -454,6 +454,9 @@ impl NetworkProxy {
             );
         }
 
+        self.state
+            .set_listener_addrs(vec![self.http_addr, self.socks_addr]);
+
         let reserved_listeners = self.reserved_listeners.as_ref();
         let http_listener = reserved_listeners.and_then(|listeners| listeners.take_http());
         let socks_listener = reserved_listeners.and_then(|listeners| listeners.take_socks());

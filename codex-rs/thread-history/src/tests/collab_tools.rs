@@ -19,8 +19,8 @@ use super::*;
                 receiver_thread_id: ThreadId::try_from("00000000-0000-0000-0000-000000000002")
                     .expect("valid receiver thread id"),
                 receiver_agent_path: "/root/scout".into(),
-                receiver_agent_nickname: None,
-                receiver_agent_role: None,
+                receiver_agent_nickname: Some("Scout".into()),
+                receiver_agent_role: Some("explorer".into()),
                 status: AgentStatus::Completed(None),
             }),
         ];
@@ -51,8 +51,8 @@ use super::*;
                     "00000000-0000-0000-0000-000000000002".into(),
                     CollabAgentState {
                         path: Some("/root/scout".into()),
-                        agent_nickname: None,
-                        agent_role: None,
+                        agent_nickname: Some("Scout".into()),
+                        agent_role: Some("explorer".into()),
                         lifecycle_status: ThreadLifecycleStatus::completed(None),
                         message: None,
                     },
@@ -251,8 +251,8 @@ use super::*;
                     "00000000-0000-0000-0000-000000000002".into(),
                     CollabAgentState {
                         path: Some("/root/scout".into()),
-                        agent_nickname: None,
-                        agent_role: None,
+                        agent_nickname: Some("Scout".into()),
+                        agent_role: Some("explorer".into()),
                         lifecycle_status: ThreadLifecycleStatus::Active {
                             active_flags: Vec::new(),
                         },
@@ -331,8 +331,8 @@ use super::*;
                     "00000000-0000-0000-0000-000000000002".into(),
                     CollabAgentState {
                         path: Some("/root/scout".into()),
-                        agent_nickname: None,
-                        agent_role: None,
+                        agent_nickname: Some("Scout".into()),
+                        agent_role: Some("explorer".into()),
                         lifecycle_status: ThreadLifecycleStatus::Active {
                             active_flags: Vec::new(),
                         },
@@ -385,8 +385,8 @@ use super::*;
                     sender_agent_path: "/root".into(),
                     receiver_thread_id: receiver,
                     receiver_agent_path: "/root/scout".into(),
-                    receiver_agent_nickname: None,
-                    receiver_agent_role: None,
+                    receiver_agent_nickname: Some("Scout".into()),
+                    receiver_agent_role: Some("explorer".into()),
                     prompt: "new task".into(),
                     content_parts: vec![protocol::protocol::InterAgentContentPart::ImageRef {
                         attachment_id: "image-1".into(),
@@ -429,8 +429,8 @@ use super::*;
                     receiver.to_string(),
                     CollabAgentState {
                         path: Some("/root/scout".into()),
-                        agent_nickname: None,
-                        agent_role: None,
+                        agent_nickname: Some("Scout".into()),
+                        agent_role: Some("explorer".into()),
                         lifecycle_status: ThreadLifecycleStatus::Final {
                             result: ThreadLifecycleFinalStatus::Interrupted,
                         },
@@ -552,8 +552,8 @@ use super::*;
                 agent_lifecycles: vec![protocol::protocol::CollabAgentLifecycleEntry {
                     thread_id: receiver,
                     agent_path: Some("/root/scout".into()),
-                    agent_nickname: None,
-                    agent_role: None,
+                    agent_nickname: Some("Scout".into()),
+                    agent_role: Some("explorer".into()),
                     lifecycle_status: ThreadLifecycleStatus::completed(None),
                 }],
                 lifecycle_statuses: [(receiver, ThreadLifecycleStatus::completed(None))]
@@ -588,8 +588,73 @@ use super::*;
                     receiver.to_string(),
                     CollabAgentState {
                         path: Some("/root/scout".into()),
-                        agent_nickname: None,
-                        agent_role: None,
+                        agent_nickname: Some("Scout".into()),
+                        agent_role: Some("explorer".into()),
+                        lifecycle_status: ThreadLifecycleStatus::completed(None),
+                        message: None,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+            }
+        );
+    }
+
+    #[test]
+    fn reconstructs_collab_close_end_item_with_agent_metadata() {
+        let sender = ThreadId::try_from("00000000-0000-0000-0000-000000000001")
+            .expect("valid sender thread id");
+        let receiver = ThreadId::try_from("00000000-0000-0000-0000-000000000002")
+            .expect("valid receiver thread id");
+        let events = vec![
+            EventMsg::UserMessage(UserMessageEvent {
+                message: "close agent".into(),
+                images: None,
+                text_elements: Vec::new(),
+                local_images: Vec::new(),
+                skills: Vec::new(),
+            }),
+            EventMsg::CollabCloseEnd(protocol::protocol::CollabCloseEndEvent {
+                call_id: "close-1".into(),
+                completed_at_ms: 0,
+                sender_thread_id: sender,
+                sender_agent_path: "/root".into(),
+                receiver_thread_id: receiver,
+                receiver_agent_path: "/root/scout".into(),
+                receiver_agent_nickname: Some("Scout".into()),
+                receiver_agent_role: Some("explorer".into()),
+                status: AgentStatus::Completed(None),
+            }),
+        ];
+
+        let items = events
+            .into_iter()
+            .map(RolloutItem::EventMsg)
+            .collect::<Vec<_>>();
+        let turns = build_turns_from_rollout_items(&items);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].items.len(), 2);
+        assert_eq!(
+            turns[0].items[1],
+            ThreadItem::CollabAgentToolCall {
+                id: "close-1".into(),
+                tool: CollabAgentTool::CloseAgent,
+                status: CollabAgentToolCallStatus::Completed,
+                sender_thread_id: sender.to_string(),
+                sender_path: "/root".into(),
+                receiver_thread_ids: vec![receiver.to_string()],
+                receiver_paths: vec!["/root/scout".into()],
+                timeout_ms: None,
+                prompt: None,
+                content_parts: Vec::new(),
+                model: None,
+                reasoning_effort: None,
+                agents_states: [(
+                    receiver.to_string(),
+                    CollabAgentState {
+                        path: Some("/root/scout".into()),
+                        agent_nickname: Some("Scout".into()),
+                        agent_role: Some("explorer".into()),
                         lifecycle_status: ThreadLifecycleStatus::completed(None),
                         message: None,
                     },

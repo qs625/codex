@@ -4,6 +4,7 @@ mod certs;
 mod config;
 mod connect_policy;
 mod http_proxy;
+mod listener;
 mod mitm;
 mod network_policy;
 mod policy;
@@ -13,6 +14,8 @@ mod responses;
 mod runtime;
 mod socks5;
 mod state;
+mod timeouts;
+mod tunnel;
 mod upstream;
 
 pub use network_proxy_api::ALL_PROXY_ENV_KEYS;

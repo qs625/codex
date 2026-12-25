@@ -1,5 +1,7 @@
 use crate::connect_policy::TargetCheckedTcpConnector;
 use crate::state::NetworkProxyState;
+use crate::timeouts::UPSTREAM_CONNECT_TIMEOUT;
+use crate::timeouts::UPSTREAM_RESPONSE_TIMEOUT;
 use rama_core::Layer;
 use rama_core::Service;
 use rama_core::error::BoxError;
@@ -15,11 +17,13 @@ use rama_http::layer::version_adapter::RequestVersionAdapter;
 use rama_http_backend::client::HttpClientService;
 use rama_http_backend::client::HttpConnector;
 use rama_http_backend::client::proxy::layer::HttpProxyConnectorLayer;
+use rama_net::address::Host;
 use rama_net::address::ProxyAddress;
 use rama_net::client::EstablishedClientConnection;
 use rama_net::http::RequestContext;
 use rama_tls_rustls::client::TlsConnectorDataBuilder;
 use rama_tls_rustls::client::TlsConnectorLayer;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::info;
@@ -36,10 +40,11 @@ struct ProxyConfig {
 }
 
 impl ProxyConfig {
-    fn from_env() -> Self {
-        let http = read_proxy_env(&["HTTP_PROXY", "http_proxy"]);
-        let https = read_proxy_env(&["HTTPS_PROXY", "https_proxy"]);
-        let all = read_proxy_env(&["ALL_PROXY", "all_proxy"]);
+    fn from_env(self_addrs: &[SocketAddr]) -> Self {
+        let lookup = |key: &str| std::env::var(key).ok();
+        let http = read_proxy_env(&["HTTP_PROXY", "http_proxy"], &lookup, self_addrs);
+        let https = read_proxy_env(&["HTTPS_PROXY", "https_proxy"], &lookup, self_addrs);
+        let all = read_proxy_env(&["ALL_PROXY", "all_proxy"], &lookup, self_addrs);
         Self { http, https, all }
     }
 
@@ -55,9 +60,13 @@ impl ProxyConfig {
     }
 }
 
-fn read_proxy_env(keys: &[&str]) -> Option<ProxyAddress> {
+fn read_proxy_env(
+    keys: &[&str],
+    lookup: &impl Fn(&str) -> Option<String>,
+    self_addrs: &[SocketAddr],
+) -> Option<ProxyAddress> {
     for key in keys {
-        let Ok(value) = std::env::var(key) else {
+        let Some(value) = lookup(key) else {
             continue;
         };
         let value = value.trim();
@@ -66,15 +75,21 @@ fn read_proxy_env(keys: &[&str]) -> Option<ProxyAddress> {
         }
         match ProxyAddress::try_from(value) {
             Ok(proxy) => {
-                if proxy
+                if !proxy
                     .protocol
                     .as_ref()
                     .map(rama_net::Protocol::is_http)
                     .unwrap_or(true)
                 {
+                    warn!("ignoring {key}: non-http proxy protocol");
+                } else if is_self_proxy(&proxy, self_addrs) {
+                    // The upstream proxy points back at this proxy's own listener.
+                    // Following it would recurse into ourselves until fds run out.
+                    let address = &proxy.address;
+                    warn!("ignoring {key}: upstream proxy {address} points at this proxy itself");
+                } else {
                     return Some(proxy);
                 }
-                warn!("ignoring {key}: non-http proxy protocol");
             }
             Err(err) => {
                 warn!("ignoring {key}: invalid proxy address ({err})");
@@ -84,8 +99,35 @@ fn read_proxy_env(keys: &[&str]) -> Option<ProxyAddress> {
     None
 }
 
-pub(crate) fn proxy_for_connect() -> Option<ProxyAddress> {
-    ProxyConfig::from_env().proxy_for_protocol(/*is_secure*/ true)
+/// Returns true when `proxy` resolves to one of this proxy's own listening
+/// addresses, which would otherwise create a self-referential upstream loop.
+fn is_self_proxy(proxy: &ProxyAddress, self_addrs: &[SocketAddr]) -> bool {
+    let port = proxy.address.port;
+    let host_ip = match &proxy.address.host {
+        Host::Address(ip) => Some(*ip),
+        Host::Name(_) => None,
+    };
+    let host_is_loopback = match &proxy.address.host {
+        Host::Address(ip) => ip.is_loopback(),
+        Host::Name(domain) => domain.as_str().eq_ignore_ascii_case("localhost"),
+    };
+    self_addrs.iter().any(|addr| {
+        if addr.port() != port {
+            return false;
+        }
+        match host_ip {
+            Some(ip) => {
+                ip == addr.ip()
+                    || addr.ip().is_unspecified()
+                    || (ip.is_loopback() && addr.ip().is_loopback())
+            }
+            None => host_is_loopback && (addr.ip().is_loopback() || addr.ip().is_unspecified()),
+        }
+    })
+}
+
+pub(crate) fn proxy_for_connect(state: &NetworkProxyState) -> Option<ProxyAddress> {
+    ProxyConfig::from_env(&state.listener_addrs()).proxy_for_protocol(/*is_secure*/ true)
 }
 
 #[derive(Clone)]
@@ -108,7 +150,7 @@ impl UpstreamClient {
 
     pub(crate) fn from_env_proxy(state: Arc<NetworkProxyState>) -> Self {
         Self::new(
-            ProxyConfig::from_env(),
+            ProxyConfig::from_env(&state.listener_addrs()),
             TargetCheckedTcpConnector::new(state),
         )
     }
@@ -120,9 +162,12 @@ impl UpstreamClient {
         )
     }
 
-    pub(crate) fn from_env_proxy_with_allow_local_binding(allow_local_binding: bool) -> Self {
+    pub(crate) fn from_env_proxy_with_allow_local_binding(
+        allow_local_binding: bool,
+        self_addrs: &[SocketAddr],
+    ) -> Self {
         Self::new(
-            ProxyConfig::from_env(),
+            ProxyConfig::from_env(self_addrs),
             TargetCheckedTcpConnector::from_allow_local_binding(allow_local_binding),
         )
     }
@@ -177,15 +222,24 @@ impl Service<Request<Body>> for UpstreamClient {
         let EstablishedClientConnection {
             input: mut req,
             conn: http_connection,
-        } = match self.connector.serve(req).await {
-            Ok(connection) => {
+        } = match tokio::time::timeout(UPSTREAM_CONNECT_TIMEOUT, self.connector.serve(req)).await {
+            Err(_) => {
+                warn!(
+                    "HTTP upstream connection timed out (target={authority}, elapsed_ms={})",
+                    connect_started_at.elapsed().as_millis()
+                );
+                return Err(OpaqueError::from_display(format!(
+                    "HTTP upstream connection timed out for {authority}"
+                )));
+            }
+            Ok(Ok(connection)) => {
                 info!(
                     "HTTP upstream connection established (target={authority}, elapsed_ms={})",
                     connect_started_at.elapsed().as_millis()
                 );
                 connection
             }
-            Err(err) => {
+            Ok(Err(err)) => {
                 warn!(
                     "HTTP upstream connection failed (target={authority}, elapsed_ms={})",
                     connect_started_at.elapsed().as_millis()
@@ -198,15 +252,24 @@ impl Service<Request<Body>> for UpstreamClient {
             .extend(http_connection.extensions().clone());
 
         let request_started_at = Instant::now();
-        match http_connection.serve(req).await {
-            Ok(resp) => {
+        match tokio::time::timeout(UPSTREAM_RESPONSE_TIMEOUT, http_connection.serve(req)).await {
+            Err(_) => {
+                warn!(
+                    "HTTP upstream response headers timed out (target={authority}, elapsed_ms={})",
+                    request_started_at.elapsed().as_millis()
+                );
+                Err(OpaqueError::from_display(format!(
+                    "HTTP upstream response timed out for {uri}"
+                )))
+            }
+            Ok(Ok(resp)) => {
                 info!(
                     "HTTP upstream response headers received (target={authority}, elapsed_ms={})",
                     request_started_at.elapsed().as_millis()
                 );
                 Ok(resp)
             }
-            Err(err) => {
+            Ok(Err(err)) => {
                 warn!(
                     "HTTP upstream response headers failed (target={authority}, elapsed_ms={})",
                     request_started_at.elapsed().as_millis()
@@ -248,4 +311,59 @@ fn build_unix_connector(
     let transport = UnixConnector::fixed(path);
     let connector = HttpConnector::new(transport);
     connector.boxed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn addr(port: u16) -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], port))
+    }
+
+    #[test]
+    fn self_proxy_detects_own_listener_port() {
+        let proxy: ProxyAddress = "http://127.0.0.1:3128".parse().expect("valid proxy");
+        assert!(is_self_proxy(&proxy, &[addr(3128), addr(8081)]));
+    }
+
+    #[test]
+    fn self_proxy_accepts_different_port_or_host() {
+        let other_port: ProxyAddress = "http://127.0.0.1:9999".parse().expect("valid proxy");
+        assert!(!is_self_proxy(&other_port, &[addr(3128), addr(8081)]));
+
+        let loopback: ProxyAddress = "http://127.0.0.1:3128".parse().expect("valid proxy");
+        let localhost: ProxyAddress = "http://localhost:3128".parse().expect("valid proxy");
+        assert!(is_self_proxy(&localhost, &[addr(3128)]));
+
+        let remote: ProxyAddress = "http://10.1.2.3:3128".parse().expect("valid proxy");
+        assert!(!is_self_proxy(&remote, &[addr(3128)]));
+
+        let wildcard_listener = SocketAddr::from(([0, 0, 0, 0], 3128));
+        assert!(
+            is_self_proxy(&loopback, &[wildcard_listener]),
+            "a wildcard listener owns the same port on loopback"
+        );
+    }
+
+    #[test]
+    fn read_proxy_env_skips_self_referential_upstream() {
+        let lookup = |key: &str| match key {
+            "HTTP_PROXY" => Some("http://127.0.0.1:3128".to_string()),
+            "ALL_PROXY" => Some("http://127.0.0.1:9999".to_string()),
+            _ => None,
+        };
+        let self_addrs = [addr(3128)];
+        let http = read_proxy_env(&["HTTP_PROXY", "http_proxy"], &lookup, &self_addrs);
+        assert!(
+            http.is_none(),
+            "self-referential HTTP_PROXY must be ignored"
+        );
+
+        let all = read_proxy_env(&["ALL_PROXY", "all_proxy"], &lookup, &self_addrs);
+        assert!(
+            all.is_some(),
+            "unrelated upstream proxy should still be used"
+        );
+    }
 }

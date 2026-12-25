@@ -41,7 +41,7 @@ impl ThreadHistoryBuilder {
             return;
         };
         let (turn_id, item) = projected.into_history_item();
-        self.upsert_item_in_turn_id_or_create(&turn_id, item);
+        self.upsert_item_in_turn_id_or_create_strict(&turn_id, item);
     }
 
     pub(super) fn handle_web_search_begin(&mut self, payload: &WebSearchBeginEvent) {
