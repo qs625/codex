@@ -1179,9 +1179,6 @@ mod tests {
         for body in [
             r#"{"error":{"message":"request body exceeds the 10MB limit"}}"#,
             "Payload Too Large",
-            // Real installed-state local-proxy body. It is a request-buffer
-            // limit, not a context overflow, and must never trigger compaction.
-            "Failed to buffer the request body: length limit exceeded",
             r#"{"error":{"message":"context lengthsunknown is not a phrase"}}"#,
             r#"{"error":{"message":"the maximum contexts were rejected"}}"#,
             r#"{"error":{"message":"too many tokensx in payload"}}"#,
@@ -1191,7 +1188,33 @@ mod tests {
                 !matches!(err, ProtocolErr::ContextWindowExceeded),
                 "generic 413 must not map to context window error: {body}"
             );
+            assert!(
+                matches!(err, ProtocolErr::UnexpectedStatus(_)),
+                "generic 413 must stay an unexpected status: {body}"
+            );
             assert!(!err.is_retryable(), "413 must not be retryable: {body}");
+        }
+
+        // Real installed-state local-proxy body. It is a request-buffer limit,
+        // not a context overflow, but it IS recoverable: the turn loop compacts
+        // and retries with a smaller body instead of ending the turn.
+        for body in [
+            "Failed to buffer the request body: length limit exceeded",
+            "failed to buffer the request body",
+        ] {
+            let err = map(body);
+            assert!(
+                matches!(err, ProtocolErr::LocalProxyBodyLimit(_)),
+                "local proxy 413 must map to the recoverable local proxy limit: {body}"
+            );
+            assert!(
+                !matches!(err, ProtocolErr::ContextWindowExceeded),
+                "local proxy 413 must not claim a context window overflow: {body}"
+            );
+            assert!(
+                !err.is_retryable(),
+                "a local proxy 413 must not be retried verbatim: {body}"
+            );
         }
     }
 

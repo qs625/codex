@@ -535,7 +535,11 @@ async fn run_compact_task_inner_impl(
                     // A byte-limited compact request is a terminal size failure
                     // the owning turn reports with its own dedicated message, so
                     // don't emit a second, differently-worded error here.
-                    if matches!(e, ProtocolErr::RequestBodyTooLarge { .. }) {
+                    if matches!(
+                        e,
+                        ProtocolErr::RequestBodyTooLarge { .. }
+                            | ProtocolErr::LocalProxyBodyLimit(_)
+                    ) {
                         return Err(e);
                     }
                     let event = EventMsg::Error(e.to_error_event(/*message_prefix*/ None));

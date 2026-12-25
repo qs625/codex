@@ -120,6 +120,115 @@ pub(crate) fn user_input_exceeds_context_window(
     estimate_user_input_tokens(input).is_some_and(|tokens| tokens > context_window)
 }
 
+/// Visible suffix appended to the latest user input when it is shortened to fit
+/// the model's context window. Kept short so it still fits a tiny window.
+pub(super) const TRUNCATED_CURRENT_INPUT_NOTICE: &str =
+    "\n[truncated: message exceeded the model's context window]";
+
+fn prefix_by_chars(text: &str, chars: usize) -> &str {
+    text.char_indices()
+        .nth(chars)
+        .map_or(text, |(index, _)| &text[..index])
+}
+
+/// Shortens the latest text input until the whole turn input fits half of the
+/// model's context window, appending a visible truncation notice to the
+/// shortened text. Half the window leaves room for the compacted summary,
+/// initial context and tools once the turn is sampled, so a truncated message
+/// cannot by itself push the request back over the window.
+///
+/// Only the last `UserInput::Text` part is touched: earlier parts of the same
+/// message and every other history item stay intact. Returns `true` when the
+/// input was shortened and now fits; `false` when there is nothing truncatable
+/// (no text part, or even the notice alone does not fit) so the caller keeps
+/// the terminal context-window error as the fallback.
+pub(super) fn truncate_oversized_user_input(
+    input: &mut [UserInput],
+    turn_context: &TurnContext,
+) -> bool {
+    let Some(context_window) = turn_context.model_context_window().filter(|window| *window > 0)
+    else {
+        return false;
+    };
+    let budget = (context_window / 2).max(1);
+    if !user_input_exceeds_context_window(input, turn_context) {
+        return false;
+    }
+    let Some(index) = input
+        .iter()
+        .rposition(|item| matches!(item, UserInput::Text { .. }))
+    else {
+        return false;
+    };
+    let original_text = match &input[index] {
+        UserInput::Text { text, .. } => text.clone(),
+        _ => unreachable!("index points at a text input"),
+    };
+    if original_text.is_empty() {
+        return false;
+    }
+    let fits = |candidate: &str| {
+        let mut probe = input.to_vec();
+        if let UserInput::Text { text, .. } = &mut probe[index] {
+            *text = candidate.to_string();
+        }
+        estimate_user_input_tokens(&probe).is_some_and(|tokens| tokens <= budget)
+    };
+    let notice = TRUNCATED_CURRENT_INPUT_NOTICE;
+    if !fits(notice) {
+        return false;
+    }
+    let total_chars = original_text.chars().count();
+    let (mut lo, mut hi) = (0usize, total_chars);
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        let candidate = format!("{}{notice}", prefix_by_chars(&original_text, mid));
+        if fits(&candidate) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    let prefix = prefix_by_chars(&original_text, lo);
+    let prefix_bytes = prefix.len();
+    let truncated = format!("{prefix}{notice}");
+    if let UserInput::Text {
+        text,
+        text_elements,
+    } = &mut input[index]
+    {
+        *text = truncated;
+        // Rich-input spans that pointed into the removed tail no longer map to
+        // the shortened buffer.
+        text_elements.retain(|element| element.byte_range.end <= prefix_bytes);
+    }
+    true
+}
+
+/// Shortens an oversized pending user message in place and rebuilds its
+/// projected response item/provenance from the shortened content.
+pub(super) fn truncate_oversized_pending_input(
+    pending_input: &mut PendingInputRecord,
+    turn_context: &TurnContext,
+) -> bool {
+    let PendingInputRecord::UserMessage {
+        content,
+        response_item,
+        model_input_provenance,
+        ..
+    } = pending_input
+    else {
+        return false;
+    };
+    if !truncate_oversized_user_input(content.as_mut_slice(), turn_context) {
+        return false;
+    }
+    let projected = model_input::project_user_input(content.clone());
+    *response_item = projected.response_input_item.into();
+    *model_input_provenance = projected.model_input_provenance;
+    true
+}
+
 pub(in crate::session) fn estimate_user_input_tokens(input: &[UserInput]) -> Option<i64> {
     if input.is_empty() {
         return Some(0);
@@ -200,6 +309,32 @@ pub(crate) async fn send_terminal_request_body_too_large_error(
         return;
     }
     send_request_body_too_large_error(sess, turn_context, bytes, limit).await;
+}
+
+/// Ends the turn for a local-proxy 413 that compaction could not get under the
+/// proxy's request-body limit.
+///
+/// Shares the request-body size-failure terminal state with
+/// `send_terminal_request_body_too_large_error`, but keeps the original 413
+/// response so the user sees the existing local-proxy size message instead of
+/// the "configured byte limit" wording.
+pub(crate) async fn send_terminal_local_proxy_body_limit_error(
+    sess: &Session,
+    turn_context: &TurnContext,
+    error: protocol::error::UnexpectedResponseError,
+) {
+    use crate::turn_state::TerminalSizeFailureKind;
+    use crate::turn_state::TerminalSizeFailureReport;
+
+    if sess
+        .mark_current_turn_terminal_size_failure(TerminalSizeFailureKind::RequestBodyTooLarge)
+        .await
+        == TerminalSizeFailureReport::Suppress
+    {
+        return;
+    }
+    let event = EventMsg::Error(ProtocolErr::LocalProxyBodyLimit(error).to_error_event(None));
+    sess.send_event(turn_context, event).await;
 }
 
 /// Ends the turn for an unrecoverable context-window failure.

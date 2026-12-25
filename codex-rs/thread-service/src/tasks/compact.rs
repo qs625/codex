@@ -6,6 +6,7 @@ use super::SessionTask;
 use super::SessionTaskContext;
 use crate::session::session::Session;
 use crate::session::turn::run_turn_with_model_context_quarantine_state;
+use crate::session::turn::send_terminal_local_proxy_body_limit_error;
 use crate::session::turn::send_terminal_request_body_too_large_error;
 use crate::session::turn::{built_tools, model_visible_tool_specs};
 use crate::session::turn_context::TurnContext;
@@ -148,13 +149,24 @@ impl SessionTask for CompactTask {
             Arc::clone(&model_context_quarantines),
         )
         .await;
-        if let Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) = compact_result {
-            send_terminal_request_body_too_large_error(sess.as_ref(), ctx.as_ref(), bytes, limit)
+        match compact_result {
+            Ok(()) => {}
+            Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
+                send_terminal_request_body_too_large_error(
+                    sess.as_ref(),
+                    ctx.as_ref(),
+                    bytes,
+                    limit,
+                )
                 .await;
-            return None;
-        }
-        if compact_result.is_err() {
-            return None;
+                return None;
+            }
+            Err(ProtocolErr::LocalProxyBodyLimit(error)) => {
+                send_terminal_local_proxy_body_limit_error(sess.as_ref(), ctx.as_ref(), error)
+                    .await;
+                return None;
+            }
+            Err(_) => return None,
         }
 
         drop(client_session);
