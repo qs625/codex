@@ -2451,3 +2451,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - dist-web 用 main 52677c995c 重新 build:web 并 mirror TOS（web-client/latest.json → 52677c995c，510121 bytes，sha256 64056182…）。
 - Capsule 95（run 1277737317890 / runSeq 95 @52677c995c）succeeded 534s → 解包/select-candidate/restart：releaseId sha256:1cb25ac30a4f705d0…，rev 550356，directChild pid 25226。
 - 在途：T68-31（owner_dev_3，已 push 83faf2f278，分支 CI 1277760825602 等待）、T68-32..36 五个审计（owner 均在跑）。
+
+## 2026-12-25 09:30 T68-31 第一批合并 main 17319e1dbd（CI 326 重试后 succeeded 745s）；T68-33 审计完成 → T68-37 派 owner_dev_2
+- T68-31 第一批（owner_dev_3，refactor/t68-source-assertions @83faf2f278，7 commits，7 文件 +1375/-426）：新增 src/test/tsxSource.ts（TS AST 断言）+ cssSource.ts（CSS 规则解析），转换 Panels/RightPanel/ToolInspector/usePanelResizeController/App.authFailureBanner 5 个测试文件。分支 CI 1277760825602 succeeded 510s → merge --no-ff main 17319e1dbd → main CI 1277655915266：首次 App-server lib tests 既有 flake `message_processor_tracing_tests::repeated_thread_reads_stop_emitting_routine_info_but_keep_warnings`（慢 thread/read WARN 计数 2 vs 1）failed → bits pipeline-run retry → succeeded 745s。
+- 验收发现只覆盖 5 文件；全仓仍有 29 个测试文件用 readSource（Panels 2 处、RightPanel 26 处）。已 followup owner_dev_3 继续第二批收尾（基于 17319e1dbd 同分支），T68-31 保持 doing。
+- T68-33（owner_dev_2，/tmp/t68-33-report.md，P1=0 P2=5 P3=12）完成 → 任务 done；建 T68-37（owner_dev_2，fix/t68-protocol-p2 @260c877bd0）修 P2×5：AgentPath from_client_label 校验口径（选方案 2 拒绝非绝对路径）、From<CoreUserInput> unreachable!、event_mapping unreachable!、is_default_provider_auth_cwd current_dir panic、deserialize_known_init_context_structured 两份实现去重。
+- 在途：T68-31 第二批（owner_dev_3）、T68-37（owner_dev_2）、T68-32/34/35/36 审计（owner_dev_4 / owner_control_web / owner_dev / owner_dev_5）。
