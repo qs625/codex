@@ -8584,22 +8584,6 @@ button.input-fact-content {
   white-space: nowrap;
 }
 
-@media (max-width: 1439px) {
-  .right-panel.init-context-active:not(.collapsed) {
-    position: fixed;
-    z-index: 15;
-    top: 8px;
-    right: 8px;
-    bottom: 8px;
-    width: min(360px, calc(100vw - 16px));
-    border: 1px solid rgba(120, 113, 108, 0.2);
-    border-radius: 12px;
-    overflow: hidden;
-    background: #ffffff;
-    box-shadow: -12px 0 40px rgba(28, 25, 23, 0.16);
-  }
-}
-
 .context-inspector-header .panel-content-copy > span {
   display: block;
   color: #78716c;

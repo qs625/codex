@@ -383,6 +383,28 @@ test("init context is a persistent typed RightPanel route", () => {
   assert.equal(jsxElements(app, "RightPanel").length, 1, "single RightPanel render site");
 });
 
+test("init context panel stays a right-panel column instead of a fixed overlay", () => {
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  const overlayRules = css.filter((rule) =>
+    rule.selector.includes(".right-panel.init-context-active"),
+  );
+  assert.deepEqual(
+    overlayRules.map((rule) => rule.selector),
+    [],
+    "the init context panel must not switch the right panel to a fixed overlay at narrow widths",
+  );
+  const fixedRightPanelRules = css.filter(
+    (rule) =>
+      rule.selector.startsWith(".right-panel") &&
+      rule.declarations.get("position") === "fixed",
+  );
+  assert.deepEqual(
+    fixedRightPanelRules.map((rule) => rule.selector),
+    [],
+    "the right panel never becomes a fixed popup",
+  );
+});
+
 test("init context is an always-enabled selected RightPanel rail view", () => {
   const item = {
     type: "injectedContext",
