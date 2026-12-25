@@ -1541,52 +1541,6 @@ function App() {
     threadId: selectedThreadId,
   });
 
-  useEffect(() => {
-    function handleWindowKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented) {
-        return;
-      }
-
-      if (isSelfCommandShortcut(event)) {
-        event.preventDefault();
-        void openSelfCommand();
-        return;
-      }
-
-      if (event.metaKey && event.key === "[") {
-        event.preventDefault();
-        void navigateSymbolHistory("back");
-        return;
-      }
-
-      if (event.metaKey && event.key === "]") {
-        event.preventDefault();
-        void navigateSymbolHistory("forward");
-      }
-    }
-
-    function handleWindowMouseDown(event: MouseEvent) {
-      if (event.button === 3) {
-        event.preventDefault();
-        void navigateSymbolHistory("back");
-        return;
-      }
-
-      if (event.button === 4) {
-        event.preventDefault();
-        void navigateSymbolHistory("forward");
-      }
-    }
-
-    window.addEventListener("keydown", handleWindowKeyDown);
-    window.addEventListener("mousedown", handleWindowMouseDown);
-
-    return () => {
-      window.removeEventListener("keydown", handleWindowKeyDown);
-      window.removeEventListener("mousedown", handleWindowMouseDown);
-    };
-  });
-
   const conversationCells = useMemo(() => {
     const operation = clientOperationRef.current;
     const measurement = operation?.threadId === selectedThread?.id ? operation : null;
@@ -1779,6 +1733,64 @@ function App() {
     rootId: selectedTreeRootId,
     threadId: selectedThreadId,
   });
+
+  // The window-level shortcut handlers are registered once (an empty dep list)
+  // instead of being removed and re-added on every render. They read the
+  // latest closures through refs so behavior stays identical.
+  const windowShortcutHandlersRef = useRef({
+    navigateSymbolHistory,
+    openSelfCommand,
+  });
+  windowShortcutHandlersRef.current = {
+    navigateSymbolHistory,
+    openSelfCommand,
+  };
+
+  useEffect(() => {
+    function handleWindowKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented) {
+        return;
+      }
+
+      if (isSelfCommandShortcut(event)) {
+        event.preventDefault();
+        void windowShortcutHandlersRef.current.openSelfCommand();
+        return;
+      }
+
+      if (event.metaKey && event.key === "[") {
+        event.preventDefault();
+        void windowShortcutHandlersRef.current.navigateSymbolHistory("back");
+        return;
+      }
+
+      if (event.metaKey && event.key === "]") {
+        event.preventDefault();
+        void windowShortcutHandlersRef.current.navigateSymbolHistory("forward");
+      }
+    }
+
+    function handleWindowMouseDown(event: MouseEvent) {
+      if (event.button === 3) {
+        event.preventDefault();
+        void windowShortcutHandlersRef.current.navigateSymbolHistory("back");
+        return;
+      }
+
+      if (event.button === 4) {
+        event.preventDefault();
+        void windowShortcutHandlersRef.current.navigateSymbolHistory("forward");
+      }
+    }
+
+    window.addEventListener("keydown", handleWindowKeyDown);
+    window.addEventListener("mousedown", handleWindowMouseDown);
+
+    return () => {
+      window.removeEventListener("keydown", handleWindowKeyDown);
+      window.removeEventListener("mousedown", handleWindowMouseDown);
+    };
+  }, []);
 
   const sessionThreads = selectedTreeSession.threads;
   // The sidebar tree only depends on per-thread structure (labels, ordering,
@@ -2405,6 +2417,8 @@ function App() {
       threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
       removeRunConfigThreads([threadId]);
       projectCompletionNotifiedThreadIdsRef.current.delete(threadId);
+      conversationScrollMemoryRef.current.delete(threadId);
+      attemptedCloudSpawnIdsRef.current.delete(threadId);
       setCloudResumeError((current) =>
         current?.threadId === threadId ? null : current,
       );
@@ -4411,6 +4425,10 @@ function App() {
     configWorkspaceRef.current?.requestUserConfig();
     upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
   }
+  // Stable indirection for the window-level Cmd+, listener so the listener
+  // effect can keep a real dependency list instead of re-registering per render.
+  const openConfigWorkspaceRef = useRef(openConfigWorkspace);
+  openConfigWorkspaceRef.current = openConfigWorkspace;
 
   function openThreadConfig(threadId: string) {
     if (webRuntime) {
@@ -4459,12 +4477,12 @@ function App() {
         if (webRuntime) {
           return;
         }
-        openConfigWorkspace();
+        openConfigWorkspaceRef.current();
       }
     }
     window.addEventListener("keydown", openSettings);
     return () => window.removeEventListener("keydown", openSettings);
-  });
+  }, [webRuntime]);
 
   function activateWorkspaceTab(tab: WorkspaceObjectTab) {
     if (tab.kind === "conversation" && tab.threadId) {

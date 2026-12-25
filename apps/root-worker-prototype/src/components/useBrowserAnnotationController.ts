@@ -197,6 +197,34 @@ export function useBrowserAnnotationController({
     setSession(null);
   }, [clearModeRequest, removeEnabledTab]);
 
+  // Delivery bookkeeping is keyed by `<tabId>:<generation>[:<selectionId>]`
+  // (or by a draft id that embeds `\u001f<tabId>\u001f`); dropping a tab's
+  // entries keeps the three ref maps from growing for the whole session.
+  const forgetTabDeliveryState = useCallback((tabId: string) => {
+    const prefix = `${tabId}:`;
+    for (const key of deliveredRef.current) {
+      if (key.startsWith(prefix)) deliveredRef.current.delete(key);
+    }
+    for (const key of deliveryEpochRef.current.keys()) {
+      if (key.startsWith(prefix)) deliveryEpochRef.current.delete(key);
+    }
+    for (const key of reopenedDraftByDeliveryKeyRef.current.keys()) {
+      if (key.startsWith(prefix)) reopenedDraftByDeliveryKeyRef.current.delete(key);
+    }
+    const draftMarker = `\u001f${tabId}\u001f`;
+    for (const id of acceptedDraftIdsRef.current) {
+      if (id.includes(draftMarker)) acceptedDraftIdsRef.current.delete(id);
+    }
+  }, []);
+
+  const clearTabAnnotationStateAndDelivery = useCallback(
+    (tabId: string) => {
+      clearTabAnnotationState(tabId);
+      forgetTabDeliveryState(tabId);
+    },
+    [clearTabAnnotationState, forgetTabDeliveryState],
+  );
+
   const restoreEditor = useCallback(
     (
       tabId: string,
@@ -295,15 +323,11 @@ export function useBrowserAnnotationController({
       }
       clearModeRequest(tabId);
       enabledGenerationRef.current.delete(tabId);
-      for (const deliveredKey of deliveredRef.current) {
-        if (deliveredKey.startsWith(`${tabId}:`)) {
-          deliveredRef.current.delete(deliveredKey);
-        }
-      }
+      forgetTabDeliveryState(tabId);
       removeEnabledTab(tabId);
       setSession(null);
     },
-    [clearModeRequest, removeEnabledTab],
+    [clearModeRequest, forgetTabDeliveryState, removeEnabledTab],
   );
 
   const handleEvent = useCallback(
@@ -591,9 +615,9 @@ export function useBrowserAnnotationController({
             setError({ key: "draftRestoreFailed", detail: errorDetail(restoreError) });
           });
       } else if (payload.event.type === "cancelled") {
-        clearTabAnnotationState(payload.tabId);
+        clearTabAnnotationStateAndDelivery(payload.tabId);
       } else if (payload.event.type === "error") {
-        clearTabAnnotationState(payload.tabId);
+        clearTabAnnotationStateAndDelivery(payload.tabId);
         setError({ key: "annotationUnavailable", detail: payload.event.code });
       }
     },
@@ -606,7 +630,7 @@ export function useBrowserAnnotationController({
       activeDraft,
       annotationsWithDraft,
       collectionSelections,
-      clearTabAnnotationState,
+      clearTabAnnotationStateAndDelivery,
       draftBrowserAnnotations,
       removeEnabledTab,
       restoreEditor,

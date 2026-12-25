@@ -1753,6 +1753,16 @@ export const ArtifactRow = memo(function ArtifactRow({
   const sourceIsTruncated =
     content.length > ARTIFACT_DISPLAY_SOURCE_MAX_CHARS ||
     artifact?.truncated === true;
+  // Object URLs handed to a new tab are revoked after a bounded window; the
+  // timers are tracked so unmounting clears them instead of leaking.
+  const pendingObjectUrlTimersRef = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    const timers = pendingObjectUrlTimersRef.current;
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   const copySource = async () => {
     if (!navigator.clipboard) {
@@ -1765,7 +1775,13 @@ export const ArtifactRow = memo(function ArtifactRow({
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
     const objectUrl = URL.createObjectURL(blob);
     window.open(objectUrl, "_blank", "noopener,noreferrer");
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
+    // The new tab may still be loading the blob; keep it alive for a bounded
+    // window and release it on unmount too (the timer used to leak).
+    const timer = window.setTimeout(() => {
+      pendingObjectUrlTimersRef.current.delete(timer);
+      URL.revokeObjectURL(objectUrl);
+    }, 30_000);
+    pendingObjectUrlTimersRef.current.add(timer);
   };
 
   return (

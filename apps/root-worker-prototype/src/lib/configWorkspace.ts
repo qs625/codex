@@ -54,7 +54,7 @@ export const CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
 /// A thread's own config only owns the project layer: model/default fields,
 /// instructions, compact and skills. Account, Application and the provider
 /// registry are User-layer concepts and are not shown while a thread is pinned.
-export const THREAD_CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
+const THREAD_CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
   "config", "instructions", "compact", "skills",
 ];
 

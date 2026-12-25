@@ -719,9 +719,12 @@ export function ProjectTaskListSection({
     [cwd, onSendTaskMessage, refresh, threadId],
   );
 
-  // Loading and chat threads (no project) hide the whole section: there is no
-  // create entry to offer and a loading skeleton would only flicker.
-  if (state.status === "loading" || !cwd) {
+  // Chat threads (no project) hide the whole section: there is no create entry
+  // to offer. While loading, keep the header + create entry visible (with a
+  // loading row instead of a flickering skeleton) so a failed or slow first
+  // sync cannot hide the only way to create a task; a sync error is shown by
+  // the existing warning note.
+  if (!cwd) {
     return null;
   }
 
@@ -744,6 +747,32 @@ export function ProjectTaskListSection({
       </button>
     </>
   );
+
+  if (state.status === "loading") {
+    return (
+      <div className="project-task-list-section">
+        {syncError ? (
+          <div className="project-task-note project-task-note-warn" role="status">
+            <span>{syncError}</span>
+          </div>
+        ) : null}
+        <section
+          className="context-section-card project-task-list-card"
+          aria-label={projectTasksText()("listTitle")}
+        >
+          <div className="context-section-header">
+            <h3 className="analysis-section-title">
+              {projectTasksText()("listTitle")}
+            </h3>
+            <div className="project-task-list-header-actions">{headerActions}</div>
+          </div>
+          <p className="project-task-list-empty">
+            {projectTasksText()("loading")}
+          </p>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="project-task-list-section">

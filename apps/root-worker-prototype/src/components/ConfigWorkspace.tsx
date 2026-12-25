@@ -485,7 +485,11 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       if (merged === current) return;
       snapshotRef.current = merged;
       setSnapshot(merged);
-    }).catch(() => {});
+    }).catch((refreshError) => {
+      // Quiet refresh: keep the old rows, but leave a diagnostic trail instead
+      // of swallowing the failure completely.
+      console.warn("morpheus: config catalog refresh failed", refreshError);
+    });
   }, [props.models, phase]);
 
   const write = snapshot ? buildWorkspaceWrite(scope, snapshot, draft) : null;

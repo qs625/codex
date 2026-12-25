@@ -155,7 +155,7 @@ import {
   getGoalPrimaryAction,
   type GoalActionKind,
 } from "../lib/goalPresentation";
-import { displayUiError, formatCompactTokenCount } from "../lib/shared";
+import { assertNever, displayUiError, formatTokenCount } from "../lib/shared";
 
 function formatByteSize(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) {
@@ -169,13 +169,6 @@ function formatByteSize(bytes: number) {
     unitIndex += 1;
   }
   return `${value < 10 && unitIndex > 0 ? value.toFixed(1) : Math.round(value)} ${units[unitIndex]}`;
-}
-
-function formatTokenCount(value: number | null) {
-  if (!value || value <= 0) {
-    return "0";
-  }
-  return formatCompactTokenCount(value);
 }
 
 export function RightPanel({
@@ -335,11 +328,21 @@ export function RightPanel({
     !isCollapsed &&
     hasYoungRunningCommandExecution(thread, Date.now());
   const liveCommandNowMs = useLiveCommandNowMs(liveCommandClockEnabled);
-  const threadAnalysis = buildThreadAnalysis(
-    thread,
-    availableSkillCount,
-    modelContextWindowOverride,
-    liveCommandClockEnabled ? { now: liveCommandNowMs } : undefined,
+  const threadAnalysis = useMemo(
+    () =>
+      buildThreadAnalysis(
+        thread,
+        availableSkillCount,
+        modelContextWindowOverride,
+        liveCommandClockEnabled ? { now: liveCommandNowMs } : undefined,
+      ),
+    [
+      thread,
+      availableSkillCount,
+      modelContextWindowOverride,
+      liveCommandClockEnabled,
+      liveCommandNowMs,
+    ],
   );
   const { contextUsage } = threadAnalysis;
   // The task board and the task list share one scope: the agent path wins so a
@@ -1868,18 +1871,12 @@ function toolSchemaStatus(
     case "unavailable":
       return t("schemaUnavailable");
     default:
-      return assertNever(schema);
+      return assertNever(schema, "structured context variant");
   }
 }
 
 function yesNo(value: boolean): string {
   return value ? initText()("yes") : initText()("no");
-}
-
-function assertNever(value: never): never {
-  throw new Error(
-    `Unhandled structured context variant: ${JSON.stringify(value)}`,
-  );
 }
 
 function MonitorRowContent({ monitor }: { monitor: MonitorSummary }) {
