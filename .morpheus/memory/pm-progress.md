@@ -2516,3 +2516,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-43 owner 回报指出：morpheus ci 只 cargo check --all-targets，不跑 protocol/app-server-protocol/thread-history/network-proxy/rollout-trace/tool-service/command-service/config 的 lib 测试，本轮审计修的 P2/P3 单测只过编译未执行。
 - 建 T68-46（owner_control_web，worktree /Users/bytedance/.morpheus/source_workspace-ci-tests，分支 ci/t68-46-core-crate-tests @63604b7559）：ci.yaml 新增 job（rust-target-core-tests- 独立缓存，timeout 90-120）跑上述 8 个 crate 的 --lib --offline 测试；既有 flake 用 --skip 注释，本轮新增测试必须真绿；记录耗时。
 - T68-42 分支 CI 1277784521474 仍卡 State and rollout lib tests 的 Cache rust target（runner 慢，>2600s）。main CI 331（dcf7aad662，T68-43）运行中。
+
+## 2026-12-25 12:00 T68-42 分支 CI 旧 run 卡 Cache rust target 3111s → cancel 并重跑（1277853310978）
+- T68-42 分支 run 1277784521474：5/6 job 绿，State and rollout lib tests 的 Cache rust target 卡 2600s+ → bits pipeline-run cancel --run-id 1277784521474 --reason '...' --yes → cancelled；重跑 branch fix/t68-42-protocol-p3 → run 1277853310978（3cf891b496）running。
+- main CI 331（1277798098178 @dcf7aad662，T68-43）running（5 job 进行中）。
+- T68-46（owner_control_web，ci/t68-46-core-crate-tests）在途；T68-41（owner_dev_5）、T68-44（owner_dev）、T68-45（owner_dev_4）在途。TLB 575462 仍 pending review。
