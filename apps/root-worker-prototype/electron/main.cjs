@@ -1960,8 +1960,10 @@ ipcMain.handle("codex:listModels", async (_event, threadId) => {
 });
 
 // Configuration workspace RPCs follow the same per-thread routing as
-// `codex:listModels`: the User layer always lives on the local machine, while a
-// cloud thread's own project layer lives on its sandbox app-server.
+// `codex:listModels`: every layer of a cloud thread (its project layer and its
+// sandbox User layer, including providers) is served by that thread's remote
+// app-server; a local thread and a request without a thread stay on the local
+// stdio app-server.
 const workspaceConfigTransport = createWorkspaceConfigTransport({
   localClient: appServerClient,
   threadTransport,

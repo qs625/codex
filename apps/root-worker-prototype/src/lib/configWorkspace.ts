@@ -54,14 +54,57 @@ export const CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
 /// A thread's own config only owns the project layer: model/default fields,
 /// instructions, compact and skills. Account, Application and the provider
 /// registry are User-layer concepts and are not shown while a thread is pinned.
+/// A cloud thread is the exception: its User layer (the sandbox's
+/// `$MORPHEUS_HOME/config.toml`) is reachable through the thread's app-server,
+/// so its provider registry is shown next to the project-layer sections.
 const THREAD_CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
   "config", "instructions", "compact", "skills",
 ];
 
-export function configWorkspaceSections(scope: ConfigWorkspaceScope): ConfigWorkspaceSection[] {
-  return scope === "thread"
-    ? CONFIG_WORKSPACE_SECTIONS.filter((section) => THREAD_CONFIG_WORKSPACE_SECTIONS.includes(section))
-    : [...CONFIG_WORKSPACE_SECTIONS];
+const CLOUD_THREAD_CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
+  "config", "providers", "instructions", "compact", "skills",
+];
+
+export function configWorkspaceSections(
+  scope: ConfigWorkspaceScope,
+  cloudThread = false,
+): ConfigWorkspaceSection[] {
+  if (scope !== "thread") return [...CONFIG_WORKSPACE_SECTIONS];
+  const allowed = cloudThread ? CLOUD_THREAD_CONFIG_WORKSPACE_SECTIONS : THREAD_CONFIG_WORKSPACE_SECTIONS;
+  return CONFIG_WORKSPACE_SECTIONS.filter((section) => allowed.includes(section));
+}
+
+/// Which configuration layer a section edits while a thread is pinned.
+///
+/// A local thread's sections all edit its project layer. A cloud thread's
+/// model/provider settings (Config defaults and the Providers registry) live in
+/// the sandbox's User file (`$MORPHEUS_HOME/config.toml`), so those two sections
+/// read and write the User layer through that thread; instructions, compact and
+/// skills keep reading the thread's project layer.
+export function configWorkspaceLayer(
+  threadId: string | null,
+  section: ConfigWorkspaceSection,
+  cloudThread = false,
+): ConfigWorkspaceScope {
+  if (!threadId) return "user";
+  return cloudThread && (section === "config" || section === "providers") ? "user" : "thread";
+}
+
+/// The thread id a workspace request names when no thread is pinned.
+///
+/// The local User config inherits from the selected local thread, so a local
+/// selection is passed through. A cloud thread id only names a sandbox
+/// app-server: the desktop client must not send it to the local one, while the
+/// web client has no local app-server and always addresses the selected cloud
+/// thread's sandbox.
+export function configWorkspaceRequestThreadId(
+  selectedThreadId: string | null,
+  selectedIsCloudThread: boolean,
+  webRuntime = false,
+): string | null {
+  if (!selectedThreadId) return null;
+  if (webRuntime) return selectedThreadId;
+  return selectedIsCloudThread ? null : selectedThreadId;
 }
 
 /// Provider retry/timeout fields that are stored as integers. `0` is a real

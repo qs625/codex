@@ -26,7 +26,8 @@ export function nextVisibleSection(
 
 /// Left-hand section tabs of the configuration workspace. The caller passes the
 /// sections visible for the current scope, so a thread's own config never
-/// renders User-layer tabs (Account, Application, Providers). Arrow keys cycle
+/// renders local-only tabs (Account, Application, and Providers unless the
+/// thread is a cloud thread whose User layer is editable). Arrow keys cycle
 /// within exactly that visible list.
 export function ConfigWorkspaceSectionTabs({
   sections, section, labels, ariaLabel, narrow, busy, conflict, onNavigate,

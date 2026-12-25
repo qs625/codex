@@ -2,13 +2,13 @@
 
 // Chooses the app-server that owns a configuration workspace request.
 //
-// User-layer config (~/.codex/config.toml) always belongs to the local
-// machine's stdio app-server, even while a cloud thread is selected. A thread's
-// own project layer belongs to the app-server that hosts that thread: the
-// remote WebSocket for a cloud thread, the local stdio client for a local
-// thread. A cloud thread whose connection is closed fails loudly instead of
-// falling back to the local app-server (which would read the wrong machine's
-// config).
+// Every configuration layer of a thread lives with the app-server that hosts
+// that thread: a cloud thread's project layer and its User layer (providers and
+// model defaults, i.e. the sandbox's `$MORPHEUS_HOME/config.toml`) are served
+// by its remote WebSocket, while a local thread's layers (and a request without
+// a thread, which is the local settings entry) stay on the local stdio client.
+// A cloud thread whose connection is closed fails loudly instead of falling
+// back to the local app-server (which would read the wrong machine's config).
 
 const REMOTE_NOT_CONNECTED_MESSAGE =
   "Cloud thread connection is not open; reconnect and retry.";
@@ -17,13 +17,12 @@ const REMOTE_UNSUPPORTED_MESSAGE =
 const MAX_RESOURCE_BYTES = 256 * 1024;
 
 /// Pure routing decision for one workspace request.
-/// - `local`: local stdio app-server (User layer, or a local thread).
+/// The layer a request addresses never changes the owner: both the project and
+/// the User layer of a thread belong to the app-server that hosts the thread.
+/// - `local`: local stdio app-server (a local thread, or no thread at all).
 /// - `remote`: the connected cloud app-server for this thread.
 /// - `remote-disconnected`: a known cloud thread with no open connection.
-function workspaceConfigRoute(scope, threadId, threadTransport) {
-  if (scope !== "thread") {
-    return "local";
-  }
+function workspaceConfigRoute(_scope, threadId, threadTransport) {
   if (typeof threadId !== "string" || !threadId.trim()) {
     return "local";
   }
