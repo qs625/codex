@@ -20,6 +20,7 @@ import {
   templateText,
   variableInitializer,
   hasIdentifier,
+  hasStringContaining,
   hasStringLiteral,
 } from "../test/tsxSource";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -7137,31 +7138,38 @@ test("in-workspace file opening still goes straight to the preview chain", () =>
 });
 
 test("thread analysis places the task list between Goal and Context", () => {
-  const { rightPanelSource, stylesSource } = readSources([
-    "rightPanel",
-    "styles",
-  ]);
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const css = readCss(new URL("../styles.css", import.meta.url));
 
   // Order inside the analysis scroll: Goal, then the task list, then Context.
-  const goalIndex = rightPanelSource.indexOf("<GoalDetailPanel");
-  const listIndex = rightPanelSource.indexOf("<ProjectTaskListSection");
-  const contextIndex = rightPanelSource.indexOf('className="context-budget-card"');
-  assert.ok(goalIndex >= 0, "GoalDetailPanel must render in Thread analysis");
-  assert.ok(listIndex > goalIndex, "the task list must follow the goal section");
-  assert.ok(
-    contextIndex > listIndex,
-    "the task list must sit before the context budget section",
+  const panel = functionBody(rightPanel, "ThreadAnalysisPanel");
+  const goalElement = jsxElements(panel, "GoalDetailPanel")[0];
+  const listElement = jsxElements(panel, "ProjectTaskListSection")[0];
+  const contextCard = findNodes(panel, ts.isJsxElement).find(
+    (element) =>
+      element.openingElement.attributes.properties.some(
+        (property) =>
+          ts.isJsxAttribute(property) &&
+          property.name.getText() === "className" &&
+          property.initializer?.getText() === '"context-budget-card"',
+      ),
   );
-  // The plan section is gone, not merely hidden.
-  assert.doesNotMatch(rightPanelSource, /CurrentPlanCard|current-plan-card/);
-  assert.doesNotMatch(stylesSource, /current-plan|plan-status/);
-  // The list shares the analysis section surface, so it needs no bespoke card.
-  assert.match(
-    stylesSource,
-    /\.project-task-list-tabs\s*\{[\s\S]*border-radius: 10px;/,
-  );
-});
+  assert.ok(goalElement, "Thread analysis renders the Goal section");
+  assert.ok(listElement, "Thread analysis renders the task list");
+  assert.ok(contextCard, "Thread analysis renders the context budget card");
+  // Document order inside the analysis scroll: Goal, task list, Context.
+  assert.ok(listElement!.getStart() > goalElement!.getStart(), "task list follows the goal section");
+  assert.ok(contextCard!.getStart() > listElement!.getStart(), "task list sits before the context budget section");
 
+  // The plan section is gone, not merely hidden.
+  assert.equal(hasIdentifier(rightPanel, "CurrentPlanCard"), false);
+  assert.equal(hasStringContaining(rightPanel, "current-plan-card"), false);
+  assert.equal(hasStringContaining(rightPanel, "current-plan"), false);
+  assert.equal(hasStringContaining(rightPanel, "plan-status"), false);
+
+  // The list shares the analysis section surface, so it needs no bespoke card.
+  assertCssDeclarations(css, ".project-task-list-tabs", { "border-radius": "10px" });
+});
 
 test("right panel folds while no thread is selected and reuses the stored state for a thread", () => {
   const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
@@ -7206,17 +7214,28 @@ test("right panel folds while no thread is selected and reuses the stored state 
 });
 
 test("thread analysis scopes the task list to the selected thread, with root-only history", () => {
-  const { rightPanelSource } = readSources(["rightPanel"]);
-  assert.match(
-    rightPanelSource,
-    /const threadProjectTaskIsRoot = isProjectTaskRootThread\(\s*thread\?\.agentPath,\s*threadProjectTaskCwd,?\s*\);/,
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+
+  // The task scope derives from the thread's identity and cwd.
+  const rootFlag = variableInitializer(rightPanel, "threadProjectTaskIsRoot");
+  const rootCall = namedCalls(rootFlag, "isProjectTaskRootThread")[0];
+  assert.ok(rootCall, "threadProjectTaskIsRoot calls isProjectTaskRootThread");
+  assert.deepEqual(
+    rootCall!.arguments.map((argument) => normalizeText(argument)),
+    ["thread?.agentPath", "threadProjectTaskCwd"],
   );
-  assert.match(
-    rightPanelSource,
-    /<ProjectTaskListSection\s+cwd=\{projectTaskCwd\}\s+threadId=\{projectTaskThreadId\}\s+isRootThread=\{projectTaskIsRootThread\}/,
-  );
-  assert.match(
-    rightPanelSource,
-    /projectTaskThreadId=\{thread\?\.id \?\? null\}/,
-  );
+
+  // The analysis panel forwards the scope to the list, and the list forwards it
+  // to the task board (the selected thread id is the real thread id or null).
+  const analysisPanels = jsxElements(rightPanel, "ThreadAnalysisPanel");
+  assert.equal(analysisPanels.length, 1);
+  assert.equal(jsxPropExpression(analysisPanels[0]!, "projectTaskThreadId")?.getText(), "thread?.id ?? null");
+  assert.equal(jsxPropExpression(analysisPanels[0]!, "projectTaskCwd")?.getText(), "threadProjectTaskCwd");
+  assert.equal(jsxPropExpression(analysisPanels[0]!, "projectTaskIsRootThread")?.getText(), "threadProjectTaskIsRoot");
+
+  const list = jsxElements(rightPanel, "ProjectTaskListSection");
+  assert.equal(list.length, 1);
+  assert.equal(jsxPropExpression(list[0]!, "cwd")?.getText(), "projectTaskCwd");
+  assert.equal(jsxPropExpression(list[0]!, "threadId")?.getText(), "projectTaskThreadId");
+  assert.equal(jsxPropExpression(list[0]!, "isRootThread")?.getText(), "projectTaskIsRootThread");
 });
