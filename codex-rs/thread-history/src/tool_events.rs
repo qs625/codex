@@ -44,6 +44,19 @@ impl ThreadHistoryBuilder {
         self.upsert_item_in_turn_id_or_create_strict(&turn_id, item);
     }
 
+    /// Legacy `ItemCompleted(TurnItem::CollabAgentMessage)` for a child
+    /// completion: the live stream emits it on the parent's turn while old
+    /// rollouts recorded the child-completion submission id, so an unknown
+    /// turn id folds into the active parent turn (see
+    /// `upsert_collab_completion_in_turn_id_or_create`).
+    pub(super) fn handle_projected_collab_completion(&mut self, event: &EventMsg) {
+        let Some(projected) = project_event_msg_item(event) else {
+            return;
+        };
+        let (turn_id, item) = projected.into_history_item();
+        self.upsert_collab_completion_in_turn_id_or_create(&turn_id, item);
+    }
+
     pub(super) fn handle_web_search_begin(&mut self, payload: &WebSearchBeginEvent) {
         let item = ThreadItem::WebSearch {
             id: payload.call_id.clone(),
