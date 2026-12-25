@@ -89,6 +89,16 @@ pub(crate) fn wire_diagnostics_enabled() -> bool {
     gate_enabled()
 }
 
+/// Bounded, secret-redacted preview of an upstream event payload for
+/// trace/debug logging. Model output and echoed tool input can carry secrets
+/// and can be large, so only a short prefix is ever emitted.
+pub(crate) const LOGGED_EVENT_PAYLOAD_MAX_CHARS: usize = 256;
+
+pub(crate) fn redacted_event_payload(payload: &str) -> String {
+    let bounded: String = payload.chars().take(LOGGED_EVENT_PAYLOAD_MAX_CHARS).collect();
+    secrets::redact_secrets(bounded)
+}
+
 fn sanitize_wire_route(url: &str, headers: &http::HeaderMap) -> Option<WireRoute> {
     let url = url::Url::parse(url).ok()?;
     let scheme = match url.scheme() {

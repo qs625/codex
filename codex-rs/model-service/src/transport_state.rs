@@ -811,6 +811,32 @@ mod tests {
     }
 
     #[test]
+    fn command_auth_provider_reuses_one_auth_owner_across_rebuilds() {
+        let registry = ModelTransportStateRegistry::default();
+        let info = crate::test_support::provider_info_with_command_auth();
+
+        let mut first_owner = None;
+        for _ in 0..8 {
+            let provider = DefaultModelProviderFactory.create_model_provider(info.clone(), None);
+            let binding = registry.binding_for_auth("provider-a", provider.as_ref(), None);
+            let owner = binding.auth_owner_id.expect("command auth owner id");
+            match first_owner {
+                None => first_owner = Some(owner),
+                Some(first) => assert_eq!(
+                    owner, first,
+                    "rebuilt command-auth providers must share one owner identity"
+                ),
+            }
+        }
+
+        let debug = format!("{registry:?}");
+        assert!(
+            debug.contains("auth_owner_count: 1"),
+            "owner list must not grow with turns: {debug}"
+        );
+    }
+
+    #[test]
     fn registry_retains_auth_owner_identity_to_prevent_generation_reuse() {
         let registry = ModelTransportStateRegistry::default();
         let manager = Arc::new(TestAuthManager::default());

@@ -677,12 +677,15 @@ async fn process_sse(
             }
         };
 
-        trace!("SSE event: {}", &sse.data);
+        trace!("SSE event: {}", crate::phase_trace::redacted_event_payload(&sse.data));
 
         let event: ResponsesStreamEvent = match serde_json::from_str(&sse.data) {
             Ok(event) => event,
             Err(error) => {
-                debug!("Failed to parse SSE event: {error}, data: {}", &sse.data);
+                debug!(
+                    "Failed to parse SSE event: {error}, data: {}",
+                    crate::phase_trace::redacted_event_payload(&sse.data)
+                );
                 continue;
             }
         };

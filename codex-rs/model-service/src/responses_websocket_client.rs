@@ -77,6 +77,19 @@ fn websocket_url_for_provider_path(
     Ok(url)
 }
 
+/// Log-safe projection of a websocket URL: `scheme://host/path` only.
+///
+/// Provider base URLs may carry credentials in the query string (ModelHub-style
+/// `ak=<api key>`) or in the userinfo. Neither may reach the stderr logger,
+/// the persistent log DB, or the feedback ring buffer.
+fn redacted_url_for_log(url: &Url) -> String {
+    let mut redacted = url.clone();
+    redacted.set_query(None);
+    redacted.set_fragment(None);
+    redacted.set_password(None).ok();
+    redacted.set_username("").ok();
+    redacted.to_string()
+}
 struct WsStream {
     tx_command: mpsc::Sender<WsCommand>,
     rx_message: mpsc::UnboundedReceiver<Result<Message, WsError>>,
@@ -555,7 +568,8 @@ async fn connect_websocket(
     turn_state: Option<Arc<OnceLock<String>>>,
 ) -> Result<(WsStream, StatusCode, Option<bool>, Option<String>, Option<String>, Option<crate::phase_trace::WireRoute>), ApiError> {
     ensure_rustls_crypto_provider();
-    info!("connecting to websocket: {url}");
+    let log_url = redacted_url_for_log(&url);
+    info!("connecting to websocket: {log_url}");
 
     let mut request = url
         .as_str()
@@ -577,14 +591,18 @@ async fn connect_websocket(
 
     let (stream, response) = match response {
         Ok((stream, response)) => {
+            // Handshake response headers can carry session cookies (e.g.
+            // `set-cookie: __cf_bm`); never log the header table, only the
+            // status plus the closed set of diagnostic headers we already
+            // consume.
             info!(
-                "successfully connected to websocket: {url}, headers: {:?}",
-                response.headers()
+                "successfully connected to websocket: {log_url}, status: {}",
+                response.status()
             );
             (stream, response)
         }
         Err(err) => {
-            error!("failed to connect to websocket: {err}, url: {url}");
+            error!("failed to connect to websocket: {err}, url: {log_url}");
             return Err(map_ws_error(err, &url));
         }
     };
@@ -638,7 +656,7 @@ fn map_ws_error(err: WsError, url: &Url) -> ApiError {
                 .and_then(|bytes| String::from_utf8(bytes.clone()).ok());
             ApiError::Transport(TransportError::Http {
                 status,
-                url: Some(url.to_string()),
+                url: Some(redacted_url_for_log(url)),
                 headers: Some(headers),
                 body,
             })
@@ -814,7 +832,7 @@ async fn read_websocket_response_stream(
 
         match message {
             Message::Text(text) => {
-                trace!("websocket event: {text}");
+                trace!("websocket event: {}", crate::phase_trace::redacted_event_payload(&text));
                 if let Some(wrapped_error) = parse_wrapped_websocket_error_event(&text)
                     && let Some(error) =
                         map_wrapped_websocket_error_event(wrapped_error, text.to_string())
@@ -828,7 +846,10 @@ async fn read_websocket_response_stream(
                 let event = match serde_json::from_str::<ResponsesStreamEvent>(&text) {
                     Ok(event) => event,
                     Err(err) => {
-                        debug!("failed to parse websocket event: {err}, data: {text}");
+                        debug!(
+                            "failed to parse websocket event: {err}, data: {}",
+                            crate::phase_trace::redacted_event_payload(&text)
+                        );
                         continue;
                     }
                 };
@@ -1489,6 +1510,112 @@ mod tests {
             .expect("expected websocket error payload to be parsed");
         let api_error = map_wrapped_websocket_error_event(wrapped_error, payload);
         assert!(api_error.is_none());
+    }
+
+    #[tokio::test]
+    async fn websocket_handshake_logs_never_contain_ak_or_set_cookie() {
+        use std::io::Write;
+        use tracing_subscriber::prelude::*;
+        #[derive(Clone)]
+        struct Writer(Arc<std::sync::Mutex<Vec<u8>>>);
+        impl Write for Writer {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        struct LocalNoAuth;
+        impl model_service_api::AuthProvider for LocalNoAuth {
+            fn add_auth_headers(&self, _: &mut HeaderMap) {}
+        }
+        let bytes = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let writer = Writer(bytes.clone());
+        let subscriber = tracing_subscriber::registry().with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .without_time()
+                .with_writer(move || writer.clone())
+                .with_filter(tracing_subscriber::filter::LevelFilter::TRACE),
+        );
+        let _subscriber = tracing::subscriber::set_default(subscriber);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_hdr_async_with_config(
+                socket,
+                |_request: &tungstenite::handshake::server::Request,
+                 mut response: tungstenite::handshake::server::Response| {
+                    response.headers_mut().insert(
+                        "set-cookie",
+                        HeaderValue::from_static("__cf_bm=session-cookie-sentinel; Path=/"),
+                    );
+                    response.headers_mut().insert(
+                        "cf-ray",
+                        HeaderValue::from_static("ray-fixture"),
+                    );
+                    Ok(response)
+                },
+                Some(websocket_config()),
+            )
+            .await
+            .unwrap();
+            let _ = socket.close(None).await;
+        });
+        let provider = model_service_api::Provider {
+            name: "fixture".into(),
+            base_url: format!("http://{address}/v1"),
+            query_params: Some(std::collections::HashMap::from([(
+                "ak".to_string(),
+                "ak-secret-sentinel".to_string(),
+            )])),
+            headers: HeaderMap::new(),
+            retry: model_service_api::RetryConfig {
+                max_attempts: Some(0), base_delay: Duration::from_millis(1), max_delay: None,
+                retry_429: false, retry_5xx: false, retry_transport: false,
+            },
+            stream_idle_timeout: Duration::from_secs(2),
+        };
+        let connection = ResponsesWebsocketClient::new(provider, Arc::new(LocalNoAuth))
+            .connect(HeaderMap::new(), HeaderMap::new(), None, None)
+            .await
+            .unwrap();
+        drop(connection);
+        server.await.unwrap();
+
+        let output = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
+        assert!(output.contains("connecting to websocket: ws://127.0.0.1"), "{output}");
+        assert!(output.contains("successfully connected to websocket: ws://127.0.0.1"), "{output}");
+        for forbidden in ["ak-secret-sentinel", "session-cookie-sentinel", "set-cookie"] {
+            assert!(!output.contains(forbidden), "leaked {forbidden:?} in {output}");
+        }
+    }
+
+    #[test]
+    fn websocket_log_url_drops_credentials_and_query() {
+        let url = Url::parse(
+            "wss://user:password@example.test:8443/v1/responses?ak=secret-ak&x=1",
+        )
+        .unwrap();
+        let logged = redacted_url_for_log(&url);
+        assert_eq!(logged, "wss://example.test:8443/v1/responses");
+        assert!(!logged.contains("secret-ak"));
+        assert!(!logged.contains("password"));
+    }
+
+    #[test]
+    fn websocket_event_payload_logging_is_bounded_and_redacted() {
+        let payload = format!(
+            "{{\"type\":\"response.output_text.delta\",\"delta\":\"sk-proj-{} {}",
+            "aB3_".repeat(10),
+            "x".repeat(2000)
+        );
+        let logged = crate::phase_trace::redacted_event_payload(&payload);
+        assert!(!logged.contains("sk-proj-"));
+        assert!(logged.contains("[REDACTED_SECRET]"));
+        assert!(logged.chars().count() <= crate::phase_trace::LOGGED_EVENT_PAYLOAD_MAX_CHARS);
     }
 
     #[test]
