@@ -1777,6 +1777,13 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
       effectiveInitContext: existing.effectiveInitContext,
     };
   }
+  // The client-owned agent path (desktop: `inter-agents.sqlite`; cloud: the
+  // control service instance path) is not part of an app-server snapshot. Keep
+  // the known path when a snapshot omits it or carries an empty value, so
+  // `getThreadPath` never regresses to the `/root` fallback.
+  if (!normalizedNext.agentPath && existing.agentPath) {
+    normalizedNext = { ...normalizedNext, agentPath: existing.agentPath };
+  }
 
   const existingCompactBoundary = findLatestCompactItemPosition(
     existing.turns,
@@ -2742,6 +2749,9 @@ export function upsertThreadMetadataPreservingTurns(
           activeCommandItems:
             normalizedNext.activeCommandItems ?? existing.activeCommandItems,
           stats: mergeThreadStats(existing.stats, normalizedNext.stats),
+          ...(normalizedNext.agentPath || !existing.agentPath
+            ? {}
+            : { agentPath: existing.agentPath }),
         }
       : thread,
   );

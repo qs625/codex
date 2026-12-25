@@ -66,7 +66,10 @@ import {
   resolveCloudThreadRowState,
 } from "./lib/cloudThreadConnection";
 import { useCloudThreadConnections } from "./lib/useCloudThreadConnections";
-import { buildCloudThreadPlaceholder } from "./lib/cloudThreadConversation";
+import {
+  buildCloudThreadPlaceholder,
+  cloudRowAgentPath,
+} from "./lib/cloudThreadConversation";
 import {
   findCloudRowByIdOrSpawnId,
   resolveCloudThreadOpenPlan,
@@ -767,6 +770,35 @@ function App() {
   cloudRowByIdRef.current = cloudRowById;
   const cloudRowBySpawnIdRef = useRef(cloudRowBySpawnId);
   cloudRowBySpawnIdRef.current = cloudRowBySpawnId;
+  // The control service owns each cloud instance's canonical path. Mirror it
+  // into the shared thread as the client agent path so the composer placeholder
+  // and workspace tab address the real instance (never the `/root` fallback).
+  // The remote `thread/read` snapshot carries no agentPath, so this also
+  // repairs a thread after it has been hydrated.
+  useEffect(() => {
+    const paths = new Map<string, string>();
+    for (const row of cloudAgentSnapshot.rows) {
+      const agentPath = cloudRowAgentPath(row);
+      if (agentPath) {
+        paths.set(row.threadId, agentPath);
+      }
+    }
+    if (paths.size === 0) {
+      return;
+    }
+    setThreads((current) => {
+      let changed = false;
+      const next = current.map((thread) => {
+        const agentPath = paths.get(thread.id);
+        if (!agentPath || thread.agentPath === agentPath) {
+          return thread;
+        }
+        changed = true;
+        return { ...thread, agentPath };
+      });
+      return changed ? next : current;
+    });
+  }, [cloudAgentSnapshot.rows]);
   const cloudAuthRef = useRef(cloudAuth);
   cloudAuthRef.current = cloudAuth;
   // Explicit user-triggered rebuild of a stopped cloud instance. The client
@@ -3356,6 +3388,7 @@ function App() {
     const placeholder = buildCloudThreadPlaceholder({
       threadId,
       name: cloudThreadDisplayName(row, null),
+      agentPath: cloudRowAgentPath(row),
     });
     // Register the placeholder synchronously so the very next selection effect
     // sees the thread in the shared `threads` array.

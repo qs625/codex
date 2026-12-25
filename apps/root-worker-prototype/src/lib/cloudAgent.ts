@@ -15,6 +15,10 @@ export type CloudAgentRow = {
   spawnId?: string;
   /** Optional client-visible parent instance id; absent means a root row. */
   parentThreadId?: string | null;
+  /** Canonical control-service task path for this instance (e.g. `/qs_bot`). */
+  path?: string | null;
+  /** Canonical path of the parent instance (`/` for a top-level instance). */
+  parentPath?: string | null;
   name: string;
   status: CloudAgentStatus;
   statusLabel: string;
@@ -160,6 +164,10 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
     parentThreadId: stringOrNull(
       value.parent_thread_id ?? value.parentThreadId ?? value.parent_instance_id ?? value.parentInstanceId,
     ),
+    // Control-service canonical task path, used as the cloud thread's client
+    // agent path (composer placeholder, tab subtitle) instead of `/root`.
+    path: stringOrNull(value.path),
+    parentPath: stringOrNull(value.parent_path ?? value.parentPath),
     // The control service does not persist an agent name yet; never present the
     // thread id as if it were the user-chosen name.
     name: text(value.name ?? value.agent_name ?? value.agentName),

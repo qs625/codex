@@ -8,16 +8,31 @@
 import { normalizeThreadSnapshot } from "./thread";
 import type { Thread } from "../types";
 
+/// Client agent path for a cloud instance row: the control-service canonical
+/// task path (e.g. `/qs_bot`) when it is an absolute path, otherwise `null`
+/// (callers keep the existing `/root` fallback). Never derive a path from the
+/// instance name here — the control service owns the canonical hierarchy.
+export function cloudRowAgentPath(
+  row: { path?: string | null } | null | undefined,
+): string | null {
+  const raw = typeof row?.path === "string" ? row.path.trim() : "";
+  return raw.length > 1 && raw.startsWith("/") ? raw : null;
+}
+
 /// Builds the minimal Thread used to register a cloud conversation before its
 /// authoritative `thread/read` snapshot arrives. It never fabricates turns or
 /// a status; it only carries identity so the workspace tab can open.
 export function buildCloudThreadPlaceholder({
   threadId,
   name,
+  agentPath = null,
   now = Date.now(),
 }: {
   threadId: string;
   name: string | null;
+  /** Canonical control-service path (e.g. `/qs_bot`); used as the client
+   *  agent path so the composer addresses the real instance. */
+  agentPath?: string | null;
   now?: number;
 }): Thread {
   const createdAtSeconds = Math.floor(now / 1000);
@@ -43,7 +58,7 @@ export function buildCloudThreadPlaceholder({
     threadSource: null,
     agentNickname: null,
     agentRole: null,
-    agentPath: null,
+    agentPath: agentPath ?? null,
     agentParentThreadId: null,
     gitInfo: null,
     name: name ?? null,

@@ -55,3 +55,22 @@ test("the cloud snapshot hook polls with sidebar visibility and immediate focus 
   assert.equal(namedCalls(hook, "shouldPollCloudAgentSnapshot").length >= 1, true);
   assert.equal(namedCalls(hook, "startCloudAgentSnapshotPoll").length >= 1, true);
 });
+
+test("cloud thread placeholders take the control-service instance path as agentPath", () => {
+  const ensure = functionBody(app, "ensureCloudThreadPlaceholder");
+  const placeholderCall = namedCalls(ensure, "buildCloudThreadPlaceholder")[0];
+  assert.ok(placeholderCall, "buildCloudThreadPlaceholder call");
+  assert.ok(
+    compactText(placeholderCall!).includes("agentPath:cloudRowAgentPath(row)"),
+    "placeholder must carry the row path",
+  );
+
+  // The snapshot sync mirrors row.path onto already-hydrated cloud threads so
+  // the composer never falls back to `/root` after a `thread/read`.
+  const sync = findBlockContaining(app, [
+    "cloudRowAgentPath(row)",
+    "agentPath",
+  ]);
+  assert.ok(sync, "cloud row path sync effect");
+  assert.ok(compactText(sync!).includes("setThreads"));
+});
