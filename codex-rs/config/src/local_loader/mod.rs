@@ -30,6 +30,7 @@ use config_state::ConfigError;
 use config_state::ConfigLayerEntry;
 use config_state::ConfigLayerStack;
 use config_state::config_error_from_toml;
+use config_state::config_error_from_typed_toml;
 use config_state::first_layer_config_error_from_entries as typed_first_layer_config_error_from_entries;
 use config_state::io_error_from_config_error;
 use config_state::merge_toml_values;
@@ -639,7 +640,12 @@ async fn load_config_toml_for_required_layer(
                     config_parent,
                 )?;
             }
-            resolve_relative_paths_in_config_toml(config, config_parent)
+            resolve_relative_paths_with_config_error(
+                toml_file.as_path(),
+                &contents,
+                config,
+                config_parent,
+            )
         }
         Err(e) => {
             if e.kind() == io::ErrorKind::NotFound {
@@ -679,6 +685,30 @@ pub(super) fn validate_config_toml_strictly(
     } else {
         Ok(())
     }
+}
+
+/// Resolve relative paths in a parsed config file, turning a known-field schema
+/// failure into the same `ConfigLoadError` diagnostic that the final merged
+/// config deserialization reports (file path + line/column + message).
+fn resolve_relative_paths_with_config_error(
+    toml_file: &Path,
+    contents: &str,
+    config: TomlValue,
+    base_dir: &Path,
+) -> io::Result<TomlValue> {
+    resolve_relative_paths_in_config_toml(config, base_dir).map_err(|err| {
+        // Typed deserialization resolves `AbsolutePathBuf` fields too, so it
+        // needs the same base directory the resolution pass used.
+        let _guard = AbsolutePathBufGuard::new(base_dir);
+        match config_error_from_typed_toml::<ConfigToml>(toml_file, contents) {
+            Some(config_error) => io_error_from_config_error(
+                io::ErrorKind::InvalidData,
+                config_error,
+                /*source*/ None,
+            ),
+            None => err,
+        }
+    })
 }
 
 fn validate_cli_overrides_strictly(
@@ -1271,7 +1301,12 @@ async fn load_project_layers(
                 }
                 let ignored_project_config_keys = sanitize_project_config(&mut config);
                 let config = if disabled_reason.is_none() {
-                    resolve_relative_paths_in_config_toml(config, dot_codex_abs.as_path())?
+                    resolve_relative_paths_with_config_error(
+                        config_file.as_path(),
+                        &contents,
+                        config,
+                        dot_codex_abs.as_path(),
+                    )?
                 } else {
                     // Disabled project layers never contribute to the effective
                     // config. A known field with a wrong type (for example

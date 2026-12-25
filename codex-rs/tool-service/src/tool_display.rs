@@ -328,14 +328,29 @@ mod tests {
             assert_eq!(lifecycle.len(), 2, "{name}");
             assert_eq!(lifecycle[0].status, BuiltinToolCallStatus::InProgress);
             if let Ok(ToolCallOutcome::ReturnToModel(output)) = result {
-                assert_eq!(
-                    lifecycle[1].output,
-                    Some(json!(
-                        output
-                            .result
-                            .to_response_item(&output.call_id, &output.payload)
-                    ))
-                );
+                let response_item =
+                    output
+                        .result
+                        .to_response_item(&output.call_id, &output.payload);
+                // Model-domain tools (list_models / set_model) emit their own
+                // typed display payload; the generic wrapped path emits the
+                // function_call_output response item.
+                let expected_display_output = if name == "list_models" {
+                    let protocol::models::ResponseInputItem::FunctionCallOutput { output, .. } =
+                        response_item
+                    else {
+                        panic!("list_models must return a function call output");
+                    };
+                    let text = output
+                        .body
+                        .to_text()
+                        .expect("list_models display output must be text");
+                    serde_json::from_str::<Value>(&text)
+                        .expect("list_models display output must be JSON")
+                } else {
+                    json!(response_item)
+                };
+                assert_eq!(lifecycle[1].output, Some(expected_display_output), "{name}");
             } else {
                 assert_eq!(lifecycle[1].status, BuiltinToolCallStatus::Failed, "{name}");
             }
