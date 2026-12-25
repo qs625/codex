@@ -487,7 +487,7 @@ impl TraceReducer {
         previous_snapshot
             .iter()
             .find(|item_id| {
-                !used_item_ids.contains(item_id) && self.item_matches(item_id, normalized)
+                !used_item_ids.contains(item_id.as_str()) && self.item_matches(item_id, normalized)
             })
             .cloned()
     }

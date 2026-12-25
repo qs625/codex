@@ -239,7 +239,7 @@ impl TraceReducer {
             self.end_codex_turn(
                 seq,
                 wall_time_unix_ms,
-                thread_id.as_deref(),
+                thread_id,
                 codex_turn_id,
                 execution_status.clone(),
             )?;
