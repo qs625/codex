@@ -1,5 +1,6 @@
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Instant;
 
 use extension_api::ExtensionData;
 use turn_items::FinalizedTurnItemFacts;
@@ -34,6 +35,7 @@ use protocol::models::ResponseItem;
 use protocol::models::model_context_item_fingerprint;
 use protocol::protocol::EventMsg;
 use protocol::protocol::WarningEvent;
+use tokio_util::task::AbortOnDropHandle;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCall;
 use tracing::debug;
@@ -232,6 +234,7 @@ pub(crate) struct HandleOutputCtx {
     pub suppress_assistant_message_display: bool,
     pub compact_summary_display_usable: bool,
     pub attempt_context: model_service_api::SharedModelAttemptInvocationContext,
+    pub tool_parallel_gate: Arc<crate::tool_parallel::ToolParallelGate>,
 }
 
 pub(crate) fn project_assistant_message_display_id(
@@ -405,23 +408,67 @@ pub(crate) async fn handle_output_item_done_observed(
             let tool_inputs = Arc::clone(&ctx.tool_inputs);
             let turn_diff_tracker = Arc::clone(&ctx.turn_diff_tracker);
             let attempt_context = Arc::clone(&ctx.attempt_context);
-            let tool_future: InFlightFuture<'static> = Box::pin(async move {
+            let supports_parallel = {
+                let tool_request = crate::session::turn::tool_service_request(
+                    &sess,
+                    &turn_context,
+                    &tool_inputs,
+                );
+                tool_service.tool_supports_parallel(tool_service_api::ToolParallelRequest {
+                    tool: tool_request,
+                    call: &call,
+                })
+            };
+            let gate = Arc::clone(&ctx.tool_parallel_gate);
+            let tool_cancellation = cancellation_token.clone();
+            let dispatch_call = call.clone();
+            let abort_call = call;
+            let task = tokio::spawn(async move {
+                let _guard = gate.acquire(supports_parallel).await;
                 crate::session::turn::handle_tool_call(
                     tool_service,
                     sess,
                     turn_context,
                     tool_inputs,
                     turn_diff_tracker,
-                    call,
+                    dispatch_call,
                     display_item_id,
                     attempt_context,
-                    cancellation_token,
+                    tool_cancellation,
                 )
                 .await
-                .map_err(|err| ProtocolErr::AmbiguousToolExecution {
-                    call_id: ambiguous_call_id,
-                    reason: err.to_string(),
-                })
+            });
+            let handle = AbortOnDropHandle::new(task);
+            let started = Instant::now();
+            let tool_future: InFlightFuture<'static> = Box::pin(async move {
+                let mut handle = handle;
+                let completed = tokio::select! {
+                    result = &mut handle => Some(result),
+                    _ = cancellation_token.cancelled() => None,
+                };
+                let result = match completed {
+                    Some(result) => result,
+                    None if handle.is_finished() => handle.await,
+                    None => {
+                        handle.abort();
+                        return Ok(crate::stream_events_utils::InFlightToolResult::ReturnToModel(
+                            crate::tool_parallel::aborted_response_item(
+                                &abort_call,
+                                started.elapsed().as_secs_f32().max(0.1),
+                            ),
+                        ));
+                    }
+                };
+                match result {
+                    Ok(result) => result.map_err(|err| ProtocolErr::AmbiguousToolExecution {
+                        call_id: ambiguous_call_id,
+                        reason: err.to_string(),
+                    }),
+                    Err(err) => Err(ProtocolErr::AmbiguousToolExecution {
+                        call_id: ambiguous_call_id,
+                        reason: format!("tool task failed to receive: {err:?}"),
+                    }),
+                }
             });
 
             output.needs_follow_up = true;

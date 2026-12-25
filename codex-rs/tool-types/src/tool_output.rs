@@ -8,8 +8,16 @@ use serde_json::Value as JsonValue;
 use crate::LoadableToolSpec;
 use crate::ToolPayload;
 
+const TELEMETRY_PREVIEW_MAX_BYTES: usize = 2 * 1024;
+const TELEMETRY_PREVIEW_MAX_LINES: usize = 64;
+const TELEMETRY_PREVIEW_TRUNCATION_NOTICE: &str = "[... telemetry preview truncated ...]";
+
 /// Model-facing output contract returned by executable tool runtimes.
 pub trait ToolOutput: Send {
+    fn log_preview(&self, payload: &ToolPayload) -> String {
+        telemetry_preview(&response_item_log_text(&self.to_response_item("", payload)))
+    }
+
     fn success_for_logging(&self) -> bool;
 
     fn to_response_item(&self, call_id: &str, payload: &ToolPayload) -> ResponseInputItem;
@@ -34,6 +42,10 @@ impl<T> ToolOutput for Box<T>
 where
     T: ToolOutput + ?Sized,
 {
+    fn log_preview(&self, payload: &ToolPayload) -> String {
+        (**self).log_preview(payload)
+    }
+
     fn success_for_logging(&self) -> bool {
         (**self).success_for_logging()
     }
@@ -97,6 +109,15 @@ impl ToolOutput for JsonToolOutput {
 }
 
 impl ToolOutput for protocol::mcp::CallToolResult {
+    fn log_preview(&self, _payload: &ToolPayload) -> String {
+        let output = self.as_function_call_output_payload();
+        let preview = output
+            .body
+            .to_text()
+            .unwrap_or_else(|| output.to_string());
+        telemetry_preview(&preview)
+    }
+
     fn success_for_logging(&self) -> bool {
         self.success()
     }
@@ -121,6 +142,19 @@ pub struct ToolSearchOutput {
 }
 
 impl ToolOutput for ToolSearchOutput {
+    fn log_preview(&self, _payload: &ToolPayload) -> String {
+        let tools = self
+            .tools
+            .iter()
+            .map(|tool| {
+                serde_json::to_value(tool).unwrap_or_else(|err| {
+                    JsonValue::String(format!("failed to serialize tool_search output: {err}"))
+                })
+            })
+            .collect();
+        telemetry_preview(&JsonValue::Array(tools).to_string())
+    }
+
     fn success_for_logging(&self) -> bool {
         true
     }
@@ -175,6 +209,88 @@ fn response_input_to_code_mode_result(response: ResponseInputItem) -> JsonValue 
                 JsonValue::String(format!("failed to serialize mcp result: {err}"))
             }),
     }
+}
+
+fn response_item_log_text(response: &ResponseInputItem) -> String {
+    match response {
+        ResponseInputItem::Message { content, .. } => content
+            .iter()
+            .filter_map(|item| match item {
+                protocol::models::ContentItem::InputText { text }
+                | protocol::models::ContentItem::OutputText { text }
+                    if !text.trim().is_empty() =>
+                {
+                    Some(text.as_str())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        ResponseInputItem::FunctionCallOutput { output, .. }
+        | ResponseInputItem::CustomToolCallOutput { output, .. } => {
+            output.body.to_text().unwrap_or_default()
+        }
+        ResponseInputItem::ToolSearchOutput { tools, .. } => {
+            JsonValue::Array(tools.clone()).to_string()
+        }
+        ResponseInputItem::McpToolCallOutput { output, .. } => output
+            .as_function_call_output_payload()
+            .body
+            .to_text()
+            .unwrap_or_default(),
+    }
+}
+
+/// Bounds tool result telemetry payloads to a compact, UTF-8-safe preview.
+pub fn telemetry_preview(content: &str) -> String {
+    let truncated_slice = take_bytes_at_char_boundary(content, TELEMETRY_PREVIEW_MAX_BYTES);
+    let truncated_by_bytes = truncated_slice.len() < content.len();
+
+    let mut preview = String::new();
+    let mut lines_iter = truncated_slice.lines();
+    for idx in 0..TELEMETRY_PREVIEW_MAX_LINES {
+        match lines_iter.next() {
+            Some(line) => {
+                if idx > 0 {
+                    preview.push('\n');
+                }
+                preview.push_str(line);
+            }
+            None => break,
+        }
+    }
+    let truncated_by_lines = lines_iter.next().is_some();
+
+    if !truncated_by_bytes && !truncated_by_lines {
+        return content.to_string();
+    }
+
+    if preview.len() < truncated_slice.len()
+        && truncated_slice
+            .as_bytes()
+            .get(preview.len())
+            .is_some_and(|byte| *byte == b'\n')
+    {
+        preview.push('\n');
+    }
+
+    if !preview.is_empty() && !preview.ends_with('\n') {
+        preview.push('\n');
+    }
+    preview.push_str(TELEMETRY_PREVIEW_TRUNCATION_NOTICE);
+
+    preview
+}
+
+fn take_bytes_at_char_boundary(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 fn content_items_to_code_mode_result(items: &[FunctionCallOutputContentItem]) -> JsonValue {

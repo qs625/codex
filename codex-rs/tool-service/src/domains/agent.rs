@@ -132,6 +132,7 @@ pub(crate) async fn dispatch(
     session_capability: Arc<dyn ThreadContextCapability>,
     agent_runtime: Arc<dyn AgentToolRuntime>,
     turn: Arc<dyn ThreadRuntimeCapability>,
+    display_item_id: String,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
     let result = match call.tool_name.name.as_str() {
@@ -140,7 +141,7 @@ pub(crate) async fn dispatch(
             let lifecycle = ToolDisplayLifecycle::new(
                 session_capability.as_ref(),
                 turn.as_ref(),
-                call.call_id.clone(),
+                display_item_id,
                 POLL_EVENT_TOOL_NAME,
                 arguments.clone(),
             );
@@ -197,7 +198,7 @@ pub(crate) async fn dispatch(
             let lifecycle = ToolDisplayLifecycle::new(
                 session_capability.as_ref(),
                 turn.as_ref(),
-                call.call_id.clone(),
+                display_item_id,
                 UPDATE_ROLE_TOOL_NAME,
                 display_arguments,
             );

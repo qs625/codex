@@ -56,6 +56,7 @@ use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
 use tool_service_api::HookToolName;
 use tool_service_api::PostToolUsePayload;
+use tool_service_api::PreToolUsePayload;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
 use tool_service_api::ToolOutput;
@@ -220,6 +221,27 @@ pub(crate) async fn dispatch(
     })
 }
 
+pub(crate) fn pre_tool_use_payload(call: &ToolCall) -> Option<PreToolUsePayload> {
+    let command = apply_patch_payload_command(&call.payload).ok()?;
+    Some(PreToolUsePayload {
+        tool_name: HookToolName::apply_patch(),
+        tool_input: serde_json::json!({ "command": command }),
+    })
+}
+
+pub(crate) fn with_updated_hook_input(
+    mut call: ToolCall,
+    updated_input: serde_json::Value,
+) -> Result<ToolCall, FunctionCallError> {
+    let patch = crate::updated_hook_command(&updated_input)?;
+    if matches!(&call.payload, ToolPayload::Custom { .. }) {
+        call.payload = ToolPayload::Custom {
+            input: patch.to_string(),
+        };
+    }
+    Ok(call)
+}
+
 async fn dispatch_apply_patch(
     approval_api: Arc<dyn ApprovalServiceApi>,
     session: Arc<dyn ApprovalSessionCapability>,
@@ -232,7 +254,7 @@ async fn dispatch_apply_patch(
     let (action, environment) = match prepared {
         Ok(prepared) => prepared,
         Err(err) => {
-            retract_patch_preview(session.as_ref(), turn.as_ref(), display_item_id).await?;
+            retract_patch_preview(session.as_ref(), turn.as_ref(), display_item_id).await;
             return Err(err);
         }
     };
@@ -442,7 +464,7 @@ async fn execute_verified_apply_patch(
     ) {
         ApplyPatchPlan::DelegateToRuntime(invocation) => invocation,
         ApplyPatchPlan::Reject { reason } => {
-            retract_patch_preview(session.as_ref(), turn.as_ref(), display_item_id).await?;
+            retract_patch_preview(session.as_ref(), turn.as_ref(), display_item_id).await;
             return Err(FunctionCallError::RespondToModel(format!(
                 "patch rejected: {reason}"
             )));
@@ -650,15 +672,20 @@ async fn retract_patch_preview(
     session: &dyn ApprovalSessionCapability,
     turn: &dyn ThreadRuntimeCapability,
     display_item_id: &str,
-) -> Result<(), FunctionCallError> {
-    session
-        .retract_items_durable(turn, vec![display_item_id.to_string()])
+) {
+    if let Err(err) = session
+        .retract_items_durable(
+            turn as &dyn thread_service_api::ThreadTurnCapability,
+            vec![display_item_id.to_string()],
+        )
         .await
-        .map_err(|err| {
-            FunctionCallError::Fatal(format!(
-                "failed to durably retract apply_patch preview: {err}"
-            ))
-        })
+    {
+        tracing::warn!(
+            %err,
+            display_item_id,
+            "failed to retract apply_patch preview; preserving the original patch error"
+        );
+    }
 }
 
 async fn run_apply_patch_attempt(

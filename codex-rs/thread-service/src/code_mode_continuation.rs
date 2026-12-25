@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 use crate::session::session::Session;
 use crate::session::turn::TurnToolInputs;
 use crate::session::turn_context::TurnContext;
+use crate::tool_parallel::ToolParallelGate;
 use crate::SharedTurnDiffTracker;
 use crate::tasks::{SessionTask, SessionTaskContext};
 use tool_service_api::{FunctionCallError, ToolCall, ToolCallOutcome, ToolCallSource};
@@ -94,8 +95,15 @@ pub(crate) struct CodeModeContinuationQueue {
     // Only this owner holds actual effect handles. Invoke callers own receivers.
     running: Vec<RunningExecution>,
     joining: Arc<tokio::sync::Mutex<()>>,
+    tool_parallel_gate: Arc<ToolParallelGate>,
     wake_cancel: CancellationToken,
     wake: Option<Arc<tokio::sync::Mutex<tokio::task::JoinHandle<()>>>>,
+}
+
+impl CodeModeContinuationQueue {
+    fn tool_parallel_gate(&self) -> Arc<ToolParallelGate> {
+        Arc::clone(&self.tool_parallel_gate)
+    }
 }
 
 impl Session {
@@ -215,6 +223,7 @@ impl Session {
     ) {
         let session = Arc::clone(self);
         let cancel = operation.cancel.clone();
+        let gate = queue.tool_parallel_gate();
         let handle = tokio::spawn(async move {
             let _admission = admission;
             let call_id = operation.call.call_id.clone();
@@ -226,12 +235,38 @@ impl Session {
             let outcome = if operation.cancel.is_cancelled() {
                 Err(FunctionCallError::RespondToModel("exec nested operation cancelled before dispatch".to_string()))
             } else {
-                crate::session::turn::dispatch_bound_tool_call(
-                    Arc::clone(&session.services.tool_service), Arc::clone(&session),
-                    operation.authority, operation.tool_inputs, operation.tracker,
-                    operation.call, operation.display_item_id, operation.source,
-                    operation.attempt, operation.cancel, bound,
-                ).await
+                let supports_parallel = {
+                    let mut tool_request = crate::session::turn::tool_service_request(
+                        &session,
+                        &operation.authority,
+                        &operation.tool_inputs,
+                    );
+                    tool_request.turn = std::sync::Arc::clone(&bound)
+                        as std::sync::Arc<dyn thread_service_api::ThreadRuntimeCapability>;
+                    session.services.tool_service.tool_supports_parallel(
+                        tool_service_api::ToolParallelRequest {
+                            tool: tool_request,
+                            call: &operation.call,
+                        },
+                    )
+                };
+                let guard = tokio::select! {
+                    guard = gate.acquire(supports_parallel) => Some(guard),
+                    _ = operation.cancel.cancelled() => None,
+                };
+                if let Some(_guard) = guard {
+                    crate::session::turn::dispatch_bound_tool_call(
+                        Arc::clone(&session.services.tool_service), Arc::clone(&session),
+                        operation.authority, operation.tool_inputs, operation.tracker,
+                        operation.call, operation.display_item_id, operation.source,
+                        operation.attempt, operation.cancel, bound,
+                    )
+                    .await
+                } else {
+                    Err(FunctionCallError::RespondToModel(
+                        "exec nested operation cancelled".to_string(),
+                    ))
+                }
             };
             if let Err(FunctionCallError::AmbiguousToolExecution(message)) = &outcome {
                 let mut queue = session.code_mode_continuations.lock().await;

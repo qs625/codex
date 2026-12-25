@@ -207,6 +207,7 @@ async fn handle_output_item_done_returns_contributed_last_agent_message() {
         suppress_assistant_message_display: false,
         compact_summary_display_usable: true,
         attempt_context: model_service_api::unavailable_model_attempt_context(),
+        tool_parallel_gate: Arc::new(crate::tool_parallel::ToolParallelGate::new()),
     };
 
     let output = handle_output_item_done(&mut ctx, item, /*previously_active_item*/ None)
@@ -245,6 +246,7 @@ async fn handle_output_item_done_keeps_marker_looking_assistant_text_as_message(
         suppress_assistant_message_display: false,
         compact_summary_display_usable: true,
         attempt_context: model_service_api::unavailable_model_attempt_context(),
+        tool_parallel_gate: Arc::new(crate::tool_parallel::ToolParallelGate::new()),
     };
 
     let output = handle_output_item_done(&mut ctx, item, /*previously_active_item*/ None)
@@ -280,6 +282,7 @@ async fn assert_malformed_tool_search_is_quarantined(call_id: Option<&str>, item
         suppress_assistant_message_display: false,
         compact_summary_display_usable: true,
         attempt_context: model_service_api::unavailable_model_attempt_context(),
+        tool_parallel_gate: Arc::new(crate::tool_parallel::ToolParallelGate::new()),
     };
 
     let output = handle_output_item_done(&mut ctx, item, None)
@@ -386,6 +389,7 @@ async fn malformed_tool_search_with_duplicate_call_id_only_excludes_current_item
         suppress_assistant_message_display: false,
         compact_summary_display_usable: true,
         attempt_context: model_service_api::unavailable_model_attempt_context(),
+        tool_parallel_gate: Arc::new(crate::tool_parallel::ToolParallelGate::new()),
     };
 
     handle_output_item_done(&mut ctx, malformed, None)

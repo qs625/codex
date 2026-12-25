@@ -34,8 +34,10 @@ use tool_service_api::AnyToolResult;
 use tool_service_api::FunctionCallError;
 use tool_service_api::HookToolName;
 use tool_service_api::PostToolUsePayload;
+use tool_service_api::PreToolUsePayload;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolOutput;
+use tool_service_api::ToolPayload;
 
 use crate::context::TypedToolSpecRequest;
 use crate::support::parse_function_arguments as parse_arguments;
@@ -82,6 +84,10 @@ pub(crate) fn owns_tool_name(_request: &TypedToolSpecRequest<'_>, tool_name: &To
     is_exec_command_tool_name(tool_name)
 }
 
+pub(crate) fn supports_parallel(_request: &TypedToolSpecRequest<'_>, _call: &ToolCall) -> bool {
+    true
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn dispatch(
     approval_api: Arc<dyn ApprovalServiceApi>,
@@ -91,7 +97,7 @@ pub(crate) async fn dispatch(
     session: Arc<dyn ThreadContextCapability>,
     command_state: Arc<dyn command_service_api::CommandServiceSessionState>,
     turn: Arc<dyn ThreadRuntimeCapability>,
-    _tracker: SharedToolTurnDiffTracker,
+    tracker: SharedToolTurnDiffTracker,
     display_item_id: String,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
@@ -110,6 +116,7 @@ pub(crate) async fn dispatch(
         session,
         command_state,
         turn,
+        &tracker,
         &display_item_id,
         &call,
     )
@@ -124,6 +131,49 @@ pub(crate) async fn dispatch(
     })
 }
 
+pub(crate) fn pre_tool_use_payload(call: &ToolCall) -> Option<PreToolUsePayload> {
+    let ToolPayload::Function { arguments } = &call.payload else {
+        return None;
+    };
+    let normalized = normalize_exec_command_arguments(&call.tool_name, arguments).ok()?;
+    let args: ExecCommandArgs = serde_json::from_str(&normalized).ok()?;
+    Some(PreToolUsePayload {
+        tool_name: HookToolName::bash(),
+        tool_input: serde_json::json!({ "command": args.cmd }),
+    })
+}
+
+pub(crate) fn with_updated_hook_input(
+    mut call: ToolCall,
+    updated_input: serde_json::Value,
+) -> Result<ToolCall, FunctionCallError> {
+    let ToolPayload::Function { arguments } = &call.payload else {
+        return Err(FunctionCallError::RespondToModel(
+            "hook input rewrite received unsupported exec_command payload".to_string(),
+        ));
+    };
+    let patch = crate::updated_hook_command(&updated_input)?;
+    let mut value: serde_json::Value = serde_json::from_str(arguments).map_err(|err| {
+        FunctionCallError::RespondToModel(format!("failed to parse function arguments: {err}"))
+    })?;
+    let Some(object) = value.as_object_mut() else {
+        return Err(FunctionCallError::RespondToModel(
+            "exec_command arguments must be an object".to_string(),
+        ));
+    };
+    object.insert(
+        "cmd".to_string(),
+        serde_json::Value::String(patch.to_string()),
+    );
+    let arguments = serde_json::to_string(&value).map_err(|err| {
+        FunctionCallError::RespondToModel(format!(
+            "failed to serialize rewritten exec_command arguments: {err}"
+        ))
+    })?;
+    call.payload = ToolPayload::Function { arguments };
+    Ok(call)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_exec_command(
     approval_api: Arc<dyn ApprovalServiceApi>,
@@ -133,6 +183,7 @@ async fn dispatch_exec_command(
     session: Arc<dyn ThreadContextCapability>,
     command_state: Arc<dyn command_service_api::CommandServiceSessionState>,
     turn: Arc<dyn ThreadRuntimeCapability>,
+    tracker: &SharedToolTurnDiffTracker,
     display_item_id: &str,
     call: &ToolCall,
 ) -> Result<ExecCommandToolOutput, FunctionCallError> {
@@ -254,7 +305,7 @@ async fn dispatch_exec_command(
         approval_api.clone(),
         approval_session.clone(),
         turn.clone(),
-        None,
+        Some(tracker),
         &command,
         &cwd,
         turn_environment.apply_patch_environment.clone(),

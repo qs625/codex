@@ -39,6 +39,7 @@ pub use tool_names::UPDATE_GOAL_TOOL_NAME;
 pub use tool_output::JsonToolOutput;
 pub use tool_output::ToolOutput;
 pub use tool_output::ToolSearchOutput;
+pub use tool_output::telemetry_preview;
 pub use tool_payload::ToolPayload;
 pub use tool_spec::ResponsesApiWebSearchFilters;
 pub use tool_spec::ResponsesApiWebSearchUserLocation;

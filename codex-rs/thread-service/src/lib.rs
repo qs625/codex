@@ -75,6 +75,7 @@ pub(crate) use skills::build_skill_service_input_from_config;
 pub(crate) use skills::emit_thread_skills_update;
 mod event_mapping;
 mod stream_events_utils;
+mod tool_parallel;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod thread;
