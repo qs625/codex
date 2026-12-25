@@ -570,7 +570,10 @@ pub fn item_event_to_server_notification(
                 completed_at_ms: exec_command_end_event.completed_at_ms,
             })
         }
-        _ => unreachable!("unsupported item event"),
+        // `EventMsg` is large and grows over time; a projection that has no
+        // stateless item notification is not a bug. Returning `None` keeps
+        // callers (including examples and future event fan-out) panic-free.
+        _ => return None,
     })
 }
 
@@ -1806,5 +1809,21 @@ mod tests {
                 delta_base64: "aGVsbG8=".to_string(),
             },
         );
+    }
+
+    #[test]
+    fn item_event_to_server_notification_returns_none_for_unmapped_event() {
+        let notification = item_event_to_server_notification(
+            EventMsg::PatchApplyBegin(protocol::protocol::PatchApplyBeginEvent {
+                call_id: "patch-call-1".to_string(),
+                turn_id: "turn-1".to_string(),
+                auto_approved: false,
+                changes: HashMap::new(),
+            }),
+            "thread-1",
+            "turn-1",
+        );
+
+        assert!(notification.is_none());
     }
 }

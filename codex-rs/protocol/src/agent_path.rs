@@ -21,13 +21,13 @@ impl AgentPath {
     pub const MAX_CLIENT_LABEL_LEN: usize = 512;
     const ROOT_SEGMENT: &str = "root";
 
-    /// Wrap a client-supplied opaque label as an `AgentPath` without imposing
-    /// path-segment semantics.
+    /// Validate a client-supplied agent label and wrap it as an `AgentPath`.
     ///
-    /// The server no longer owns agent identity: inter-agent `author` /
-    /// `recipient` values are opaque client facts recorded verbatim. This only
-    /// rejects empty or oversized labels; it deliberately does not require an
-    /// absolute path or validate segments.
+    /// The client owns agent identity, but the value is persisted inside
+    /// `InterAgentCommunication` (and therefore `ResponseItem`) and is read
+    /// back through `AgentPath`'s `Deserialize` impl. Accepting anything that
+    /// `Deserialize` rejects would create a write-only record, so client labels
+    /// must satisfy the same absolute-path rules as any other `AgentPath`.
     pub fn from_client_label(label: String) -> Result<Self, String> {
         if label.trim().is_empty() {
             return Err("agent label must not be empty".to_string());
@@ -38,6 +38,7 @@ impl AgentPath {
                 Self::MAX_CLIENT_LABEL_LEN
             ));
         }
+        validate_absolute_path(label.as_str())?;
         Ok(Self(label))
     }
 
@@ -329,6 +330,28 @@ mod tests {
                 .as_str(),
             AgentPath::MORPHEUS
         );
+    }
+
+    #[test]
+    fn client_labels_must_round_trip_through_deserialize() {
+        let label = AgentPath::from_client_label("/self/owner_dev".to_string())
+            .expect("absolute client label");
+        let encoded = serde_json::to_string(&label).expect("serialize agent path");
+        let decoded: AgentPath =
+            serde_json::from_str(&encoded).expect("client label must deserialize");
+        assert_eq!(decoded, label);
+
+        for invalid in ["Owner Dev", "self", "/Self", "/self/", "/", " /self"] {
+            assert_eq!(
+                AgentPath::from_client_label(invalid.to_string()),
+                AgentPath::try_from(invalid),
+                "from_client_label must match Deserialize rules for {invalid:?}"
+            );
+            assert!(
+                AgentPath::from_client_label(invalid.to_string()).is_err(),
+                "non-path client label {invalid:?} must be rejected"
+            );
+        }
     }
 
 }

@@ -71,8 +71,19 @@ pub struct InjectedContextEnvelope {
     pub sections: Vec<crate::items::InjectedContextSection>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    JsonSchema,
+    TS,
+    strum_macros::VariantNames,
+)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[strum(serialize_all = "camelCase")]
 pub enum InitContextStructured {
     Tools { tools: Vec<InitContextToolFact> },
     Permissions(InitContextPermissionsFact),
@@ -82,6 +93,15 @@ pub enum InitContextStructured {
     AgentRole(InitContextAgentRoleFact),
     Environment(InitContextEnvironmentFact),
     RuntimeActivity(InitContextRuntimeActivityFact),
+}
+
+impl InitContextStructured {
+    /// Wire tags (`type` values) for every modeled variant, derived from the
+    /// enum itself so adding a variant cannot leave the deserializer's allow
+    /// list behind.
+    pub fn known_tags() -> &'static [&'static str] {
+        <Self as strum::VariantNames>::VARIANTS
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
@@ -275,7 +295,10 @@ pub enum InitContextToolInputSchema {
     Unavailable,
 }
 
-pub(crate) fn deserialize_known_init_context_structured<'de, D>(
+/// Deserialize `InitContextStructured`, mapping tags that this build does not
+/// model to `None` (forward compatibility for rollouts written by newer
+/// builds) while still rejecting malformed payloads for known tags.
+pub fn deserialize_known_init_context_structured<'de, D>(
     deserializer: D,
 ) -> Result<Option<InitContextStructured>, D::Error>
 where
@@ -288,11 +311,7 @@ where
     let Some(tag) = value.get("type").and_then(Value::as_str) else {
         return Ok(None);
     };
-    const KNOWN: &[&str] = &[
-        "tools", "permissions", "apps", "skills", "workflows", "agentRole",
-        "environment", "runtimeActivity",
-    ];
-    if !KNOWN.contains(&tag) {
+    if !InitContextStructured::known_tags().contains(&tag) {
         return Ok(None);
     }
     if tag == "tools" {
@@ -391,6 +410,28 @@ mod init_context_assembly_tests {
         let decoded: crate::items::InjectedContextSection =
             serde_json::from_value(encoded).expect("deserialize known payload");
         assert_eq!(decoded, section);
+    }
+
+    #[test]
+    fn init_context_structured_known_tags_cover_every_variant() {
+        let tags = InitContextStructured::known_tags();
+        assert_eq!(tags.len(), 8);
+        for expected in [
+            "tools",
+            "permissions",
+            "apps",
+            "skills",
+            "workflows",
+            "agentRole",
+            "environment",
+            "runtimeActivity",
+        ] {
+            assert!(tags.contains(&expected), "missing tag {expected}");
+        }
+        assert_eq!(
+            InitContextStructured::known_tags(),
+            <InitContextStructured as strum::VariantNames>::VARIANTS
+        );
     }
 
     #[test]
