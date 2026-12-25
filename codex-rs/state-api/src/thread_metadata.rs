@@ -88,9 +88,9 @@ pub struct ThreadMetadata {
     pub agent_role_description: Option<String>,
     /// Developer instructions of the thread's durable agent role.
     pub agent_role_instructions: Option<String>,
-    /// Base instructions currently applied to this thread. `update_role` writes
-    /// the pending role instructions separately; this value advances only after
-    /// a successful compaction.
+    /// Base instructions currently applied to this thread. Pending `role.md`
+    /// instructions are applied separately and advance this value only after a
+    /// successful compaction.
     pub applied_base_instructions: Option<String>,
     /// The model provider identifier.
     pub model_provider: String,

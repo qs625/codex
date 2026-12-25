@@ -890,8 +890,7 @@ async fn thread_read_can_include_turns() -> Result<()> {
 }
 
 /// An old thread whose stored `agent_role` name has no role file anywhere
-/// still auto-resumes and reads normally: roles are durable thread facts and
-/// resume never consults role files.
+/// still auto-resumes and reads normally through durable metadata fallback.
 #[tokio::test]
 async fn thread_read_legacy_agent_role_without_role_file_resumes_normally() -> Result<()> {
     let server = create_mock_responses_server_sequence_unchecked(Vec::new()).await;

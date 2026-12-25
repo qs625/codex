@@ -51,7 +51,7 @@ function buildCreateThreadStartParams(payload = {}, options = {}) {
     // Agent identity is client-owned: `thread/start` never carries
     // `agentPath`/`taskName`. The desktop client derives and stores the root
     // path itself (see `agentIdentity.cjs` + `InterAgentStore`). Role comes
-    // only from the thread's durable role (`update_role`), never a start param.
+    // from the thread's `role.md` (or legacy durable metadata), never a start param.
     model: payloadObject.model || undefined,
     modelProvider: payloadObject.modelProvider || undefined,
     reasoningEffort: payloadObject.reasoningEffort || undefined,

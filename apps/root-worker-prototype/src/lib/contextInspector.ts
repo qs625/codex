@@ -188,24 +188,28 @@ export function withVisibleInitContextSections<
   return { ...item, sections };
 }
 
-/// Persisted agent-role facts (`InitContextAgentRoleFact`). `name` and
-/// `description` are both optional now that the role is a durable thread fact;
-/// legacy rollouts also carry `source`, which is ignored on purpose.
+/// Persisted agent-role facts (`InitContextAgentRoleFact`). `name`,
+/// `description`, and `roleFilePath` are optional; legacy rollouts also carry
+/// `source`, which is ignored on purpose.
 type InitContextAgentRoleFields = {
   name: string | null;
   description: string | null;
+  roleFilePath: string | null;
 };
 
 export function initContextAgentRoleFields(
   structured: unknown,
 ): InitContextAgentRoleFields {
   if (!isRecord(structured)) {
-    return { name: null, description: null };
+    return { name: null, description: null, roleFilePath: null };
   }
   return {
     name: isString(structured.name) ? structured.name : null,
     description: isString(structured.description)
       ? structured.description
+      : null,
+    roleFilePath: isString(structured.roleFilePath)
+      ? structured.roleFilePath
       : null,
   };
 }
@@ -263,12 +267,16 @@ function validateStructuredContext(
         isFiniteNumber(structured.omittedCount)
       );
     case "agentRole":
-      // `name` and `description` are optional durable facts; a legacy rollout
-      // may also carry `source`, which is ignored rather than rejected.
+      // `name`, `description`, and `roleFilePath` are optional; a legacy
+      // rollout may also carry `source`, which is ignored rather than rejected.
       return (
         isOptionalNullable(structured.name, isString) &&
         isOptionalNullable(
           (structured as { description?: unknown }).description,
+          isString,
+        ) &&
+        isOptionalNullable(
+          (structured as { roleFilePath?: unknown }).roleFilePath,
           isString,
         )
       );

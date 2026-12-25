@@ -1178,7 +1178,7 @@ description: Decoy role file.
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
     assert_eq!(
         thread.agent_role, None,
-        "new threads start without a role; roles come from update_role"
+        "new threads start without a role name; roles come from role.md"
     );
 
     let materialize_id = primary
@@ -1203,7 +1203,7 @@ description: Decoy role file.
     .await??;
     drop(primary);
 
-    // Persist the durable role the way update_role does (no role name).
+    // Persist legacy durable role metadata without a role name.
     let thread_id = ThreadId::from_string(&thread.id)?;
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;

@@ -1908,7 +1908,7 @@ Role-only developer instructions.
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
     assert_eq!(
         thread.agent_role, None,
-        "a new thread starts without a role; roles are set later via update_role"
+        "a new thread starts without a role name; roles come from role.md"
     );
 
     let read_id = mcp

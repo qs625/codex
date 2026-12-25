@@ -262,7 +262,7 @@ test("legacy agents sections are dropped from init context snapshots", () => {
   );
 });
 
-test("agentRole structured facts accept legacy source and optional name/description", () => {
+test("agentRole structured facts accept legacy source and optional role fields", () => {
   const legacy = buildContextSectionPresentation({
     type: "agentRole",
     name: "reviewer",
@@ -273,19 +273,24 @@ test("agentRole structured facts accept legacy source and optional name/descript
     legacy.structured?.type === "agentRole"
       ? initContextAgentRoleFields(legacy.structured)
       : null,
-    { name: "reviewer", description: null },
+    { name: "reviewer", description: null, roleFilePath: null },
   );
 
   const descriptionOnly = buildContextSectionPresentation({
     type: "agentRole",
     description: "Owns delivery.",
+    roleFilePath: "/tmp/sessions/rollout-demo/role.md",
   } as never);
   assert.equal(descriptionOnly.availability, "structured");
   assert.deepEqual(
     descriptionOnly.structured?.type === "agentRole"
       ? initContextAgentRoleFields(descriptionOnly.structured)
       : null,
-    { name: null, description: "Owns delivery." },
+    {
+      name: null,
+      description: "Owns delivery.",
+      roleFilePath: "/tmp/sessions/rollout-demo/role.md",
+    },
   );
 
   const empty = buildContextSectionPresentation({ type: "agentRole" } as never);
@@ -296,5 +301,10 @@ test("agentRole structured facts accept legacy source and optional name/descript
     name: 42,
   } as never);
   assert.equal(malformed.availability, "malformed");
-});
 
+  const malformedPath = buildContextSectionPresentation({
+    type: "agentRole",
+    roleFilePath: 42,
+  } as never);
+  assert.equal(malformedPath.availability, "malformed");
+});
