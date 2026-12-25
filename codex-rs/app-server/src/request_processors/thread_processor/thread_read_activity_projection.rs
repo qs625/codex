@@ -1138,6 +1138,126 @@ pub(crate) fn restore_legacy_init_context_display_fact(
     );
 }
 
+/// Project the display item for the thread's current (effective) initialization
+/// context from durable rollout facts.
+///
+/// Ordinary initialization items are filtered out of the display turn
+/// projection, so a thread whose effective init context never reached a
+/// compaction boundary has an `effectiveInitContext.id` that no projected turn
+/// carries. Clients resolve the Init Context inspector by that id, so the one
+/// effective initialization item must be restored into the turns.
+pub(crate) fn effective_init_context_display_item(
+    items: &[&RolloutItem],
+    effective_id: &str,
+) -> Option<ThreadItem> {
+    let is_effective_initialization = |context: &protocol::items::InjectedContextItem| {
+        context.id == effective_id
+            && matches!(
+                context.kind,
+                Some(protocol::items::InjectedContextKind::Initialization)
+            )
+            && context.injection_reason.as_deref() != Some("compaction")
+    };
+    // Newest durable full payload wins: a later ItemCompleted carries the same
+    // identity with additional sections.
+    if let Some(context) = items.iter().rev().find_map(|item| match item {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+            protocol::items::TurnItem::InjectedContext(context)
+                if is_effective_initialization(context) && !context.sections.is_empty() =>
+            {
+                Some(context)
+            }
+            _ => None,
+        },
+        _ => None,
+    }) {
+        return Some(thread_item_from_injected_context(context));
+    }
+    items.iter().rev().find_map(|item| match item {
+        RolloutItem::TurnContext(context) => {
+            let prepared = context
+                .init_context_snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.prepared_display_item.as_ref())?;
+            (is_effective_initialization(prepared) && !prepared.sections.is_empty())
+                .then(|| thread_item_from_injected_context(prepared))
+        }
+        _ => None,
+    })
+}
+
+fn thread_item_from_injected_context(context: &protocol::items::InjectedContextItem) -> ThreadItem {
+    ThreadItem::InjectedContext {
+        id: context.id.clone(),
+        kind: context.kind.clone(),
+        injection_reason: context.injection_reason.clone(),
+        title: context.title.clone(),
+        preview: context.preview.clone(),
+        sections: context
+            .sections
+            .iter()
+            .map(|section| app_server_protocol::InjectedContextSection {
+                id: section.id.clone(),
+                kind: section.kind.clone(),
+                channel: section.channel.clone(),
+                placement: section.placement.clone(),
+                order: section.order,
+                label: section.label.clone(),
+                text: section.text.clone(),
+                structured: section.structured.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// Put the effective initialization item back into the display turns so the
+/// `effectiveInitContext.id` reported by `thread/read` resolves to a snapshot.
+///
+/// Idempotent: a thread whose effective context is already displayed (for
+/// example a compaction boundary) is left untouched.
+pub(crate) fn restore_effective_init_context_display_fact(
+    thread: &mut Thread,
+    item: ThreadItem,
+    effective_id: &str,
+    effective_from_turn_id: &str,
+) {
+    if thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .any(|candidate| {
+            matches!(
+                candidate,
+                ThreadItem::InjectedContext { id, .. } if id == effective_id
+            )
+        })
+    {
+        return;
+    }
+    if let Some(turn) = thread
+        .turns
+        .iter_mut()
+        .find(|turn| turn.id == effective_from_turn_id)
+    {
+        turn.items.insert(0, item);
+        turn.items_view = TurnItemsView::Full;
+        return;
+    }
+    thread.turns.insert(
+        0,
+        Turn {
+            id: effective_from_turn_id.to_string(),
+            items: vec![item],
+            items_view: TurnItemsView::Full,
+            status: TurnStatus::Completed,
+            error: None,
+            started_at: None,
+            completed_at: None,
+            duration_ms: None,
+        },
+    );
+}
+
 fn apply_projected_display_turns(thread: &mut Thread, turns: Vec<Turn>) {
     thread.turns = turns;
     apply_runtime_activity_items_from_projected_turns(thread);
@@ -7194,5 +7314,293 @@ mod cold_display_offload_tests {
             offload_ticks > 0,
             "an offloaded projection must leave the async worker free to run the ticker"
         );
+    }
+}
+
+#[cfg(test)]
+mod effective_init_context_display_tests {
+    use super::*;
+    use protocol::ThreadId;
+    use protocol::protocol::ItemCompletedEvent;
+    use protocol::protocol::RolloutItem;
+    use protocol::protocol::TurnContextItem;
+    use utils_absolute_path::test_support::PathBufExt;
+
+    const THREAD_ID: &str = "01a277cc-1d42-74f0-9aed-6ebfa42ee92b";
+    const CONTEXT_ID: &str = "d14a7860-b6ce-4e2e-936b-cc48055fc311";
+
+    fn thread_id() -> ThreadId {
+        ThreadId::from_string(THREAD_ID).expect("thread id")
+    }
+
+    fn context_item(sections: usize) -> protocol::items::InjectedContextItem {
+        protocol::items::InjectedContextItem {
+            id: CONTEXT_ID.to_string(),
+            kind: Some(protocol::items::InjectedContextKind::Initialization),
+            injection_reason: Some("initialization".to_string()),
+            title: "Initialization Context".to_string(),
+            preview: format!("{sections} sections"),
+            sections: (0..sections)
+                .map(|order| protocol::items::InjectedContextSection {
+                    id: Some(format!("{CONTEXT_ID}:{order}")),
+                    kind: "other".to_string(),
+                    channel: Some("developer".to_string()),
+                    placement: Some("initialContext".to_string()),
+                    order: Some(order as u32),
+                    label: format!("Section {order}"),
+                    text: format!("body {order}"),
+                    structured: None,
+                })
+                .collect(),
+        }
+    }
+
+    fn turn_context(turn_id: &str, sections: usize) -> RolloutItem {
+        RolloutItem::TurnContext(TurnContextItem {
+            turn_id: Some(turn_id.to_string()),
+            trace_id: None,
+            cwd: std::path::PathBuf::from("/tmp"),
+            current_date: None,
+            timezone: None,
+            approval_policy: protocol::protocol::AskForApproval::Never,
+            sandbox_policy: protocol::protocol::SandboxPolicy::DangerFullAccess,
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "test-model".to_string(),
+            personality: None,
+            collaboration_mode: None,
+            effort: None,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: None,
+            developer_instructions: None,
+            init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
+                developer_sections: Vec::new(),
+                contextual_user_sections: Vec::new(),
+                prepared_display_item: Some(context_item(sections)),
+                assembly: None,
+            }),
+            final_output_json_schema: None,
+            truncation_policy: None,
+        })
+    }
+
+    fn item_completed(turn_id: &str, sections: usize) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: thread_id(),
+            turn_id: turn_id.to_string(),
+            item: protocol::items::TurnItem::InjectedContext(context_item(sections)),
+            completed_at_ms: 1,
+        }))
+    }
+
+    fn turns_with(items: &[RolloutItem]) -> Vec<Turn> {
+        build_display_turns_from_rollout_items(items)
+    }
+
+    #[test]
+    fn ordinary_initialization_is_filtered_from_display_turns() {
+        // The precondition for the restore: the effective id is not in the
+        // projected turns until it is restored explicitly.
+        let items = vec![
+            turn_context("auto-compact-0", 7),
+            item_completed("auto-compact-0", 9),
+        ];
+        let turns = turns_with(&items);
+        assert!(
+            turns
+                .iter()
+                .flat_map(|turn| &turn.items)
+                .all(|item| !matches!(
+                    item,
+                    ThreadItem::InjectedContext { id, .. } if id == CONTEXT_ID
+                ))
+        );
+    }
+
+    #[test]
+    fn effective_init_context_display_item_prefers_newest_full_payload() {
+        let items = vec![
+            turn_context("auto-compact-0", 7),
+            item_completed("auto-compact-0", 9),
+        ];
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+        let item = effective_init_context_display_item(&refs, CONTEXT_ID).expect("display item");
+        let ThreadItem::InjectedContext {
+            id, kind, sections, ..
+        } = item
+        else {
+            panic!("expected an injected context item");
+        };
+        assert_eq!(id, CONTEXT_ID);
+        assert_eq!(
+            kind,
+            Some(protocol::items::InjectedContextKind::Initialization)
+        );
+        assert_eq!(sections.len(), 9);
+    }
+
+    #[test]
+    fn effective_init_context_display_item_falls_back_to_turn_context_snapshot() {
+        let items = vec![turn_context("auto-compact-0", 7)];
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+        let item = effective_init_context_display_item(&refs, CONTEXT_ID).expect("display item");
+        assert_eq!(item.id(), CONTEXT_ID);
+        let ThreadItem::InjectedContext { sections, .. } = item else {
+            panic!("expected an injected context item");
+        };
+        assert_eq!(sections.len(), 7);
+    }
+
+    #[test]
+    fn restore_effective_init_context_display_fact_inserts_item_and_is_idempotent() {
+        let items = vec![
+            turn_context("auto-compact-0", 7),
+            item_completed("auto-compact-0", 9),
+        ];
+        let mut thread = Thread {
+            id: THREAD_ID.to_string(),
+            session_id: THREAD_ID.to_string(),
+            forked_from_id: None,
+            preview: String::new(),
+            ephemeral: false,
+            model_provider: "mock_provider".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: 1,
+            updated_at: 1,
+            lifecycle_status: ThreadLifecycleStatus::completed(None),
+            path: None,
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cli_version: "0.0.0".to_string(),
+            source: app_server_protocol::SessionSource::Cli,
+            thread_source: None,
+            agent_nickname: None,
+            agent_role: None,
+            role_description: None,
+            git_info: None,
+            name: None,
+            skills: Vec::new(),
+            token_usage: None,
+            context_usage: None,
+            cache_usage: None,
+            stats: None,
+            turns: Vec::new(),
+            active_subscription_items: None,
+            active_command_items: None,
+            pending_input: None,
+        };
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+        let item = effective_init_context_display_item(&refs, CONTEXT_ID).expect("display item");
+        restore_effective_init_context_display_fact(
+            &mut thread,
+            item,
+            CONTEXT_ID,
+            "auto-compact-0",
+        );
+        let injected: Vec<&ThreadItem> = thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter(
+                |item| matches!(item, ThreadItem::InjectedContext { id, .. } if id == CONTEXT_ID),
+            )
+            .collect();
+        assert_eq!(
+            injected.len(),
+            1,
+            "the effective init context is restored once"
+        );
+        assert_eq!(thread.turns.len(), 1);
+        assert_eq!(thread.turns[0].id, "auto-compact-0");
+        assert_eq!(thread.turns[0].items_view, TurnItemsView::Full);
+        assert_eq!(
+            thread.turns[0].status,
+            TurnStatus::Completed,
+            "a synthetic initialization turn is completed, not in progress"
+        );
+
+        // Second call is a no-op (no duplicate injected context).
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+        let item = effective_init_context_display_item(&refs, CONTEXT_ID).expect("display item");
+        restore_effective_init_context_display_fact(
+            &mut thread,
+            item,
+            CONTEXT_ID,
+            "auto-compact-0",
+        );
+        let injected_count = thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter(
+                |item| matches!(item, ThreadItem::InjectedContext { id, .. } if id == CONTEXT_ID),
+            )
+            .count();
+        assert_eq!(injected_count, 1);
+    }
+
+    #[test]
+    fn restore_effective_init_context_display_fact_prepends_to_matching_turn() {
+        let mut thread = Thread {
+            id: THREAD_ID.to_string(),
+            session_id: THREAD_ID.to_string(),
+            forked_from_id: None,
+            preview: String::new(),
+            ephemeral: false,
+            model_provider: "mock_provider".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: 1,
+            updated_at: 1,
+            lifecycle_status: ThreadLifecycleStatus::completed(None),
+            path: None,
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cli_version: "0.0.0".to_string(),
+            source: app_server_protocol::SessionSource::Cli,
+            thread_source: None,
+            agent_nickname: None,
+            agent_role: None,
+            role_description: None,
+            git_info: None,
+            name: None,
+            skills: Vec::new(),
+            token_usage: None,
+            context_usage: None,
+            cache_usage: None,
+            stats: None,
+            turns: vec![Turn {
+                id: "real-turn".to_string(),
+                items: vec![ThreadItem::Plan {
+                    id: "plan-1".to_string(),
+                    text: "plan".to_string(),
+                }],
+                items_view: TurnItemsView::Summary,
+                status: TurnStatus::Completed,
+                error: None,
+                started_at: Some(1),
+                completed_at: Some(2),
+                duration_ms: Some(1),
+            }],
+            active_subscription_items: None,
+            active_command_items: None,
+            pending_input: None,
+        };
+        let item = thread_item_from_injected_context(&context_item(9));
+        restore_effective_init_context_display_fact(&mut thread, item, CONTEXT_ID, "real-turn");
+        assert_eq!(
+            thread.turns.len(),
+            1,
+            "existing turn is reused, not duplicated"
+        );
+        assert_eq!(thread.turns[0].id, "real-turn");
+        assert!(
+            matches!(
+                &thread.turns[0].items[0],
+                ThreadItem::InjectedContext { id, .. } if id == CONTEXT_ID
+            ),
+            "the init context is placed first in the turn"
+        );
+        assert_eq!(thread.turns[0].items_view, TurnItemsView::Full);
     }
 }

@@ -1158,6 +1158,19 @@ impl ThreadRequestProcessor {
                             .as_ref()
                             .map(|context| context.effective_from_turn_id.as_str()),
                     );
+                    if let Some(context) = effective_init_context.as_ref() {
+                        let item_refs: Vec<&RolloutItem> = history.items.iter().collect();
+                        if let Some(item) =
+                            effective_init_context_display_item(&item_refs, context.id.as_str())
+                        {
+                            restore_effective_init_context_display_fact(
+                                &mut thread,
+                                item,
+                                context.id.as_str(),
+                                context.effective_from_turn_id.as_str(),
+                            );
+                        }
+                    }
                     if let Some(started) = restore_started {
                         timings.view_restore_facts = Some(started.elapsed());
                     }
@@ -1254,6 +1267,18 @@ impl ThreadRequestProcessor {
         if let Some(started) = effective_init_context_started {
             timings.view_effective_init_context = Some(started.elapsed());
         }
+        let effective_init_context_item = if include_turns {
+            effective_init_context.as_ref().and_then(|context| {
+                let shared_items: Vec<&RolloutItem> = display_snapshot
+                    .items
+                    .iter()
+                    .map(std::convert::AsRef::as_ref)
+                    .collect();
+                effective_init_context_display_item(&shared_items, context.id.as_str())
+            })
+        } else {
+            None
+        };
         // The legacy upgrade above rewrites `display_snapshot.items` in place
         // without advancing the revision, so that (rare) path must not reuse a
         // projection keyed on the pre-upgrade revision. An empty fact list
@@ -1286,6 +1311,16 @@ impl ThreadRequestProcessor {
                     .as_ref()
                     .map(|context| context.effective_from_turn_id.as_str()),
             );
+            if let (Some(item), Some(context)) =
+                (effective_init_context_item, effective_init_context.as_ref())
+            {
+                restore_effective_init_context_display_fact(
+                    &mut thread,
+                    item,
+                    context.id.as_str(),
+                    context.effective_from_turn_id.as_str(),
+                );
+            }
         }
         reconcile_active_command_items_with_live_processes(
             self.live_thread_inspection.as_ref(),

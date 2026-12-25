@@ -2293,13 +2293,158 @@ async fn thread_read_preserves_effective_initialization_identity_and_filters_dis
         let effective = effective_init_context.expect("durable effective initialization identity");
         assert_eq!(effective.id, fresh.id());
         assert!(!effective.effective_from_turn_id.is_empty());
+        assert_initialization_display_turns(
+            &read_thread.turns,
+            completed_turn_id.as_deref(),
+            Some(effective.id.as_str()),
+        );
         if tools_ready {
             assert_eq!(Some(&effective), fresh_effective_context.as_ref());
         } else {
             fresh_effective_context = Some(effective);
         }
-        assert_initialization_display_turns(&read_thread.turns, completed_turn_id.as_deref());
     }
+
+    Ok(())
+}
+
+/// Regression for the un-compacted cold thread: its effective Init Context id
+/// comes from an ordinary initialization fact that the display projection
+/// filters out, so a cold `thread/read` must restore that one item or clients
+/// resolve `effectiveInitContext.id` to nothing and show "context unavailable".
+#[tokio::test]
+async fn thread_read_cold_uncompacted_thread_restores_effective_init_context_item() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+
+    let filename_ts = "2025-01-05T12-00-00";
+    let meta_rfc3339 = "2025-01-05T12:00:00Z";
+    let thread_id = create_fake_rollout_with_text_elements(
+        codex_home.path(),
+        filename_ts,
+        meta_rfc3339,
+        "Saved user message",
+        Vec::new(),
+        Some("mock_provider"),
+        /*git_info*/ None,
+    )?;
+    let thread_uuid = protocol::ThreadId::from_string(&thread_id)?;
+    let context_id = "d14a7860-b6ce-4e2e-936b-cc48055fc311";
+    let initialization = |sections: usize| protocol::items::InjectedContextItem {
+        id: context_id.to_string(),
+        kind: Some(protocol::items::InjectedContextKind::Initialization),
+        injection_reason: Some("initialization".to_string()),
+        title: "Initialization Context".to_string(),
+        preview: format!("{sections} sections"),
+        sections: (0..sections)
+            .map(|order| protocol::items::InjectedContextSection {
+                id: Some(format!("{context_id}:{order}")),
+                kind: "other".to_string(),
+                channel: Some("developer".to_string()),
+                placement: Some("initialContext".to_string()),
+                order: Some(order as u32),
+                label: format!("Section {order}"),
+                text: format!("body {order}"),
+                structured: None,
+            })
+            .collect(),
+    };
+    let turn_context = |turn_id: &str, sections: usize| {
+        let mut item = turn_context_item("mock-model");
+        item.turn_id = Some(turn_id.to_string());
+        item.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+            developer_sections: Vec::new(),
+            contextual_user_sections: Vec::new(),
+            prepared_display_item: Some(initialization(sections)),
+            assembly: None,
+        });
+        RolloutItem::TurnContext(item)
+    };
+    let item_completed = |turn_id: &str, sections: usize| {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: thread_uuid,
+            turn_id: turn_id.to_string(),
+            item: CoreTurnItem::InjectedContext(initialization(sections)),
+            completed_at_ms: 1,
+        }))
+    };
+    append_rollout_items(
+        codex_home.path(),
+        filename_ts,
+        &thread_id,
+        "2025-01-05T12:00:01Z",
+        [
+            turn_context("auto-compact-0", 7),
+            item_completed("auto-compact-0", 7),
+            RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "real-turn".to_string(),
+                started_at: None,
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            })),
+            turn_context("real-turn", 9),
+            item_completed("auto-compact-0", 9),
+            RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+                turn_id: "real-turn".to_string(),
+                last_agent_message: None,
+                completed_at: None,
+                duration_ms: None,
+                time_to_first_token_ms: None,
+            })),
+        ],
+    )?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let ThreadReadResponse {
+        thread,
+        effective_init_context,
+        ..
+    } = to_response::<ThreadReadResponse>(read_resp)?;
+
+    let effective = effective_init_context.expect("cold read reports the effective init context");
+    assert_eq!(effective.id, context_id);
+    let displayed = thread
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .filter_map(|item| match item {
+            ThreadItem::InjectedContext { id, sections, .. } if id == context_id => {
+                Some(sections.clone())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        displayed.len(),
+        1,
+        "the effective init context must be displayed exactly once"
+    );
+    assert_eq!(
+        displayed[0].len(),
+        9,
+        "the newest durable payload must be displayed"
+    );
+    assert!(
+        thread
+            .turns
+            .iter()
+            .any(|turn| turn.id == "real-turn" && turn.status == TurnStatus::Completed),
+        "the real turn survives alongside the restored init context"
+    );
 
     Ok(())
 }
@@ -2623,7 +2768,7 @@ async fn thread_turns_list_filters_initialization_but_preserves_completed_user_t
         let ThreadTurnsListResponse { data, .. } =
             to_response::<ThreadTurnsListResponse>(read_resp)?;
 
-        assert_initialization_display_turns(&data, completed_turn_id.as_deref());
+        assert_initialization_display_turns(&data, completed_turn_id.as_deref(), None);
     }
 
     Ok(())
@@ -3416,26 +3561,50 @@ fn assert_initialization_notification(
     }
 }
 
-fn assert_initialization_display_turns(turns: &[Turn], completed_turn_id: Option<&str>) {
+fn assert_initialization_display_turns(
+    turns: &[Turn],
+    completed_turn_id: Option<&str>,
+    effective_init_id: Option<&str>,
+) {
+    let mut leaked_initialization_ids = Vec::new();
+    let mut effective_count = 0usize;
+    for item in turns.iter().flat_map(|turn| &turn.items) {
+        if let ThreadItem::InjectedContext { id, kind, .. } = item
+            && matches!(
+                kind,
+                Some(
+                    protocol::items::InjectedContextKind::Initialization
+                        | protocol::items::InjectedContextKind::InitializationTools
+                )
+            )
+        {
+            if Some(id.as_str()) == effective_init_id {
+                effective_count += 1;
+            } else {
+                leaked_initialization_ids.push(id.clone());
+            }
+        }
+    }
     assert!(
-        !turns
-            .iter()
-            .flat_map(|turn| &turn.items)
-            .any(|item| matches!(
-                item,
-                ThreadItem::InjectedContext {
-                    kind: Some(
-                        protocol::items::InjectedContextKind::Initialization
-                            | protocol::items::InjectedContextKind::InitializationTools
-                    ),
-                    ..
-                }
-            )),
-        "ordinary initialization must not leak into the display projection"
+        leaked_initialization_ids.is_empty(),
+        "ordinary initialization must not leak into the display projection: {leaked_initialization_ids:?}"
     );
+    if let Some(effective_init_id) = effective_init_id {
+        assert_eq!(
+            effective_count, 1,
+            "the effective init context {effective_init_id} must be displayed exactly once"
+        );
+    } else {
+        assert_eq!(
+            effective_count, 0,
+            "an initialization item without an effective identity must not be displayed"
+        );
+    }
     let Some(completed_turn_id) = completed_turn_id else {
-        assert!(
-            turns.is_empty(),
+        let expected_turns = usize::from(effective_init_id.is_some());
+        assert_eq!(
+            turns.len(),
+            expected_turns,
             "fresh initialization is not a conversation turn"
         );
         return;
