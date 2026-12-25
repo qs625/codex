@@ -27,6 +27,7 @@
             "granular": {
               "properties": {
                 "mcp_elicitations": {
+                  "default": false,
                   "type": "boolean"
                 },
                 "request_permissions": {
@@ -45,7 +46,6 @@
                 }
               },
               "required": [
-                "mcp_elicitations",
                 "rules",
                 "sandbox_approval"
               ],

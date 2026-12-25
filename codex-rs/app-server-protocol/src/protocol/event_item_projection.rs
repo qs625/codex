@@ -337,9 +337,17 @@ fn project_event_msg_item_with_fallback_time(
                 occurred_at: event.occurred_at.clone(),
                 fallback_release_id: event.fallback_release_id.clone(),
             },
-            completed_at_ms: chrono::DateTime::parse_from_rfc3339(&event.occurred_at)
-                .ok()?
-                .timestamp_millis(),
+            completed_at_ms: match chrono::DateTime::parse_from_rfc3339(&event.occurred_at) {
+                Ok(occurred_at) => occurred_at.timestamp_millis(),
+                Err(err) => {
+                    tracing::warn!(
+                        recovery_id = %event.recovery_id,
+                        occurred_at = %event.occurred_at,
+                        "client recovery event has an invalid occurred_at timestamp: {err}"
+                    );
+                    fallback_lifecycle_at_ms?
+                }
+            },
         }),
         EventMsg::ModelStreamRecovery(event) => Some(ProjectedEventItem::Completed {
             turn_id: event.turn_id.clone(),
@@ -1104,5 +1112,33 @@ mod tests {
         });
 
         assert_eq!(project_event_msg_item(&event), None);
+    }
+
+    #[test]
+    fn client_recovery_with_invalid_timestamp_falls_back_to_lifecycle_time() {
+        let event = EventMsg::ClientRecovery(protocol::protocol::ClientRecoveryEvent {
+            recovery_id: "recovery-1".to_string(),
+            activation_id: "activation-1".to_string(),
+            release_id: "release-2".to_string(),
+            reason: "health check failed".to_string(),
+            occurred_at: "not-a-timestamp".to_string(),
+            fallback_release_id: None,
+        });
+
+        assert_eq!(
+            project_event_msg_item_at(&event, 4_321),
+            Some(ProjectedEventItem::Completed {
+                turn_id: "activation-1".to_string(),
+                item: ThreadItem::ClientRecovery {
+                    id: "recovery-1".to_string(),
+                    activation_id: "activation-1".to_string(),
+                    release_id: "release-2".to_string(),
+                    reason: "health check failed".to_string(),
+                    occurred_at: "not-a-timestamp".to_string(),
+                    fallback_release_id: None,
+                },
+                completed_at_ms: 4_321,
+            }),
+        );
     }
 }

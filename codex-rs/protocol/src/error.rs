@@ -327,6 +327,14 @@ impl ProtocolErr {
             ProtocolErr::ResponseStreamFailed(_) => ErrorInfo::ResponseStreamConnectionFailed {
                 http_status_code: self.http_status_code_value(),
             },
+            // The response stream dropped before completion, or after partial
+            // output had already been exposed. Clients key retry/display
+            // behavior off this variant, so don't fold it into `Other`.
+            ProtocolErr::Stream(..) | ProtocolErr::StreamAfterPartialOutput(_) => {
+                ErrorInfo::ResponseStreamDisconnected {
+                    http_status_code: self.http_status_code_value(),
+                }
+            }
             ProtocolErr::RefreshTokenFailed(_) => ErrorInfo::Unauthorized,
             ProtocolErr::SessionConfiguredNotFirstEvent
             | ProtocolErr::InternalServerError

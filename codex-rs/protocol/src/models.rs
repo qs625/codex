@@ -274,9 +274,12 @@ impl ManagedFileSystemPermissions {
                     .and_then(NonZeroUsize::new),
             },
             FileSystemSandboxKind::Unrestricted => Self::Unrestricted,
-            FileSystemSandboxKind::ExternalSandbox => unreachable!(
-                "external filesystem policies are represented by PermissionProfile::External"
-            ),
+            // External filesystem policies are represented by
+            // `PermissionProfile::External` and are filtered out by the
+            // `PermissionProfile` constructors before reaching this helper.
+            // If a caller still passes one, fall back to the least restrictive
+            // managed shape instead of panicking.
+            FileSystemSandboxKind::ExternalSandbox => Self::Unrestricted,
         }
     }
 

@@ -993,20 +993,6 @@ impl MessageProcessor {
                     )
                     .await;
             }
-            ThreadCreatedEvent::LiveEvent {
-                thread_id,
-                turn_id,
-                event,
-            } => {
-                self.thread_processor
-                    .emit_thread_live_event_notification_to_connections(
-                        thread_id,
-                        turn_id,
-                        event,
-                        connection_ids,
-                    )
-                    .await;
-            }
         }
     }
 

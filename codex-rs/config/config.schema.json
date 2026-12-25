@@ -883,6 +883,7 @@
     "GranularApprovalConfig": {
       "properties": {
         "mcp_elicitations": {
+          "default": false,
           "description": "Whether to allow MCP elicitation prompts.",
           "type": "boolean"
         },
@@ -906,7 +907,6 @@
         }
       },
       "required": [
-        "mcp_elicitations",
         "rules",
         "sandbox_approval"
       ],

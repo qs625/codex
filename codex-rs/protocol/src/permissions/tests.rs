@@ -869,7 +869,9 @@
     fn duplicate_root_deny_prevents_full_disk_write_access() {
         let cwd = TempDir::new().expect("tempdir");
         let root = AbsolutePathBuf::from_absolute_path(cwd.path())
-            .map(|cwd| absolute_root_path_for_cwd(&cwd))
+            .ok()
+            .as_ref()
+            .and_then(absolute_root_path_for_cwd)
             .expect("resolve filesystem root");
         let policy = FileSystemSandboxPolicy::restricted(vec![
             FileSystemSandboxEntry {
