@@ -1,6 +1,19 @@
 import test from "node:test";
+import ts from "typescript";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import {
+  assertCssDeclarations,
+  hasCssSelector,
+  readCss,
+} from "../test/cssSource";
+import {
+  compactText,
+  findNodes,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  parseSourceFile,
+} from "../test/tsxSource";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { localeStore } from "../i18n";
@@ -126,10 +139,7 @@ test("cloud sidebar status dot prefers loaded thread lifecycle and falls back to
 });
 
 test("cloud sidebar maps all thread lifecycle classes to workspace tab dot colors", () => {
-  const cloudCss = readFileSync(
-    new URL("./CloudAgentConsole.css", import.meta.url),
-    "utf8",
-  );
+  const cloudCss = readCss(new URL("./CloudAgentConsole.css", import.meta.url));
   for (const [statusClass, color] of [
     ["doing", "#16a34a"],
     ["waiting-approval", "#ca8a04"],
@@ -138,35 +148,43 @@ test("cloud sidebar maps all thread lifecycle classes to workspace tab dot color
     ["waiting-subscription", "#0891b2"],
     ["blocked", "#d97706"],
     ["done", "#a8a29e"],
-  ]) {
-    assert.match(
-      cloudCss,
-      new RegExp(
-        `\\.cloud-agent-sidebar-status-dot\\.${statusClass} \\{[\\s\\S]*background: ${color};`,
-      ),
-    );
+  ] as const) {
+    assertCssDeclarations(cloudCss, `.cloud-agent-sidebar-status-dot.${statusClass}`, {
+      background: color,
+    });
   }
 });
 
 test("App passes loaded cloud thread lifecycle statuses to the cloud sidebar", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  assert.match(
-    appSource,
-    /cloudThreadStatusByThreadId = useMemo\(\(\) => \{[\s\S]*!cloudThreadIds\.has\(thread\.id\)[\s\S]*!loadedThreadIdsRef\.current\.has\(thread\.id\)[\s\S]*threadStatusClass\(thread\.lifecycleStatus\)/,
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const statusMap = findNodes(app, ts.isVariableDeclaration).find(
+    (declaration) => declaration.name.getText() === "cloudThreadStatusByThreadId",
   );
-  assert.match(
-    appSource,
-    /<CloudAgentSidebarGroup[\s\S]*threadStatusByThreadId=\{cloudThreadStatusByThreadId\}/,
+  assert.ok(statusMap, "cloudThreadStatusByThreadId memo");
+  const mapText = compactText(statusMap!.initializer!);
+  assert.ok(mapText.includes("!cloudThreadIds.has(thread.id)"), "skips threads not in the cloud set");
+  assert.ok(mapText.includes("!loadedThreadIdsRef.current.has(thread.id)"), "skips loaded threads");
+  assert.ok(mapText.includes("threadStatusClass(thread.lifecycleStatus)"), "maps lifecycle to a status class");
+  const group = jsxElements(app, "CloudAgentSidebarGroup")[0];
+  assert.ok(group, "CloudAgentSidebarGroup render site");
+  assert.equal(
+    jsxPropExpression(group!, "threadStatusByThreadId")?.getText(),
+    "cloudThreadStatusByThreadId",
   );
 });
 
 test("cloud agent styles are eagerly loaded with the app entry", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  assert.ok(appSource.includes('import "./components/CloudAgentConsole.css";'));
-  const cloudCss = readFileSync(
-    new URL("./CloudAgentConsole.css", import.meta.url),
-    "utf8",
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  // A static side-effect import keeps the stylesheet on the entry chunk.
+  assert.ok(
+    app.statements.some(
+      (statement) =>
+        ts.isImportDeclaration(statement) &&
+        statement.moduleSpecifier.getText() === '"./components/CloudAgentConsole.css"',
+    ),
+    "CloudAgentConsole.css imported eagerly",
   );
+  const cloudCss = readCss(new URL("./CloudAgentConsole.css", import.meta.url));
   for (const selector of [
     ".cloud-agent-sidebar-row",
     ".cloud-thread-status",
@@ -174,7 +192,7 @@ test("cloud agent styles are eagerly loaded with the app entry", () => {
     ".composer-blocked-reason",
     ".composer-input:disabled",
   ]) {
-    assert.match(cloudCss, new RegExp(selector.replace(/\./g, "\\.")));
+    assert.ok(hasCssSelector(cloudCss, selector), `${selector} styled`);
   }
 });
 
@@ -222,73 +240,90 @@ test("collapsed cloud parents fall back to the first visible roving target", () 
 });
 
 test("cloud sidebar uses the local VS Code guide geometry and the shared centered popup frame", () => {
-  const cloudCss = readFileSync(
-    new URL("./CloudAgentConsole.css", import.meta.url),
-    "utf8",
-  );
-  const appCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const cloudCss = readCss(new URL("./CloudAgentConsole.css", import.meta.url));
+  const appCss = readCss(new URL("../styles.css", import.meta.url));
 
   // Same 16px depth step and per-node guide/elbow geometry as the local tree.
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-list::before \{[\s\S]*left: 14px;[\s\S]*top: -22px;[\s\S]*height: 22px;/,
+  assertCssDeclarations(cloudCss, ".cloud-agent-sidebar-list::before", {
+    left: "14px",
+    top: "-22px",
+    height: "22px",
+  });
+  assertCssDeclarations(cloudCss, ".cloud-agent-sidebar-node", {
+    "--cloud-guide-x": "calc(14px + var(--cloud-depth, 0) * 16px)",
+  });
+  assertCssDeclarations(cloudCss, ".cloud-agent-sidebar-node::before", {
+    left: "var(--cloud-guide-x)",
+    top: "0",
+    bottom: "0",
+  });
+  assertCssDeclarations(cloudCss, ".cloud-agent-sidebar-node:last-child::before", {
+    bottom: "auto",
+    height: "16px",
+  });
+  assert.equal(
+    cloudCss.some((rule) => rule.selector.includes(".cloud-agent-sidebar-node::after")),
+    false,
+    "no ::after guide",
   );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-node \{[\s\S]*--cloud-guide-x: calc\(14px \+ var\(--cloud-depth, 0\) \* 16px\);/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-node::before \{[\s\S]*left: var\(--cloud-guide-x\);[\s\S]*top: 0;[\s\S]*bottom: 0;/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-node:last-child::before \{[\s\S]*bottom: auto;[\s\S]*height: 16px;/,
-  );
-  assert.doesNotMatch(cloudCss, /\.cloud-agent-sidebar-node::after \{/);
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-children::before \{[\s\S]*left: calc\(14px \+ \(var\(--cloud-depth, 0\) \+ 1\) \* 16px\);[\s\S]*top: -16px;[\s\S]*height: 16px;/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-row \{[\s\S]*width: calc\(100% - var\(--cloud-guide-x\) - 1px\);[\s\S]*margin-left: calc\(var\(--cloud-guide-x\) \+ 1px\);/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-status-dot\.running \{[\s\S]*background: #16a34a;/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-status-dot\.failed \{[\s\S]*background: #d97706;/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-status-dot\.stopped,[\s\S]*\.cloud-agent-sidebar-status-dot\.unknown \{[\s\S]*background: #a8a29e;/,
-  );
+  assertCssDeclarations(cloudCss, ".cloud-agent-sidebar-children::before", {
+    left: "calc(14px + (var(--cloud-depth, 0) + 1) * 16px)",
+    top: "-16px",
+    height: "16px",
+  });
+  assertCssDeclarations(cloudCss, ".cloud-agent-sidebar-row", {
+    width: "calc(100% - var(--cloud-guide-x) - 1px)",
+    "margin-left": "calc(var(--cloud-guide-x) + 1px)",
+  });
+  assertCssDeclarations(cloudCss, ".cloud-agent-sidebar-status-dot.running", {
+    background: "#16a34a",
+  });
+  assertCssDeclarations(cloudCss, ".cloud-agent-sidebar-status-dot.failed", {
+    background: "#d97706",
+  });
+  for (const selector of [
+    ".cloud-agent-sidebar-status-dot.stopped",
+    ".cloud-agent-sidebar-status-dot.unknown",
+  ]) {
+    assertCssDeclarations(cloudCss, selector, { background: "#a8a29e" });
+  }
 
   // Local and cloud add dialogs share one centered ~600px popup frame.
-  assert.match(
-    appCss,
-    /\.new-thread-dialog-layer \{[\s\S]*position: fixed;[\s\S]*inset: 0;[\s\S]*place-items: center;[\s\S]*padding: 16px;[\s\S]*background: rgba\(12, 12, 14, 0\.32\);/,
+  assertCssDeclarations(appCss, ".new-thread-dialog-layer", {
+    position: "fixed",
+    inset: "0",
+    "place-items": "center",
+    padding: "16px",
+    background: "rgba(12, 12, 14, 0.32)",
+  });
+  assertCssDeclarations(appCss, ".new-thread-dialog-shell", {
+    width: "min(600px, calc(100vw - 32px))",
+    "max-height": "min(720px, calc(100vh - 32px))",
+    overflow: "auto",
+  });
+  assertCssDeclarations(cloudCss, ".cloud-agent-create-dialog-root .cloud-agent-wizard-layer", {
+    position: "fixed",
+    inset: "0",
+    "z-index": "95",
+    "align-items": "flex-start",
+    "justify-content": "center",
+    padding: "16px",
+    background: "rgba(12, 12, 14, 0.32)",
+  });
+  assertCssDeclarations(cloudCss, ".cloud-agent-create-dialog-root .cloud-agent-wizard", {
+    width: "min(600px, calc(100vw - 32px))",
+    "max-height": "min(720px, calc(100vh - 32px))",
+    margin: "auto",
+    overflow: "auto",
+  });
+  assertCssDeclarations(cloudCss, ".cloud-agent-wizard-body", {
+    "grid-template-columns": "minmax(0, 1fr)",
+  });
+  assert.equal(
+    cloudCss.some((rule) => rule.selector.includes(".cloud-agent-wizard-aside")),
+    false,
+    "wizard aside removed",
   );
-  assert.match(
-    appCss,
-    /\.new-thread-dialog-shell \{[\s\S]*width: min\(600px, calc\(100vw - 32px\)\);[\s\S]*max-height: min\(720px, calc\(100vh - 32px\)\);[\s\S]*overflow: auto;/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-create-dialog-root \.cloud-agent-wizard-layer \{[\s\S]*position: fixed;[\s\S]*inset: 0;[\s\S]*z-index: 95;[\s\S]*align-items: flex-start;[\s\S]*justify-content: center;[\s\S]*padding: 16px;[\s\S]*background: rgba\(12, 12, 14, 0\.32\);/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-create-dialog-root \.cloud-agent-wizard \{[\s\S]*width: min\(600px, calc\(100vw - 32px\)\);[\s\S]*max-height: min\(720px, calc\(100vh - 32px\)\);[\s\S]*margin: auto;[\s\S]*overflow: auto;/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-wizard-body \{[\s\S]*grid-template-columns: minmax\(0, 1fr\);/,
-  );
-  assert.doesNotMatch(cloudCss, /\.cloud-agent-wizard-aside/);
 });
 
 test("cloud sidebar rows expose a hover delete button only when onDelete is provided", () => {
@@ -345,27 +380,37 @@ test("cloud sidebar surfaces a delete error inline with a dismiss action", () =>
 });
 
 test("cloud sidebar delete CSS mirrors the local tree hover/focus reveal", () => {
-  const cloudCss = readFileSync(
-    new URL("./CloudAgentConsole.css", import.meta.url),
-    "utf8",
+  const cloudCss = readCss(new URL("./CloudAgentConsole.css", import.meta.url));
+  for (const selector of [".cloud-agent-sidebar-delete", ".cloud-agent-sidebar-config"]) {
+    assertCssDeclarations(cloudCss, selector, {
+      opacity: "0",
+      "pointer-events": "none",
+    });
+  }
+  // Hover/focus on the row reveals the actions.
+  const reveals = cloudCss.filter(
+    (rule) =>
+      rule.declarations.has("opacity") &&
+      (rule.selector.includes("+ .cloud-agent-sidebar-delete") ||
+        rule.selector.includes("+ .cloud-agent-sidebar-config") ||
+        rule.selector === ".cloud-agent-sidebar-config:focus-visible"),
   );
-  assert.match(cloudCss, /\.cloud-agent-sidebar-delete \{[\s\S]*opacity: 0;\n\s*pointer-events: none;/);
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-row:hover \+ \.cloud-agent-sidebar-delete,[\s\S]*\.cloud-agent-sidebar-row:focus-visible \+ \.cloud-agent-sidebar-delete \{[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-config \{[\s\S]*opacity: 0;\n\s*pointer-events: none;/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-row:hover \+ \.cloud-agent-sidebar-config,[\s\S]*\.cloud-agent-sidebar-row:focus-visible \+ \.cloud-agent-sidebar-config,[\s\S]*\.cloud-agent-sidebar-config:focus-visible \{[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-delete:hover,[\s\S]*\.cloud-agent-sidebar-delete:focus-visible \{[\s\S]*background: rgba\(185, 28, 28, 0\.1\);[\s\S]*color: #b91c1c;/,
-  );
+  assert.ok(reveals.length >= 2, "row hover/focus reveals the action buttons");
+  for (const rule of reveals) {
+    assert.equal(rule.declarations.get("opacity"), "1", rule.selector);
+    assert.equal(rule.declarations.get("pointer-events"), "auto", rule.selector);
+  }
+  for (const selector of [
+    ".cloud-agent-sidebar-delete:hover",
+    ".cloud-agent-sidebar-delete:focus-visible",
+  ]) {
+    assertCssDeclarations(cloudCss, selector, {
+      background: "rgba(185, 28, 28, 0.1)",
+      color: "#b91c1c",
+    });
+  }
   // The row reserves a right gutter so the name never sits under the config + delete icons.
-  assert.match(cloudCss, /\.cloud-agent-sidebar-row \{[\s\S]*padding: 4px 56px 4px 7px;/);
+  assertCssDeclarations(cloudCss, ".cloud-agent-sidebar-row", {
+    padding: "4px 56px 4px 7px",
+  });
 });
