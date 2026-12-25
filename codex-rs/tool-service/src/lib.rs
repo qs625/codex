@@ -15,9 +15,7 @@ use command_service_api::CommandServiceApi;
 use goal_service_api::GoalServiceApi;
 use mcp_service::McpServiceApi;
 use permissions_service_api::PermissionsServiceApi;
-use session_telemetry_api::SessionTelemetry;
 use thread_service_api::PreToolUseHookOutcome;
-use thread_service_api::ThreadContextCapability;
 use tool_service_api::ToolOutput;
 use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
@@ -377,8 +375,7 @@ impl ToolService {
                     "unknown tool `{}`: it is not available in this session",
                     dispatch_call.tool_name
                 ))),
-            }
-            .await;
+            };
 
             let mut result = match result {
                 Ok(result) => result,
