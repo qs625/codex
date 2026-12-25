@@ -2496,3 +2496,7 @@ Earlier records are archived verbatim and do not override the active queue:
 ## 2026-12-25 11:05 T68-39 合并 main 4affabfd6b（rollout P2×3）；T68-42/43/44/32 在途
 - T68-39（owner_control_web，fix/t68-39-rollout-p2 @0f1e5ba3ab，4 文件 +306/-4）：P2-1 recorder write_pending_items_once 两处提前返回改 write_result=Err;break 统一 drain + 单测；P2-2 summarize_json char boundary 截断 + 2 单测；P2-3 handlers shutdown rollout_status_for_shutdown 映射 Completed/Failed/Aborted + 3 单测。分支 CI 1277761198338 succeeded（6/6）→ merge --no-ff main 4affabfd6b → main CI 触发。T68-39 done。
 - 在途：T68-41（owner_dev_5）、T68-42（owner_dev_2）、T68-43（owner_dev_3）、T68-44（owner_dev）、T68-32（owner_dev_4）。TLB 575462 仍 pending review。
+
+## 2026-12-25 11:10 T68-32 审计完成（config P2×4）→ T68-45 派 owner_dev_4
+- T68-32（owner_dev_4，/tmp/t68-32-report.md，P1=0 P2=4 P3=15）：P2-1 PROJECT_LOCAL_CONFIG_DENYLIST 漏 model_options / experimental_thread_config_endpoint / mcp_oauth_callback_url / debug.config_lockfile（trusted 项目可路由凭据/注入远端 provider auth.command/绑 0.0.0.0/导出配置锁）；P2-2 untrusted 项目已知字段类型错经 resolve_relative_paths_in_config_toml ? 让整次 load 失败（DoS）；P2-3 非 strict load_latest_config 失败 → load_default_config 丢 managed requirements（fail-open）；P2-4 model_options 内联 provider 与 model_providers 同名静默忽略。任务 done；建 T68-45（owner_dev_4，fix/t68-45-config-p2 @ 最新 main）。
+- 在途：T68-41（owner_dev_5）、T68-42（owner_dev_2）、T68-43（owner_dev_3）、T68-44（owner_dev）、T68-45（owner_dev_4）。TLB 575462 仍 pending review。main CI 330（4affabfd6b，T68-39）运行中。
