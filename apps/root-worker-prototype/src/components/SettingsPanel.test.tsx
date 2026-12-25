@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { readSource } from "../test/sourceAssertions";
+import {
+  assertIdentifiersAbsent,
+  assertStringsAbsent,
+  parseSourceFile,
+} from "../test/tsxSource";
 import {
   AndroidConnectionSection,
   OpenAiAuthControls,
@@ -11,14 +15,12 @@ import {
 } from "./SettingsPanel";
 
 test("SettingsPanel renders nothing without an embedded target", () => {
-  const source = readSource(new URL("./SettingsPanel.tsx", import.meta.url));
+  const source = parseSourceFile(new URL("./SettingsPanel.tsx", import.meta.url));
   // Regression guard for T66-104: standalone settings UI and its config write
   // path are gone; forced_login_method behavior is covered by
   // ConfigWorkspace.settings.browser-regression.ts.
-  assert.doesNotMatch(source, /accountOnly/);
-  assert.doesNotMatch(source, /onClose/);
-  assert.doesNotMatch(source, /batchWriteConfig/);
-  assert.doesNotMatch(source, /settings-layer/);
+  assertIdentifiersAbsent(source, ["accountOnly", "onClose", "batchWriteConfig"]);
+  assertStringsAbsent(source, ["settings-layer"]);
   assert.equal(
     renderToStaticMarkup(<SettingsPanel workspacePath="/tmp/workspace" />),
     "",

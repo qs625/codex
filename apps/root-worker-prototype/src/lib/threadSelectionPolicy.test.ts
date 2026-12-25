@@ -1,7 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { sourceIndex } from "../test/sourceAssertions";
+import ts from "typescript";
+import {
+  assertIdentifiersAbsent,
+  assertMarkerOrder,
+  compactText,
+  findNodes,
+  functionBody,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  parseSourceFile,
+  resolvedCaseClause,
+} from "../test/tsxSource";
 
 import {
   MAX_THREAD_READ_EPOCH_RETRIES,
@@ -16,160 +27,132 @@ import {
   shouldStartScheduledThreadReadRetry,
 } from "./threadSelectionPolicy";
 
-function appCaseSource(startCase: string, endCase: string) {
-  const appSource = readFileSync(
-    new URL("../App.tsx", import.meta.url),
-    "utf8",
-  );
-  const start = appSource.indexOf(startCase);
-  assert.notEqual(start, -1);
-  const end = appSource.indexOf(endCase, start);
-  assert.notEqual(end, -1);
-  return appSource.slice(start, end);
-}
+const appFile = parseSourceFile(new URL("../App.tsx", import.meta.url));
 
-function appFunctionSource(functionName: string, nextFunctionName: string) {
-  return appCaseSource(
-    `function ${functionName}`,
-    `function ${nextFunctionName}`,
+// The notification switch case body for a label (a case clause's statements
+// run until the next label).
+function appCaseSource(caseLabel: string) {
+  const clause = findNodes(appFile, ts.isCaseClause).find(
+    (candidate) => candidate.expression.getText() === `"${caseLabel}"`,
   );
+  assert.ok(clause, `case ${caseLabel}`);
+  // Fall-through labels (`case "a": case "b": body`) share one body.
+  return resolvedCaseClause(clause!);
 }
 
 test("conversation thread idle unsubscribe is scheduled after ten minutes", () => {
-  const appSource = readFileSync(
-    new URL("../App.tsx", import.meta.url),
-    "utf8",
+  const idle = findNodes(appFile, ts.isVariableDeclaration).find(
+    (declaration) => declaration.name.getText() === "THREAD_SUBSCRIPTION_IDLE_UNSUBSCRIBE_MS",
   );
+  assert.ok(idle, "idle unsubscribe constant");
+  assert.equal(compactText(idle!.initializer!), "10*60*1000");
 
-  assert.match(
-    appSource,
-    /const THREAD_SUBSCRIPTION_IDLE_UNSUBSCRIBE_MS = 10 \* 60 \* 1000;/,
+  const timeout = namedCalls(appFile, "setTimeout").find(
+    (call) => call.arguments[1]?.getText() === "THREAD_SUBSCRIPTION_IDLE_UNSUBSCRIBE_MS",
   );
-  assert.match(
-    appSource,
-    /setTimeout\(\(\) => \{[\s\S]*\}, THREAD_SUBSCRIPTION_IDLE_UNSUBSCRIBE_MS\)/,
-  );
+  assert.ok(timeout, "setTimeout uses the idle constant");
 });
 
 test("idle unsubscribe becomes non-fresh before its request can race reselection", () => {
-  const unsubscribeSource = appFunctionSource(
-    "scheduleThreadIdleUnsubscribe",
-    "ensureThreadSubscribed",
-  );
+  const unsubscribe = functionBody(appFile, "scheduleThreadIdleUnsubscribe");
 
-  assert.ok(
-    unsubscribeSource.indexOf(
-      "subscribedThreadIdsRef.current.delete(threadId)",
-    ) < unsubscribeSource.indexOf(".unsubscribeThread(threadId)"),
+  // Non-fresh first, then the RPC.
+  assertMarkerOrder(unsubscribe, ["subscribedThreadIdsRef", "unsubscribeThread"]);
+  assert.ok(compactText(unsubscribe).includes("subscribedThreadIdsRef.current.delete(threadId)"));
+
+  // Success: a re-selected thread re-prepares hydration.
+  const thenCallback = findNodes(unsubscribe, ts.isArrowFunction).find((fn) =>
+    compactText(fn).includes("selectedThreadIdRef.current===threadId") &&
+    compactText(fn).includes("prepareThreadSelectionHydration(threadId)"),
   );
-  assert.match(
-    unsubscribeSource,
-    /\.then\(\(\) => \{[\s\S]*selectedThreadIdRef\.current === threadId[\s\S]*prepareThreadSelectionHydration\(threadId\)/,
+  assert.ok(thenCallback, "success callback re-prepares a re-selected thread");
+
+  // Failure: the .catch handler resubscribes.
+  const catchHandler = findNodes(unsubscribe, ts.isArrowFunction).find((fn) =>
+    compactText(fn).includes("ensureThreadSubscribed(threadId)"),
   );
-  assert.match(
-    unsubscribeSource,
-    /\.catch\(\(unsubscribeError\) => \{[\s\S]*ensureThreadSubscribed\(threadId\)/,
-  );
+  assert.ok(catchHandler, "unsubscribe failure handler resubscribes");
 });
 
 test("bootstrap existing-thread recovery prepares hydration before selection", () => {
-  const bootstrapSource = appFunctionSource(
-    "loadBootstrap",
-    "markThreadLoaded",
-  );
-
-  assert.match(
-    bootstrapSource,
-    /prepareThreadSelectionHydration\(rendererRetryThread\.id\);[\s\S]*setSelectedThreadId\(rendererRetryThread\.id\)/,
-  );
-  assert.match(
-    bootstrapSource,
-    /prepareThreadSelectionHydration\(preferredProjectThread\.id\);[\s\S]*setSelectedThreadId\(preferredProjectThread\.id\)/,
-  );
+  const bootstrap = functionBody(appFile, "loadBootstrap");
+  for (const thread of ["rendererRetryThread", "preferredProjectThread"]) {
+    assertMarkerOrder(bootstrap, ["prepareThreadSelectionHydration", "setSelectedThreadId"]);
+    assert.ok(
+      namedCalls(bootstrap, "prepareThreadSelectionHydration").some(
+        (call) => call.arguments[0]?.getText() === `${thread}.id`,
+      ),
+      `${thread} prepares hydration`,
+    );
+    assert.ok(
+      namedCalls(bootstrap, "setSelectedThreadId").some(
+        (call) => call.arguments[0]?.getText() === `${thread}.id`,
+      ),
+      `${thread} is selected after hydration prep`,
+    );
+  }
 });
 
 test("live notifications hydrate only through compact convergence", () => {
-  const turnNotificationSource = appCaseSource(
-    'case "turn/started":',
-    'case "item/started":',
-  );
-  const itemNotificationSource = appCaseSource(
-    'case "item/started":',
-    'case "item/agentMessage/delta":',
-  );
+  const turnStarted = appCaseSource("turn/started");
+  const itemStarted = appCaseSource("item/started");
 
-  assert.match(turnNotificationSource, /updateThreadTurnNotification/);
-  assert.doesNotMatch(turnNotificationSource, /loadThread\(/);
-  // The queued-input strip refreshes from a metadata-only read after a turn
-  // ends; it must not rehydrate the whole conversation.
-  assert.match(turnNotificationSource, /refreshQueuedInputSnapshot\(/);
-  assert.match(itemNotificationSource, /updateThreadItem/);
-  // A queued next-turn message admitted into the running turn (retry
-  // recovery) must refresh the queued strip from the backend projection.
-  assert.match(
-    itemNotificationSource,
-    /method === "item\/completed"[\s\S]*userMessage[\s\S]*refreshQueuedInputSnapshot/,
+  // Turn notifications update in place and never rehydrate the whole thread;
+  // the queued strip refreshes from a metadata-only read instead.
+  assert.ok(namedCalls(turnStarted, "updateThreadTurnNotification").length >= 1);
+  assert.equal(namedCalls(turnStarted, "loadThread").length, 0, "no loadThread in turn/started");
+  assert.ok(namedCalls(turnStarted, "refreshQueuedInputSnapshot").length >= 1);
+  assert.ok(namedCalls(itemStarted, "updateThreadItemNotification").length >= 1);
+  // A queued next-turn message admitted into the running turn (retry recovery)
+  // refreshes the queued strip from the backend projection.
+  const completedBranch = findNodes(itemStarted, ts.isIfStatement).find((statement) =>
+    compactText(statement.expression).includes('method==="item/completed"'),
   );
-  assert.match(
-    itemNotificationSource,
-    /convergeSelectedThreadAfterCompaction/,
+  assert.ok(completedBranch, "item/completed branch");
+  assert.ok(
+    compactText(completedBranch!.thenStatement).includes("refreshQueuedInputSnapshot"),
+    "queued strip refreshes after a completed item",
   );
+  assert.ok(namedCalls(itemStarted, "convergeSelectedThreadAfterCompaction").length >= 1);
 });
 
 test("compaction clears the thread's retry card before convergence", () => {
-  const itemNotificationSource = appCaseSource(
-    'case "item/started":',
-    'case "item/retracted":',
+  const itemStarted = appCaseSource("item/started");
+  // The contextCompaction branch clears the retry card, then convergence runs.
+  const compactionBranch = findNodes(itemStarted, ts.isIfStatement).find((statement) =>
+    statement.expression.getText().includes('"contextCompaction"'),
   );
-  const compactionIndex = sourceIndex(
-    itemNotificationSource,
-    'notification.item.type === "contextCompaction"',
+  assert.ok(compactionBranch, "contextCompaction branch");
+  assert.equal(namedCalls(compactionBranch!.thenStatement, "clearRetryRowForThread").length, 1);
+  assert.ok(
+    compactionBranch!.getStart() <
+      namedCalls(itemStarted, "convergeSelectedThreadAfterCompaction")[0]!.getStart(),
+    "clear retry card before convergence",
   );
-  const clearIndex = sourceIndex(
-    itemNotificationSource,
-    "clearRetryRowForThread(current, notification.threadId)",
-    compactionIndex,
-  );
-  const convergeIndex = sourceIndex(
-    itemNotificationSource,
-    "convergeSelectedThreadAfterCompaction(",
-    clearIndex,
-  );
-  assert.ok(compactionIndex < clearIndex && clearIndex < convergeIndex);
 });
 
 test("retry/attempt rejects stale turns when no turn is active", () => {
-  const retrySource = appCaseSource(
-    'case "retry/attempt":',
-    'case "turn/started":',
-  );
-  assert.match(retrySource, /const existingCard = current\[notification\.threadId\]/);
-  assert.match(retrySource, /shouldAcceptRetryAttemptForActiveTurn\(/);
-  assert.match(retrySource, /activeTurnId: activeTurn\?\.id \?\? null/);
-  assert.match(retrySource, /existingTurnId: existingCard\?\.turnId/);
-  assert.match(retrySource, /existingPhase: existingCard\?\.phase/);
+  const retry = appCaseSource("retry/attempt");
+  assert.ok(compactText(retry).includes("constexistingCard=current[notification.threadId]"));
+  const accept = namedCalls(retry, "shouldAcceptRetryAttemptForActiveTurn")[0];
+  assert.ok(accept, "consults shouldAcceptRetryAttemptForActiveTurn");
+  const acceptText = compactText(accept!);
+  for (const arg of [
+    "activeTurnId:activeTurn?.id??null",
+    "existingTurnId:existingCard?.turnId",
+    "existingPhase:existingCard?.phase",
+  ]) {
+    assert.ok(acceptText.includes(arg), `passes ${arg}`);
+  }
 });
 
 test("manual compact clears the retry card before the RPC starts", () => {
-  const sendMessageSource = appFunctionSource(
-    "sendComposerMessage",
-    "submitComposerDraftToThread",
+  const sendMessage = functionBody(appFile, "sendComposerMessage");
+  const compactIf = findNodes(sendMessage, ts.isIfStatement).find((statement) =>
+    compactText(statement.expression).includes("isCompactComposerCommand"),
   );
-  const compactGuardIndex = sourceIndex(
-    sendMessageSource,
-    'if (isCompactComposerCommand(draftToSend)) {',
-  );
-  const clearIndex = sourceIndex(
-    sendMessageSource,
-    "clearRetryRowForThread(current, threadId)",
-    compactGuardIndex,
-  );
-  const rpcIndex = sourceIndex(
-    sendMessageSource,
-    "await window.codexDesktop.compactThread(threadId);",
-    clearIndex,
-  );
-  assert.ok(compactGuardIndex < clearIndex && clearIndex < rpcIndex);
+  assert.ok(compactIf, "compact command guard");
+  assertMarkerOrder(compactIf!.thenStatement, ["clearRetryRowForThread", "compactThread"]);
 });
 
 test("compact convergence hydrates each completed compact id at most once", () => {
@@ -251,106 +234,60 @@ test("compact convergence marks nonselected threads stale without hydrating", ()
 });
 
 test("compact convergence reuses an in-flight epoch-aware read instead of starting another", () => {
-  const convergenceSource = appFunctionSource(
-    "convergeSelectedThreadAfterCompaction",
-    "updateSelectedComposerDraft",
+  const converge = functionBody(appFile, "convergeSelectedThreadAfterCompaction");
+  const text = compactText(converge);
+  assert.ok(text.includes("staleThreadHydrationIdsRef.current.add(threadId)"));
+  // An in-flight read short-circuits; otherwise it starts one.
+  const loadingGuard = findNodes(converge, ts.isIfStatement).find(
+    (statement) =>
+      compactText(statement.expression).includes("loadingThreadIdsRef.current.has(threadId)") &&
+      compactText(statement.thenStatement).includes("return"),
   );
-
-  assert.match(
-    convergenceSource,
-    /staleThreadHydrationIdsRef\.current\.add\(threadId\)/,
-  );
-  assert.match(
-    convergenceSource,
-    /if \(loadingThreadIdsRef\.current\.has\(threadId\)\) \{[\s\S]*return;/,
-  );
-  assert.match(convergenceSource, /void loadThread\(threadId\)/);
+  assert.ok(loadingGuard, "in-flight read returns early");
+  assert.equal(namedCalls(converge, "loadThread").length, 1);
 });
 
 test("item completion and deltas advance the conversation epoch during initial hydration", () => {
-  const itemNotificationSource = appCaseSource(
-    'case "item/started":',
-    'case "item/retracted":',
-  );
-  const agentDeltaSource = appCaseSource(
-    'case "item/agentMessage/delta":',
-    'case "item/commandExecution/outputDelta":',
-  );
-  const commandDeltaSource = appCaseSource(
-    'case "item/commandExecution/outputDelta":',
-    'default:',
-  );
-
-  assert.match(itemNotificationSource, /updateInitializedThreadLocally/);
-  assert.match(agentDeltaSource, /updateInitializedThreadLocally/);
-  assert.match(commandDeltaSource, /updateInitializedThreadLocally/);
+  for (const label of [
+    "item/started",
+    "item/agentMessage/delta",
+    "item/commandExecution/outputDelta",
+  ]) {
+    const clause = appCaseSource(label);
+    assert.ok(
+      namedCalls(clause, "updateInitializedThreadLocally").length >= 1,
+      `${label} updates the initialized thread`,
+    );
+  }
 });
 
 test("read snapshot epochs track conversation updates instead of metadata updates", () => {
-  const metadataUpdateSource = appFunctionSource(
-    "updateThreadLocally",
-    "updateInitializedThreadLocally",
-  );
-  const conversationUpdateSource = appFunctionSource(
-    "updateInitializedThreadLocally",
-    "replaceThreadWithPending",
-  );
-  const readReplaceSource = appFunctionSource(
-    "replaceThreadWithPending",
-    "upsertThreadWithPending",
-  );
-  const markThreadLiveSource = appFunctionSource(
-    "markThreadLive",
-    "bumpThreadConversationEpoch",
-  );
-
-  assert.doesNotMatch(metadataUpdateSource, /bumpThreadConversationEpoch/);
-  assert.match(conversationUpdateSource, /bumpThreadConversationEpoch/);
-  assert.match(
-    readReplaceSource,
-    /acceptAuthoritativeThreadSnapshot\(\s*existing,\s*thread,\s*pendingThreadUpdatesRef\.current,?\s*\)/,
-  );
-  assert.doesNotMatch(readReplaceSource, /upsertThread\(/);
-  assert.match(readReplaceSource, /current\.find/);
-  assert.doesNotMatch(markThreadLiveSource, /bumpThreadConversationEpoch/);
+  // Metadata updates must not bump the conversation epoch; conversation
+  // updates must. Authoritative reads replace through acceptAuthoritative.
+  assert.equal(namedCalls(functionBody(appFile, "updateThreadLocally"), "bumpThreadConversationEpoch").length, 0);
+  assert.ok(namedCalls(functionBody(appFile, "updateInitializedThreadLocally"), "bumpThreadConversationEpoch").length >= 1);
+  const replace = functionBody(appFile, "replaceThreadWithPending");
+  assert.equal(namedCalls(replace, "upsertThread").length, 0, "no legacy upsertThread");
+  const accept = namedCalls(replace, "acceptAuthoritativeThreadSnapshot")[0];
+  assert.ok(accept, "replaces through acceptAuthoritativeThreadSnapshot");
+  assert.ok(compactText(accept!).includes("pendingThreadUpdatesRef.current"));
+  assert.ok(namedCalls(replace, "find").length >= 1, "finds the existing thread");
+  assert.equal(namedCalls(functionBody(appFile, "markThreadLive"), "bumpThreadConversationEpoch").length, 0);
 });
 
 test("thread read snapshots replace the display baseline and discard covered pending updates", () => {
-  const loadThreadSource = appFunctionSource(
-    "loadThread",
-    "submitNewThreadDraft",
-  );
-
-  assert.match(
-    loadThreadSource,
-    /replaceThreadWithPending\(current, payload\.thread, measurement\)/,
-  );
-  assert.doesNotMatch(
-    loadThreadSource,
-    /upsertThreadWithPending\(current, payload\.thread\)/,
-  );
+  const loadThread = functionBody(appFile, "loadThread");
+  const replace = namedCalls(loadThread, "replaceThreadWithPending")[0];
+  assert.ok(replace, "loadThread replaces through replaceThreadWithPending");
+  assert.ok(compactText(replace!).includes("payload.thread"));
+  assert.equal(namedCalls(loadThread, "upsertThreadWithPending").length, 0);
 });
 
 test("an applied authoritative read establishes a reusable live cache baseline", () => {
-  const markThreadLoadedSource = appFunctionSource(
-    "markThreadLoaded",
-    "markThreadSubscribed",
-  );
-  const loadThreadSource = appFunctionSource(
-    "loadThread",
-    "submitNewThreadDraft",
-  );
-
-  assert.match(
-    markThreadLoadedSource,
-    /loadedThreadIdsRef\.current\.add\(threadId\);[\s\S]*markThreadLive\(threadId\);[\s\S]*staleThreadHydrationIdsRef\.current\.delete\(threadId\)/,
-  );
-  assert.ok(
-    loadThreadSource.indexOf("markThreadLoaded(threadId)") <
-      loadThreadSource.indexOf(
-        "replaceThreadWithPending(current, payload.thread, measurement)",
-      ),
-  );
+  const markThreadLoaded = functionBody(appFile, "markThreadLoaded");
+  assertMarkerOrder(markThreadLoaded, ["loadedThreadIdsRef", "markThreadLive", "staleThreadHydrationIdsRef"]);
+  const loadThread = functionBody(appFile, "loadThread");
+  assertMarkerOrder(loadThread, ["markThreadLoaded", "replaceThreadWithPending"]);
 
   assert.equal(
     decideThreadSelectionAction({
@@ -381,14 +318,11 @@ test("an applied authoritative read establishes a reusable live cache baseline",
 });
 
 test("thread read hydration does not create an implicit compact history focus", () => {
-  const appSource = readFileSync(
-    new URL("../App.tsx", import.meta.url),
-    "utf8",
-  );
-
-  assert.doesNotMatch(appSource, /compactInitialAnchorLoad/);
-  assert.doesNotMatch(appSource, /resolveConversationInitialAnchorForLoad/);
-  assert.match(appSource, /focusedConversationItem=\{null\}/);
+  assertIdentifiersAbsent(appFile, [
+    "compactInitialAnchorLoad",
+    "resolveConversationInitialAnchorForLoad",
+  ]);
+  assert.ok(compactText(appFile).includes("focusedConversationItem={null}"));
 });
 
 test("rejected thread reads remain stale even when the subscription succeeds", () => {
@@ -452,37 +386,28 @@ test("selection policy reuses subscribed live cache when switching back", () => 
 });
 
 test("thread selection withholds cached cells only when policy requires hydration", () => {
-  const selectThreadSource = appFunctionSource("selectThread", "prepareThreadSelectionHydration");
-  const prepareHydrationSource = appFunctionSource(
-    "prepareThreadSelectionHydration",
-    "handleServerRequest",
-  );
+  const selectThread = functionBody(appFile, "selectThread");
+  assertMarkerOrder(selectThread, ["prepareThreadSelectionHydration", "setSelectedThreadId"]);
 
-  assert.match(
-    selectThreadSource,
-    /prepareThreadSelectionHydration\(threadId\)/,
-  );
+  const prepare = functionBody(appFile, "prepareThreadSelectionHydration");
+  const prepareText = compactText(prepare);
+  assert.ok(prepareText.includes("selectedThreadGenerationRef.current+=1"), "bumps selection generation");
+  assert.ok(namedCalls(prepare, "decideThreadSelectionAction").length === 1);
+  assert.ok(prepareText.includes("isHydrationStale:"), "passes the stale flag to the decision");
   assert.ok(
-    selectThreadSource.indexOf("prepareThreadSelectionHydration(threadId)") <
-      selectThreadSource.indexOf("setSelectedThreadId(threadId)"),
+    findNodes(prepare, ts.isIfStatement).some(
+      (statement) =>
+        compactText(statement.expression) === "requiresHydration" &&
+        compactText(statement.thenStatement).includes("staleThreadHydrationIdsRef.current.add(threadId)"),
+    ),
+    "hydration-required marks the thread stale",
   );
-  assert.match(
-    prepareHydrationSource,
-    /selectedThreadGenerationRef\.current \+= 1/,
-  );
-  assert.match(prepareHydrationSource, /decideThreadSelectionAction\(\{/);
-  assert.match(prepareHydrationSource, /isHydrationStale:/);
-  assert.match(
-    prepareHydrationSource,
-    /if \(requiresHydration\) \{[\s\S]*staleThreadHydrationIdsRef\.current\.add\(threadId\)/,
-  );
-  assert.match(
-    prepareHydrationSource,
-    /setIsSelectedThreadHydrationStale\(requiresHydration\)/,
-  );
-  assert.match(
-    prepareHydrationSource,
-    /setThreadSelectionActivation\(\(current\) => current \+ 1\)/,
+  assert.equal(namedCalls(prepare, "setIsSelectedThreadHydrationStale").length, 1);
+  assert.ok(
+    namedCalls(prepare, "setThreadSelectionActivation").some((call) =>
+      compactText(call).includes("current+1"),
+    ),
+    "bumps the selection activation",
   );
 });
 

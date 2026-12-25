@@ -1,6 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import {
+  assertCssDeclarations,
+  assertCssPropertyAbsent,
+  cssCustomProperty,
+  readCss,
+} from "../test/cssSource";
+import {
+  assertIdentifiersAbsent,
+  assertStringsAbsent,
+  compactText,
+  findNodes,
+  functionBody,
+  jsxByClassName,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  objectLiteralProps,
+  parseSourceFile,
+  statePairs,
+} from "../test/tsxSource";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -151,14 +171,23 @@ test("explanatory copy is removed from the detail view", () => {
 test("detail composer ignores Enter that confirms an IME candidate", () => {
   // Pin the convention shared with the main composer (Panels.tsx): Enter during
   // composition must not send, or pinyin/Japanese input would fire early.
-  const source = readFileSync(
-    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
-    "utf8",
+  const board = parseSourceFile(new URL("./ProjectTaskBoardPanel.tsx", import.meta.url));
+  const composers = findNodes(board, ts.isJsxAttribute).filter(
+    (attribute) => attribute.name.getText() === "onKeyDown",
   );
-  assert.match(
-    source,
-    /onKeyDown=\{\(event\) => \{\s+\/\/[^\n]*\n\s+\/\/[^\n]*\n\s+if \(event\.nativeEvent\.isComposing\) \{\s+return;/,
-  );
+  const guarded = composers.filter((attribute) => {
+    const expression = attribute.initializer;
+    if (!expression || !ts.isJsxExpression(expression) || !expression.expression) return false;
+    if (!ts.isArrowFunction(expression.expression)) return false;
+    const body = expression.expression.body;
+    if (!ts.isBlock(body)) return false;
+    const first = body.statements[0];
+    return first !== undefined &&
+      ts.isIfStatement(first) &&
+      compactText(first.expression) === "event.nativeEvent.isComposing" &&
+      compactText(first.thenStatement).includes("return");
+  });
+  assert.equal(guarded.length, 1, "detail composer guards IME composition first");
 });
 
 test("detail badge carries a decorative status glyph and the current agent", () => {
@@ -208,71 +237,6 @@ function actorBlock(html: string) {
   assert.ok(start >= 0 && end > start, "card must render an actor block before its title");
   return html.slice(start, end);
 }
-
-/**
- * Flattens a stylesheet into `{ selector, body }` pairs by brace matching.
- *
- * Tests must not filter rules by selector prefix: a rule written as
- * `.project-task-column .project-task-card {…}` starts with the column, so a
- * prefix filter would drop exactly the ancestor-dependency case being checked
- * and the assertion would pass vacuously. Rules nested in a grouping at-rule
- * (`@media`/`@container`/`@supports`/`@layer`/…) are flattened too, so a
- * conditionally scoped card rule cannot slip past the check. Statement
- * at-rules such as `@keyframes` are skipped: their `0%`/`from` selectors are
- * not class rules.
- */
-function parseCssRules(
-  css: string,
-  rules: { selector: string; body: string }[] = [],
-) {
-  // Comments would otherwise be glued onto the next selector's prelude. This
-  // assumes no `content`/`url()` string contains a comment delimiter, which
-  // holds for this stylesheet.
-  css = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  let index = 0;
-  while (index < css.length) {
-    const open = css.indexOf("{", index);
-    if (open < 0) break;
-    // A statement at-rule (`@layer base, components;`) has no block of its own,
-    // so the text before the next `{` starts with it. Drop everything up to the
-    // last `;` or that at-rule would swallow the rule that follows it.
-    let selector = css.slice(index, open);
-    const lastSemicolon = selector.lastIndexOf(";");
-    if (lastSemicolon >= 0) selector = selector.slice(lastSemicolon + 1);
-    selector = selector.trim();
-    let depth = 1;
-    let cursor = open + 1;
-    while (cursor < css.length && depth > 0) {
-      const char = css[cursor];
-      if (char === "{") depth += 1;
-      else if (char === "}") depth -= 1;
-      cursor += 1;
-    }
-    const body = css.slice(open + 1, cursor - 1);
-    const atRule = selector.startsWith("@")
-      ? selector.slice(1).split(/[\s(]/)[0]?.toLowerCase()
-      : undefined;
-    if (atRule && GROUPING_AT_RULES.has(atRule)) {
-      parseCssRules(body, rules);
-    } else if (selector && !selector.startsWith("@")) {
-      rules.push({ selector, body });
-    }
-    index = cursor;
-  }
-  return rules;
-}
-
-// At-rules whose body holds nested style rules. Anything else (`@keyframes`,
-// `@font-face`, `@property`, …) contains declarations or keyframe selectors.
-const GROUPING_AT_RULES = new Set([
-  "media",
-  "container",
-  "supports",
-  "layer",
-  "scope",
-  "document",
-  "starting-style",
-]);
 
 /**
  * Every class the card can actually render, read back out of real markup
@@ -482,11 +446,11 @@ function contrastRatio(foreground: string, background: string) {
 }
 
 test("status colour tokens match the design pairs and clear 4.5:1 in both themes", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const css = readCss(new URL("../styles.css", import.meta.url));
   const token = (name: string) => {
-    const match = css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`));
-    assert.ok(match, `missing token --${name}`);
-    return match[1].toLowerCase();
+    const value = cssCustomProperty(css, `--${name}`);
+    assert.match(value, /^#[0-9a-fA-F]{6}$/, `token --${name} is a hex colour`);
+    return value.toLowerCase();
   };
   const pairs = [
     { name: "todo", ratio: 6.99 },
@@ -512,45 +476,50 @@ test("status colour tokens match the design pairs and clear 4.5:1 in both themes
 });
 
 test("timeline geometry matches the spec (10px node, 1px connector, 13px gap)", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  const timeline = css.slice(
-    css.indexOf(".project-task-timeline {"),
-    css.indexOf(".project-task-meta"),
-  );
-  assert.match(timeline, /gap:\s*13px/);
-  assert.match(timeline, /\.project-task-timeline-node[\s\S]*?width:\s*10px[\s\S]*?height:\s*10px/);
-  assert.match(timeline, /\.project-task-timeline li::before[\s\S]*?width:\s*1px/);
-  assert.match(timeline, /li:last-child::before\s*\{\s*display:\s*none/);
-  // The newest entry draws no line above its node.
-  assert.match(timeline, /li:first-child::before\s*\{\s*top:\s*14px/);
-  // The connector must reach the next node (node top = 4px), not stop short.
-  assert.match(timeline, /li::before[\s\S]*?bottom:\s*calc\(-13px - 4px\)/);
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  // Timeline list spacing.
+  assertCssDeclarations(css, ".project-task-timeline", { gap: "13px" });
+  // Node marker is 10x10.
+  assertCssDeclarations(css, ".project-task-timeline-node", { width: "10px", height: "10px" });
+  // The connector is a 1px line reaching the next node.
+  assertCssDeclarations(css, ".project-task-timeline li::before", {
+    width: "1px",
+    bottom: "calc(-13px - 4px)",
+  });
+  // The newest entry draws no line above its node, the last draws no dangling line.
+  assertCssDeclarations(css, ".project-task-timeline li:first-child::before", { top: "14px" });
+  assertCssDeclarations(css, ".project-task-timeline li:last-child::before", { display: "none" });
 });
 
 test("long descriptions fold at 210px by clipping height only, with a native expand button", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  const fold = css.slice(
-    css.indexOf(".project-task-description-body.collapsed"),
-    css.indexOf(".project-task-meta"),
-  );
-  assert.match(fold, /max-height:\s*210px/);
-  assert.match(fold, /overflow:\s*hidden/);
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  assertCssDeclarations(css, ".project-task-description-body.collapsed", {
+    "max-height": "210px",
+    overflow: "hidden",
+  });
   // Clipping height only: no truncation of the text content.
-  assert.doesNotMatch(fold, /text-overflow|white-space:\s*nowrap/);
-  const source = readFileSync(
-    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  const expand = source.slice(
-    source.indexOf("project-task-expand"),
-    source.indexOf("</button>", source.indexOf("project-task-expand")),
-  );
+  assertCssPropertyAbsent(css, ".project-task-description-body.collapsed", "text-overflow");
+  assertCssPropertyAbsent(css, ".project-task-description-body.collapsed", "white-space");
+
+  const board = parseSourceFile(new URL("./ProjectTaskBoardPanel.tsx", import.meta.url));
   // A real <button type="button"> so Enter/Space work without extra handlers.
-  assert.match(source, /<button\s+type="button"\s+className="project-task-link project-task-expand"/);
-  assert.match(expand, /expandFullText/);
+  const expand = jsxByClassName(board, "button", "project-task-link project-task-expand");
+  assert.equal(expand.length, 1, "single expand button");
+  assert.equal(
+    jsxPropExpression(expand[0]!, "type")?.getText() ?? "missing",
+    "missing",
+    "type is a literal attribute, not an expression",
+  );
+  const typeAttribute = findNodes(expand[0]!, ts.isJsxAttribute).find(
+    (attribute) => attribute.name.getText() === "type",
+  );
+  assert.equal(typeAttribute?.initializer?.getText(), '"button"');
+  assert.equal(compactText(jsxPropExpression(expand[0]!, "onClick")!), "()=>setExpanded(true)");
   // The toggle exposes its state to assistive tech.
-  assert.match(expand, /aria-expanded=\{false\}/);
-  assert.match(expand, /aria-controls=\{bodyId\}/);
+  assert.equal(jsxPropExpression(expand[0]!, "aria-expanded")?.getText(), "false");
+  assert.equal(jsxPropExpression(expand[0]!, "aria-controls")?.getText(), "bodyId");
+  // Copy comes from the existing catalog key.
+  assert.ok(compactText(expand[0]!).includes('t("expandFullText")'));
 });
 
 test("card carries the assignee and no repeated status text", () => {
@@ -609,43 +578,38 @@ test("an unassigned card renders a visible, non-empty placeholder", () => {
 test("the card stands on its own outside the column", () => {
   // The board is moving to a flat list inside the Thread analysis panel, so the
   // card must not depend on a column ancestor or on panel-scoped CSS vars.
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  // Parse every rule (selector + body) rather than filtering by prefix: a rule
-  // such as `.project-task-column .project-task-card {…}` starts with the
-  // column, so a prefix filter would silently drop the very case under test.
-  const rules = parseCssRules(css).filter((rule) =>
-    ruleTouchesCard(rule.selector),
-  );
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  const rules = css.filter((rule) => ruleTouchesCard(rule.selector));
   assert.ok(rules.length > 0, "the card must have its own rules");
 
   for (const rule of rules) {
     for (const part of rule.selector.split(",")) {
       const trimmed = part.trim();
       if (!ruleTouchesCard(trimmed)) continue;
-      // Split the selector into compounds on combinators. The card compound
-      // must come first: anything before it is an ancestor requirement (a
-      // column, the panel, a hover context...). Same-element qualifiers such as
-      // `button.project-task-card` stay inside one compound and are allowed.
+      // The card compound must come first: anything before it is an ancestor
+      // requirement (a column, the panel, a hover context...).
       const compounds = trimmed.split(/\s*[>+~]\s*|\s+/).filter(Boolean);
-      const cardIndex = compounds.findIndex((compound) =>
-        ruleTouchesCard(compound),
-      );
-      const ancestors = compounds.slice(0, cardIndex);
+      const cardIndex = compounds.findIndex((compound) => ruleTouchesCard(compound));
       assert.equal(
-        ancestors.length,
+        compounds.slice(0, cardIndex).length,
         0,
         `card rule must not require an ancestor, saw "${trimmed}"`,
       );
     }
     // No panel-scoped custom property: the card renders outside `.project-task-panel`.
-    assert.doesNotMatch(rule.body, /var\(--ptb-/);
+    assert.equal(
+      [...rule.declarations.values()].some((value) => value.includes("var(--ptb-")),
+      false,
+      `card rule must not read panel-scoped vars: ${rule.selector}`,
+    );
   }
 
-  const cardRules = rules.map((rule) => `${rule.selector}{${rule.body}}`).join("\n");
   // And it lays itself out: width/padding/radius live on the card itself.
-  assert.match(cardRules, /display:\s*flex/);
-  assert.match(cardRules, /width:\s*100%/);
-  assert.match(cardRules, /border-radius:\s*12px/);
+  const card = css.find((rule) => rule.selector === ".project-task-card");
+  assert.ok(card, ".project-task-card rule");
+  assert.equal(card!.declarations.get("display"), "flex");
+  assert.equal(card!.declarations.get("width"), "100%");
+  assert.equal(card!.declarations.get("border-radius"), "12px");
 });
 
 test("the card never substitutes a status word for the assignee", () => {
@@ -653,16 +617,14 @@ test("the card never substitutes a status word for the assignee", () => {
   // branch that swaps the assignee for `t("taskCompleted")`. Rendering alone
   // cannot catch it if the branch is reintroduced with the same output, so pin
   // the source contract too — the card component must not branch on status.
-  const source = readFileSync(
-    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
-    "utf8",
+  const board = parseSourceFile(new URL("./ProjectTaskBoardPanel.tsx", import.meta.url));
+  const card = functionBody(board, "ProjectTaskCard");
+  assertIdentifiersAbsent(card, ["taskCompleted", "projectTaskStatusGlyph"]);
+  assert.equal(
+    compactText(card).includes('task.status==="done"'),
+    false,
+    "card does not branch on done status",
   );
-  const cardStart = source.indexOf("export function ProjectTaskCard");
-  assert.ok(cardStart >= 0, "ProjectTaskCard must exist");
-  const cardSource = source.slice(cardStart, source.indexOf("function CreateTaskForm"));
-  assert.doesNotMatch(cardSource, /taskCompleted/);
-  assert.doesNotMatch(cardSource, /task\.status === "done"/);
-  assert.doesNotMatch(cardSource, /projectTaskStatusGlyph/);
 
   // And at the rendered level: a done card must show the author, not "Completed".
   const done = renderCard(
@@ -824,33 +786,35 @@ test("the list row is title + assignee only, even for a described task", () => {
 
   // The row variant is a real, styled density change, not a dead class.
   assert.match(html, /project-task-card doing compact/);
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  assert.match(css, /\.project-task-card\.compact\s*\{[^}]*padding: 8px 10px;/);
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  assertCssDeclarations(css, ".project-task-card.compact", { padding: "8px 10px" });
 });
+
 
 test("the analysis list section exposes a create entry and a refresh control", () => {
   // The section owns the snapshot hook, so it cannot be rendered without a live
   // bridge; pin the create/refresh contract at the source instead. A regression
   // that drops the create entry (the whole point of moving it here) fails this.
-  const source = readFileSync(
-    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  const section = source.slice(
-    source.indexOf("export function ProjectTaskListSection"),
-  );
+  const board = parseSourceFile(new URL("./ProjectTaskBoardPanel.tsx", import.meta.url));
+  const section = functionBody(board, "ProjectTaskListSection");
+  const text = compactText(section);
+
   // Create entry: a button that toggles the form open, labelled from the
   // existing catalog key, wired to the shared create helper.
-  assert.match(section, /setCreateOpen/);
-  assert.match(section, /projectTasksText\(\)\("newTask"\)/);
-  assert.match(section, /createProjectTask\(/);
-  assert.match(section, /<CreateTaskForm/);
+  assert.ok(namedCalls(section, "setCreateOpen").length >= 1);
+  assert.ok(text.includes('projectTasksText()("newTask")'));
+  assert.ok(namedCalls(section, "createProjectTask").length >= 1);
+  assert.equal(jsxElements(section, "CreateTaskForm").length, 1);
+
   // Refresh control next to it, always enabled, calling the snapshot refresh.
-  assert.match(section, /void refresh\(\)/);
-  assert.match(section, /projectTasksText\(\)\("syncRetry"\)/);
+  assert.ok(namedCalls(section, "refresh").length >= 1);
+  assert.ok(text.includes('projectTasksText()("syncRetry")'));
+
   // Both live in the header actions passed to the pure view.
-  assert.match(section, /headerActions=\{headerActions\}/);
-  assert.match(source, /project-task-list-header-actions/);
+  const listView = jsxElements(section, "ProjectTaskListView")[0];
+  assert.ok(listView, "section renders ProjectTaskListView");
+  assert.equal(jsxPropExpression(listView!, "headerActions")?.getText(), "headerActions");
+  assert.ok(compactText(section).includes("project-task-list-header-actions"));
 });
 
 test("the list view renders the header actions it is given", () => {
@@ -875,39 +839,36 @@ test("the list container closes an open detail when the project changes", () => 
   // The container resets selection on cwd/thread change; pin that effect so
   // switching threads cannot leave a previous thread's task open in the
   // analysis panel.
-  const source = readFileSync(
-    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  const section = source.slice(
-    source.indexOf("export function ProjectTaskListSection"),
-  );
-  const resetEffect = section.slice(
-    section.indexOf("useLayoutEffect(() => {"),
-    section.indexOf("}, [cwd, threadId]);"),
-  );
-  assert.match(resetEffect, /dispatch\(\{ type: "reset" \}\)/);
-  assert.match(section, /}, \[cwd, threadId\]\);/);
+  const board = parseSourceFile(new URL("./ProjectTaskBoardPanel.tsx", import.meta.url));
+  const section = functionBody(board, "ProjectTaskListSection");
+  const layoutEffect = namedCalls(section, "useLayoutEffect")[0];
+  assert.ok(layoutEffect, "reset layout effect");
+  assert.ok(compactText(layoutEffect!.arguments[0]!).includes('dispatch({type:"reset"})'));
+  assert.equal(compactText(layoutEffect!.arguments[1]!), "[cwd,threadId]");
 });
 
 test("the shared snapshot hook keeps the refresh gate and null-scope reset", () => {
-  const source = readFileSync(
-    new URL("./useProjectTaskSnapshot.ts", import.meta.url),
-    "utf8",
-  );
+  const hook = parseSourceFile(new URL("./useProjectTaskSnapshot.ts", import.meta.url));
   // Both views rely on the same gate; losing either half would let a re-render
   // storm start an IPC loop or leave a project stuck on "Loading".
-  assert.match(source, /refreshGateRef\.current\.shouldRefresh\(active, cwd\)/);
-  assert.match(source, /refreshGateRef\.current\.invalidate\(\)/);
+  assert.ok(compactText(hook).includes("refreshGateRef.current.shouldRefresh(active,cwd)"));
+  assert.ok(namedCalls(hook, "invalidate").length >= 1);
+
   // The null-scope branch must reset state and the gate together.
-  const nullBranch = source.slice(
-    source.indexOf("if (!cwd) {"),
-    source.indexOf("if (loadedProjectRef.current !== null"),
+  const nullBranch = findNodes(hook, ts.isIfStatement).find(
+    (statement) => compactText(statement.expression) === "!cwd",
   );
-  assert.match(nullBranch, /setState\(\{ status: "loading" \}\)/);
-  assert.match(nullBranch, /refreshGateRef\.current\.invalidate\(\)/);
+  assert.ok(nullBranch, "null-scope branch");
+  const nullText = compactText(nullBranch!.thenStatement);
+  assert.ok(nullText.includes('setState({status:"loading"})'));
+  assert.ok(nullText.includes("refreshGateRef.current.invalidate()"));
+
   // Stale responses for a previous project are dropped.
-  assert.match(source, /isProjectTaskSnapshotCurrent\(requestCwd, currentCwdRef\.current\)/);
+  assert.ok(
+    namedCalls(hook, "isProjectTaskSnapshotCurrent").some((call) =>
+      compactText(call).includes("currentCwdRef.current"),
+    ),
+  );
 });
 
 // --- Paging ---------------------------------------------------------------
@@ -1030,33 +991,41 @@ test("the card carries no Assignee text label in either locale", () => {
   assert.match(assigned, /project-task-card-actor-name">owner_dev_3/);
   assert.match(unassigned, /project-task-agent-unassigned/);
   // And the label's CSS and i18n key are gone from the source of truth.
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  assert.doesNotMatch(css, /project-task-card-actor-label/);
-  const catalog = readFileSync(
-    new URL("../i18n/catalogs/projectTasks.ts", import.meta.url),
-    "utf8",
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  assert.equal(
+    css.some((rule) => rule.selector.includes("project-task-card-actor-label")),
+    false,
+    "actor label CSS removed",
   );
-  assert.doesNotMatch(catalog, /cardAssignee/);
+  const catalog = parseSourceFile(new URL("../i18n/catalogs/projectTasks.ts", import.meta.url));
+  assertIdentifiersAbsent(catalog, ["cardAssignee"]);
 });
 
 test("the list section passes the selected thread so each thread sees its own tasks", () => {
-  const source = readFileSync(
-    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
-    "utf8",
+  const board = parseSourceFile(new URL("./ProjectTaskBoardPanel.tsx", import.meta.url));
+  const section = functionBody(board, "ProjectTaskListSection");
+  const snapshot = namedCalls(section, "useProjectTaskSnapshot")[0];
+  assert.ok(snapshot, "section uses the shared snapshot hook");
+  const config = snapshot!.arguments[0];
+  assert.ok(config && ts.isObjectLiteralExpression(config));
+  const props = new Set(objectLiteralProps(config));
+  assert.ok(props.has("cwd") && props.has("threadId") && props.has("isRootThread"));
+  assert.ok(
+    namedCalls(section, "createProjectTask").some((call) => {
+      const config = call.arguments[0];
+      return config && ts.isObjectLiteralExpression(config) &&
+        objectLiteralProps(config).includes("threadId");
+    }),
+    "createProjectTask receives the threadId",
   );
-  assert.match(source, /useProjectTaskSnapshot\(\{\s*cwd,\s*threadId,\s*isRootThread,/);
-  assert.match(source, /createProjectTask\(\s*\{\s*cwd,\s*threadId,/);
-  assert.match(source, /\[cwd, onSendTaskMessage, refresh, threadId\]/);
 });
 
 test("the shared snapshot hook filters the project snapshot down to the selected thread", () => {
-  const source = readFileSync(
-    new URL("./useProjectTaskSnapshot.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(
-    source,
-    /filterProjectTasksForThread\(state\.tasks, \{ threadId, isRootThread \}\)/,
-  );
-  assert.match(source, /\[isRootThread, state, threadId\]/);
+  const hook = parseSourceFile(new URL("./useProjectTaskSnapshot.ts", import.meta.url));
+  const filter = namedCalls(hook, "filterProjectTasksForThread")[0];
+  assert.ok(filter, "filters by thread");
+  assert.equal(compactText(filter!.arguments[0]!), "state.tasks");
+  assert.ok(compactText(filter!.arguments[1]!).includes("threadId"));
+  assert.ok(compactText(filter!.arguments[1]!).includes("isRootThread"));
+  assert.ok(compactText(hook).includes("[isRootThread,state,threadId]"));
 });

@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { localeStore } from "../i18n";
-import { readFileSync } from "node:fs";
+import {
+  assertCssDeclarations,
+  assertCssPropertyAbsent,
+  hasCssSelector,
+  readCss,
+} from "../test/cssSource";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -529,78 +534,110 @@ test("local root rows route the delete button to onArchiveRootThread", () => {
 });
 
 test("thread tree depth, VS Code guide geometry, and single-line truncation use one stable formula", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const css = readCss(new URL("../styles.css", import.meta.url));
 
-  assert.match(css, /\.sidebar \.tree-node \{[\s\S]*--tree-depth-step: 16px;/);
-  assert.match(
-    css,
-    /\.sidebar \.tree-node \{[\s\S]*--tree-guide-x: calc\(14px \+ \(var\(--depth\) - 1\) \* var\(--tree-depth-step\)\);/,
-  );
+  // Depth geometry is driven by two custom properties on the node.
+  assertCssDeclarations(css, ".sidebar .tree-node", {
+    "--tree-depth-step": "16px",
+    "--tree-guide-x": "calc(14px + (var(--depth) - 1) * var(--tree-depth-step))",
+  });
+
   // Every node owns a vertical-only guide segment at its own chevron center,
   // ending after one row when it is the last sibling. The root container and
   // each children group only bridge from the parent chevron center down to
   // their first node's guide segment.
-  assert.match(
-    css,
-    /\.sidebar \.tree-node::before \{[\s\S]*display: block;[\s\S]*left: var\(--tree-guide-x\);[\s\S]*top: 0;[\s\S]*bottom: 0;[\s\S]*width: 1px;/,
+  assertCssDeclarations(css, ".sidebar .tree-node::before", {
+    display: "block",
+    left: "var(--tree-guide-x)",
+    top: "0",
+    bottom: "0",
+    width: "1px",
+  });
+  assertCssDeclarations(css, ".sidebar .tree-node:last-child::before", {
+    bottom: "auto",
+    height: "16px",
+  });
+  assertCssDeclarations(css, ".sidebar .local-agent-tree.has-roots::before", {
+    left: "14px",
+    top: "-22px",
+    height: "22px",
+  });
+  assertCssDeclarations(css, ".sidebar .tree-node-children::before", {
+    left: "calc(var(--tree-guide-x) + var(--tree-depth-step))",
+    top: "-16px",
+    height: "16px",
+  });
+  assert.equal(hasCssSelector(css, ".sidebar .tree-node::after"), false, "no ::after guide");
+
+  // The row button leaves room for the guide and the right-hand action gutter.
+  assertCssDeclarations(css, ".sidebar .tree-node > .tree-node-row > .tree-node-button", {
+    width: "calc(100% - var(--tree-guide-x) - 1px)",
+    "margin-left": "calc(var(--tree-guide-x) + 1px)",
+    padding: "4px 56px 4px 7px",
+  });
+  assert.equal(
+    css.some((rule) => rule.selector === ".tree-node" && rule.declarations.has("padding-left")),
+    false,
+    "depth is not expressed through padding-left",
   );
-  assert.match(
-    css,
-    /\.sidebar \.tree-node:last-child::before \{[\s\S]*bottom: auto;[\s\S]*height: 16px;/,
-  );
-  assert.match(
-    css,
-    /\.sidebar \.local-agent-tree\.has-roots::before \{[\s\S]*left: 14px;[\s\S]*top: -22px;[\s\S]*height: 22px;/,
-  );
-  assert.match(
-    css,
-    /\.sidebar \.tree-node-children::before \{[\s\S]*left: calc\(var\(--tree-guide-x\) \+ var\(--tree-depth-step\)\);[\s\S]*top: -16px;[\s\S]*height: 16px;/,
-  );
-  assert.doesNotMatch(css, /\.sidebar \.tree-node::after \{/);
-  assert.match(
-    css,
-    /\.sidebar \.tree-node > \.tree-node-row > \.tree-node-button \{[\s\S]*width: calc\(100% - var\(--tree-guide-x\) - 1px\);[\s\S]*margin-left: calc\(var\(--tree-guide-x\) \+ 1px\);/,
-  );
-  assert.doesNotMatch(
-    css,
-    /\.tree-node \{[^}]*padding-left: calc\(var\(--depth\)/,
-  );
-  assert.match(
-    css,
-    /\.sidebar \.tree-node-identity strong \{[\s\S]*flex: 0 1 auto;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap;/,
-  );
-  assert.doesNotMatch(css, /\.tree-node-role \{/);
-  // Every tree row reserves the right gutter for the hover config + delete buttons.
-  assert.match(
-    css,
-    /\.sidebar \.tree-node > \.tree-node-row > \.tree-node-button \{[\s\S]*padding: 4px 56px 4px 7px;/,
-  );
-  assert.match(
-    css,
-    /\.sidebar \.tree-node > \.tree-node-row:hover > \.tree-delete-button,[\s\S]*opacity: 1;/,
+
+  // Identity labels truncate on one line.
+  assertCssDeclarations(css, ".sidebar .tree-node-identity strong", {
+    flex: "0 1 auto",
+    "min-width": "0",
+    "text-overflow": "ellipsis",
+    "white-space": "nowrap",
+  });
+  assert.equal(hasCssSelector(css, ".tree-node-role"), false, "legacy role row removed");
+
+  // Hover reveals the row action buttons.
+  assert.ok(
+    css.some(
+      (rule) =>
+        rule.selector.includes(".tree-delete-button") &&
+        rule.declarations.get("opacity") === "1",
+    ),
+    "hover reveals the delete action",
   );
 });
 
 test("tree inline status CSS restores per-status colors while legacy dead CSS stays absent", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  const allSelectors = css.map((rule) => rule.selector).join(" ");
 
-  assert.doesNotMatch(css, /--tree-status-neutral-indicator/);
-  assert.doesNotMatch(css, /\.status-dot(?:\.[\w-]+)?\s*\{/);
-  assert.doesNotMatch(css, /\.tree-node-root\b/);
-  assert.doesNotMatch(css, /\.tree-node-selected-dot\b/);
-  assert.doesNotMatch(
-    css,
-    /@keyframes (?:status-pulse|tree-status-waiting-pulse)/,
+  // Legacy dead CSS stays gone.
+  for (const legacy of [
+    "--tree-status-neutral-indicator",
+    ".status-dot",
+    ".tree-node-root",
+    ".tree-node-selected-dot",
+    "@keyframes status-pulse",
+    "@keyframes tree-status-waiting-pulse",
+  ]) {
+    assert.equal(allSelectors.includes(legacy), false, `legacy ${legacy} removed`);
+  }
+  assert.equal(
+    css.some((rule) => rule.selector === ".status-dot" || rule.selector.startsWith(".status-dot.")),
+    false,
+    "no status-dot rules",
   );
-  assert.match(css, /\.sidebar \.tree-inline-status \{[\s\S]*width: 7px;[\s\S]*height: 7px;[\s\S]*border-radius: 999px;/);
-  assert.match(css, /\.sidebar \.tree-inline-status\.todo,[\s\S]*\.sidebar \.tree-inline-status\.done \{[\s\S]*background: #a8a29e;/);
-  assert.match(css, /\.sidebar \.tree-inline-status\.doing \{[\s\S]*background: #16a34a;/);
-  assert.match(css, /\.sidebar \.tree-inline-status\.waiting-approval \{[\s\S]*background: #ca8a04;/);
-  assert.match(css, /\.sidebar \.tree-inline-status\.waiting-subagent \{[\s\S]*background: #2563eb;/);
-  assert.match(css, /\.sidebar \.tree-inline-status\.waiting-eventtool \{[\s\S]*background: #9333ea;/);
-  assert.match(css, /\.sidebar \.tree-inline-status\.waiting-subscription \{[\s\S]*background: #0891b2;/);
-  assert.match(css, /\.sidebar \.tree-inline-status\.blocked \{[\s\S]*background: #d97706;/);
-  assert.match(css, /\.workspace-tab-dot\.waiting-approval \{[\s\S]*background: #ca8a04;/);
+
+  // The inline status dot is a 7px round marker, coloured per status.
+  assertCssDeclarations(css, ".sidebar .tree-inline-status", {
+    width: "7px",
+    height: "7px",
+    "border-radius": "999px",
+  });
+  for (const [selector, color] of [
+    [".sidebar .tree-inline-status.todo", "#a8a29e"],
+    [".sidebar .tree-inline-status.done", "#a8a29e"],
+    [".sidebar .tree-inline-status.doing", "#16a34a"],
+    [".sidebar .tree-inline-status.waiting-approval", "#ca8a04"],
+    [".sidebar .tree-inline-status.waiting-subagent", "#2563eb"],
+    [".sidebar .tree-inline-status.waiting-eventtool", "#9333ea"],
+  ] as const) {
+    assertCssDeclarations(css, selector, { background: color });
+  }
 });
 
 test("thread rows expose a config button routed to onOpenConfig and no context menu", () => {

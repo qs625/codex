@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import {
+  assertCallCount,
+  assertIdentifiersAbsent,
+  compactText,
+  findNodes,
+  namedCalls,
+  parseSourceFile,
+} from "../test/tsxSource";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { localeStore } from "../i18n";
@@ -59,14 +67,20 @@ test("cloud login errors map typed codes to localized copy and never echo raw me
 });
 
 test("ConfigAccount does not refresh auth on mount; the shared store owns refreshes", () => {
-  const source = readFileSync(
-    new URL("./ConfigAccount.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.doesNotMatch(source, /refreshCloudAuthStatus/);
+  const account = parseSourceFile(new URL("./ConfigAccount.tsx", import.meta.url));
+
+  // The component never refreshes auth itself; the shared store owns that.
+  assertIdentifiersAbsent(account, ["refreshCloudAuthStatus"]);
   // Cleanup still invalidates in-flight login requests on unmount.
-  assert.match(source, /requestRef\.current \+= 1/);
+  assert.ok(
+    findNodes(account, ts.isBinaryExpression).some(
+      (binary) =>
+        binary.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken &&
+        compactText(binary.left) === "requestRef.current",
+    ),
+    "unmount invalidates in-flight requests via requestRef",
+  );
   // Direct login/logout results still update the shared store and broadcast.
-  assert.match(source, /setCloudAuthStatus\(/);
-  assert.match(source, /broadcastCloudAuthChanged\(\)/);
+  assertCallCount(account, "setCloudAuthStatus", 2);
+  assert.equal(namedCalls(account, "broadcastCloudAuthChanged").length >= 1, true);
 });

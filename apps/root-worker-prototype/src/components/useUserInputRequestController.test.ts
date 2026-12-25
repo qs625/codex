@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import { findNodes, namedCalls, parseSourceFile } from "../test/tsxSource";
 import test from "node:test";
 import type { PendingUserInputRequest } from "../types";
 import {
@@ -118,10 +119,21 @@ test("clearThread and removeThreads only drop prompts for the named threads", ()
 });
 
 test("App wires user input controller and keeps pending prompts alive while unsubscribing idle threads", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  assert.match(appSource, /useUserInputRequestController\(\{/);
-  assert.match(appSource, /userInputRequests=\{selectedUserInputRequests\}/);
-  assert.match(appSource, /onRespondUserInput=\{onRespondUserInputStable\}/);
-  assert.match(appSource, /onCancelUserInput=\{onCancelUserInputStable\}/);
-  assert.match(appSource, /removeUserInputRequestThreads\(threadIdSet\)/);
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+
+  assert.equal(namedCalls(app, "useUserInputRequestController").length, 1);
+  // The conversation panel receives the pending prompts and stable handlers.
+  const props = new Map<string, string>();
+  for (const attribute of findNodes(app, ts.isJsxAttribute)) {
+    const name = attribute.name.getText();
+    const value = attribute.initializer?.getText() ?? "";
+    if (["userInputRequests", "onRespondUserInput", "onCancelUserInput"].includes(name)) {
+      props.set(name, value);
+    }
+  }
+  assert.equal(props.get("userInputRequests"), "{selectedUserInputRequests}");
+  assert.equal(props.get("onRespondUserInput"), "{onRespondUserInputStable}");
+  assert.equal(props.get("onCancelUserInput"), "{onCancelUserInputStable}");
+  // Removing threads drops their pending prompts too.
+  assert.equal(namedCalls(app, "removeUserInputRequestThreads").length, 1);
 });

@@ -1,6 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import {
+  assertCssDeclarations,
+  cssRulesFor,
+  readCss,
+} from "../test/cssSource";
+import {
+  assertCompactAbsent,
+  assertCompactContains,
+  assertIdentifiersAbsent,
+  compactText,
+  findNodes,
+  functionBody,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  parseSourceFile,
+  variableInitializer,
+} from "../test/tsxSource";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -667,48 +685,50 @@ test("activity fold renders an agent message child cell as a message row", () =>
 });
 
 test("inbound input cluster is narrower than ordinary user messages", () => {
-  const styles = readFileSync(
-    new URL("../styles.css", import.meta.url),
-    "utf8",
-  );
+  const css = readCss(new URL("../styles.css", import.meta.url));
   // The input row must join the flex row group, otherwise `flex-basis` /
   // `flex-direction` are inert and the bubble spans the full width.
-  const flexGroup = styles.match(
-    /\.message-row,\s*\.event-row,[\s\S]*?\{[^}]*display:\s*flex;[^}]*\}/,
-  )?.[0];
-  assert.ok(flexGroup, "expected the shared flex row group rule");
-  assert.match(flexGroup!, /\.mcp-input-row[\s,{]/);
-  assert.match(flexGroup!, /display:\s*flex;/);
-  assert.match(flexGroup!, /align-items:\s*flex-start;/);
-  assert.match(flexGroup!, /max-width:\s*100%;/);
+  const inputRow = cssRulesFor(css, ".mcp-input-row");
+  assert.ok(
+    inputRow.some(
+      (rule) =>
+        rule.declarations.get("display") === "flex" &&
+        rule.declarations.get("align-items") === "flex-start" &&
+        rule.declarations.get("max-width") === "100%",
+    ),
+    "mcp-input-row joins the flex row group",
+  );
   // The input cluster narrows to 62%; ordinary user messages keep 76%.
-  assert.match(
-    styles,
-    /\.mcp-input-row\.mcp-input-row-user \.mcp-input-main \{[^}]*flex: 0 1 62%;/,
-  );
-  assert.match(
-    styles,
-    /\.message-row-user \.message-main \{[^}]*flex: 0 1 76%;/,
-  );
+  assertCssDeclarations(css, ".mcp-input-row.mcp-input-row-user .mcp-input-main", {
+    flex: "0 1 62%",
+  });
+  assertCssDeclarations(css, ".message-row-user .message-main", { flex: "0 1 76%" });
   // Narrow screens keep the smaller basis too.
-  assert.match(
-    styles,
-    /@media \(max-width: 720px\) \{\s*\.mcp-input-row\.mcp-input-row-user \.mcp-input-main \{[^}]*flex-basis: min\(78%,/,
+  const narrow = css.filter(
+    (rule) =>
+      rule.media?.includes("max-width: 720px") &&
+      rule.selector === ".mcp-input-row.mcp-input-row-user .mcp-input-main",
+  );
+  assert.ok(narrow.length > 0, "narrow-screen input cluster rule");
+  assert.ok(
+    narrow.some((rule) => (rule.declarations.get("flex-basis") ?? "").startsWith("min(78%,")),
+    "narrow screens keep the smaller basis",
   );
 });
 
 test("expanded fold body reuses top-level rows without an indented container", () => {
-  const styles = readFileSync(
-    new URL("../styles.css", import.meta.url),
-    "utf8",
-  );
+  const css = readCss(new URL("../styles.css", import.meta.url));
   // No nested-container styling: the fold body only toggles visibility.
-  const bodyRule = styles.match(/\.fold-body \{[^}]*\}/)?.[0] ?? "";
-  assert.equal(bodyRule, "", "fold-body should have no styling rule");
-  assert.doesNotMatch(
-    styles,
-    /\.fold-body[^{]*\{[^}]*(?:margin-left|padding-left|border-left)/,
-  );
+  const foldRules = css.filter((rule) => rule.selector.includes(".fold-body"));
+  for (const rule of foldRules) {
+    for (const property of ["margin-left", "padding-left", "border-left"]) {
+      assert.equal(
+        rule.declarations.has(property),
+        false,
+        `fold body must not indent (${rule.selector} ${property})`,
+      );
+    }
+  }
 });
 
 test("reply card renders delivered state with quote and no resend", () => {
@@ -937,47 +957,9 @@ test("ordinary context tool details do not expand inline", () => {
   assert.doesNotMatch(markup, /class="initialization-tools"/);
 });
 
-function assertSelectorsHaveNoAnimation(
-  css: string,
-  targetSelectors: string[],
-) {
-  for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const [, selectorList, declarations] = rule;
-    if (!/animation(?:-[a-z-]+)?\s*:/.test(declarations)) {
-      continue;
-    }
-
-    for (const selector of selectorList.split(",")) {
-      const rightmostCompound =
-        selector
-          .trim()
-          .split(/\s+|[>+~]/)
-          .at(-1) ?? "";
-      const rightmostClasses = new Set(
-        [...rightmostCompound.matchAll(/\.([_a-zA-Z][\w-]*)/g)].map(
-          (match) => match[1],
-        ),
-      );
-      for (const targetSelector of targetSelectors) {
-        const targetClasses = [
-          ...targetSelector.matchAll(/\.([_a-zA-Z][\w-]*)/g),
-        ].map((match) => match[1]);
-        assert.equal(
-          targetClasses.every((className) => rightmostClasses.has(className)),
-          false,
-          `${targetSelector} must not declare a CSS animation`,
-        );
-      }
-    }
-  }
-}
-
 test("thinking status remains accessible and uses static visual feedback", () => {
   const markup = renderToStaticMarkup(<ThinkingIndicator />);
-  const styles = readFileSync(
-    new URL("../styles.css", import.meta.url),
-    "utf8",
-  );
+  const css = readCss(new URL("../styles.css", import.meta.url));
   const staticSelectors = [
     ".thinking-avatar",
     ".thinking-dot",
@@ -988,21 +970,26 @@ test("thinking status remains accessible and uses static visual feedback", () =>
   assert.equal(markup.match(/class="thinking-dot"/g)?.length, 3);
   assert.match(markup, />Thinking<\/span>/);
 
+  // Each part is styled, and none of them animates or transitions.
   for (const selector of staticSelectors) {
-    const escapedSelector = selector.replaceAll(".", "\\.");
-    assert.match(styles, new RegExp(`${escapedSelector} \\{[^}]+\\}`));
-    assert.doesNotMatch(
-      styles,
-      new RegExp(
-        `${escapedSelector} \\{[^}]*(?:animation|transition|background-position):`,
-      ),
-    );
+    const rules = cssRulesFor(css, selector);
+    assert.ok(rules.length > 0, `${selector} has a style rule`);
+    for (const rule of rules) {
+      for (const property of ["animation", "transition", "background-position"]) {
+        assert.equal(
+          rule.declarations.has(property),
+          false,
+          `${selector} must stay static (${property})`,
+        );
+      }
+    }
   }
-
-  assertSelectorsHaveNoAnimation(styles, staticSelectors);
-  assert.doesNotMatch(
-    styles,
-    /@keyframes (?:thinking-avatar-glow|thinking-bounce|thinking-shimmer)/,
+  assert.equal(
+    css.some((rule) =>
+      /@keyframes\s+(?:thinking-avatar-glow|thinking-bounce|thinking-shimmer)/.test(rule.media ?? ""),
+    ),
+    false,
+    "thinking keyframes removed",
   );
 });
 
@@ -1917,23 +1904,20 @@ test("inter-agent collapse thresholds include exactly 1200 characters and 8 line
 });
 
 test("inter-agent messages keep narrow layouts bounded", () => {
-  const styles = readFileSync(
-    new URL("../styles.css", import.meta.url),
-    "utf8",
-  );
-
-  assert.match(
-    styles,
-    /\.inter-agent-message \{[\s\S]*width: 100%;[\s\S]*max-width: 100%;/,
-  );
-  assert.match(
-    styles,
-    /\.message-row,[\s\S]*display: flex;[\s\S]*gap: 14px;[\s\S]*width: 100%;/,
-  );
-  assert.doesNotMatch(
-    styles,
-    /\.inter-agent-message-outgoing \{[^}]*padding-left:/,
-  );
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  assertCssDeclarations(css, ".inter-agent-message", {
+    width: "100%",
+    "max-width": "100%",
+  });
+  assertCssDeclarations(css, ".message-row", {
+    display: "flex",
+    gap: "14px",
+    width: "100%",
+  });
+  const outgoing = css.filter((rule) => rule.selector.includes(".inter-agent-message-outgoing"));
+  for (const rule of outgoing) {
+    assert.equal(rule.declarations.has("padding-left"), false, "no outgoing indent");
+  }
 });
 
 test("artifact row renders html preview in a sandboxed iframe", () => {
@@ -2068,60 +2052,46 @@ test("virtual list renders url artifacts with browser action", () => {
 });
 
 test("composer rerenders preserve the default-shallow virtual list boundary", () => {
-  const virtualListSource = readFileSync(
-    new URL("./ConversationVirtualList.tsx", import.meta.url),
-    "utf8",
+  const list = parseSourceFile(new URL("./ConversationVirtualList.tsx", import.meta.url));
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+
+  // The list is memoized as a plain function component (no custom comparator).
+  const memoized = findNodes(list, ts.isVariableDeclaration).find(
+    (declaration) => declaration.name.getText() === "ConversationVirtualList",
   );
-  const panelsSource = readFileSync(
-    new URL("./Panels.tsx", import.meta.url),
-    "utf8",
-  );
-  const appSource = readFileSync(
-    new URL("../App.tsx", import.meta.url),
-    "utf8",
-  );
-  const virtualListStart = virtualListSource.indexOf(
-    "export const ConversationVirtualList = memo(",
-  );
-  const virtualListEnd = virtualListSource.indexOf(
-    "export function conversationCellInstanceKey",
-    virtualListStart,
-  );
-  const memoizedVirtualListSource = virtualListSource.slice(
-    virtualListStart,
-    virtualListEnd,
+  assert.ok(memoized, "ConversationVirtualList declaration");
+  const memoCall = namedCalls(memoized!.initializer!, "memo")[0];
+  assert.ok(memoCall, "ConversationVirtualList is memo()d");
+  assert.equal(memoCall!.arguments.length, 1, "memo without a custom comparator");
+  assert.ok(
+    ts.isFunctionExpression(memoCall!.arguments[0]!) &&
+      memoCall!.arguments[0]!.name?.text === "ConversationVirtualList",
+    "memo wraps a named function component",
   );
 
-  assert.notEqual(virtualListStart, -1);
-  assert.notEqual(virtualListEnd, -1);
-  assert.match(
-    memoizedVirtualListSource,
-    /^export const ConversationVirtualList = memo\(function ConversationVirtualList\([\s\S]*\n\}\);\s*$/,
+  // Panels keeps the callbacks stable through refs so the memo boundary holds.
+  const panelsText = compactText(panels);
+  assert.ok(
+    panelsText.includes(
+      "useLayoutEffect(()=>{openLocalFileRef.current=onOpenLocalFile;openArtifactUrlRef.current=onOpenArtifactUrl;},[onOpenArtifactUrl,onOpenLocalFile])",
+    ),
+    "latest callbacks mirrored into refs in a layout effect",
   );
-  assert.match(
-    panelsSource,
-    /useLayoutEffect\(\(\) => \{\s*openLocalFileRef\.current = onOpenLocalFile;\s*openArtifactUrlRef\.current = onOpenArtifactUrl;\s*\}, \[onOpenArtifactUrl, onOpenLocalFile\]\);/,
+  assertCompactContains(panels, "onOpenLocalFile={openLocalFile}");
+  assertCompactContains(panels, "onOpenArtifactUrl={openUserLink}");
+  assertCompactContains(panels, "const openLocalFile = useCallback((target: string) => openLocalFileRef.current(target), [],);");
+  assertCompactContains(panels, "const openArtifactUrl = useCallback((url: string) => openArtifactUrlRef.current(url), [],);");
+  assertCompactContains(panels, "const openUserLink = useCallback<OpenUserLink>(");
+
+  // The cells memo is keyed on the selected thread and locale only.
+  const cellsMemo = findNodes(app, ts.isVariableDeclaration).find(
+    (declaration) => declaration.name.getText() === "conversationCells",
   );
-  assert.match(
-    panelsSource,
-    /<ConversationVirtualList[\s\S]*onOpenLocalFile=\{openLocalFile\}[\s\S]*onOpenArtifactUrl=\{openUserLink\}/,
-  );
-  assert.match(
-    panelsSource,
-    /const openLocalFile = useCallback\(\s*\(target: string\) => openLocalFileRef\.current\(target\),\s*\[\],\s*\);/,
-  );
-  assert.match(
-    panelsSource,
-    /const openArtifactUrl = useCallback\(\s*\(url: string\) => openArtifactUrlRef\.current\(url\),\s*\[\],\s*\);/,
-  );
-  assert.match(
-    panelsSource,
-    /const openUserLink = useCallback<OpenUserLink>\([\s\S]*\[openArtifactUrl\],\s*\);/,
-  );
-  assert.match(
-    appSource,
-    /const conversationCells = useMemo\(\(\) => \{[\s\S]*foldConversationActivity\([\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\)[\s\S]*\}, \[selectedThread, locale\]\);/,
-  );
+  assert.ok(cellsMemo, "conversationCells memo");
+  assert.ok(compactText(cellsMemo!.initializer!).includes("foldConversationActivity("));
+  assert.ok(compactText(cellsMemo!.initializer!).includes("filterConversationCellsForDisplay(nextConversationState.cells)"));
+  assert.ok(compactText(cellsMemo!.initializer!).includes("[selectedThread,locale]"));
 });
 
 test("virtual list cell instance keys are scoped to their conversation", () => {
@@ -2248,50 +2218,37 @@ test("tool group open overrides retain live cells without rewriting user choices
 });
 
 test("conversation changes reset only local tool group open overrides", () => {
-  const source = readFileSync(
-    new URL("./ConversationVirtualList.tsx", import.meta.url),
-    "utf8",
+  const list = parseSourceFile(new URL("./ConversationVirtualList.tsx", import.meta.url));
+  const resetEffect = namedCalls(list, "useEffect").find(
+    (call) =>
+      call.arguments[1]?.getText().replace(/\s+/g, "") === "[conversationKey]",
   );
-  const resetEffectStart = source.indexOf(
-    "useEffect(() => {",
-    source.indexOf("function markPendingInternalScrollTop"),
-  );
-  const resetEffectEnd =
-    source.indexOf("}, [conversationKey]);", resetEffectStart) +
-    "}, [conversationKey]);".length;
-  const resetEffect = source.slice(resetEffectStart, resetEffectEnd);
-
-  assert.notEqual(resetEffectStart, -1);
-  assert.match(resetEffect, /setToolCellOpenOverrides\(new Map\(\)\);/);
-  assert.doesNotMatch(resetEffect, /selectedTool|isToolInspectorOpen/);
+  assert.ok(resetEffect, "conversationKey reset effect");
+  const effectBody = resetEffect!.arguments[0]!;
+  assert.ok(compactText(effectBody).includes("setToolCellOpenOverrides(newMap())"));
+  assertIdentifiersAbsent(effectBody, ["selectedTool", "isToolInspectorOpen"]);
 });
 
 test("thread scroll memory is wired from App into the conversation list", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  const listSource = readFileSync(
-    new URL("./ConversationVirtualList.tsx", import.meta.url),
-    "utf8",
-  );
-  const panelsSource = readFileSync(
-    new URL("./Panels.tsx", import.meta.url),
-    "utf8",
-  );
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const list = parseSourceFile(new URL("./ConversationVirtualList.tsx", import.meta.url));
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
 
   // App records a per-thread offset on scroll and when a thread is left.
-  assert.match(appSource, /conversationScrollMemoryRef\.current\.set\(/);
-  assert.match(appSource, /conversationRestoreScroll=/);
+  assert.ok(compactText(app).includes("conversationScrollMemoryRef.current.set("));
+  assert.ok(compactText(app).includes("conversationRestoreScroll="));
   // Scroll bookkeeping must be skipped while a hydration placeholder is shown.
-  assert.match(
-    appSource,
-    /isHydrationStale: isSelectedThreadHydrationStale \|\| isLoadingThread/,
+  assert.ok(
+    compactText(app).includes(
+      "isHydrationStale:isSelectedThreadHydrationStale||isLoadingThread",
+    ),
   );
-  assert.match(panelsSource, /restoreScroll=\{conversationRestoreScroll/);
+  assertCompactContains(panels, "restoreScroll={conversationRestoreScroll");
 
   // The scroll container owner restores from that memory on thread change.
-  assert.match(listSource, /planConversationMountScroll\(/);
-  assert.match(
-    listSource,
-    /shouldFollowBottomRef\.current = memory\.shouldStick/,
+  assert.ok(namedCalls(list, "planConversationMountScroll").length >= 1);
+  assert.ok(
+    compactText(list).includes("shouldFollowBottomRef.current=memory.shouldStick"),
   );
 });
 
@@ -2527,10 +2484,7 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
       onRespond={() => {}}
     />,
   );
-  const styles = readFileSync(
-    new URL("../styles.css", import.meta.url),
-    "utf8",
-  );
+  const css = readCss(new URL("../styles.css", import.meta.url));
 
   assert.match(messageMarkup, /class="message-bubble"/);
   assert.match(messageMarkup, /class="markdown-content"/);
@@ -2543,43 +2497,31 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
   assert.match(artifactMarkup, new RegExp(longMethod));
   assert.match(approvalMarkup, /class="approval-request-metadata"/);
   assert.match(approvalMarkup, new RegExp(longMethod));
-  assert.match(styles, /\.conversation-virtual-row[\s\S]*max-width: 100%;/);
-  assert.match(
-    styles,
-    /\.message-row,[\s\S]*\.compact-row \{[\s\S]*width: 100%;[\s\S]*max-width: 100%;/,
-  );
-  assert.match(
-    styles,
-    /\.tool-v3-row-main > strong,[\s\S]*text-overflow: ellipsis;/,
-  );
-  assert.match(styles, /\.markdown-content \{[\s\S]*overflow-wrap: anywhere;/);
-  assert.match(styles, /\.markdown-content p[\s\S]*overflow-wrap: anywhere;/);
-  assert.match(styles, /\.markdown-content a[\s\S]*overflow-wrap: anywhere;/);
-  assert.match(
-    styles,
-    /\.markdown-content code[\s\S]*overflow-wrap: anywhere;/,
-  );
-  assert.match(styles, /\.artifact-card \{[\s\S]*max-width: 100%;/);
-  assert.match(styles, /\.artifact-card-head \{[^}]*flex-wrap: wrap;/);
-  assert.match(styles, /\.artifact-card-copy \{[^}]*flex: 1 1 220px;/);
-  assert.match(
-    styles,
-    /\.artifact-card-copy strong[\s\S]*overflow-wrap: anywhere;/,
-  );
-  assert.match(styles, /\.artifact-preview-frame \{[\s\S]*min-height: 220px;/);
-  assert.match(styles, /\.artifact-source pre[\s\S]*overflow-wrap: anywhere;/);
-  assert.match(styles, /\.compact-card \{[\s\S]*flex: 1 1 auto;/);
-  assert.match(
-    styles,
-    /\.approval-request-metadata dd[\s\S]*white-space: normal;/,
-  );
-  assert.match(
-    styles,
-    /\.approval-request-metadata dd[\s\S]*overflow-wrap: anywhere;/,
-  );
-  assert.match(styles, /\.attachment-chip \{[\s\S]*max-width: 100%;/);
-  assert.match(styles, /\.attachment-chip span[\s\S]*overflow-wrap: anywhere;/);
+  // Every text surface keeps long URLs inside its measured cell.
+  for (const [selector, expected] of [
+    [".conversation-virtual-row", { "max-width": "100%" }],
+    [".message-row", { width: "100%", "max-width": "100%" }],
+    [".compact-row", { width: "100%", "max-width": "100%" }],
+    [".tool-v3-row-main > strong", { "text-overflow": "ellipsis" }],
+    [".markdown-content", { "overflow-wrap": "anywhere" }],
+    [".markdown-content p", { "overflow-wrap": "anywhere" }],
+    [".markdown-content a", { "overflow-wrap": "anywhere" }],
+    [".markdown-content code", { "overflow-wrap": "anywhere" }],
+    [".artifact-card", { "max-width": "100%" }],
+    [".artifact-card-head", { "flex-wrap": "wrap" }],
+    [".artifact-card-copy", { flex: "1 1 220px" }],
+    [".artifact-card-copy strong", { "overflow-wrap": "anywhere" }],
+    [".artifact-preview-frame", { "min-height": "220px" }],
+    [".artifact-source pre", { "overflow-wrap": "anywhere" }],
+    [".compact-card", { flex: "1 1 auto" }],
+    [".approval-request-metadata dd", { "white-space": "normal", "overflow-wrap": "anywhere" }],
+    [".attachment-chip", { "max-width": "100%" }],
+    [".attachment-chip span", { "overflow-wrap": "anywhere" }],
+  ] as const) {
+    assertCssDeclarations(css, selector, expected);
+  }
 });
+
 
 test("grouped agent message rows render one bubble with multiple segments", () => {
   const firstEntry: ConversationEntry = {
@@ -2665,28 +2607,35 @@ test("ordinary tool groups share the agent message content column contract", () 
   const toolMarkup = renderToStaticMarkup(
     <ToolRow entries={entries} selectedEntryId={null} />,
   );
-  const styles = readFileSync(
-    new URL("../styles.css", import.meta.url),
-    "utf8",
-  );
+  const css = readCss(new URL("../styles.css", import.meta.url));
 
   assert.match(
     toolMarkup,
     /class="conversation-leading-column"[^>]*><\/div><div class="message-main tool-v3-cluster">/,
   );
-  assert.match(
-    styles,
-    /\.message-avatar,\s*\.event-icon,\s*\.conversation-leading-column \{\s*width: 42px;\s*flex: 0 0 auto;/,
+  assertCssDeclarations(css, ".message-avatar", { width: "42px", flex: "0 0 auto" });
+  assertCssDeclarations(css, ".event-icon", { width: "42px", flex: "0 0 auto" });
+  assertCssDeclarations(css, ".conversation-leading-column", { width: "42px", flex: "0 0 auto" });
+  for (const selector of [".message-row", ".tool-row"]) {
+    assertCssDeclarations(css, selector, { display: "flex", gap: "14px" });
+  }
+  // Tool groups are flex clusters, never block-indented.
+  assert.equal(
+    css.some(
+      (rule) =>
+        rule.selector === ".tool-v3-group" && rule.declarations.get("display") === "block",
+    ),
+    false,
+    "tool-v3-group is not a block container",
   );
-  assert.match(
-    styles,
-    /\.message-row,[\s\S]*\.tool-row,[\s\S]*display: flex;[\s\S]*gap: 14px;/,
-  );
-  assert.doesNotMatch(styles, /\.tool-v3-group \{\s*display: block;/);
-  assert.doesNotMatch(
-    styles,
-    /\.tool-v3-(?:group|cluster)[^{]*\{[^}]*margin-left:/,
-  );
+  for (const rule of css) {
+    if (!/\.tool-v3-(?:group|cluster)/.test(rule.selector)) continue;
+    assert.equal(
+      rule.declarations.has("margin-left"),
+      false,
+      `tool group must not indent: ${rule.selector}`,
+    );
+  }
 });
 
 test("command notification tool rows keep output out of the v3 conversation group", () => {
@@ -2782,21 +2731,14 @@ test("terminal output preview appends streaming growth without replaying full ou
 });
 
 test("terminal output preview resets through the xterm write queue", () => {
-  const source = readFileSync(
-    new URL("./TerminalOutputView.tsx", import.meta.url),
-    "utf8",
+  const preview = parseSourceFile(new URL("./TerminalOutputView.tsx", import.meta.url));
+  const component = functionBody(preview, "TerminalOutputView");
+  // The reset sequence is written through the terminal queue, never terminal.clear().
+  assert.ok(
+    compactText(component).includes("terminal.write(`${TERMINAL_OUTPUT_PREVIEW_RESET_SEQUENCE}"),
+    "reset is written through terminal.write",
   );
-  const previewStart = source.indexOf("export function TerminalOutputView");
-  const previewEnd = source.length;
-  const previewSource = source.slice(previewStart, previewEnd);
-
-  assert.notEqual(previewStart, -1);
-  assert.notEqual(previewEnd, -1);
-  assert.match(
-    previewSource,
-    /terminal\.write\(`\$\{TERMINAL_OUTPUT_PREVIEW_RESET_SEQUENCE\}/,
-  );
-  assert.doesNotMatch(previewSource, /terminal\.clear\(\)/);
+  assert.equal(namedCalls(component, "clear").length, 0, "no terminal.clear()");
 });
 
 test("command activity stays left while completed input facts render separately", () => {
@@ -2997,14 +2939,19 @@ test("command input fact output is delegated to the inspector, not rendered inli
 });
 
 test("input facts keep a narrow-screen right edge with only a 12px indent", () => {
-  const styles = readFileSync(
-    new URL("../styles.css", import.meta.url),
-    "utf8",
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  const narrow = css.filter(
+    (rule) =>
+      rule.media?.includes("max-width: 640px") && rule.selector === ".input-fact-body",
   );
-
-  assert.match(
-    styles,
-    /@media \(max-width: 640px\) \{[\s\S]*?\.input-fact-body \{[\s\S]*?flex-basis: calc\(100% - 12px\);[\s\S]*?max-width: calc\(100% - 12px\);[\s\S]*?\}[\s\S]*?\}/,
+  assert.ok(narrow.length > 0, "narrow-screen input-fact-body rule");
+  assert.ok(
+    narrow.some(
+      (rule) =>
+        rule.declarations.get("flex-basis") === "calc(100% - 12px)" &&
+        rule.declarations.get("max-width") === "calc(100% - 12px)",
+    ),
+    "input facts keep a 12px indent at narrow widths",
   );
 });
 

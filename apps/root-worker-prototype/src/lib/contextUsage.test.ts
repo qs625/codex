@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+// readFileSync here loads a JSON *fixture* (Rust-serialized compact usage), not
+// source text: no source-text assertions remain in this file.
 import { readFileSync } from "node:fs";
 
 import { buildComposerContextUsage, buildContextUsageAnalysis } from "./contextUsage";

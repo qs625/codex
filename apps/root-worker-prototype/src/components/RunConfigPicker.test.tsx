@@ -1,6 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import {
+  assertCssDeclarations,
+  hasCssSelector,
+  readCss,
+} from "../test/cssSource";
+import {
+  assertIdentifiersAbsent,
+  compactText,
+  findNodes,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  parseSourceFile,
+  assertMarkerOrder,
+} from "../test/tsxSource";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -391,10 +406,7 @@ test("run config popover allows applying while a turn is running", () => {
     lifecycleStatus: { type: "active", activeFlags: ["running"] },
   });
   const markup = renderPopover({ canApply: true, disabled: false });
-  const panelsSource = readFileSync(
-    new URL("./Panels.tsx", import.meta.url),
-    "utf8",
-  );
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
 
   assert.doesNotMatch(markup, /当前 turn 正在运行，结束后可应用切换/);
   assert.match(markup, /<button type="button" class="primary">Apply<\/button>/);
@@ -408,13 +420,18 @@ test("run config popover allows applying while a turn is running", () => {
     }),
     true,
   );
-  assert.match(
-    panelsSource,
-    /<RunConfigPicker[\s\S]*disabled=\{isSending \|\| isApplyingRunConfig\}/,
+  // The picker is disabled only while sending or applying — never merely
+  // because a turn is active.
+  const pickers = jsxElements(panels, "RunConfigPicker");
+  assert.equal(pickers.length, 1);
+  assert.equal(
+    compactText(jsxPropExpression(pickers[0]!, "disabled")!),
+    "isSending||isApplyingRunConfig",
   );
-  assert.doesNotMatch(
-    panelsSource,
-    /<RunConfigPicker[\s\S]*disabled=\{isSending \|\| activeTurnId != null\}/,
+  assert.equal(
+    compactText(pickers[0]!).includes("activeTurnId"),
+    false,
+    "an active turn does not disable the picker",
   );
 });
 
@@ -436,36 +453,41 @@ test("run config popover still disables apply while sending a message", () => {
 });
 
 test("run config controller owns the only renderer model catalog request", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  const controllerSource = readFileSync(
-    new URL("./useRunConfigController.ts", import.meta.url),
-    "utf8",
-  );
-  const pickerSource = readFileSync(
-    new URL("./RunConfigPicker.tsx", import.meta.url),
-    "utf8",
-  );
-  const panelsSource = readFileSync(
-    new URL("./Panels.tsx", import.meta.url),
-    "utf8",
-  );
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const controller = parseSourceFile(new URL("./useRunConfigController.ts", import.meta.url));
+  const picker = parseSourceFile(new URL("./RunConfigPicker.tsx", import.meta.url));
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
 
-  assert.doesNotMatch(appSource, /\.listModels\(/);
-  assert.equal(controllerSource.match(/\.listModels\(/g)?.length, 1);
-  assert.doesNotMatch(pickerSource, /\.listModels\(/);
-  assert.doesNotMatch(panelsSource, /\.listModels\(/);
-  assert.match(
-    controllerSource,
-    /const models = normalizeModelListResponse\(response\);\s*applyModels\(models\);/,
+  // Exactly one renderer-side catalog request, in the controller.
+  const listModelsCalls = (file: typeof app) =>
+    findNodes(file, ts.isCallExpression).filter(
+      (call) => call.expression.getText().replace(/\s+/g, "").endsWith(".listModels"),
+    );
+  assert.equal(listModelsCalls(app).length, 0, "App does not list models");
+  assert.equal(listModelsCalls(picker).length, 0, "picker does not list models");
+  assert.equal(listModelsCalls(panels).length, 0, "Panels do not list models");
+  assert.equal(listModelsCalls(controller).length, 1, "controller lists models once");
+
+  assertMarkerOrder(controller, ["normalizeModelListResponse", "applyModels"]);
+  assert.ok(
+    namedCalls(picker, "ensureCurrentModelVisible").some((call) =>
+      compactText(call).includes("sharedModels"),
+    ),
   );
-  assert.match(pickerSource, /ensureCurrentModelVisible\(\s*sharedModels,/);
-  assert.match(
-    pickerSource,
-    /const finishedLoading = modelsLoadingRef\.current && !modelsLoading;/,
+  const finishedLoading = findNodes(picker, ts.isVariableDeclaration).find(
+    (declaration) => declaration.name.getText() === "finishedLoading",
   );
-  assert.match(
-    pickerSource,
-    /if \(!isOpen \|\| !finishedLoading \|\| !activeSelection\) \{\s*return;/,
+  assert.ok(finishedLoading, "finishedLoading guard");
+  assert.equal(
+    compactText(finishedLoading!.initializer!),
+    "modelsLoadingRef.current&&!modelsLoading",
+  );
+  assert.ok(
+    findNodes(picker, ts.isIfStatement).some((statement) =>
+      compactText(statement.expression) === "!isOpen||!finishedLoading||!activeSelection" &&
+      compactText(statement.thenStatement).includes("return"),
+    ),
+    "load completion requires open + finished loading + active selection",
   );
 });
 
@@ -505,9 +527,17 @@ test("run config apply rejects unsupported service tiers", () => {
 });
 
 test("run config picker styles keep the stepped list compact and drop description styles", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  assert.match(css, /\.run-config-back\s*\{/);
-  assert.doesNotMatch(css, /\.run-config-model-description/);
-  assert.doesNotMatch(css, /\.run-config-model-effort/);
-  assert.doesNotMatch(css, /\.run-config-provider-group/);
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  assert.ok(hasCssSelector(css, ".run-config-back"), ".run-config-back rule exists");
+  for (const selector of [
+    ".run-config-model-description",
+    ".run-config-model-effort",
+    ".run-config-provider-group",
+  ]) {
+    assert.equal(
+      css.some((rule) => rule.selector.includes(selector)),
+      false,
+      `${selector} removed`,
+    );
+  }
 });

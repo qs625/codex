@@ -1,19 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { parseSourceFile, findNodes } from "./test/tsxSource";
 import { createOutputSummary, outputWitness } from "./lib/clientPerformance";
 import { appendAgentDelta, updateThreadItemNotification, acceptAuthoritativeThreadSnapshot } from "./lib/thread";
 import type { Thread } from "./types";
 
-const source = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+const appFile = parseSourceFile(new URL("./App.tsx", import.meta.url));
+// The notification switch is executed from the real App source (transpiled),
+// so these tests exercise the shipped case bodies instead of a reimplementation.
 const between = (a: string, b: string) => {
-  const start = source.indexOf(a);
-  assert.ok(start >= 0);
-  const end = source.indexOf(b, start);
-  assert.ok(end > start);
-  return source.slice(start, end);
+  const start = appFile.text.indexOf(a);
+  assert.ok(start >= 0, `missing source marker: ${a}`);
+  const end = appFile.text.indexOf(b, start);
+  assert.ok(end > start, `missing source marker after ${a}: ${b}`);
+  return appFile.text.slice(start, end);
 };
 
 test("App notification cases prove append, dropped update and snapshot invalidation", () => {

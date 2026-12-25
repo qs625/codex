@@ -10,6 +10,8 @@ import { readFileSync } from "node:fs";
 export type CssRule = {
   selector: string;
   declarations: Map<string, string>;
+  // Enclosing grouping at-rule prelude (e.g. `@media (max-width: 720px)`), if any.
+  media?: string;
 };
 
 function normalizeSelector(selector: string): string {
@@ -23,7 +25,13 @@ export function parseCss(cssText: string): CssRule[] {
   return rules;
 }
 
-function parseBlock(text: string, start: number, end: number, rules: CssRule[]): void {
+function parseBlock(
+  text: string,
+  start: number,
+  end: number,
+  rules: CssRule[],
+  media?: string,
+): void {
   let index = start;
   let selectorStart = start;
   while (index < end) {
@@ -33,11 +41,15 @@ function parseBlock(text: string, start: number, end: number, rules: CssRule[]):
       const close = findMatchingBrace(text, index, end);
       const body = text.slice(index + 1, close);
       if (selector.startsWith("@")) {
-        parseBlock(body, 0, body.length, rules);
+        parseBlock(body, 0, body.length, rules, media ?? selector);
       } else {
         // A selector list applies to each selector independently.
         for (const part of selector.split(",")) {
-          rules.push({ selector: normalizeSelector(part), declarations: parseDeclarations(body) });
+          rules.push({
+            selector: normalizeSelector(part),
+            declarations: parseDeclarations(body),
+            ...(media ? { media } : {}),
+          });
         }
       }
       index = close + 1;
@@ -143,4 +155,32 @@ export function cascadedCssValue(rules: CssRule[], selector: string, property: s
     if (rule.declarations.has(property)) value = rule.declarations.get(property);
   }
   return value;
+}
+
+export function cssSelectors(cssText: string): string[] {
+  return parseCss(cssText).map((rule) => rule.selector);
+}
+
+export function assertCssSelectorAbsent(rules: CssRule[], selector: string): void {
+  assert.equal(hasCssSelector(rules, selector), false, `unexpected CSS rule for ${selector}`);
+}
+
+export function assertCssPropertyAbsent(
+  rules: CssRule[],
+  selector: string,
+  property: string,
+): void {
+  const declarations = cssRule(rules, selector);
+  assert.equal(declarations.has(property), false, `${selector} must not declare ${property}`);
+}
+
+// A CSS custom property value (`--name: value`), looked up across all rules
+// (custom properties are usually declared on :root or a theme selector).
+export function cssCustomProperty(rules: CssRule[], name: string): string {
+  const property = name.startsWith("--") ? name : `--${name}`;
+  for (const rule of rules) {
+    const value = rule.declarations.get(property);
+    if (value !== undefined) return value;
+  }
+  assert.fail(`missing CSS custom property ${property}`);
 }

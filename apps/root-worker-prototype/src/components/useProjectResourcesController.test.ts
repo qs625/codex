@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import {
+  assertIdentifiersAbsent,
+  findNodes,
+  namedCalls,
+  parseSourceFile,
+} from "../test/tsxSource";
 import test from "node:test";
 
 import type { ThreadSkill } from "../types";
@@ -131,35 +137,52 @@ test("background refresh updates skills on success and retains them on failure",
 });
 
 test("App delegates only skills and no longer exposes workflows", () => {
-  const appSource = readFileSync(
-    new URL("../App.tsx", import.meta.url),
-    "utf8",
-  );
-  const controllerSource = readFileSync(
-    new URL("./useProjectResourcesController.ts", import.meta.url),
-    "utf8",
-  );
-  const skillsChangedCase = appSource.slice(
-    appSource.indexOf('case "skills/changed": {'),
-    appSource.indexOf('case "thread/identity/updated": {'),
-  );
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const controller = parseSourceFile(new URL("./useProjectResourcesController.ts", import.meta.url));
 
-  assert.equal(
-    appSource.match(/window\.codexDesktop\.subscribe\(/g)?.length,
-    1,
+  // The shell has a single desktop subscription and one resources hook.
+  const subscribeCalls = findNodes(app, ts.isCallExpression).filter(
+    (call) => call.expression.getText().replace(/\s+/g, "") === "window.codexDesktop.subscribe",
   );
-  assert.match(
-    appSource,
-    /useProjectResourcesController\(\{[\s\S]*cwd: selectedCloudThread \? null : \(selectedThread\?\.cwd \?\? null\),[\s\S]*selectionKey: selectedThreadId/,
+  assert.equal(subscribeCalls.length, 1, "one desktop event subscription");
+  const hook = namedCalls(app, "useProjectResourcesController")[0];
+  assert.ok(hook, "useProjectResourcesController call");
+  const config = hook!.arguments[0];
+  assert.ok(config && ts.isObjectLiteralExpression(config), "hook config literal");
+  const configProps = new Map(
+    config.properties
+      .filter(ts.isPropertyAssignment)
+      .map((property) => [property.name.getText(), property.initializer.getText().replace(/\s+/g, "")]),
   );
-  assert.match(skillsChangedCase, /refreshAvailableSkills\(\)/);
-  assert.doesNotMatch(skillsChangedCase, /listWorkflows|setError/);
-  assert.doesNotMatch(appSource, /setAvailableSkills|setAvailableWorkflows|availableWorkflows/);
-  assert.doesNotMatch(appSource, /listSkills\(|listWorkflows\(/);
-  // Workflows are retired: the controller no longer requests them at all.
-  assert.doesNotMatch(controllerSource, /listWorkflows|availableWorkflows|NO_WORKFLOWS/);
-  assert.match(
-    controllerSource,
-    /Promise\.allSettled\([\s\S]*listSkills\(requestIdentity\.cwd\)/,
+  assert.equal(configProps.get("cwd"), "selectedCloudThread?null:(selectedThread?.cwd??null)");
+  assert.equal(configProps.get("selectionKey"), "selectedThreadId");
+
+  // skills/changed only refreshes skills.
+  const skillsChanged = findNodes(app, ts.isCaseClause).find(
+    (clause) => clause.expression.getText() === '"skills/changed"',
+  );
+  assert.ok(skillsChanged, "skills/changed notification case");
+  assert.equal(namedCalls(skillsChanged!, "refreshAvailableSkills").length, 1);
+  assert.equal(namedCalls(skillsChanged!, "setError").length, 0);
+  assertIdentifiersAbsent(skillsChanged!, ["listWorkflows"]);
+
+  // Workflows are retired everywhere.
+  assertIdentifiersAbsent(app, [
+    "setAvailableSkills",
+    "setAvailableWorkflows",
+    "availableWorkflows",
+    "listSkills",
+    "listWorkflows",
+  ]);
+  assertIdentifiersAbsent(controller, ["listWorkflows", "availableWorkflows", "NO_WORKFLOWS"]);
+  // The controller fetches skills inside a settled all() so one failure cannot
+  // hide the other.
+  const settled = namedCalls(controller, "allSettled")[0];
+  assert.ok(settled, "Promise.allSettled in controller");
+  assert.ok(
+    namedCalls(controller, "listSkills").some(
+      (call) => call.arguments[0]?.getText().replace(/\s+/g, "") === "requestIdentity.cwd",
+    ),
+    "controller lists skills for the request identity",
   );
 });

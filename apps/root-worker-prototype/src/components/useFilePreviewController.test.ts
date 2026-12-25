@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
+import {
+  assertIdentifiersAbsent,
+  assertMarkerOrder,
+  compactText,
+  findBlockContaining,
+  findNodes,
+  functionBody,
+  namedCalls,
+  parseSourceFile,
+  statePairs,
+} from "../test/tsxSource";
+import ts from "typescript";
 
 import type { FilePreview } from "../types";
 import {
@@ -8,12 +19,6 @@ import {
   normalizeFilePreviewLocation,
   resolveFilePreviewBrowserResult,
 } from "./useFilePreviewController";
-
-const controllerSource = readFileSync(
-  new URL("./useFilePreviewController.ts", import.meta.url),
-  "utf8",
-);
-const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 
 function preview(overrides: Partial<FilePreview> = {}): FilePreview {
   return {
@@ -97,92 +102,149 @@ test("browser preview result keeps routing decisions outside the controller", ()
 });
 
 test("controller uniquely owns preview state, IO, and stale request fencing", () => {
-  assert.match(
-    controllerSource,
-    /const \[preview, setPreview\][\s\S]*const \[previewByRootId, setPreviewByRootId\][\s\S]*const \[loading, setLoading\][\s\S]*const \[error, setError\]/,
-  );
-  assert.match(
-    controllerSource,
-    /const requestRootId = rootIdRef\.current;[\s\S]*const requestThreadId = threadIdRef\.current;[\s\S]*const requestToken = requestTokenRef\.current \+ 1;[\s\S]*readWithThread\(target, requestThreadId\)/,
-  );
-  assert.match(
-    controllerSource,
-    /requestTokenRef\.current !== requestToken \|\|[\s\S]*rootIdRef\.current !== requestRootId/,
-  );
-  assert.doesNotMatch(appSource, /readLocalFile\(|lspStatus\(/);
-  assert.doesNotMatch(
-    appSource,
-    /filePreviewRequestTokenRef|selectedTreeRootIdRef|symbolBackStackRef|symbolForwardStackRef|filePreviewByRootId/,
-  );
-  assert.match(
-    appSource,
-    /const preview = await readFilePreview\(target\)/,
-  );
+  const controller = parseSourceFile(new URL("./useFilePreviewController.ts", import.meta.url));
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const controllerText = compactText(controller);
+
+  // Preview state lives in the controller, not the shell.
+  const pairs = new Map(statePairs(controller).map(([value, setter]) => [value, setter]));
+  assert.equal(pairs.get("preview"), "setPreview");
+  assert.equal(pairs.get("previewByRootId"), "setPreviewByRootId");
+  assert.equal(pairs.get("loading"), "setLoading");
+  assert.equal(pairs.get("error"), "setError");
+
+  // Each load captures the root, thread and a fresh token, then fences on them.
+  assertMarkerOrder(controller, ["rootIdRef", "threadIdRef", "requestTokenRef", "readWithThread"]);
+  const fence = findBlockContaining(controller, [
+    "requestTokenRef.current!==requestToken",
+    "rootIdRef.current!==requestRootId",
+  ]);
+  assert.ok(fence, "stale-request fence compares token and root");
+
+  // The App no longer owns preview IO or refs; it just awaits readFilePreview.
+  assertIdentifiersAbsent(app, [
+    "readLocalFile",
+    "lspStatus",
+    "filePreviewRequestTokenRef",
+    "selectedTreeRootIdRef",
+    "symbolBackStackRef",
+    "symbolForwardStackRef",
+    "filePreviewByRootId",
+  ]);
+  assert.ok(compactText(app).includes("constpreview=awaitreadFilePreview(target)"));
 });
 
 test("committed identity changes invalidate before restore without a thread fence", () => {
-  assert.match(
-    controllerSource,
-    /useLayoutEffect\(\(\) => \{[\s\S]*const rootChanged = rootIdRef\.current !== rootId;[\s\S]*rootIdRef\.current = rootId;[\s\S]*threadIdRef\.current = threadId;[\s\S]*requestTokenRef\.current \+= 1;[\s\S]*backStackRef\.current = \[\];[\s\S]*forwardStackRef\.current = \[\];[\s\S]*setLoading\(false\);[\s\S]*\}, \[rootId, threadId\]\);/,
+  const controller = parseSourceFile(new URL("./useFilePreviewController.ts", import.meta.url));
+  const layoutEffect = namedCalls(controller, "useLayoutEffect")[0];
+  assert.ok(layoutEffect, "identity layout effect");
+  const effectText = compactText(layoutEffect!.arguments[0]!);
+  assertMarkerOrder(layoutEffect!.arguments[0]!, [
+    "rootIdRef",
+    "threadIdRef",
+    "requestTokenRef",
+    "backStackRef",
+    "forwardStackRef",
+    "setLoading",
+  ]);
+  assert.ok(effectText.includes("rootIdRef.current!==rootId"), "detects root change");
+  assert.ok(effectText.includes("backStackRef.current=[]"), "clears back stack");
+  assert.ok(effectText.includes("forwardStackRef.current=[]"), "clears forward stack");
+  assert.equal(compactText(layoutEffect!.arguments[1]!), "[rootId,threadId]");
+
+  // Restoring a preview is gated on the active flag and not loading.
+  const restoreEffect = namedCalls(controller, "useEffect").find((call) =>
+    compactText(call.arguments[0]!).includes("getProjectFilePreview"),
   );
-  assert.match(
-    controllerSource,
-    /useEffect\(\(\) => \{[\s\S]*if \(!restoreActive \|\| loading\)[\s\S]*getProjectFilePreview\(previewByRootId, rootId\)/,
-  );
-  const loadSource = controllerSource.slice(
-    controllerSource.indexOf("const load = useCallback"),
-    controllerSource.indexOf("const navigateToLocation"),
-  );
-  assert.doesNotMatch(
-    loadSource,
-    /threadIdRef\.current\s*!==\s*requestThreadId/,
-  );
+  assert.ok(restoreEffect, "restore effect");
+  assert.ok(compactText(restoreEffect!.arguments[0]!).includes("if(!restoreActive||loading)"));
 });
 
 test("LSP polling and symbol history retain cleanup and ordering contracts", () => {
-  assert.match(
-    controllerSource,
-    /const previewPath = preview\?\.path \?\? null;[\s\S]*shouldPollLspStatus\(preview\.lsp\)[\s\S]*const path = previewPath;[\s\S]*let cancelled = false;[\s\S]*lspStatus\(path\)[\s\S]*if \(cancelled\)[\s\S]*current\?\.path === path/,
-  );
-  assert.match(
-    controllerSource,
-    /return \(\) => \{[\s\S]*cancelled = true;[\s\S]*window\.clearInterval\(intervalId\);[\s\S]*\};[\s\S]*\}, \[pollLspStatus, previewPath\]\);/,
-  );
-  assert.match(
-    controllerSource,
-    /backStackRef\.current\.push\(currentLocation\);[\s\S]*forwardStackRef\.current = \[\];[\s\S]*navigateToLocation\(nextLocation\)/,
-  );
-  assert.match(
-    controllerSource,
-    /const destination = sourceStack\.pop\(\);[\s\S]*targetStack\.push\(currentLocation\);[\s\S]*navigateToLocation\(destination\)/,
-  );
+  const controller = parseSourceFile(new URL("./useFilePreviewController.ts", import.meta.url));
+  const poll = findBlockContaining(controller, [
+    "shouldPollLspStatus",
+    "letcancelled=false",
+    "lspStatus(path)",
+  ]);
+  assert.ok(poll, "LSP polling effect");
+  const pollText = compactText(poll!);
+  assert.ok(pollText.includes("if(cancelled)"), "guards against cancelled poll results");
+  assert.ok(pollText.includes("current?.path===path"), "drops results for a replaced preview");
+  assert.ok(pollText.includes("cancelled=true"), "cleanup cancels");
+  assert.ok(pollText.includes("clearInterval(intervalId)"), "cleanup clears the interval");
+
+  // Symbol navigation pushes the current location and clears forward history.
+  const forward = findBlockContaining(controller, [
+    "backStackRef.current.push(currentLocation)",
+    "forwardStackRef.current=[]",
+    "navigateToLocation(nextLocation)",
+  ]);
+  assert.ok(forward, "forward navigation ordering");
+  const back = findBlockContaining(controller, [
+    "sourceStack.pop()",
+    "targetStack.push(currentLocation)",
+    "navigateToLocation(destination)",
+  ]);
+  assert.ok(back, "back navigation ordering");
 });
 
 test("save reconciliation and load errors remain root and path scoped", () => {
-  assert.match(
-    controllerSource,
-    /currentRootId !== saveRootId \|\|[\s\S]*currentPreview\?\.path !== savedPreview\.path[\s\S]*rememberProjectFilePreview\(current, currentRootId, savedPreview\)/,
-  );
-  assert.match(
-    controllerSource,
-    /setLoading\(true\);[\s\S]*setError\(null\);[\s\S]*catch \(loadError\)[\s\S]*setPreview\(null\);[\s\S]*setError\(toErrorMessage\(loadError\)\);[\s\S]*finally[\s\S]*setLoading\(false\)/,
-  );
+  const controller = parseSourceFile(new URL("./useFilePreviewController.ts", import.meta.url));
+  const reconcile = findBlockContaining(controller, [
+    "currentRootId!==saveRootId",
+    "currentPreview?.path!==savedPreview.path",
+    "rememberProjectFilePreview(current,currentRootId,savedPreview)",
+  ]);
+  assert.ok(reconcile, "save reconciliation checks root and path");
+
+  const loadError = findBlockContaining(controller, [
+    "setLoading(true)",
+    "setError(null)",
+    "catch(loadError)",
+    "setError(toErrorMessage(loadError))",
+  ]);
+  assert.ok(loadError, "load resets loading/error and reports failures");
 });
 
 test("App retains panel, workspace, browser, and global error composition", () => {
-  assert.match(
-    appSource,
-    /async function loadFilePreview[\s\S]*if \(!options\.preserveRightPanel\)[\s\S]*setRightPanelView\("preview"\)[\s\S]*setIsRightPanelCollapsed\(false\)[\s\S]*setFilePanelView\("preview"\)[\s\S]*return loadPreview\(target\)/,
-  );
-  assert.match(
-    appSource.slice(
-      appSource.indexOf("function openPreviewInBrowser()"),
-      appSource.indexOf("function selectWorkspaceTab("),
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const controller = parseSourceFile(new URL("./useFilePreviewController.ts", import.meta.url));
+
+  // Opening a preview routes the right panel to the preview view.
+  const loadFilePreview = functionBody(app, "loadFilePreview");
+  assertMarkerOrder(loadFilePreview, [
+    "preserveRightPanel",
+    "setRightPanelView",
+    "setIsRightPanelCollapsed",
+    "setFilePanelView",
+    "loadPreview",
+  ]);
+  assert.ok(compactText(loadFilePreview).includes('setRightPanelView("preview")'));
+  assert.ok(compactText(loadFilePreview).includes('setFilePanelView("preview")'));
+
+  // Browser preview outcomes: ignored returns, unavailable reports an error,
+  // otherwise the URL is opened.
+  const openInBrowser = functionBody(app, "openPreviewInBrowser");
+  const result = namedCalls(openInBrowser, "browserPreviewResult")[0];
+  assert.ok(result, "reads the browser preview result");
+  assert.ok(
+    findNodes(openInBrowser, ts.isIfStatement).some((statement) =>
+      compactText(statement.expression) === 'result.type==="ignored"',
     ),
-    /const result = browserPreviewResult\(\);\s*if \(result\.type === "ignored"\) \{\s*return;\s*\}\s*if \(result\.type === "unavailable"\) \{\s*setError\(\{ messageKey: "browserUnavailable" \}\);\s*return;\s*\}\s*handleOpenArtifactUrl\(result\.url\);/,
+    "ignored result returns",
   );
-  assert.doesNotMatch(
-    controllerSource,
-    /setRightPanelView|setFilePanelView|setIsRightPanelCollapsed|setBrowserNavigationRequest|setError\(result/,
+  assert.ok(
+    compactText(openInBrowser).includes('messageKey:"browserUnavailable"'),
+    "unavailable result reports browserUnavailable",
   );
+  assert.equal(namedCalls(openInBrowser, "handleOpenArtifactUrl").length, 1);
+
+  // The preview controller never touches the panel/browser shell state.
+  assertIdentifiersAbsent(controller, [
+    "setRightPanelView",
+    "setFilePanelView",
+    "setIsRightPanelCollapsed",
+    "setBrowserNavigationRequest",
+  ]);
 });

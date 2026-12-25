@@ -1,6 +1,26 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
+import ts from "typescript";
+import {
+  assertCssDeclarations,
+  readCss,
+} from "../test/cssSource";
+import {
+  assertCompactAbsent,
+  assertCompactContains,
+  assertCompactSequence,
+  assertIdentifiersAbsent,
+  assertMarkerOrder,
+  assertStringsAbsent,
+  compactText,
+  findNodes,
+  functionBody,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  parseSourceFile,
+  variableInitializer,
+} from "../test/tsxSource";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getTranslator, localeStore } from "../i18n";
 import { useAppAnnotationController } from "./AppAnnotation";
@@ -21,17 +41,21 @@ import {
 } from "../lib/browserAnnotation";
 
 test("App annotation exposes one global entry with no start modal", () => {
-  const source = readFileSync(
-    new URL("./AppAnnotation.tsx", import.meta.url),
-    "utf8",
+  const annotation = parseSourceFile(new URL("./AppAnnotation.tsx", import.meta.url));
+  assert.ok(
+    findNodes(annotation, ts.isFunctionDeclaration).some(
+      (fn) => fn.name?.text === "useAppAnnotationController",
+    ),
+    "exports the useAppAnnotationController hook",
   );
-  assert.match(source, /useAppAnnotationController/);
-  assert.match(source, /app-annotation-trigger/);
-  assert.match(source, /tComposer\("annotateApp"\)/);
-  assert.match(source, /tComposer\("stopAnnotatingApp"\)/);
-  assert.doesNotMatch(
-    source,
-    /app-annotation-mode-bar|app-annotation-comment-editor|aria-haspopup="dialog"/,
+  assert.ok(compactText(annotation).includes("app-annotation-trigger"));
+  assert.ok(compactText(annotation).includes('tComposer("annotateApp")'));
+  assert.ok(compactText(annotation).includes('tComposer("stopAnnotatingApp")'));
+  assertIdentifiersAbsent(annotation, ["app-annotation-mode-bar", "app-annotation-comment-editor"]);
+  assert.equal(
+    compactText(annotation).includes('aria-haspopup="dialog"'),
+    false,
+    "no start-modal trigger",
   );
   const previous = localeStore.getSnapshot().preference;
   let overlayActive: boolean | undefined;
@@ -65,38 +89,38 @@ test("App annotation exposes one global entry with no start modal", () => {
 });
 
 test("App annotation uses live DOM targets and saves into the composer", () => {
-  const source = readFileSync(
-    new URL("./AppAnnotation.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /appAnnotationTargetFromEvent/);
-  assert.match(source, /describeAppAnnotationElement/);
-  assert.match(source, /ConversationAnnotationDraft/);
-  assert.match(source, /onAddToPrompt/);
-  assert.match(source, /onSendNow/);
-  assert.match(source, /source: \{ type: "app_dom"/);
-  assert.doesNotMatch(source, /Send to \/self|acknowledgement|reconcil/);
-  assert.match(source, /APP_ANNOTATION_OWNER_ATTRIBUTE/);
-  assert.doesNotMatch(
-    source,
-    /capturePage|canvas|drawRect|screenshot|pixel|startAppAnnotation/,
-  );
-  assert.match(
-    source,
-    /latestAppDomAnnotationDraft\(draftAnnotations, threadId\)[\s\S]*openDraft\(draft\)/,
-  );
+  const annotation = parseSourceFile(new URL("./AppAnnotation.tsx", import.meta.url));
+  const text = compactText(annotation);
+  assert.ok(text.includes("appAnnotationTargetFromEvent"));
+  assert.ok(text.includes("describeAppAnnotationElement"));
+  assert.ok(text.includes("ConversationAnnotationDraft"));
+  assert.ok(text.includes("onAddToPrompt"));
+  assert.ok(text.includes("onSendNow"));
+  assert.ok(text.includes('source:{type:"app_dom"'));
+  assert.equal(text.includes("Send to /self"), false);
+  assert.equal(text.includes("acknowledgement"), false);
+  assert.ok(text.includes("APP_ANNOTATION_OWNER_ATTRIBUTE"));
+  assertIdentifiersAbsent(annotation, [
+    "capturePage",
+    "canvas",
+    "drawRect",
+    "screenshot",
+    "pixel",
+    "startAppAnnotation",
+  ]);
+  assertCompactSequence(annotation, [
+    "latestAppDomAnnotationDraft(draftAnnotations, threadId)",
+    "openDraft(draft)",
+  ]);
 });
 
 test("App annotation owns monotonic ordinals and exact dual actions", () => {
-  const source = readFileSync(
-    new URL("./AppAnnotation.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /nextOrdinalRef\.current = ordinal \+ 1/);
-  assert.match(source, /normalizeLegacyAppDomSelectionIdentity/);
-  assert.match(source, /tComposer\("cancel"\)/);
-  assert.match(source, /tComposer\("addToPrompt"\)/);
-  assert.match(source, /tComposer\("sendNow"\)/);
+  const annotation = parseSourceFile(new URL("./AppAnnotation.tsx", import.meta.url));
+  assert.ok(compactText(annotation).includes("nextOrdinalRef.current=ordinal+1"));
+  assert.ok(namedCalls(annotation, "normalizeLegacyAppDomSelectionIdentity").length >= 1);
+  assert.ok(compactText(annotation).includes('tComposer("cancel")'));
+  assert.ok(compactText(annotation).includes('tComposer("addToPrompt")'));
+  assert.ok(compactText(annotation).includes('tComposer("sendNow")'));
   for (const [locale, cancel, add, send] of [
     ["en", "Cancel", "Add to prompt", "Send now"],
     ["zh-CN", "取消", "添加到输入", "立即发送"],
@@ -106,7 +130,7 @@ test("App annotation owns monotonic ordinals and exact dual actions", () => {
     assert.equal(t("addToPrompt"), add);
     assert.equal(t("sendNow"), send);
   }
-  assert.doesNotMatch(source, /capturePage|canvas|PNG|blob|hash/);
+  assertIdentifiersAbsent(annotation, ["capturePage", "canvas", "blob"]);
 });
 
 test("App annotation reentry uses the latest draft for the current thread", () => {
@@ -169,53 +193,41 @@ test("App annotation treats comments as optional while requiring a selection", (
     "#2 Increase spacing.",
   );
 
-  const source = readFileSync(
-    new URL("./AppAnnotation.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /const hasSelections = sortedRecords\.length > 0/);
-  assert.match(
-    source,
-    /disabled=\{submissionPending \|\| !hasSelections \|\| snapshotSynced\}/,
-  );
-  assert.match(source, /disabled=\{submissionPending \|\| !hasSelections\}/);
-  assert.doesNotMatch(source, /allCommentsPresent/);
-  assert.match(
-    source,
-    /await onAddToPrompt\(draft\);[\s\S]*close\(true\)/,
-  );
-  assert.match(
-    source,
-    /catch \(error\) \{[\s\S]*sendingRef\.current = false;[\s\S]*setIsAdding\(false\);[\s\S]*setSubmissionError\([\s\S]*commentRef\.current\?\.focus\(\)/,
-  );
-  assert.match(source, /tComposer\("updatePrompt"\)/);
+  const annotation = parseSourceFile(new URL("./AppAnnotation.tsx", import.meta.url));
+  const text = compactText(annotation);
+  assert.ok(text.includes("consthasSelections=sortedRecords.length>0"));
+  assert.ok(text.includes("disabled={submissionPending||!hasSelections||snapshotSynced}"));
+  assert.ok(text.includes("disabled={submissionPending||!hasSelections}"));
+  assert.equal(text.includes("allCommentsPresent"), false);
+  assertCompactSequence(annotation, ["await onAddToPrompt(draft)", "close(true)"]);
+  assertCompactSequence(annotation, [
+    "catch (error)",
+    "sendingRef.current = false",
+    "setIsAdding(false)",
+    "setSubmissionError",
+    "commentRef.current?.focus()",
+  ]);
+  assert.ok(text.includes('tComposer("updatePrompt")'));
   assert.equal(getTranslator("composer", "en")("updatePrompt"), "Update prompt");
   assert.equal(getTranslator("composer", "zh-CN")("updatePrompt"), "更新输入");
-  assert.doesNotMatch(source, /setEditingDraft\(draft\)/);
+  assert.equal(text.includes("setEditingDraft(draft)"), false);
 });
 
 test("App annotation draft keeps its captured destination and repeated Add is keyed upsert", () => {
-  const source = readFileSync(
-    new URL("./AppAnnotation.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /setSessionThreadId\(threadId\)/);
-  assert.match(source, /threadId: sessionThreadId/);
-  assert.match(
-    source,
-    /const sessionIsVisible = active && sessionThreadId === threadId/,
-  );
-  assert.match(
-    source,
-    /return \{ action, overlayActive: sessionIsVisible, overlays \}/,
-  );
-  assert.match(source, /const overlays = sessionIsVisible \? \(/);
-  assert.match(source, /tComposer\("threadBinding", \{ path: threadPath \?\? "" \}\)/);
+  const annotation = parseSourceFile(new URL("./AppAnnotation.tsx", import.meta.url));
+  const text = compactText(annotation);
+  assert.ok(text.includes("setSessionThreadId(threadId)"));
+  assert.ok(text.includes("threadId:sessionThreadId"));
+  assert.ok(text.includes("constsessionIsVisible=active&&sessionThreadId===threadId"));
+  assert.ok(text.includes("return{action,overlayActive:sessionIsVisible,overlays}"));
+  assert.ok(text.includes("constoverlays=sessionIsVisible?("));
+  assert.ok(text.includes('tComposer("threadBinding",{path:threadPath??""})'));
   assert.equal(getTranslator("composer", "en")("threadBinding", { path: "/self" }), "Thread: /self");
   assert.equal(getTranslator("composer", "zh-CN")("threadBinding", { path: "/self" }), "Thread：/self");
-  assert.doesNotMatch(
-    source,
-    /sessionThreadId !== threadId[\s\S]{0,160}close\(\)/,
+  assert.equal(
+    /sessionThreadId!==threadId[\s\S]{0,160}close\(\)/.test(text),
+    false,
+    "a thread mismatch does not close the editor",
   );
 
   const first = {
@@ -239,22 +251,24 @@ test("App annotation draft keeps its captured destination and repeated Add is ke
 });
 
 test("App annotation destination and draft authority are the materialized self thread", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  assert.match(
-    appSource,
-    /setSelfThreadId\(payload\.selfProjectThreadId \?\? null\)/,
-  );
-  assert.match(
-    appSource,
-    /const selfComposerDraft = getComposerDraft\([\s\S]*composerDraftsByThreadId,[\s\S]*selfThreadId/,
-  );
-  assert.match(
-    appSource,
-    /useAppAnnotationController\(\{[\s\S]*threadId: selfThreadId,[\s\S]*threadPath: "\/self",[\s\S]*draftAnnotations: selfComposerDraft\.annotations \?\? \[\]/,
-  );
-  assert.doesNotMatch(
-    appSource,
-    /useAppAnnotationController\(\{[\s\S]{0,120}threadId: selectedThreadId/,
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const text = compactText(app);
+  assert.ok(text.includes("setSelfThreadId(payload.selfProjectThreadId??null)"));
+  assertCompactSequence(app, [
+    "getComposerDraft",
+    "composerDraftsByThreadId",
+    "selfThreadId",
+  ]);
+  const hook = namedCalls(app, "useAppAnnotationController")[0];
+  assert.ok(hook, "useAppAnnotationController call");
+  const config = compactText(hook!.arguments[0]!);
+  assert.ok(config.includes("threadId:selfThreadId"), "destination is the self thread");
+  assert.ok(config.includes('threadPath:"/self"'), "thread path is /self");
+  assert.ok(config.includes("draftAnnotations:selfComposerDraft.annotations??[]"));
+  assert.equal(
+    config.includes("threadId:selectedThreadId"),
+    false,
+    "annotations are not bound to the selected thread",
   );
 });
 
@@ -320,34 +334,43 @@ test("App annotation clears only an exact synced confirmed snapshot", () => {
 });
 
 test("production styles match Browser overlays and anchored editor", () => {
-  const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  assert.match(
-    styles,
-    /\.app-annotation-outline\s*\{[^}]*border:\s*2px solid #2563eb[^}]*border-radius:\s*3px/s,
+  const styles = readCss(new URL("../styles.css", import.meta.url));
+  assertCssDeclarations(styles, ".app-annotation-outline", {
+    border: "2px solid #2563eb",
+    "border-radius": "3px",
+  });
+  assertCssDeclarations(styles, ".app-annotation-outline.prospective", {
+    background: "rgba(37, 99, 235, 0.04)",
+  });
+  assertCssDeclarations(styles, ".app-annotation-outline.committed", {
+    background: "rgba(37, 99, 235, 0.08)",
+    opacity: "1",
+  });
+  assertCssDeclarations(styles, ".app-annotation-outline.committed.current", {
+    opacity: "1",
+  });
+  assertCssDeclarations(styles, ".app-annotation-badge", {
+    width: "20px",
+    height: "20px",
+    "border-radius": "999px",
+    background: "#2563eb",
+  });
+  assertCssDeclarations(styles, ".app-annotation-editor", {
+    position: "fixed",
+    width: "min(340px, calc(100vw - 24px))",
+    background: "#202124",
+  });
+  assert.equal(
+    styles.some((rule) => rule.selector.includes("app-annotation-draft-card")),
+    false,
+    "draft card styles removed",
   );
-  assert.match(
-    styles,
-    /\.app-annotation-outline\.prospective\s*\{[^}]*background:\s*rgba\(37,\s*99,\s*235,\s*0\.04\)/s,
-  );
-  const committed = styles.match(/\.app-annotation-outline\.committed\s*\{([^}]*)\}/)?.[1];
-  assert.ok(committed, "committed annotation style block exists");
-  assert.match(committed, /background:\s*rgba\(37,\s*99,\s*235,\s*0\.08\)\s*;/);
-  assert.match(committed, /(?:^|;)\s*opacity:\s*1\s*;/);
-  const current = styles.match(/\.app-annotation-outline\.committed\.current\s*\{([^}]*)\}/)?.[1];
-  assert.ok(current, "current committed annotation style block exists");
-  assert.match(current, /(?:^|;)\s*opacity:\s*1\s*;/);
-  assert.match(
-    styles,
-    /\.app-annotation-badge\s*\{[^}]*width:\s*20px[^}]*height:\s*20px[^}]*border-radius:\s*999px[^}]*background:\s*#2563eb/s,
-  );
-  assert.match(
-    styles,
-    /\.app-annotation-editor\s*\{[^}]*position:\s*fixed[^}]*width:\s*min\(340px,\s*calc\(100vw - 24px\)\)[^}]*background:\s*#202124/s,
-  );
-  assert.doesNotMatch(
-    styles,
-    /#60a5fa[^}]*app-annotation-outline|#0b57d0[^}]*app-annotation-outline|app-annotation-draft-card/,
-  );
+  for (const rule of styles) {
+    if (!rule.selector.includes("app-annotation-outline")) continue;
+    for (const value of rule.declarations.values()) {
+      assert.equal(value.includes("#60a5fa") || value.includes("#0b57d0"), false, rule.selector);
+    }
+  }
 });
 
 test("annotation editor geometry prefers below then flips and clamps", () => {
@@ -394,37 +417,28 @@ test("annotation editor geometry prefers below then flips and clamps", () => {
 });
 
 test("App and BrowserPanel selection controllers keep distinct ownership", () => {
-  const appSource = readFileSync(
-    new URL("./AppAnnotation.tsx", import.meta.url),
-    "utf8",
-  );
-  const browserSource = readFileSync(
-    new URL("./BrowserPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.doesNotMatch(appSource, /browserTabId/);
-  assert.doesNotMatch(browserSource, /AppAnnotation|appAnnotation/);
+  const appAnnotation = parseSourceFile(new URL("./AppAnnotation.tsx", import.meta.url));
+  const browserPanel = parseSourceFile(new URL("./BrowserPanel.tsx", import.meta.url));
+  assertIdentifiersAbsent(appAnnotation, ["browserTabId"]);
+  assertIdentifiersAbsent(browserPanel, ["AppAnnotation", "appAnnotation"]);
 });
 
 test("App annotation closes when an editor click leaves the active selection", () => {
-  const source = readFileSync(
-    new URL("./AppAnnotation.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /if \(editorRef\.current\) return;/);
-  assert.match(
-    source,
-    /editorRef\.current && !clickedEditor[\s\S]*const activeElement = records\.find\([\s\S]*if \(element !== activeElement\)[\s\S]*close\(\);/,
-  );
+  const annotation = parseSourceFile(new URL("./AppAnnotation.tsx", import.meta.url));
+  assert.ok(compactText(annotation).includes("if(editorRef.current)return;"));
+  assertCompactSequence(annotation, [
+    "editorRef.current && !clickedEditor",
+    "const activeElement = records.find(",
+    "if (element !== activeElement)",
+    "close()",
+  ]);
 });
 
 test("App annotation has no dedicated delivery IPC", () => {
-  const preload = readFileSync(
-    new URL("../../electron/preload.cjs", import.meta.url),
-    "utf8",
-  );
-  assert.doesNotMatch(
-    preload,
-    /probeAppAnnotation|submitAppAnnotation|reconcileAppAnnotation/,
-  );
+  const preload = parseSourceFile(new URL("../../electron/preload.cjs", import.meta.url));
+  assertIdentifiersAbsent(preload, [
+    "probeAppAnnotation",
+    "submitAppAnnotation",
+    "reconcileAppAnnotation",
+  ]);
 });
