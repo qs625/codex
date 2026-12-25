@@ -197,6 +197,15 @@ mod tests {
         )
         .expect("legacy segmented session");
         let manifest_path = rollout::segment_manifest_path_for_rollout(active_base.as_path());
+        let role_path = active_base
+            .parent()
+            .expect("base parent")
+            .join(format!(
+                "{}.role.md",
+                active_base.file_stem().expect("base stem").to_string_lossy()
+            ));
+        std::fs::write(&role_path, "---\ndescription: Legacy role\n---\nLegacy role body.\n")
+            .expect("write role file");
 
         store
             .archive_thread(ArchiveThreadParams { thread_id })
@@ -206,6 +215,7 @@ mod tests {
         assert!(!active_base.exists());
         assert!(!active_head.exists());
         assert!(!manifest_path.exists());
+        assert!(!role_path.exists());
         let archived_base = home
             .path()
             .join(ARCHIVED_SESSIONS_SUBDIR)
@@ -215,9 +225,14 @@ mod tests {
             .join(ARCHIVED_SESSIONS_SUBDIR)
             .join(active_head.file_name().expect("head name"));
         let archived_manifest = rollout::segment_manifest_path_for_rollout(archived_base.as_path());
+        let archived_role = home
+            .path()
+            .join(ARCHIVED_SESSIONS_SUBDIR)
+            .join(role_path.file_name().expect("role name"));
         assert!(archived_base.exists());
         assert!(archived_head.exists());
         assert!(archived_manifest.exists());
+        assert!(archived_role.exists());
 
         let archived = store
             .list_threads(ListThreadsParams {

@@ -25,10 +25,24 @@ impl SessionConfiguration {
     }
 
     pub(crate) fn permission_profile(&self) -> PermissionProfile {
-        self.permission_profile_state
+        let permission_profile = self
+            .permission_profile_state
             .permission_profile()
             .clone()
-            .materialize_project_roots_with_workspace_roots(&self.workspace_roots)
+            .materialize_project_roots_with_workspace_roots(&self.workspace_roots);
+        match self
+            .agent_role_file_path
+            .as_deref()
+            .and_then(Path::parent)
+            .and_then(|path| AbsolutePathBuf::from_absolute_path(path).ok())
+        {
+            Some(thread_container) => add_thread_directory_write_access(
+                permission_profile,
+                &thread_container,
+                self.cwd.as_path(),
+            ),
+            None => permission_profile,
+        }
     }
 
     pub(crate) fn active_permission_profile(&self) -> Option<ActivePermissionProfile> {
@@ -224,6 +238,21 @@ impl SessionConfiguration {
         next_configuration.app_server_client_version = plan.app_server_client_version;
         Ok(next_configuration)
     }
+}
+
+pub(crate) fn add_thread_directory_write_access(
+    permission_profile: PermissionProfile,
+    thread_container: &AbsolutePathBuf,
+    cwd: &Path,
+) -> PermissionProfile {
+    let file_system = permission_profile
+        .file_system_sandbox_policy()
+        .with_additional_writable_roots(cwd, std::slice::from_ref(&thread_container));
+    PermissionProfile::from_runtime_permissions_with_enforcement(
+        permission_profile.enforcement(),
+        &file_system,
+        permission_profile.network_sandbox_policy(),
+    )
 }
 
 fn config_origin_is_session_flags(config: &Config, key_path: &str) -> bool {

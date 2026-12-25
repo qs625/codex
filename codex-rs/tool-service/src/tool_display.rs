@@ -194,10 +194,10 @@ mod tests {
         // The removed update_plan tool must not reappear in any spec surface,
         // including the code-mode exec definition list.
         assert!(!names.contains("update_plan"));
-        let expected = "poll_event update_role list_models set_model apply_patch command_write_stdin tool_search exec_command list_commands request_permissions view_image get_goal create_goal update_goal imagegen list_mcp_resources list_mcp_resource_templates read_mcp_resource exec cancel_exec"
+        let expected = "poll_event list_models set_model apply_patch command_write_stdin tool_search exec_command list_commands request_permissions view_image get_goal create_goal update_goal imagegen list_mcp_resources list_mcp_resource_templates read_mcp_resource exec cancel_exec"
             .split_whitespace().map(str::to_string).collect::<BTreeSet<_>>();
         assert_eq!(names, expected);
-        assert_eq!(names.len(), 20);
+        assert_eq!(names.len(), 19);
         let wrapped = names
             .iter()
             .filter(|name| {

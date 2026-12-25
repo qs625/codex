@@ -873,6 +873,7 @@ impl Codex {
             agent_role_instructions: root_agent_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role_instructions.clone()),
+            agent_role_file_path: None,
             user_instructions,
             personality: config.personality,
             base_instructions,

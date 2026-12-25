@@ -1341,6 +1341,20 @@ pub(super) struct AgentRoleDeveloperInstructions {
     /// One-line role description for display-only facts (empty when the role
     /// only carries instructions).
     pub(super) description: Option<String>,
+    pub(super) role_file_path: Option<std::path::PathBuf>,
+}
+
+fn agent_role_display_text(role: &AgentRoleDeveloperInstructions) -> String {
+    let instructions = role.instructions.trim();
+    let mut text = instructions.to_string();
+    text.push_str("\n\n## Maintaining This Role\n\n");
+    if let Some(path) = role.role_file_path.as_ref() {
+        text.push_str(&format!("Role file: {}\n\n", path.display()));
+    }
+    text.push_str(
+        "Keep this role file current when your standing duties change. Use YAML frontmatter with a `description:` field for a one-line summary of what you are for, followed by the standing instructions that define how you should work. Put lasting responsibilities and working expectations here; keep task-specific notes and one-off requests in the conversation or project memory instead.",
+    );
+    text
 }
 
 struct InitContextSectionDraft {
@@ -2089,28 +2103,59 @@ impl Session {
         Some(AvailableSkillsInstructions::from(available_skills).render())
     }
 
-    /// The thread's durable agent role display facts. `instructions` is the
-    /// latest role requested by `update_role` and may be pending until compact;
-    /// the model-facing base instructions come from the applied base instead.
+    /// Resolve the thread's latest role from its `role.md`, falling back to
+    /// legacy durable metadata for threads created before role files existed.
+    /// The returned instructions may be pending until the next successful
+    /// compact; the model-facing base instructions come from the applied base.
     async fn current_agent_role_developer_instructions(
         &self,
     ) -> Option<AgentRoleDeveloperInstructions> {
-        let (instructions, description, role_name) = {
+        let (metadata_description, metadata_instructions, role_name) = {
             let state = self.state.lock().await;
             let configuration = &state.session_configuration;
-            let instructions = configuration.agent_role_instructions.clone()?;
             let role_name = configuration
                 .root_agent_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role.clone())
                 .or_else(|| configuration.session_source.get_agent_role());
             (
-                instructions,
                 configuration.agent_role_description.clone(),
+                configuration.agent_role_instructions.clone(),
                 role_name,
             )
         };
-        let instructions = instructions.trim();
+        let (role_file_path, role_file) = match self.current_rollout_path().await {
+            Ok(Some(rollout_path)) => {
+                let path = crate::role_file::role_file_path_for_rollout(&rollout_path);
+                let role = match crate::role_file::read_role_file(&rollout_path).await {
+                    Ok(role) => role,
+                    Err(err) => {
+                        tracing::warn!(
+                            thread_id = %self.conversation_id,
+                            path = %path.display(),
+                            error = %err,
+                            "failed to read thread role file; falling back to durable metadata"
+                        );
+                        None
+                    }
+                };
+                (Some(path), role)
+            }
+            Ok(None) => (None, None),
+            Err(err) => {
+                tracing::warn!(
+                    thread_id = %self.conversation_id,
+                    error = %err,
+                    "failed to resolve thread rollout path for role file"
+                );
+                (None, None)
+            }
+        };
+        let (description, instructions) = match role_file {
+            Some(role) => (role.description, role.instructions),
+            None => (metadata_description, metadata_instructions),
+        };
+        let instructions = instructions.as_deref().map(str::trim).unwrap_or_default();
         if instructions.is_empty() {
             return None;
         }
@@ -2118,6 +2163,7 @@ impl Session {
             role_name,
             instructions: instructions.to_string(),
             description,
+            role_file_path,
         })
     }
 
@@ -2915,6 +2961,7 @@ impl Session {
         context_fact: RolloutItem,
         user_instructions: Option<String>,
     ) -> ProtocolResult<()> {
+        let pending_agent_role = self.current_agent_role_developer_instructions().await;
         let compact_window_start = items.len();
         let _cache_write = self.cache_usage_write.lock().await;
         let cache_reset = match &context_fact {
@@ -2978,16 +3025,19 @@ impl Session {
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let mut state = self.state.lock().await;
         let previous_base_instructions = state.session_configuration.base_instructions.clone();
-        if let Some(pending) = state
-            .session_configuration
-            .agent_role_instructions
-            .as_deref()
-            .map(str::trim)
+        if let Some(pending) = pending_agent_role
+            .as_ref()
+            .map(|role| role.instructions.trim())
             .filter(|pending| !pending.is_empty())
             .map(str::to_string)
             && state.session_configuration.base_instructions.trim() != pending
         {
             state.session_configuration.base_instructions = pending;
+        }
+        if let Some(role) = pending_agent_role.as_ref() {
+            state.session_configuration.agent_role_description = role.description.clone();
+            state.session_configuration.agent_role_instructions = Some(role.instructions.clone());
+            state.session_configuration.agent_role_file_path = role.role_file_path.clone();
         }
         state.session_configuration.user_instructions = UserInstructionsAssembly::restored(
             user_instructions,
@@ -3539,11 +3589,15 @@ impl Session {
                         &mut display_section_drafts,
                         "developer",
                         "agentRole",
-                        role.instructions.trim().to_string(),
+                        agent_role_display_text(role),
                         Some(InitContextStructured::AgentRole(
                             protocol::protocol::InitContextAgentRoleFact {
                                 name: role.role_name.clone(),
                                 description: role.description.clone(),
+                                role_file_path: role
+                                    .role_file_path
+                                    .as_ref()
+                                    .map(|path| path.display().to_string()),
                             },
                         )),
                     );
@@ -3570,11 +3624,15 @@ impl Session {
                 &mut display_section_drafts,
                 "developer",
                 "agentRole",
-                agent_role_instructions.instructions.trim().to_string(),
+                agent_role_display_text(agent_role_instructions),
                 Some(InitContextStructured::AgentRole(
                     protocol::protocol::InitContextAgentRoleFact {
                         name: agent_role_instructions.role_name.clone(),
                         description: agent_role_instructions.description.clone(),
+                        role_file_path: agent_role_instructions
+                            .role_file_path
+                            .as_ref()
+                            .map(|path| path.display().to_string()),
                     },
                 )),
             );
@@ -3842,7 +3900,9 @@ impl Session {
                 } else {
                     "guardian"
                 },
-                text: developer_instructions.to_string(),
+                text: is_exact_agent_role
+                    .then(|| agent_role_display_text(agent_role_instructions.as_ref().expect("exact role match requires resolved role")))
+                    .unwrap_or_else(|| developer_instructions.to_string()),
                 structured: is_exact_agent_role.then(|| {
                     let role = agent_role_instructions
                         .as_ref()
@@ -3850,6 +3910,10 @@ impl Session {
                     InitContextStructured::AgentRole(protocol::protocol::InitContextAgentRoleFact {
                         name: role.role_name.clone(),
                         description: role.description.clone(),
+                        role_file_path: role
+                            .role_file_path
+                            .as_ref()
+                            .map(|path| path.display().to_string()),
                     })
                 }),
             });

@@ -1,0 +1,343 @@
+use std::path::Path;
+use std::path::PathBuf;
+
+use config_types::frontmatter::double_quote_end;
+use config_types::frontmatter::parse_single_quoted_scalar;
+use config_types::frontmatter::strip_inline_comment;
+use config_types::frontmatter::validate_trailing_comment;
+
+/// File name of the per-thread agent role stored next to the rollout segments.
+pub const ROLE_FILE_NAME: &str = "role.md";
+
+/// Parsed contents of a thread's `role.md`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoleFile {
+    pub description: Option<String>,
+    pub instructions: Option<String>,
+}
+
+impl RoleFile {
+    pub fn has_content(&self) -> bool {
+        self.description.as_deref().is_some_and(|value| !value.trim().is_empty())
+            || self
+                .instructions
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
+    }
+}
+
+/// Resolve the `role.md` path for a thread from its current rollout path.
+///
+/// Directory-layout rollouts keep `role.md` beside `compact-000000.jsonl` and
+/// `segments.json`, so archiving or moving the thread container moves the role
+/// with it. Flat legacy rollouts share a date directory, so their role file is
+/// keyed by the rollout stem to avoid colliding with sibling threads.
+pub fn role_file_path_for_rollout(rollout_path: &Path) -> PathBuf {
+    let container_path = rollout::rollout_container_path(rollout_path);
+    if rollout_path.is_dir() || rollout::is_session_container_path(&container_path) {
+        return container_path.join(ROLE_FILE_NAME);
+    }
+    let parent = rollout_path.parent().unwrap_or_else(|| Path::new(""));
+    let stem = container_path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(ROLE_FILE_NAME);
+    parent.join(format!("{stem}.role.md"))
+}
+
+/// Parse a role file leniently.
+///
+/// The file may use YAML frontmatter with `description: ...` followed by the
+/// instructions body. Frontmatter is optional; the whole file is then treated
+/// as instructions. A missing or empty description is allowed as long as the
+/// instructions body is non-empty.
+pub fn parse_role_file(contents: &str) -> RoleFile {
+    let normalized = contents.strip_prefix('\u{feff}').unwrap_or(contents);
+    let (frontmatter, body) = split_frontmatter(normalized);
+    let description = frontmatter
+        .and_then(parse_frontmatter_description)
+        .and_then(normalize_optional);
+    let instructions = normalize_optional(body.to_string());
+    RoleFile {
+        description,
+        instructions,
+    }
+}
+
+/// Render a role file from a description and instructions body.
+pub fn render_role_file(description: Option<&str>, instructions: &str) -> String {
+    let instructions = instructions.trim();
+    match normalize_optional(description.unwrap_or_default().to_string()) {
+        Some(description) => format!(
+            "---\ndescription: {}\n---\n\n{}\n",
+            serde_json::to_string(&description).unwrap_or_else(|_| format!("\"{description}\"")),
+            instructions
+        ),
+        None => format!("{instructions}\n"),
+    }
+}
+
+/// Read and parse the thread's `role.md`, returning `None` when it is absent or
+/// carries no usable description/instructions.
+pub async fn read_role_file(rollout_path: &Path) -> std::io::Result<Option<RoleFile>> {
+    let path = role_file_path_for_rollout(rollout_path);
+    let contents = match tokio::fs::read_to_string(&path).await {
+        Ok(contents) => contents,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let role = parse_role_file(&contents);
+    Ok(role.has_content().then_some(role))
+}
+
+/// Write the thread's `role.md`, creating the thread directory if necessary.
+#[cfg(test)]
+pub async fn write_role_file(
+    rollout_path: &Path,
+    description: Option<&str>,
+    instructions: &str,
+) -> std::io::Result<PathBuf> {
+    let path = role_file_path_for_rollout(rollout_path);
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let rendered = render_role_file(description, instructions);
+    tokio::fs::write(&path, rendered).await?;
+    Ok(path)
+}
+
+fn split_frontmatter(contents: &str) -> (Option<&str>, &str) {
+    let Some(first_line_end) = contents.find('\n') else {
+        return (None, contents);
+    };
+    if contents[..first_line_end].trim_end_matches('\r') != "---" {
+        return (None, contents);
+    }
+    let rest = &contents[first_line_end + 1..];
+    let mut offset = 0;
+    while let Some(relative_end) = rest[offset..].find('\n') {
+        let line_end = offset + relative_end;
+        let line = rest[offset..line_end].trim_end_matches('\r');
+        if line == "---" {
+            let frontmatter = &rest[..offset];
+            let body = &rest[line_end + 1..];
+            return (Some(frontmatter), body);
+        }
+        offset = line_end + 1;
+    }
+    let last_line = rest[offset..].trim_end_matches('\r');
+    if last_line == "---" {
+        return (Some(&rest[..offset]), "");
+    }
+    (None, contents)
+}
+
+fn parse_frontmatter_description(frontmatter: &str) -> Option<String> {
+    let lines = frontmatter.lines().collect::<Vec<_>>();
+    let mut description = None;
+    let mut index = 0;
+    while index < lines.len() {
+        let line_number = index + 1;
+        let line = lines[index];
+        let Some((key, raw_value)) = line.split_once(':') else {
+            index += 1;
+            continue;
+        };
+        if key.trim() != "description" || line.starts_with(' ') || line.starts_with('\t') {
+            index += 1;
+            continue;
+        }
+        let value = raw_value.trim();
+        index += 1;
+        let mut continuation = Vec::new();
+        while index < lines.len() {
+            let next = lines[index];
+            if next.trim().is_empty() || next.trim_start().starts_with('#') {
+                if !continuation.is_empty() {
+                    continuation.push(String::new());
+                }
+                index += 1;
+                continue;
+            }
+            if next.starts_with(' ') || next.starts_with('\t') {
+                continuation.push(next.trim().to_string());
+                index += 1;
+                continue;
+            }
+            break;
+        }
+        let parsed = if matches!(value, "" | "|" | "|-" | "|+" | ">" | ">-" | ">+") {
+            let block = continuation.join("\n");
+            let trimmed = block.trim_end_matches('\n');
+            let folded = if value.starts_with('>') {
+                trimmed
+                    .split('\n')
+                    .map(str::trim)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            } else {
+                trimmed.to_string()
+            };
+            normalize_optional(folded)
+        } else {
+            let mut scalar = parse_scalar(value, line_number)
+                .unwrap_or_else(|| strip_inline_comment(value).trim().to_string());
+            let continuation = continuation
+                .into_iter()
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !continuation.is_empty() {
+                if !scalar.is_empty() {
+                    scalar.push(' ');
+                }
+                scalar.push_str(continuation.trim());
+            }
+            normalize_optional(scalar)
+        };
+        description = parsed;
+    }
+    description
+}
+
+fn parse_scalar(value: &str, line_number: usize) -> Option<String> {
+    if value.starts_with('"') {
+        let end = double_quote_end(value, line_number).ok()?;
+        validate_trailing_comment(&value[end + 1..], line_number, "unexpected trailing text")
+            .ok()?;
+        return serde_json::from_str::<String>(&value[..=end]).ok();
+    }
+    if value.starts_with('\'') {
+        let (parsed, trailing) = parse_single_quoted_scalar(value, line_number).ok()?;
+        validate_trailing_comment(trailing, line_number, "unexpected trailing text").ok()?;
+        return Some(parsed);
+    }
+    Some(strip_inline_comment(value).trim().to_string())
+}
+
+fn normalize_optional(value: String) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn role_file_path_lives_in_directory_container() {
+        let rollout = Path::new("/tmp/sessions/rollout-abc/compact-000000.jsonl");
+        assert_eq!(
+            role_file_path_for_rollout(rollout),
+            PathBuf::from("/tmp/sessions/rollout-abc/role.md")
+        );
+    }
+
+    #[test]
+    fn role_file_path_supports_flat_rollouts() {
+        let rollout = Path::new("/tmp/sessions/2025/01/rollout-2025-01-01-abc.jsonl");
+        assert_eq!(
+            role_file_path_for_rollout(rollout),
+            PathBuf::from("/tmp/sessions/2025/01/rollout-2025-01-01-abc.role.md")
+        );
+    }
+
+    #[test]
+    fn role_file_path_uses_base_stem_for_flat_compact_segments() {
+        let rollout = Path::new(
+            "/tmp/sessions/2025/01/rollout-2025-01-01-abc.compact-000001.jsonl",
+        );
+        assert_eq!(
+            role_file_path_for_rollout(rollout),
+            PathBuf::from("/tmp/sessions/2025/01/rollout-2025-01-01-abc.role.md")
+        );
+    }
+
+    #[test]
+    fn parses_description_and_body() {
+        let parsed = parse_role_file(
+            "---\ndescription: \"Owns the feature end to end.\"\n---\n\nYou are the owner.\n",
+        );
+        assert_eq!(parsed.description.as_deref(), Some("Owns the feature end to end."));
+        assert_eq!(parsed.instructions.as_deref(), Some("You are the owner."));
+    }
+
+    #[test]
+    fn accepts_body_only_and_missing_frontmatter() {
+        let parsed = parse_role_file("Always verify the result.");
+        assert_eq!(parsed.description, None);
+        assert_eq!(parsed.instructions.as_deref(), Some("Always verify the result."));
+        assert!(parsed.has_content());
+    }
+
+    #[test]
+    fn accepts_description_only() {
+        let parsed = parse_role_file("---\ndescription: Reviewer\n---\n");
+        assert_eq!(parsed.description.as_deref(), Some("Reviewer"));
+        assert_eq!(parsed.instructions, None);
+        assert!(parsed.has_content());
+    }
+
+    #[test]
+    fn rejects_empty_files() {
+        assert!(!parse_role_file("").has_content());
+        assert!(!parse_role_file("---\ndescription:   \n---\n").has_content());
+    }
+
+    #[test]
+    fn handles_quoted_and_commented_description() {
+        let parsed = parse_role_file(
+            "---\ndescription: 'Owns it: end to end' # note\n---\nBody.\n",
+        );
+        assert_eq!(parsed.description.as_deref(), Some("Owns it: end to end"));
+        assert_eq!(parsed.instructions.as_deref(), Some("Body."));
+    }
+
+    #[test]
+    fn renders_round_trip() {
+        let rendered = render_role_file(Some("Owns it"), "Do the work.");
+        let parsed = parse_role_file(&rendered);
+        assert_eq!(parsed.description.as_deref(), Some("Owns it"));
+        assert_eq!(parsed.instructions.as_deref(), Some("Do the work."));
+    }
+
+    #[test]
+    fn renders_special_descriptions_safely() {
+        let description = "Owns: #1 'quoted' - and true";
+        let rendered = render_role_file(Some(description), "Body");
+        let parsed = parse_role_file(&rendered);
+        assert_eq!(parsed.description.as_deref(), Some(description));
+    }
+
+    #[test]
+    fn parses_crlf_and_indented_continuations() {
+        let parsed = parse_role_file(
+            "---\r\ndescription: Owns the feature\r\n  end to end.\r\n---\r\n\r\nBody.\r\n",
+        );
+        assert_eq!(
+            parsed.description.as_deref(),
+            Some("Owns the feature end to end.")
+        );
+        assert_eq!(parsed.instructions.as_deref(), Some("Body."));
+    }
+
+    #[test]
+    fn parses_multiline_frontmatter_description() {
+        let parsed = parse_role_file(
+            "---\ndescription: >-\n  Owns the feature\n  end to end.\n---\nBody.\n",
+        );
+        assert_eq!(
+            parsed.description.as_deref(),
+            Some("Owns the feature end to end.")
+        );
+        assert_eq!(parsed.instructions.as_deref(), Some("Body."));
+    }
+
+    #[test]
+    fn treats_unclosed_frontmatter_as_body() {
+        let contents = "---\ndescription: not frontmatter\n";
+        let parsed = parse_role_file(contents);
+        assert_eq!(parsed.description, None);
+        assert_eq!(parsed.instructions.as_deref(), Some(contents.trim()));
+    }
+}
