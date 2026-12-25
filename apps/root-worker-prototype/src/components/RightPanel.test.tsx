@@ -4767,6 +4767,12 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /\.workspace-tab-add-button \{[\s\S]*-webkit-app-region: no-drag;/,
     /\.workspace-tab-add-menu \{[\s\S]*-webkit-app-region: no-drag;/,
   ]);
+  // The workspace tab close button stays hidden unless the tab is active,
+  // hovered or holds keyboard focus; it keeps its box so labels never shift.
+  assertMatches(stylesSource, [
+    /\.workspace-tab-close \{[\s\S]*opacity: 0;[\s\S]*pointer-events: none;[\s\S]*-webkit-app-region: no-drag;/,
+    /\.workspace-tab\.active \.workspace-tab-close,[\s\S]*\.workspace-tab:hover \.workspace-tab-close,[\s\S]*\.workspace-tab:focus-within \.workspace-tab-close \{[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
+  ]);
   assertDoesNotMatchAny(stylesSource, [
     /\.file-object-toolbar/,
     /\.panel-eyebrow/,
