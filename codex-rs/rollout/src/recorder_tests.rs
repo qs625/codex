@@ -3265,6 +3265,93 @@ async fn compact_boundary_failure_drains_written_checkpoint_before_retry() -> st
 }
 
 #[tokio::test]
+async fn compact_boundary_prepare_failure_drains_written_prefix_before_retry()
+-> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let thread_id = ThreadId::new();
+    let rollout_path = home.path().join("rollout.jsonl");
+    // A legacy rollout without a leading session_meta: the writer state has no
+    // cached meta, so the first compaction boundary fails while preparing the
+    // new segment.
+    File::create(&rollout_path)?;
+    let append_file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&rollout_path)?;
+    let current_rollout_path = std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone()));
+    let mut state = RolloutWriterState::new(
+        Some(tokio::fs::File::from_std(append_file)),
+        /*deferred_log_file_info*/ None,
+        /*meta*/ None,
+        home.path().to_path_buf(),
+        rollout_path.clone(),
+        std::sync::Arc::clone(&current_rollout_path),
+        SegmentChain::new(rollout_path.clone(), thread_id),
+    );
+    state.add_items(vec![
+        RolloutItem::ResponseItem(ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![protocol::models::ContentItem::InputText {
+                text: "prefix-before-compact".to_string(),
+            }],
+            phase: None,
+        }),
+        RolloutItem::Compacted(CompactedItem {
+            message: "checkpoint-after-prefix".to_string(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        }),
+        RolloutItem::TurnContext(compact_turn_context_item("after-compact")),
+    ]);
+
+    state
+        .write_pending_items_once()
+        .await
+        .expect_err("missing session_meta must fail the compaction boundary");
+    assert_eq!(state.pending_items.len(), 2);
+    assert!(matches!(
+        state.pending_items.first(),
+        Some(RolloutItem::Compacted(item)) if item.message == "checkpoint-after-prefix"
+    ));
+    let old_segment = std::fs::read_to_string(&rollout_path)?;
+    assert_eq!(
+        old_segment.matches("prefix-before-compact").count(),
+        1,
+        "the already-written prefix stays only in the old segment"
+    );
+
+    // Repair the base segment with the metadata the next compaction needs.
+    append_rollout_lines(
+        &rollout_path,
+        &[session_meta_rollout_line(test_session_meta(
+            home.path(),
+            thread_id,
+            None,
+        ))],
+    )?;
+    state.write_pending_items_once().await?;
+    assert!(state.pending_items.is_empty());
+
+    let old_segment = std::fs::read_to_string(&rollout_path)?;
+    assert_eq!(
+        old_segment.matches("prefix-before-compact").count(),
+        1,
+        "retry must not duplicate the prefix in the old segment"
+    );
+    let head_path = current_rollout_path
+        .lock()
+        .expect("current rollout path lock")
+        .clone();
+    assert_ne!(head_path, rollout_path, "retry must publish the compact segment");
+    let (head_items, _, _) = RolloutRecorder::load_rollout_items(&head_path).await?;
+    assert!(head_items.iter().any(|item| matches!(
+        item,
+        RolloutItem::Compacted(compacted) if compacted.message == "checkpoint-after-prefix"
+    )));
+    Ok(())
+}
+
+#[tokio::test]
 async fn recorder_copies_latest_session_meta_to_compact_segment() -> std::io::Result<()> {
     let home = TempDir::new().expect("temp dir");
     let config = test_config(home.path());

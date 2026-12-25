@@ -434,7 +434,14 @@ fn summarize_json(value: &Value) -> String {
     let mut summary =
         serde_json::to_string(value).unwrap_or_else(|_| "<unserializable json>".to_string());
     if summary.len() > MAX_JSON_SUMMARY_LEN {
-        summary.truncate(MAX_JSON_SUMMARY_LEN);
+        // serde_json leaves non-ASCII text as raw UTF-8, so a byte-index cut can
+        // land inside a multi-byte character and panic. Back up to a char
+        // boundary instead (same rule as `truncate_preview` in tool_dispatch).
+        let mut cut = MAX_JSON_SUMMARY_LEN;
+        while !summary.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        summary.truncate(cut);
         summary.push_str("...");
     }
     summary
@@ -445,4 +452,32 @@ fn u64_field(value: &Value, field: &str) -> Option<u64> {
         .get(field)
         .and_then(Value::as_i64)
         .map(|value| value.max(0) as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn summarize_json_truncates_multibyte_text_on_a_char_boundary() {
+        // The JSON prefix plus the leading ASCII byte is 10 bytes and each CJK
+        // character is 3 bytes, so byte 240 is not a char boundary.
+        let value = json!({"text": "a中文摘要".repeat(40)});
+        let summary = summarize_json(&value);
+        assert!(summary.ends_with("..."));
+        assert!(summary.len() <= 243);
+        assert_eq!(summary.len(), 241);
+        assert!(summary.starts_with("{\"text\":\"a中文"));
+    }
+
+    #[test]
+    fn summarize_json_keeps_short_and_non_ascii_payloads_intact() {
+        let short = json!({"ok": true});
+        assert_eq!(summarize_json(&short), "{\"ok\":true}");
+        let ascii = json!({"text": "a".repeat(300)});
+        let summary = summarize_json(&ascii);
+        assert_eq!(summary.len(), 243);
+        assert!(summary.ends_with("..."));
+    }
 }
