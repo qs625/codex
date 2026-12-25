@@ -25,7 +25,6 @@ import {
   hasIdentifier,
   hasStringContaining,
   hasStringLiteral,
-  templateText,
 } from "../test/tsxSource";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getTranslator, localeStore } from "../i18n";
