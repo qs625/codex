@@ -84,6 +84,32 @@ test("row errors come from the control service error field, legacy names still w
   assert.equal(warning.errorMessage, "bot bind failed");
 });
 
+test("row path and parent_path feed the cloud thread's client agent path", () => {
+  const row = normalizeRow({
+    thread_id: "thread-p",
+    status: "running",
+    name: "qs_bot",
+    path: "/qs_bot",
+    parent_path: "/",
+  });
+  assert.equal(row.path, "/qs_bot");
+  assert.equal(row.parentPath, "/");
+
+  const nested = normalizeRow({
+    threadId: "thread-child",
+    status: "running",
+    path: "  /owner/qs_bot  ",
+    parentPath: "/owner",
+  });
+  assert.equal(nested.path, "/owner/qs_bot");
+  assert.equal(nested.parentPath, "/owner");
+
+  // Missing or blank paths degrade to null instead of an empty string.
+  const blank = normalizeRow({ thread_id: "thread-b", status: "running", path: "  " });
+  assert.equal(blank.path, null);
+  assert.equal(blank.parentPath, null);
+});
+
 test("normalizeInstance reads the single-instance poll payload and accepts a wrapped row", () => {
   const polled = normalizeInstance({
     ok: true,

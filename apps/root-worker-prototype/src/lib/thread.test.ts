@@ -1656,6 +1656,39 @@ test("mergeThreadSnapshot preserves typed effective Init Context when metadata u
   );
 });
 
+test("mergeThreadSnapshot keeps a client-owned agentPath when the snapshot omits it", () => {
+  const existing = { ...makeThread(), agentPath: "/qs_bot" };
+  const next = { ...makeThread(), preview: "fresh metadata" };
+  delete next.agentPath;
+
+  const merged = mergeThreadSnapshot(existing, next);
+  assert.equal(merged.agentPath, "/qs_bot");
+  assert.equal(getThreadPath(merged), "/qs_bot");
+
+  // An explicit empty value from a snapshot must not wipe the known path either.
+  const cleared = mergeThreadSnapshot(existing, {
+    ...makeThread(),
+    agentPath: null,
+  });
+  assert.equal(cleared.agentPath, "/qs_bot");
+});
+
+test("mergeThreadSnapshot prefers a fresh non-empty agentPath over the previous one", () => {
+  const existing = { ...makeThread(), agentPath: "/old" };
+  const next = { ...makeThread(), agentPath: "/qs_bot" };
+  assert.equal(mergeThreadSnapshot(existing, next).agentPath, "/qs_bot");
+});
+
+test("upsertThreadMetadataPreservingTurns keeps a client-owned agentPath when omitted", () => {
+  const existing = { ...makeThread(), agentPath: "/qs_bot" };
+  const next = { ...makeThread(), name: "qs_bot" };
+  delete next.agentPath;
+
+  const [merged] = upsertThreadMetadataPreservingTurns([existing], next);
+  assert.equal(merged?.agentPath, "/qs_bot");
+  assert.equal(getThreadPath(merged!), "/qs_bot");
+});
+
 test("mergeThreadSnapshot preserves usage fields when thread/read omits them", () => {
   const existing = makeThread();
   const next = {
