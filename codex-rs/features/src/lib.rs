@@ -797,7 +797,7 @@ pub const FEATURES: &[FeatureSpec] = &[
             menu_description: "Set a persistent goal Codex can continue over time",
             announcement: "",
         },
-        default_enabled: false,
+        default_enabled: true,
     },
     FeatureSpec {
         id: Feature::ToolCallMcpElicitation,

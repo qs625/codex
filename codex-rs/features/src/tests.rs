@@ -33,13 +33,25 @@ fn default_enabled_features_are_stable() {
         if spec.default_enabled {
             assert!(
                 matches!(spec.stage, Stage::Stable | Stage::Removed)
-                    || spec.id == Feature::TerminalResizeReflow,
+                    || spec.id == Feature::TerminalResizeReflow
+                    || spec.id == Feature::Goals,
                 "feature `{}` is enabled by default but is not stable/removed ({:?})",
                 spec.key,
                 spec.stage
             );
         }
     }
+}
+
+#[test]
+fn goals_is_experimental_and_enabled_by_default() {
+    assert_eq!(feature_for_key("goals"), Some(Feature::Goals));
+    assert!(matches!(
+        Feature::Goals.stage(),
+        Stage::Experimental { .. }
+    ));
+    assert_eq!(Feature::Goals.default_enabled(), true);
+    assert!(Features::with_defaults().enabled(Feature::Goals));
 }
 
 #[test]
