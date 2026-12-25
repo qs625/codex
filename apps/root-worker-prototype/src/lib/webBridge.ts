@@ -24,6 +24,12 @@ import {
 } from "./webCloudThreadClient";
 import { normalizeThreadGoal, normalizeThread } from "./webNormalize";
 import { buildWebThreadInputRequest } from "./webTurnInput";
+import {
+  decodeWorkspaceResource,
+  previewWorkspaceResource,
+  webWorkspaceError,
+  workspaceConfigThreadId,
+} from "./webWorkspaceConfig";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -365,12 +371,66 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     startAccountLogin: async () => unavailable("startAccountLogin"),
     cancelAccountLogin: async () => unavailable("cancelAccountLogin"),
     logoutAccount: async () => unavailable("logoutAccount"),
-    readWorkspaceConfig: async () => unavailable("readWorkspaceConfig"),
-    readWorkspaceResource: async () => unavailable("readWorkspaceResource"),
-    writeWorkspaceConfig: async () => ({
-      ok: false,
-      error: { code: null, message: "Not available in the web client." },
-    }),
+    // The web client has no local app-server: workspace configuration belongs
+    // to the selected cloud thread's sandbox app-server. The Electron main
+    // process routes the same requests through workspaceConfigTransport's
+    // remote branch; here they go straight over the thread WebSocket.
+    readWorkspaceConfig: async (payload: any) => {
+      const threadId = workspaceConfigThreadId(payload);
+      return threadClient
+        .request(threadId, "config/workspace/read", payload)
+        .catch((error) => {
+          throw webWorkspaceError(error);
+        });
+    },
+    readWorkspaceResource: async (payload: any) => {
+      const threadId = workspaceConfigThreadId(payload?.request);
+      const remote = {
+        discover: (discoverRequest: unknown) =>
+          threadClient
+            .request(threadId, "config/workspace/read", discoverRequest)
+            .catch((error) => {
+              throw webWorkspaceError(error);
+            }),
+        read: (path: string, limit: number) =>
+          threadClient
+            .request<any>(threadId, "fs/readFile", { path })
+            .catch((error) => {
+              throw webWorkspaceError(error);
+            })
+            .then((response) => decodeWorkspaceResource(response?.dataBase64, limit)),
+      };
+      return previewWorkspaceResource(payload, remote);
+    },
+    writeWorkspaceConfig: async (payload: any) => {
+      try {
+        const threadId = workspaceConfigThreadId(payload);
+        const response = await threadClient.request(
+          threadId,
+          "config/workspace/write",
+          payload,
+        );
+        return { ok: true, response };
+      } catch (error) {
+        const failure = error as Error & {
+          rpcMessage?: string;
+          configWriteErrorCode?: string;
+          workspaceRemote?: boolean;
+        };
+        const message = failure?.configWriteErrorCode
+          ? failure.rpcMessage ?? failure.message
+          : failure?.workspaceRemote
+            ? failure.message
+            : "Configuration could not be saved. Check the connection and retry.";
+        return {
+          ok: false,
+          error: {
+            code: failure?.configWriteErrorCode ?? null,
+            message,
+          },
+        };
+      }
+    },
     readLocalFile: async () => unavailable("readLocalFile"),
     readLocalImage: async () => unavailable("readLocalImage"),
     readMarkdownImage: async () => ({

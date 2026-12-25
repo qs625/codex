@@ -400,7 +400,7 @@ function SidebarPanelImpl({
         </div>
       ) : null}
 
-      {cloudOnly ? null : (settingsAction ?? <button
+      {settingsAction ?? <button
         type="button"
         className="sidebar-footer"
         onClick={onOpenSettings}
@@ -411,7 +411,7 @@ function SidebarPanelImpl({
           <span>{tComposer("settings")}</span>
         </div>
         <span className="sidebar-footer-shortcut">⌘,</span>
-      </button>)}
+      </button>}
       {isCreateMenuOpen && !cloudOnly ? (
         <MemoizedNewThreadDialog
           existingProjectPaths={existingPaths}

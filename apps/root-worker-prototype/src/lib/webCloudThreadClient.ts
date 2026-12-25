@@ -242,9 +242,17 @@ export function createWebCloudThreadClient(
       const error = new Error(`remote app-server request failed (${code}): ${text}`) as Error & {
         rpcCode?: number;
         rpcMessage?: string;
+        configWriteErrorCode?: string;
       };
       error.rpcCode = message.error.code;
       error.rpcMessage = message.error.message;
+      // Mirror appServerRpcMessage.cjs: config/workspace/write failures carry
+      // `data.config_write_error_code` so the workspace can react to conflicts.
+      const configCode = (message.error.data as { config_write_error_code?: unknown } | undefined)
+        ?.config_write_error_code;
+      if (typeof configCode === "string") {
+        error.configWriteErrorCode = configCode;
+      }
       pending.reject(error);
       return;
     }

@@ -1989,7 +1989,7 @@ test("the config workspace stays off the first-paint bundle", () => {
   assert.equal(optionalRequestClose.length, 0, "no optional-chained requestClose");
 });
 
-test("SidebarPanel in cloudOnly mode hides local tabs, local tree, and the settings footer", () => {
+test("SidebarPanel in cloudOnly mode hides local tabs and the local tree but keeps the settings entry", () => {
   // The cloud tree only renders for a signed-in user; the surrounding tests
   // leave the shared auth store logged out.
   setCloudAuthStatus({ state: "loggedIn", username: "web-user" });
@@ -2001,7 +2001,10 @@ test("SidebarPanel in cloudOnly mode hides local tabs, local tree, and the setti
     });
     assert.doesNotMatch(markup, /role="tablist"/);
     assert.doesNotMatch(markup, /data-sidebar-root="local"/);
-    assert.doesNotMatch(markup, /class="sidebar-footer"/);
+    // The web client keeps the settings footer: it opens the config workspace
+    // backed by the selected cloud thread's sandbox app-server.
+    assert.match(markup, /class="sidebar-footer"/);
+    assert.match(markup, /aria-label="Open settings"/);
     assert.match(markup, /cloud-group/);
     assert.match(markup, /data-sidebar-root="cloud"/);
   } finally {

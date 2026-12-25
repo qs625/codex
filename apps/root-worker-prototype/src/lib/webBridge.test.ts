@@ -199,7 +199,6 @@ test("local-only capabilities degrade to empty or typed-unavailable results", as
   assert.equal((await bridge.readLocalFile("/x")).code, "unavailable_in_web");
   assert.equal((await bridge.readLocalImage("/x")).code, "unavailable_in_web");
   assert.equal((await bridge.readMarkdownImage({ target: "/x", cwd: "/" })).ok, false);
-  assert.equal((await bridge.readWorkspaceConfig({})).code, "unavailable_in_web");
   assert.equal((await bridge.writeWorkspaceConfig({})).ok, false);
   assert.equal((await bridge.readGitSnapshot("/x")).available, false);
   assert.equal((await bridge.lspStatus("/x")).enabled, false);
@@ -290,4 +289,141 @@ test("loginUrl stays bare off the web client route or when next would be unsafe"
   } finally {
     unsafeWindow.restore();
   }
+});
+
+test("readWorkspaceConfig sends config/workspace/read over the cloud thread socket", async () => {
+  const sockets: FakeSocket[] = [];
+  const { bridge } = createWebBridge({
+    controlBase: "/",
+    fetchImpl: async () => jsonResponse({ ok: true }),
+    webSocketFactory: browserLikeWebSocket(sockets),
+  });
+  const connecting = (bridge as any).connectCloudThread("thread-1");
+  const socket = sockets[0];
+  socket.readyState = 1;
+  socket.onopen?.({});
+  const initialize = JSON.parse(socket.sent[0]);
+  socket.onmessage?.({ data: JSON.stringify({ id: initialize.id, result: {} }) });
+  await connecting;
+
+  const payload = { threadId: "thread-1", scope: "user" };
+  const reading = (bridge as any).readWorkspaceConfig(payload);
+  const sent = JSON.parse(socket.sent[socket.sent.length - 1]);
+  assert.equal(sent.method, "config/workspace/read");
+  assert.deepEqual(sent.params, payload);
+  const snapshot = {
+    context: { threadId: "thread-1", cwd: "/work", filesystem: "local", unavailableReason: null },
+    target: { path: "/work/.codex/config.toml", version: "v1", exists: true },
+    values: { model_provider: "openai" },
+    effectiveValues: { model_provider: "openai" },
+    inheritedValues: {},
+    origins: {},
+    providers: [],
+    modelOptions: [],
+    compactPreview: null,
+    compactError: null,
+    instructions: { sources: [], roots: [], unavailableReason: null, omissions: [] },
+    skills: { sources: [], roots: [], unavailableReason: null, omissions: [] },
+  };
+  socket.onmessage?.({ data: JSON.stringify({ id: sent.id, result: snapshot }) });
+  assert.deepEqual(await reading, snapshot);
+});
+
+test("writeWorkspaceConfig maps config write error codes and unsupported sandboxes", async () => {
+  const sockets: FakeSocket[] = [];
+  const { bridge } = createWebBridge({
+    controlBase: "/",
+    fetchImpl: async () => jsonResponse({ ok: true }),
+    webSocketFactory: browserLikeWebSocket(sockets),
+  });
+  const connecting = (bridge as any).connectCloudThread("thread-1");
+  const socket = sockets[0];
+  socket.readyState = 1;
+  socket.onopen?.({});
+  const initialize = JSON.parse(socket.sent[0]);
+  socket.onmessage?.({ data: JSON.stringify({ id: initialize.id, result: {} }) });
+  await connecting;
+
+  const params = { scope: "user", context: { threadId: "thread-1" }, target: {}, fields: {}, providers: [], models: [], catalogModels: [] };
+  const writing = (bridge as any).writeWorkspaceConfig(params);
+  const sent = JSON.parse(socket.sent[socket.sent.length - 1]);
+  assert.equal(sent.method, "config/workspace/write");
+  assert.deepEqual(sent.params, params);
+  socket.onmessage?.({ data: JSON.stringify({ id: sent.id, result: { filePath: "/work/.codex/config.toml" } }) });
+  assert.deepEqual(await writing, { ok: true, response: { filePath: "/work/.codex/config.toml" } });
+
+  const conflict = (bridge as any).writeWorkspaceConfig(params);
+  const conflictSent = JSON.parse(socket.sent[socket.sent.length - 1]);
+  socket.onmessage?.({
+    data: JSON.stringify({
+      id: conflictSent.id,
+      error: {
+        code: -32602,
+        message: "Configuration or its thread context changed.",
+        data: { config_write_error_code: "configVersionConflict" },
+      },
+    }),
+  });
+  const conflictResult = await conflict;
+  assert.equal(conflictResult.ok, false);
+  assert.equal(conflictResult.error.code, "configVersionConflict");
+  assert.match(conflictResult.error.message, /changed/);
+
+  const unsupported = (bridge as any).readWorkspaceConfig({ threadId: "thread-1", scope: "user" });
+  const unsupportedSent = JSON.parse(socket.sent[socket.sent.length - 1]);
+  socket.onmessage?.({ data: JSON.stringify({ id: unsupportedSent.id, error: { code: -32601, message: "Method not found" } }) });
+  await assert.rejects(unsupported, /does not support workspace configuration/);
+});
+
+test("workspace config without a selected cloud thread fails loudly instead of reading local config", async () => {
+  const { bridge } = setup(() => jsonResponse({}));
+  await assert.rejects(bridge.readWorkspaceConfig({ scope: "user" }), /Select a cloud agent/);
+  const result = await bridge.writeWorkspaceConfig({ scope: "user" });
+  assert.equal(result.ok, false);
+});
+
+test("readWorkspaceResource discovers then reads the bounded base64 file over the socket", async () => {
+  const sockets: FakeSocket[] = [];
+  const { bridge } = createWebBridge({
+    controlBase: "/",
+    fetchImpl: async () => jsonResponse({ ok: true }),
+    webSocketFactory: browserLikeWebSocket(sockets),
+  });
+  const connecting = (bridge as any).connectCloudThread("thread-1");
+  const socket = sockets[0];
+  socket.readyState = 1;
+  socket.onopen?.({});
+  const initialize = JSON.parse(socket.sent[0]);
+  socket.onmessage?.({ data: JSON.stringify({ id: initialize.id, result: {} }) });
+  await connecting;
+
+  const context = { threadId: "thread-1", cwd: "/work", cwdIdentity: "1:2", filesystem: "local", unavailableReason: null };
+  const snapshot = {
+    context,
+    skills: { sources: [{ path: "/work/skills/one/SKILL.md" }], unavailableReason: null },
+    instructions: { sources: [], unavailableReason: null },
+  };
+  const previewing = (bridge as any).readWorkspaceResource({
+    request: { threadId: "thread-1", scope: "thread" },
+    context,
+    section: "skills",
+    path: "/work/skills/one/SKILL.md",
+  });
+  const first = JSON.parse(socket.sent[socket.sent.length - 1]);
+  assert.equal(first.method, "config/workspace/read");
+  socket.onmessage?.({ data: JSON.stringify({ id: first.id, result: snapshot }) });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const readSent = JSON.parse(socket.sent[socket.sent.length - 1]);
+  assert.equal(readSent.method, "fs/readFile");
+  assert.deepEqual(readSent.params, { path: "/work/skills/one/SKILL.md" });
+  const base64 = Buffer.from("# Skill").toString("base64");
+  socket.onmessage?.({ data: JSON.stringify({ id: readSent.id, result: { dataBase64: base64 } }) });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const after = JSON.parse(socket.sent[socket.sent.length - 1]);
+  assert.equal(after.method, "config/workspace/read");
+  socket.onmessage?.({ data: JSON.stringify({ id: after.id, result: snapshot }) });
+  const result = await previewing;
+  assert.deepEqual(result, { path: "/work/skills/one/SKILL.md", content: "# Skill" });
 });

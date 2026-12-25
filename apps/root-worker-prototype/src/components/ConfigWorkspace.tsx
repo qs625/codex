@@ -20,6 +20,7 @@ import { formatTokenCount } from "../lib/shared";
 import { ConfigResources } from "./ConfigResources";
 import { ConfigAccount } from "./ConfigAccount";
 import { SettingsPanel } from "./SettingsPanel";
+import { ApplicationSettings } from "./ApplicationSettings";
 import { ConfigWorkspaceSectionTabs } from "./ConfigWorkspaceSectionTabs";
 import { OpenIcon, PlusIcon, RefreshIcon, TrashIcon, XIcon } from "./icons";
 import "./ConfigWorkspace.css";
@@ -52,6 +53,10 @@ type Props = {
   /// settings entry always opens the User (local) config; thread config is
   /// reached explicitly from a thread row's config button.
   pendingThreadConfig?: { threadId: string } | null;
+  /// The browser client has no local filesystem or local OpenAI account: hide
+  /// the "open source file" affordances and the local provider/application
+  /// settings that need the Electron bridge.
+  webRuntime?: boolean;
 };
 
 function preference(key: string, fallback: string) {
@@ -661,7 +666,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       <h3 className="config-provider-title">{editorValue.name || editorValue.id}</h3>
       <div className="config-provider-source"><span>{editorOriginal ? sourceLabel(editorOriginal.origin) : configT("newProvider")}
         {sourceFile(editorOriginal?.origin) && <> · {sourceFile(editorOriginal?.origin)!.split("/").at(-1)}</>}</span>
-        {sourceFile(editorOriginal?.origin) && <button type="button" className="config-open-file" title={configT("openSourceFile")} aria-label={configT("openSourceFile")}
+        {!props.webRuntime && sourceFile(editorOriginal?.origin) && <button type="button" className="config-open-file" title={configT("openSourceFile")} aria-label={configT("openSourceFile")}
           disabled={conflict} onClick={() => props.onOpenFile(sourceFile(editorOriginal?.origin)!)}><OpenIcon /></button>}
       </div>
       <div className="config-provider-detail-actions">
@@ -904,7 +909,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         {section === "account" && <ConfigAccount />}
         {section === "config" && <>
           <h2>{scope === "user" ? configT("userConfig") : configT("currentThreadConfigurationContext")}</h2>
-          {snapshot?.target && <div className="config-workspace-target"><span>{configT("target")} {snapshot.target.path} {configT("sharedFile")}</span>{snapshot.target.exists && <button type="button" className="config-link" disabled={conflict} onClick={() => props.onOpenFile(snapshot.target!.path)}>{configT("openSourceFile")}</button>}</div>}
+          {snapshot?.target && <div className="config-workspace-target"><span>{configT("target")} {snapshot.target.path} {configT("sharedFile")}</span>{snapshot.target.exists && !props.webRuntime && <button type="button" className="config-link" disabled={conflict} onClick={() => props.onOpenFile(snapshot.target!.path)}>{configT("openSourceFile")}</button>}</div>}
         </>}
         {section !== "account" && busy && <p role="status">{phase === "savedNeedsRead" ? configT("savedPreviewUnavailable") : configT("loadingConfiguration", { target: lastReadRef.current.scope === "thread" ? lastReadRef.current.threadId ?? configT("currentThreadConfigurationContext") : configT("userDefaults") })}</p>}
         {section !== "account" && notice && <p className="config-workspace-notice" role="status">{notice()}</p>}
@@ -981,14 +986,16 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             <fieldset disabled={!editable} className="config-workspace-fields">{fieldDefinitions.slice(4).map(renderField)}</fieldset>
           </details>}
         </>}
-        <div ref={setApplicationTarget} hidden={section !== "application"} />
-        <SettingsPanel embeddedSection={!props.isActive ? null : section === "providers" && editorOriginal?.id === "openai" && !editorOriginal.origin ? "provider" : section === "application" ? "application" : null}
+        <div ref={setApplicationTarget} hidden={section !== "application"}>
+          {props.webRuntime && section === "application" && <ApplicationSettings />}
+        </div>
+        <SettingsPanel embeddedSection={props.webRuntime || !props.isActive ? null : section === "providers" && editorOriginal?.id === "openai" && !editorOriginal.origin ? "provider" : section === "application" ? "application" : null}
           embeddedTarget={section === "providers" ? providerTarget : section === "application" ? applicationTarget : null}
           workspacePath={snapshot?.context.cwd ?? ""} />
         {section === "compact" && <div className="config-workspace-resource">
           <div className="config-compact-heading">
             <h3>Compact</h3>
-            {snapshot?.compactPreview?.path && <button type="button" className="config-open-file" title={configT("openFile")} aria-label={configT("openFile")} onClick={() => props.onOpenFile(snapshot.compactPreview!.path!)}><OpenIcon /></button>}
+            {!props.webRuntime && snapshot?.compactPreview?.path && <button type="button" className="config-open-file" title={configT("openFile")} aria-label={configT("openFile")} onClick={() => props.onOpenFile(snapshot.compactPreview!.path!)}><OpenIcon /></button>}
           </div>
           {snapshot?.compactPreview ? <>
             <div className="config-workspace-path">{snapshot.compactPreview.source} · {snapshot.compactPreview.path ?? configT("noSourceFile")}</div>
