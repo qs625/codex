@@ -8,6 +8,9 @@ import {
   readCss,
 } from "../test/cssSource";
 import {
+  assertIdentifiersAbsent,
+  assertMarkerOrder,
+  compactText,
   findIfStatement,
   findNodes,
   functionBody,
@@ -22,6 +25,7 @@ import {
   hasIdentifier,
   hasStringContaining,
   hasStringLiteral,
+  templateText,
 } from "../test/tsxSource";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getTranslator, localeStore } from "../i18n";
@@ -1050,27 +1054,70 @@ function readSource<T extends SourceName>(name: T): string {
   return readFileSync(new URL(SOURCE_PATHS[name], import.meta.url), "utf8");
 }
 
+// Raw source text, for the helpers that transpile/parse real TypeScript
+// (loadProductionBindings needs intact newlines so `//` comments stay comments).
+function readRawSource<T extends SourceName>(name: T): string {
+  return readFileSync(new URL(SOURCE_PATHS[name], import.meta.url), "utf8");
+}
+
+// Whitespace-normalized view of source text: every run of whitespace becomes a
+// single space. The wiring assertions below pin call order, props and guards,
+// not line breaks or indentation, so matching through this view keeps them
+// stable under reformatting. (The raw text stays available for the TS-parsing
+// production-binding helpers, which need real newlines for `//` comments.)
+function normalizeSourceWhitespace(source: string): string {
+  return source.replace(/\s+/g, " ");
+}
+
+function patternText(pattern: RegExp): string {
+  return normalizeSourceWhitespace(pattern.source);
+}
+
+// Matches a pattern's source against whitespace-normalized text: a literal
+// `\s*`/`\s+`/`\s` in the pattern collapses to the single-space separator, and
+// `[\s\S]` (any char across lines) stays a wildcard.
+function normalizedPattern(pattern: RegExp): RegExp {
+  const source = pattern.source
+    .replace(/\[\\s\\S\]/g, "\u0000")
+    .replace(/\\s\*|\\s\+|\\s/g, " ")
+    .replace(/\u0000/g, "[\\s\\S]");
+  return new RegExp(source, pattern.flags);
+}
+
 function readSources<T extends SourceName>(names: readonly T[]): SourceMap<T> {
+  // Normalized whitespace: assertions below pin wiring (call order, props,
+  // guards), not line breaks or indentation.
   return Object.fromEntries(
-    names.map((name) => [`${name}Source`, readSource(name)]),
+    names.map((name) => [`${name}Source`, normalizeSourceWhitespace(readSource(name))]),
   ) as SourceMap<T>;
 }
 
 function sourceSlice(source: string, start: string, end: string): string {
-  return source.slice(source.indexOf(start), source.indexOf(end));
+  const normalized = normalizeSourceWhitespace(source);
+  const startIndex = normalized.indexOf(normalizeSourceWhitespace(start));
+  assert.notEqual(startIndex, -1, `sourceSlice start not found: ${start}`);
+  const endIndex = normalized.indexOf(normalizeSourceWhitespace(end), startIndex);
+  assert.notEqual(endIndex, -1, `sourceSlice end not found: ${end}`);
+  return normalized.slice(startIndex, endIndex);
 }
 
 function assertMatches(source: string, patterns: RegExp[]): void {
+  const normalized = normalizeSourceWhitespace(source);
   for (const pattern of patterns) {
-    assert.match(source, pattern, `Expected source to match ${pattern}`);
+    assert.match(
+      normalized,
+      normalizedPattern(pattern),
+      `Expected source to match ${pattern}`,
+    );
   }
 }
 
 function assertDoesNotMatchAny(source: string, patterns: RegExp[]): void {
+  const normalized = normalizeSourceWhitespace(source);
   for (const pattern of patterns) {
     assert.doesNotMatch(
-      source,
-      pattern,
+      normalized,
+      normalizedPattern(pattern),
       `Expected source not to match ${pattern}`,
     );
   }
@@ -2671,7 +2718,7 @@ function loadProductionBindings(
 }
 
 test("raw workspace drag opens an unbound placeholder that still binds to a concrete tab", () => {
-  const { appSource } = readSources(["app"]);
+  const appSource = readRawSource("app");
   const workspaceTabsRef: { current: Array<Record<string, unknown>> } = { current: [] };
   const handlers = loadProductionBindings(appSource, [
     "browserWorkspaceTabId", "terminalWorkspaceTabId",
@@ -2707,7 +2754,8 @@ test("raw workspace drag opens an unbound placeholder that still binds to a conc
 });
 
 test("return drag expands the target panel but only concrete IDs close and focus a workspace tab", () => {
-  const { appSource, rightPanelSource } = readSources(["app", "rightPanel"]);
+  const appSource = readRawSource("app");
+  const rightPanelSource = readRawSource("rightPanel");
   for (const kind of ["browser", "terminal"]) {
     const key = kind === "browser" ? "browserTabId" : "terminalTabId";
     for (const concrete of [false, true]) {
@@ -2750,45 +2798,53 @@ test("return drag expands the target panel but only concrete IDs close and focus
 });
 
 test("detached workspace objects are hidden from the right panel while workspace-owned", () => {
-  const { appSource, browserPanelSource, terminalPanelSource } = readSources([
-    "app",
-    "browserPanel",
-    "terminalPanel",
-  ]);
-  const detachedOwnershipSource = appSource.slice(
-    appSource.indexOf("const detachedWorkspaceBrowserTabIds = useMemo"),
-    appSource.indexOf(
-      "return (",
-      appSource.indexOf("const detachedWorkspaceBrowserTabIds = useMemo"),
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const browserPanel = parseSourceFile(new URL("./BrowserPanel.tsx", import.meta.url));
+  const terminalPanel = parseSourceFile(new URL("./TerminalPanel.tsx", import.meta.url));
+
+  // Detached ids come from workspace-owned tabs plus in-flight close markers,
+  // never from the active tab.
+  for (const [variable, kind] of [
+    ["detachedWorkspaceBrowserTabIds", "browser"],
+    ["detachedWorkspaceTerminalTabIds", "terminal"],
+  ] as const) {
+    const initializer = variableInitializer(app, variable);
+    const text = compactText(initializer);
+    assert.ok(text.includes("workspaceTabs"), `${variable} derives from workspaceTabs`);
+    assert.ok(
+      text.includes(`tab.kind==="${kind}"&&tab.${kind}TabId`),
+      `${variable} filters ${kind} tabs with a concrete id`,
+    );
+    assert.ok(
+      text.includes(`.map((tab)=>tab.${kind}TabIdasstring)`),
+      `${variable} maps to the tab id`,
+    );
+    assert.equal(
+      text.includes("activeWorkspaceTab"),
+      false,
+      `${variable} must not depend on the active tab`,
+    );
+  }
+  assert.ok(
+    compactText(variableInitializer(app, "detachedWorkspaceBrowserTabIds")).includes(
+      "...closingWorkspaceBrowserTabIds,...closedWorkspaceBrowserTabIds",
     ),
+    "browser detached ids include closing/closed markers",
   );
 
-  assert.match(
-    appSource,
-    /const detachedWorkspaceBrowserTabIds = useMemo\([\s\S]*workspaceTabs[\s\S]*tab\.kind === "browser" && tab\.browserTabId[\s\S]*map\(\(tab\) => tab\.browserTabId as string\)[\s\S]*\.\.\.closingWorkspaceBrowserTabIds,[\s\S]*\.\.\.closedWorkspaceBrowserTabIds,[\s\S]*closedWorkspaceBrowserTabIds,[\s\S]*closingWorkspaceBrowserTabIds,[\s\S]*workspaceTabs,[\s\S]*\]\s*,\s*\);/,
+  assert.ok(
+    namedCalls(browserPanel, "resolveBrowserPanelTabSelection").some((call) =>
+      compactText(call).includes("detachedBrowserTabIds"),
+    ),
+    "browser selection respects detached ids",
   );
-  assert.match(
-    appSource,
-    /const detachedWorkspaceTerminalTabIds = useMemo\([\s\S]*workspaceTabs[\s\S]*tab\.kind === "terminal" && tab\.terminalTabId[\s\S]*map\(\(tab\) => tab\.terminalTabId as string\)[\s\S]*\.\.\.closingWorkspaceTerminalTabIds[\s\S]*\[closingWorkspaceTerminalTabIds, workspaceTabs\]/,
+  assert.ok(
+    compactText(terminalPanel).includes("state.tabs.filter((tab)=>!detachedTerminalTabIdSet.has(tab.id))"),
+    "terminal tabs filter detached ids",
   );
-  assert.doesNotMatch(
-    detachedOwnershipSource,
-    /activeWorkspaceTab\?\.kind === "browser"/,
-  );
-  assert.doesNotMatch(
-    detachedOwnershipSource,
-    /activeWorkspaceTab\?\.kind === "terminal"/,
-  );
-  assert.match(
-    browserPanelSource,
-    /resolveBrowserPanelTabSelection\(\{[\s\S]*detachedBrowserTabIds/,
-  );
-  assert.match(
-    terminalPanelSource,
-    /state\.tabs\.filter\(\(tab\) => !detachedTerminalTabIdSet\.has\(tab\.id\)\)/,
-  );
-  assert.match(browserPanelSource, /managerNativeViewBlocked/);
-  assert.match(browserPanelSource, /browserSurfaceIdRef/);
+  assert.ok(compactText(browserPanel).includes("managerNativeViewBlocked"));
+  assert.ok(compactText(browserPanel).includes("browserSurfaceIdRef"));
+
   const previousLocale = localeStore.getSnapshot().preference;
   try {
     for (const locale of ["en", "zh-CN"] as const) {
@@ -3031,8 +3087,9 @@ test("browserBoundsMatch ignores sequence and detects layout movement", () => {
 });
 
 test("browser native view hides under app overlays and restores with measured bounds", () => {
-  const { appSource, browserPanelSource, panelResizeControllerSource } =
-    readSources(["app", "browserPanel", "panelResizeController"]);
+  const appSource = readRawSource("app");
+  const { browserPanelSource, panelResizeControllerSource } =
+    readSources(["browserPanel", "panelResizeController"]);
 
   assert.match(
     browserPanelSource,
@@ -3398,7 +3455,7 @@ test("authoritative empty Browser state cannot synthesize a ghost tab shell", ()
 });
 
 test("browser panel header stays product chrome while tabs use page titles", () => {
-  const browserPanelSource = readSource("browserPanel");
+  const browserPanel = parseSourceFile(new URL("./BrowserPanel.tsx", import.meta.url));
   const baiduTab = {
     id: "tab-baidu",
     url: "https://www.baidu.com/",
@@ -3413,13 +3470,13 @@ test("browser panel header stays product chrome while tabs use page titles", () 
   assert.equal(labels.headerTitle, "Browser");
   assert.equal(labels.activeTabTitle, "百度一下，你就知道");
   assert.equal(browserTabLabel(baiduTab), "百度一下，你就知道");
-  assert.match(
-    browserPanelSource,
-    /<h2>\{panelChromeLabels\.headerTitle\}<\/h2>/,
-  );
-  assert.match(
-    browserPanelSource,
-    /<span className="browser-tab-title">[\s\S]*\{browserTabLabel\(tab\)\}[\s\S]*<\/span>/,
+
+  // Header renders the fixed product title; tabs render page titles.
+  const text = compactText(browserPanel);
+  assert.ok(text.includes("<h2>{panelChromeLabels.headerTitle}</h2>"));
+  assert.ok(
+    text.includes('<spanclassName="browser-tab-title">{browserTabLabel(tab)}</span>'),
+    "tab label uses browserTabLabel",
   );
 });
 
@@ -4022,7 +4079,7 @@ test("rejects stale terminal focus requests from another thread", () => {
 });
 
 test("Git diff publication activates opens but never steals focus on ordinary completion", () => {
-  const appSource = readSource("app");
+  const appSource = readRawSource("app");
   const conversation: WorkspaceObjectTab = { id: "conversation:thread", kind: "conversation", title: "Thread" };
   const workspaceTabsRef = { current: [conversation] };
   const storedWorkspaceTabOrderRef = { current: [conversation.id] };
@@ -4266,13 +4323,23 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /const RightPanel = lazyRightPanelComponent\("RightPanel"\)/,
     /<Suspense[\s\S]*Loading panel\.\.\.[\s\S]*<RightPanel/,
   ]);
-  assert.deepEqual(
-    appSource.match(
-      /^import\s+\{[^}]*\}\s+from "\.\/components\/RightPanel";/gm,
-    ),
-    ['import { type GitDiffPreviewState } from "./components/RightPanel";'],
+  // Only a type-only import of RightPanel stays static: the panel itself is
+  // lazy-loaded through the dynamic import above.
+  const appFileForImports = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const rightPanelStaticImports = appFileForImports.statements.filter(
+    (statement): statement is ts.ImportDeclaration =>
+      ts.isImportDeclaration(statement) &&
+      statement.moduleSpecifier.getText() === '"./components/RightPanel"',
   );
-  assert.doesNotMatch(appSource, /^import "\.\/components\/RightPanel";/m);
+  assert.equal(rightPanelStaticImports.length, 1, "single static RightPanel import");
+  const [rightPanelImport] = rightPanelStaticImports;
+  // Every named specifier is type-only (`import { type X }`), so the static
+  // import is erased at build time and never pulls the panel into the bundle.
+  const namedBindings = rightPanelImport.importClause?.namedBindings;
+  assert.ok(namedBindings && ts.isNamedImports(namedBindings), "named import specifiers");
+  assert.equal(namedBindings!.elements.length, 1);
+  assert.equal(namedBindings!.elements[0]!.name.getText(), "GitDiffPreviewState");
+  assert.ok(namedBindings!.elements[0]!.isTypeOnly, "specifier is type-only");
   assertMatches(appSource, [
     /hasWorkspaceObjectDragData\(event\.dataTransfer\)/,
     /const PANEL_RESIZER_WIDTH = 4/,
@@ -4714,10 +4781,27 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /\.workspace-tab-panel\s*\{[^}]*box-shadow:/,
     /\.workspace-tab-strip\s*\{[^}]*border-bottom:(?![ \t]*0[ \t]*;)/,
   ]);
-  assert.doesNotMatch(
-    cssBlock(stylesSource, ".compact-row::before,", ".compact-icon"),
-    /(?:top:|height:|background: linear-gradient)/,
-  );
+  // The compact row's ::before stays hidden: no position/height/gradient
+  // decoration (the old comma-selector slice had silently gone vacuous).
+  const compactRowCss = readCss(new URL("../styles.css", import.meta.url));
+  for (const rule of compactRowCss) {
+    if (!rule.selector.startsWith(".compact-row::before")) continue;
+    for (const property of ["top", "height", "background"]) {
+      const value = rule.declarations.get(property) ?? "";
+      assert.equal(
+        value.includes("linear-gradient"),
+        false,
+        `${rule.selector} must not paint a gradient`,
+      );
+      if (property !== "background") {
+        assert.equal(
+          rule.declarations.has(property),
+          false,
+          `${rule.selector} must not declare ${property}`,
+        );
+      }
+    }
+  }
   assertDoesNotMatchAny(stylesSource, [
     /\.workspace-main \{[^}]*border-right:/,
     /\.composer-shell \{[^}]*border-top:/,
@@ -4728,25 +4812,25 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
 });
 
 test("right panel terminal rail click is the explicit terminal panel focus source", () => {
-  const source = readSource("rightPanel");
-  const tokenStateIndex = source.indexOf(
-    "const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken]",
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const text = compactText(rightPanel);
+  assert.ok(
+    text.includes(
+      "const[terminalPanelFocusRequestToken,setTerminalPanelFocusRequestToken]",
+    ),
+    "terminal focus request token state",
   );
-  const propIndex = source.indexOf(
-    "focusPanelRequestToken={terminalPanelFocusRequestToken}",
+  assert.ok(text.includes("focusPanelRequestToken={terminalPanelFocusRequestToken}"));
+  // The rail click bumps the token that requests terminal focus.
+  const railBranch = findIfStatement(
+    rightPanel,
+    (statement) => statement.expression.getText().replace(/\s+/g, "") === 'item.view==="terminal"',
   );
-  const railClickIndex = source.indexOf('if (item.view === "terminal") {');
-  const railClickSource = source.slice(
-    railClickIndex,
-    source.indexOf("onSetActiveView(next.nextView);", railClickIndex),
-  );
-
-  assert.notEqual(tokenStateIndex, -1);
-  assert.notEqual(propIndex, -1);
-  assert.notEqual(railClickIndex, -1);
-  assert.match(
-    railClickSource,
-    /setTerminalPanelFocusRequestToken\(\s*\(current\) => current \+ 1\s*\);/,
+  assert.ok(railBranch, "terminal rail branch");
+  const railText = compactText(railBranch!.thenStatement);
+  assert.ok(
+    railText.includes("setTerminalPanelFocusRequestToken((current)=>current+1)"),
+    "rail click bumps the focus request token",
   );
 });
 
@@ -5649,13 +5733,12 @@ test("cwd tree subscribes to live disk changes with session cleanup", () => {
 });
 
 test("cwd tree file routing does not keep changed-file diff status lookups", () => {
-  const source = readSource("rightPanel");
-
-  assertDoesNotMatchAny(source, [
-    /readGitStatusSnapshot/,
-    /resolveGitTreeFileOpen/,
-    /gitDiffTargetForTreePath/,
-    /onGitSnapshotChange/,
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  assertIdentifiersAbsent(rightPanel, [
+    "readGitStatusSnapshot",
+    "resolveGitTreeFileOpen",
+    "gitDiffTargetForTreePath",
+    "onGitSnapshotChange",
   ]);
 });
 
@@ -5842,34 +5925,60 @@ test("precomputes git graph mainline anchors with linear indexed reads", () => {
 });
 
 test("git graph styles keep a light theme and full-size visible rail overlay", () => {
-  const { rightPanelSource, stylesSource } = readSources([
-    "rightPanel",
-    "styles",
-  ]);
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const css = readCss(new URL("../styles.css", import.meta.url));
 
-  assertMatches(stylesSource, [
-    /\.git-panel \{[\s\S]*--git-surface: rgba\(252, 251, 249, 0\.58\);[\s\S]*background: var\(--git-surface\);/,
-    /\.git-graph-section \{[\s\S]*background: var\(--git-surface\);/,
-    /\.git-graph-overlay \{[\s\S]*width: var\(--git-graph-visual-width, 58px\);/,
-    /\.git-graph-overlay \{[\s\S]*height: var\(--git-graph-visual-height, 42px\);/,
-    /\.git-graph-row-main \{[\s\S]*min-height: 42px;/,
-    /\.git-graph-list,[\s\S]*\.git-changes-list \{[\s\S]*overflow-x: hidden;/,
-    /\.git-graph-visual-stack \{[\s\S]*width: 100%;[\s\S]*max-width: 100%;/,
-    /\.git-graph-row-main \{[\s\S]*grid-template-columns: var\(--git-graph-visual-width, 58px\) minmax\(0, 1fr\) 28px;/,
-    /\.git-graph-copy \{[\s\S]*overflow: hidden;/,
-    /\.git-commit-file-row \{[\s\S]*grid-template-columns: 20px minmax\(0, 1fr\) 22px;/,
-    /\.git-change-row \{[\s\S]*grid-template-columns: minmax\(0, 1fr\) 20px;/,
-    /\.git-graph-dot\.main \{[\s\S]*fill: #fbfaf8;[\s\S]*stroke-width: 3\.4;/,
-    /\.git-graph-dot\.branch \{[\s\S]*fill: currentColor;/,
-    /\.git-head-ref \{[\s\S]*background: #2563eb;/,
-  ]);
-  assert.doesNotMatch(
-    stylesSource,
-    /\.git-panel \{[\s\S]*background: #0f1419;/,
+  assertCssDeclarations(css, ".git-panel", {
+    "--git-surface": "rgba(252, 251, 249, 0.58)",
+    background: "var(--git-surface)",
+  });
+  assertCssDeclarations(css, ".git-graph-section", { background: "var(--git-surface)" });
+  assertCssDeclarations(css, ".git-graph-overlay", {
+    width: "var(--git-graph-visual-width, 58px)",
+    height: "var(--git-graph-visual-height, 42px)",
+  });
+  assertCssDeclarations(css, ".git-graph-row-main", {
+    "min-height": "42px",
+    "grid-template-columns": "var(--git-graph-visual-width, 58px) minmax(0, 1fr) 28px",
+  });
+  for (const selector of [".git-graph-list", ".git-changes-list"]) {
+    assertCssDeclarations(css, selector, { "overflow-x": "hidden" });
+  }
+  assertCssDeclarations(css, ".git-graph-visual-stack", {
+    width: "100%",
+    "max-width": "100%",
+  });
+  assertCssDeclarations(css, ".git-graph-copy", { overflow: "hidden" });
+  assertCssDeclarations(css, ".git-commit-file-row", {
+    "grid-template-columns": "20px minmax(0, 1fr) 22px",
+  });
+  assertCssDeclarations(css, ".git-change-row", {
+    "grid-template-columns": "minmax(0, 1fr) 20px",
+  });
+  assertCssDeclarations(css, ".git-graph-dot.main", {
+    fill: "#fbfaf8",
+    "stroke-width": "3.4",
+  });
+  assertCssDeclarations(css, ".git-graph-dot.branch", { fill: "currentColor" });
+  assertCssDeclarations(css, ".git-head-ref", { background: "#2563eb" });
+  // No dark-theme git surface.
+  for (const rule of css) {
+    if (!rule.selector.startsWith(".git-panel")) continue;
+    assert.equal(
+      rule.declarations.get("background") === "#0f1419",
+      false,
+      "git panel stays light",
+    );
+  }
+
+  const heightProperty = findNodes(rightPanel, ts.isPropertyAssignment).find(
+    (property) =>
+      ts.isStringLiteral(property.name) && property.name.text === "--git-graph-visual-height",
   );
-  assert.match(
-    rightPanelSource,
-    /"--git-graph-visual-height": `\$\{visualModel\.height\}px`/,
+  assert.ok(heightProperty, "--git-graph-visual-height style");
+  assert.equal(
+    templateText(heightProperty!.initializer).replace(/\s+/g, ""),
+    "${visualModel.height}px",
   );
 });
 
@@ -6555,13 +6664,14 @@ test("file preview edit state saves, cancels, keeps failures, and resets on file
 });
 
 test("file preview save button and Cmd+S use the same save handler", () => {
-  const source = readSource("rightPanel");
-
-  assertMatches(source, [
-    /onClick=\{\(\) => void savePreviewDraft\(\)\}/,
-    /monaco\.KeyMod\.CtrlCmd \| monaco\.KeyCode\.KeyS/,
-    /savePreviewDraftRef\.current\(\)/,
-  ]);
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const text = compactText(rightPanel);
+  assert.ok(text.includes("onClick={()=>voidsavePreviewDraft()}"), "save button handler");
+  assert.ok(
+    text.includes("monaco.KeyMod.CtrlCmd|monaco.KeyCode.KeyS"),
+    "Cmd+S binding",
+  );
+  assert.ok(text.includes("savePreviewDraftRef.current()"), "keybinding uses the latest handler");
 });
 
 test("renders PDF file previews with an embedded PDF object", () => {
