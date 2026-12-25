@@ -1577,6 +1577,7 @@ test("remote debugging proxy skips the /json/new response when the client discon
   t.after(() => backend.close());
   let releaseCreate;
   let createCalls = 0;
+  const warnings = [];
   const proxyPort = await getFreePort();
   const proxy = startRemoteDebuggingProxy({
     address: "127.0.0.1",
@@ -1591,7 +1592,10 @@ test("remote debugging proxy skips the /json/new response when the client discon
         releaseCreate = () => resolve({ targetId: "late-target", url: "about:blank" });
       });
     },
-    logger: quietLogger(),
+    logger: {
+      error() {},
+      warn: (...args) => warnings.push(args.map(String).join(" ")),
+    },
   });
   t.after(() => proxy.close());
   await waitForListening(proxy.server);
@@ -1602,12 +1606,25 @@ test("remote debugging proxy skips the /json/new response when the client discon
   );
   request.on("error", () => {});
   request.end();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The request must reach the proxy handler before the client disconnects;
+  // a fixed sleep loses that race under CI load.
+  await waitFor(() => createCalls === 1, 2000, "/json/new never reached createTarget");
+  const clientClosed = new Promise((resolve) => request.once("close", resolve));
   request.destroy();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // Wait until the proxy's server has observed the disconnect (the connection
+  // is gone) before the target resolves; otherwise the proxy may still write a
+  // response to a half-closed socket and the skip branch is never exercised.
+  await clientClosed;
+  await waitForNoConnections(proxy.server, 2000);
   assert.equal(createCalls, 1);
   releaseCreate();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The late target resolves after the disconnect: the proxy must take the
+  // skip-response branch instead of writing to the dead client.
+  await waitFor(
+    () => warnings.some((line) => line.includes("client disconnected before target response")),
+    2000,
+    "proxy did not log the skipped /json/new response",
+  );
   // Proxy remains healthy and can still serve a fresh /json/new.
   const fresh = await fetchJson(
     `http://127.0.0.1:${proxyPort}/json/new?about:blank`,
@@ -1646,7 +1663,9 @@ test("remote debugging proxy propagates client disconnect to the backend HTTP re
   const request = http.request(`http://127.0.0.1:${proxyPort}/json/list`);
   request.on("error", () => {});
   request.end();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // Wait until the backend actually received the proxied request before
+  // disconnecting; a fixed sleep races the proxy handler under CI load.
+  await waitFor(() => backendHits === 1, 2000, "backend never received the proxied request");
   request.destroy();
 
   const raced = await Promise.race([
@@ -1816,6 +1835,32 @@ function waitForListening(server) {
     }
     server.on("listening", resolve);
   });
+}
+
+async function waitFor(predicate, timeoutMs, label) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) {
+      throw new Error(`timed out waiting for: ${label}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/// Waits until the proxy server has no live client connections, proving the
+/// proxy's handler has observed the client disconnect before the test proceeds.
+async function waitForNoConnections(server, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    const count = await new Promise((resolve, reject) => {
+      server.getConnections((error, value) => (error ? reject(error) : resolve(value)));
+    });
+    if (count === 0) return;
+    if (Date.now() >= deadline) {
+      throw new Error(`timed out waiting for the proxy connection to close (${count} left)`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 function fetchJson(url, options = {}) {
