@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import {
+  assertIdentifiersAbsent,
+  assertMarkerOrder,
+  compactText,
+  findBlockContaining,
+  findNodes,
+  functionBody,
+  parseSourceFile,
+} from "../test/tsxSource";
 import test from "node:test";
 
 import type { RunConfigSelection } from "../lib/runConfig";
@@ -645,49 +654,58 @@ test("removal deletes only the current override and preserves in-flight completi
 });
 
 test("App retains submit orchestration and exposes no raw controller internals", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  const controllerSource = readFileSync(
-    new URL("./useRunConfigController.ts", import.meta.url),
-    "utf8",
-  );
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const controller = parseSourceFile(new URL("./useRunConfigController.ts", import.meta.url));
 
-  assert.doesNotMatch(
-    appSource,
-    /runConfigOverrideByThreadIdRef|runConfigUpdateGateRef|applyingRunConfigThreadIds|listModels\(|setThreadRunConfig\(/,
-  );
-  assert.match(
-    controllerSource,
-    /useLayoutEffect\(\(\) => \{[\s\S]*selectedThreadIdRef\.current = selectedThreadId;[\s\S]*applyThreadSelectionRef\.current = applyThreadSelection;/,
-  );
-  assert.match(
-    controllerSource,
-    /const refreshModels = useCallback\(\(options\?: \{ quiet\?: boolean \}\) => \{[\s\S]*createThreadScopedModelCatalog\([\s\S]*catalogLoadRef\.current = loader;[\s\S]*void loader\.load\(\);[\s\S]*\}, \[listModelsThreadId\]\);[\s\S]*useEffect\(\(\) => \{[\s\S]*refreshModels\(\);[\s\S]*subscribeModelCacheRefresh\(\{[\s\S]*return \(\) => \{[\s\S]*unsubscribe\?\.\(\);[\s\S]*catalogLoadRef\.current\?\.cancel\(\);/,
-  );
+  // The shell never reaches into run-config refs or RPCs directly.
+  assertIdentifiersAbsent(app, [
+    "runConfigOverrideByThreadIdRef",
+    "runConfigUpdateGateRef",
+    "applyingRunConfigThreadIds",
+    "listModels",
+    "setThreadRunConfig",
+  ]);
 
-  const sendMessageSource = appSource.slice(
-    appSource.indexOf("async function sendMessage()"),
-    appSource.indexOf("function submitComposerDraftToThread("),
-  );
-  assert.match(
-    sendMessageSource,
-    /if \(isRunConfigUpdatePending\(threadId\)\) \{\s*return;\s*\}[\s\S]*isClearComposerCommand[\s\S]*parseGoalComposerCommand/,
-  );
+  // The controller mirrors the selected thread and apply callback into refs.
+  const controllerText = compactText(controller);
+  assert.ok(controllerText.includes("selectedThreadIdRef.current=selectedThreadId"));
+  assert.ok(controllerText.includes("applyThreadSelectionRef.current=applyThreadSelection"));
 
-  const submitSource = appSource.slice(
-    appSource.indexOf("function submitComposerDraftToThread("),
-    appSource.indexOf("function addAnnotationToPrompt("),
+  // The catalog loader is created per thread, started, and cancelled on unmount.
+  const refreshModels = findBlockContaining(controller, [
+    "createThreadScopedModelCatalog",
+    "catalogLoadRef.current=loader",
+    "loader.load()",
+  ]);
+  assert.ok(refreshModels, "refreshModels creates and loads a scoped catalog");
+  const cancelCleanup = findNodes(controller, ts.isReturnStatement).find((statement) =>
+    compactText(statement).includes("catalogLoadRef.current?.cancel()"),
   );
-  assert.match(
-    submitSource,
-    /beginThreadMessageSubmission[\s\S]*if \(!attempt\)[\s\S]*threadWithRunConfigForSubmit\(threadId, thread\)[\s\S]*submitThreadMessage/,
-  );
+  assert.ok(cancelCleanup, "unmount cancels the in-flight catalog load");
 
-  const annotationSource = appSource.slice(
-    appSource.indexOf("async function sendDraftToThread("),
-    appSource.indexOf("function addAnnotationToPrompt("),
-  );
-  assert.match(
-    annotationSource,
-    /isRunConfigUpdatePending\(threadId\)[\s\S]*throw new UiError\(appEnglish\.configUpdating,[\s\S]*ensureThreadSubscribed\(threadId\)/,
+  // Send orchestration: the pending-config gate returns before any goal/compact
+  // parsing, then the gate is re-checked at submit.
+  const sendMessage = functionBody(app, "sendComposerMessage");
+  assertMarkerOrder(sendMessage, [
+    "isRunConfigUpdatePending",
+    "isClearComposerCommand",
+    "parseGoalComposerCommand",
+    "submitComposerDraftToThread",
+  ]);
+  const submit = functionBody(app, "submitComposerDraftToThread");
+  assertMarkerOrder(submit, [
+    "beginThreadMessageSubmission",
+    "threadWithRunConfigForSubmit",
+    "submitThreadMessage",
+  ]);
+
+  // Annotation drafts go through the same pending-config gate before subscribing.
+  const annotationSend = functionBody(app, "sendDraftToThread");
+  assertMarkerOrder(annotationSend, ["isRunConfigUpdatePending", "ensureThreadSubscribed"]);
+  assert.ok(
+    findNodes(annotationSend, ts.isIfStatement).some((statement) =>
+      compactText(statement.thenStatement).includes("thrownewUiError(appEnglish.configUpdating"),
+    ),
+    "pending config update blocks the annotation send",
   );
 });

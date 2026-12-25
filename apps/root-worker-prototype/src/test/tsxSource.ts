@@ -288,3 +288,230 @@ export function hasStringContaining(root: ts.Node, needle: string): boolean {
 export function statementsOf(node: ts.Node): readonly ts.Statement[] {
   return ts.isBlock(node) ? node.statements : [];
 }
+
+export function parseSourceText(fileName: string, text: string): ts.SourceFile {
+  const kind = /\.tsx?$/.test(fileName) && !/\.ts$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  return ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind);
+}
+
+export function identifierSet(root: ts.Node): Set<string> {
+  const names = new Set<string>();
+  walk(root, (node) => {
+    if (ts.isIdentifier(node)) names.add(node.text);
+  });
+  return names;
+}
+
+// Replaces `assert.doesNotMatch(source, /a|b|c/)`: asserts the listed
+// identifiers never appear, regardless of formatting or comments.
+export function assertIdentifiersAbsent(
+  root: ts.Node,
+  names: readonly string[],
+  message?: string,
+): void {
+  const present = identifierSet(root);
+  for (const name of names) {
+    assert.equal(present.has(name), false, message ?? `unexpected reference to ${name}`);
+  }
+}
+
+export function assertIdentifiersPresent(
+  root: ts.Node,
+  names: readonly string[],
+  message?: string,
+): void {
+  const present = identifierSet(root);
+  for (const name of names) {
+    assert.equal(present.has(name), true, message ?? `expected reference to ${name}`);
+  }
+}
+
+export function assertCalls(
+  root: ts.Node,
+  names: readonly string[],
+): void {
+  const called = new Set(
+    findNodes(root, ts.isCallExpression)
+      .map((call) => callName(call.expression))
+      .filter((name): name is string => name !== null),
+  );
+  for (const name of names) {
+    assert.ok(called.has(name), `expected a call to ${name}`);
+  }
+}
+
+export function assertNoCalls(root: ts.Node, names: readonly string[]): void {
+  const called = new Set(
+    findNodes(root, ts.isCallExpression)
+      .map((call) => callName(call.expression))
+      .filter((name): name is string => name !== null),
+  );
+  for (const name of names) {
+    assert.equal(called.has(name), false, `unexpected call to ${name}`);
+  }
+}
+
+export function stringLiteralSet(root: ts.Node): Set<string> {
+  return new Set(stringLiterals(root));
+}
+
+export function assertStringsAbsent(root: ts.Node, values: readonly string[]): void {
+  const present = stringLiteralSet(root);
+  for (const value of values) {
+    assert.equal(present.has(value), false, `unexpected string literal ${JSON.stringify(value)}`);
+  }
+}
+
+// Document-order check over identifiers: each name must occur and each must
+// appear after the previous one (by first occurrence position).
+export function assertIdentifierOrder(root: ts.Node, names: readonly string[]): void {
+  const first = new Map<string, number>();
+  walk(root, (node) => {
+    if (ts.isIdentifier(node) && !first.has(node.text)) {
+      first.set(node.text, node.getStart());
+    }
+  });
+  let previous = -1;
+  for (const name of names) {
+    const at = first.get(name);
+    assert.notEqual(at, undefined, `expected identifier ${name}`);
+    assert.ok(at! > previous, `expected ${name} after the previous marker`);
+    previous = at!;
+  }
+}
+
+export function firstIdentifierPosition(root: ts.Node, name: string): number {
+  let found = -1;
+  walk(root, (node) => {
+    if (found === -1 && ts.isIdentifier(node) && node.text === name) found = node.getStart();
+  });
+  return found;
+}
+
+// Asserts each group's identifiers all occur, and groups occur in order
+// (group N's last marker before group N+1's first marker). Replaces
+// `assert.match(source, /a[\s\S]*b[\s\S]*c/)` in a formatting-proof way.
+export function assertSourceSequence(
+  root: ts.Node,
+  groups: readonly (readonly string[])[],
+  message?: string,
+): void {
+  const positions = new Map<string, number>();
+  walk(root, (node) => {
+    if (!ts.isIdentifier(node)) return;
+    const previous = positions.get(node.text);
+    if (previous === undefined || node.getStart() < previous) {
+      positions.set(node.text, node.getStart());
+    }
+  });
+  let previousEnd = -1;
+  for (const group of groups) {
+    let groupStart = Number.POSITIVE_INFINITY;
+    for (const name of group) {
+      const at = positions.get(name);
+      assert.notEqual(at, undefined, message ?? `expected identifier ${name}`);
+      assert.ok(
+        at! > previousEnd,
+        message ?? `expected ${group.join(",")} after the previous marker`,
+      );
+      groupStart = Math.min(groupStart, at!);
+    }
+    previousEnd = groupStart;
+  }
+}
+
+// Asserts calls to each named callee exist in this order (using each name's
+// first call position). Use for "X then Y then Z" wiring contracts.
+export function assertCallSequence(root: ts.Node, names: readonly string[], message?: string): void {
+  let previous = -1;
+  for (const name of names) {
+    const call = namedCalls(root, name)[0];
+    assert.ok(call, message ?? `expected a call to ${name}`);
+    assert.ok(call!.getStart() > previous, message ?? `expected ${name} after the previous call`);
+    previous = call!.getStart();
+  }
+}
+
+export function assertCallCount(root: ts.Node, name: string, count: number): void {
+  assert.equal(namedCalls(root, name).length, count, `call count for ${name}`);
+}
+
+// The `[value, setValue]` names of every useState() destructuring, in order.
+export function statePairs(root: ts.Node): Array<[string, string]> {
+  const pairs: Array<[string, string]> = [];
+  for (const declaration of findNodes(root, ts.isVariableDeclaration)) {
+    if (!ts.isArrayBindingPattern(declaration.name)) continue;
+    if (!declaration.initializer?.getText().startsWith("useState")) continue;
+    const names = declaration.name.elements.map((element) => element.getText());
+    if (names.length >= 2) pairs.push([names[0]!, names[1]!]);
+  }
+  return pairs;
+}
+
+// Whitespace-insensitive source text of a node (comments included).
+export function compactText(node: ts.Node): string {
+  return node.getText().replace(/\s+/g, "");
+}
+
+// First function-like node whose text mentions every needle; returns it.
+export function findBlockContaining(root: ts.Node, needles: readonly string[]): ts.Node | undefined {
+  let found: ts.Node | undefined;
+  walk(root, (node) => {
+    if (!ts.isArrowFunction(node) && !ts.isFunctionDeclaration(node) && !ts.isFunctionExpression(node)) return;
+    const text = compactText(node);
+    if (!needles.every((needle) => text.includes(needle))) return;
+    // Prefer the innermost (smallest) block that still mentions every needle.
+    if (!found || node.getWidth() < found.getWidth()) found = node;
+  });
+  return found;
+}
+
+// Returns the clause that carries the statements for a (possibly fall-through)
+// case label: `case "a": case "b": body` resolves both labels to the same clause.
+export function resolvedCaseClause(clause: ts.CaseClause): ts.CaseClause {
+  if (clause.statements.length > 0) return clause;
+  const clauses: readonly ts.CaseOrDefaultClause[] =
+    clause.parent && ts.isCaseBlock(clause.parent) ? clause.parent.clauses : [];
+  const index = clauses.indexOf(clause);
+  for (let next = index + 1; next < clauses.length; next += 1) {
+    const candidate = clauses[next]!;
+    if (ts.isCaseClause(candidate) && candidate.statements.length > 0) return candidate;
+    if (ts.isDefaultClause(candidate)) return clause;
+    return clause;
+  }
+  return clause;
+}
+
+// Ordered marker scan: each marker (identifier or call name) must occur after
+// the previous marker's match, so repeated markers like setIsSending work.
+export function assertMarkerOrder(root: ts.Node, markers: readonly string[], message?: string): void {
+  const occurrences = new Map<string, number[]>();
+  walk(root, (node) => {
+    const marker =
+      ts.isIdentifier(node) ? node.text
+      : ts.isCallExpression(node) ? callName(node.expression)
+      : null;
+    if (!marker) return;
+    const list = occurrences.get(marker) ?? [];
+    list.push(node.getStart());
+    occurrences.set(marker, list);
+  });
+  let cursor = -1;
+  for (const marker of markers) {
+    const positions = occurrences.get(marker);
+    assert.ok(positions && positions.length > 0, message ?? `expected ${marker}`);
+    const next = positions!.find((position) => position > cursor);
+    assert.notEqual(next, undefined, message ?? `expected ${marker} after the previous marker`);
+    cursor = next!;
+  }
+}
+
+export function assertMarkerAbsent(root: ts.Node, marker: string, message?: string): void {
+  let found = false;
+  walk(root, (node) => {
+    if (found) return;
+    if (ts.isIdentifier(node) && node.text === marker) found = true;
+    if (ts.isCallExpression(node) && callName(node.expression) === marker) found = true;
+  });
+  assert.equal(found, false, message ?? `unexpected ${marker}`);
+}

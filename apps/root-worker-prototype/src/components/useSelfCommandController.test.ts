@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import { assertIdentifiersAbsent, namedCalls, objectLiteralProps, parseSourceFile } from "../test/tsxSource";
 import test from "node:test";
 
 import {
@@ -250,16 +251,30 @@ test("submit reports missing desktop capability without entering busy state", as
 });
 
 test("App keeps one shortcut listener and delegates self command ownership", () => {
-  const appSource = readFileSync(
-    new URL("../App.tsx", import.meta.url),
-    "utf8",
-  );
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
 
-  assert.equal(appSource.match(/isSelfCommandShortcut\(event\)/g)?.length, 1);
-  assert.match(
-    appSource,
-    /useSelfCommandController\(\{[\s\S]*onThreadStarted:[\s\S]*markThreadLoaded\(thread\.id\)[\s\S]*markThreadSubscribed\(thread\.id\)[\s\S]*upsertThreadWithPending\(current, thread\)[\s\S]*setSelectedThreadId\(thread\.id\)/,
-  );
-  assert.doesNotMatch(appSource, /getSelfProject\(/);
-  assert.doesNotMatch(appSource, /startSelfCommand\(/);
+  // Exactly one shortcut decision site: the global keydown handler.
+  assert.equal(namedCalls(app, "isSelfCommandShortcut").length, 1);
+  const controller = namedCalls(app, "useSelfCommandController");
+  assert.equal(controller.length, 1);
+  const config = controller[0]!.arguments[0];
+  assert.ok(config && ts.isObjectLiteralExpression(config), "controller config object");
+  const started = objectLiteralProps(config).includes("onThreadStarted");
+  assert.ok(started, "onThreadStarted callback configured");
+  // The callback registers the new thread and selects it.
+  const onThreadStarted = (config as ts.ObjectLiteralExpression).properties.find(
+    (property) => ts.isPropertyAssignment(property) && property.name.getText() === "onThreadStarted",
+  ) as ts.PropertyAssignment | undefined;
+  assert.ok(onThreadStarted, "onThreadStarted property");
+  const startedText = onThreadStarted!.initializer.getText().replace(/\s+/g, "");
+  for (const call of [
+    "markThreadLoaded(thread.id)",
+    "markThreadSubscribed(thread.id)",
+    "upsertThreadWithPending(current,thread)",
+    "setSelectedThreadId(thread.id)",
+  ]) {
+    assert.ok(startedText.includes(call), `onThreadStarted calls ${call}`);
+  }
+  // The shell no longer talks to the self-project API directly.
+  assertIdentifiersAbsent(app, ["getSelfProject", "startSelfCommand"]);
 });

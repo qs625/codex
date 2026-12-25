@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import {
+  assertIdentifiersAbsent,
+  findNodes,
+  namedCalls,
+  parseSourceFile,
+} from "../test/tsxSource";
 import test from "node:test";
 
 import type { ThreadGoal } from "../types";
@@ -272,31 +278,39 @@ test("typed notifications update any thread and clear its action state", () => {
 });
 
 test("App delegates goal ownership while retaining typed notification ordering", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  const controllerSource = readFileSync(
-    new URL("./useThreadGoalController.ts", import.meta.url),
-    "utf8",
-  );
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const controller = parseSourceFile(new URL("./useThreadGoalController.ts", import.meta.url));
 
-  assert.doesNotMatch(
-    appSource,
-    /getThreadGoal\(|setThreadGoal\(|clearThreadGoal\(|goalsByThreadId|goalActionByThreadId/,
-  );
-  assert.match(
-    appSource,
-    /case "thread\/goal\/updated"[\s\S]*handleThreadGoalUpdated\(notification\.threadId, notification\.goal\)/,
-  );
-  assert.match(
-    appSource,
-    /case "thread\/goal\/cleared"[\s\S]*handleThreadGoalCleared\(notification\.threadId\)/,
-  );
+  // Goal state lives in the controller, not in the shell.
+  assertIdentifiersAbsent(app, [
+    "getThreadGoal",
+    "setThreadGoal",
+    "clearThreadGoal",
+    "goalsByThreadId",
+    "goalActionByThreadId",
+  ]);
+  for (const [kind, handler] of [
+    ["thread/goal/updated", "handleThreadGoalUpdated"],
+    ["thread/goal/cleared", "handleThreadGoalCleared"],
+  ] as const) {
+    const clause = findNodes(app, ts.isCaseClause).find(
+      (candidate) => candidate.expression.getText() === `"${kind}"`,
+    );
+    assert.ok(clause, `${kind} case`);
+    assert.equal(namedCalls(clause!, handler).length, 1, `${kind} calls ${handler}`);
+  }
+  // Goal refresh hook must remain after selected-thread hydration registration.
+  const selectionCall = namedCalls(app, "decideThreadSelectionAction")[0];
+  const goalHookCall = namedCalls(app, "useThreadGoalController")[0];
+  assert.ok(selectionCall && goalHookCall, "selection decision and goal hook calls");
   assert.ok(
-    appSource.indexOf("decideThreadSelectionAction({") <
-      appSource.indexOf("useThreadGoalController({"),
-    "goal refresh hook must remain after selected-thread hydration registration",
+    selectionCall!.getStart() < goalHookCall!.getStart(),
+    "goal hook follows selected-thread hydration registration",
   );
-  assert.match(
-    controllerSource,
-    /useLayoutEffect\(\(\) => \{[\s\S]*selectedThreadIdRef\.current = selectedThreadId;[\s\S]*goalsByThreadIdRef\.current = goalsByThreadId;/,
-  );
+  // The controller mirrors the selected thread and goal map into refs.
+  const layoutEffect = namedCalls(controller, "useLayoutEffect")[0];
+  assert.ok(layoutEffect, "controller syncs refs in a layout effect");
+  const text = layoutEffect!.arguments[0]?.getText().replace(/\s+/g, "") ?? "";
+  assert.ok(text.includes("selectedThreadIdRef.current=selectedThreadId"));
+  assert.ok(text.includes("goalsByThreadIdRef.current=goalsByThreadId"));
 });

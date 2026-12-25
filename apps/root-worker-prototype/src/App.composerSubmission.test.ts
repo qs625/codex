@@ -1,212 +1,161 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import ts from "typescript";
+import {
+  assertIdentifiersAbsent,
+  assertMarkerAbsent,
+  assertMarkerOrder,
+  compactText,
+  findNodes,
+  functionBody,
+  jsxByClassName,
+  jsxProp,
+  jsxPropExpression,
+  namedCalls,
+  parseSourceFile,
+} from "./test/tsxSource";
 
-import { readSource, sourceIndex, sourceSlice } from "./test/sourceAssertions";
-
-const appSource = readSource(new URL("./App.tsx", import.meta.url));
-const panelsSource = readSource(new URL("./components/Panels.tsx", import.meta.url));
+const app = parseSourceFile(new URL("./App.tsx", import.meta.url));
+const panels = parseSourceFile(new URL("./components/Panels.tsx", import.meta.url));
 
 test("native file chooser captures destination before opening and selection never reads content", () => {
-  const open = sourceSlice(appSource, "  function openFilePicker()", "  function handleFileSelection(");
-  assert.ok(sourceIndex(open, "filePickerThreadIdRef.current = selectedThreadIdRef.current") <
-    sourceIndex(open, "imageInputRef.current.click()"));
-  assert.match(open, /imageInputRef\.current\.value = ""/);
-  const selection = sourceSlice(appSource, "  function handleFileSelection(", "  function removeDraftFile(");
-  assert.match(selection, /const threadId = filePickerThreadIdRef\.current/);
-  assert.match(selection, /updateComposerDraftForThread\(threadId,/);
-  assert.doesNotMatch(selection, /arrayBuffer|readImage|updateSelectedComposerDraft/);
+  const open = functionBody(app, "openFilePicker");
+  // Capture the destination thread before the OS dialog opens.
+  assertMarkerOrder(open, ["selectedThreadIdRef", "click"]);
+  assert.ok(compactText(open).includes('imageInputRef.current.value=""'));
+
+  const selection = functionBody(app, "handleFileSelection");
+  const text = compactText(selection);
+  assert.ok(text.includes("filePickerThreadIdRef.current"), "uses the captured destination");
+  assert.equal(namedCalls(selection, "updateComposerDraftForThread").length, 1);
+  // Selection must not read the file content.
+  assertIdentifiersAbsent(selection, ["arrayBuffer", "readImage", "updateSelectedComposerDraft"]);
 });
 
 test("Add opens the file picker directly and selected files stay removable", () => {
-  const toolbar = sourceSlice(panelsSource, '<div className="composer-tools"', '<div className="composer-actions">');
-  assert.match(toolbar, /aria-label=\{tComposer\("add"\)\}/);
-  assert.match(toolbar, /onClick=\{\(\) => onOpenFilePicker\(\)\}/);
-  assert.doesNotMatch(toolbar, /role="menu"|role="menuitem"|composer-add-menu|aria-haspopup/);
-  assert.doesNotMatch(panelsSource, /aria-label="Attach image"|accept="image\/\*"/);
-  assert.match(panelsSource, /onClick=\{\(\) => onRemoveDraftFile\(file\.id\)\}/);
+  const tools = jsxByClassName(panels, "div", "composer-tools");
+  assert.equal(tools.length, 1, "composer-tools container");
+  const toolText = compactText(tools[0]!);
+  assert.ok(toolText.includes('aria-label={tComposer("add")}'), "Add label");
+  assert.ok(toolText.includes("onClick={()=>onOpenFilePicker()}"), "Add opens the picker directly");
+  // No leftover add menu.
+  assert.equal(toolText.includes('role="menu"'), false);
+  assert.equal(toolText.includes('role="menuitem"'), false);
+  assert.equal(toolText.includes("composer-add-menu"), false);
+  assert.equal(toolText.includes("aria-haspopup"), false);
+  // Image attach affordances are gone.
+  assert.equal(compactText(panels).includes('aria-label="Attach image"'), false);
+  assert.equal(compactText(panels).includes('accept="image/*"'), false);
+  // Selected files stay removable.
+  assert.ok(compactText(panels).includes("onClick={()=>onRemoveDraftFile(file.id)}"));
 });
 
 test("slash dispatch matches actual visibility without the removed add menu", () => {
-  const keyboard = sourceSlice(panelsSource, 'className="composer-input"', '{slashMenuVisible ? (');
-  assert.match(keyboard, /if \(slashMenuVisible\) \{/);
-  assert.doesNotMatch(keyboard, /isAddOpen/);
-  assert.doesNotMatch(panelsSource, /isAddOpen|composer-add-menu|addTriggerRef|fileMenuItemRef/);
+  const input = jsxByClassName(panels, "textarea", "composer-input")[0];
+  assert.ok(input, "composer textarea");
+  const keyboard = jsxPropExpression(input!, "onKeyDown");
+  assert.ok(keyboard, "composer key handler");
+  // Slash keys are handled only while the slash menu is visible.
+  const slashIf = findNodes(keyboard!, ts.isIfStatement).find(
+    (statement) => statement.expression.getText() === "slashMenuVisible",
+  );
+  assert.ok(slashIf, "keyboard handler gates slash keys on slashMenuVisible");
+  assert.equal(compactText(keyboard!).includes("isAddOpen"), false);
+  assertIdentifiersAbsent(panels, ["isAddOpen", "addTriggerRef", "fileMenuItemRef"]);
+  assert.equal(compactText(panels).includes("composer-add-menu"), false);
 });
 
 test("composer UI policy starts only after the submission gate accepts", () => {
-  const sendMessageSource = sourceSlice(
-    appSource,
-    "  async function sendMessage() {",
-    "  function submitComposerDraftToThread(",
+  const sendMessage = functionBody(app, "sendComposerMessage");
+  assertMarkerOrder(sendMessage, [
+    "submitComposerDraftToThread",
+    "accepted",
+    "setIsSending",
+    "setError",
+    "completion",
+    "setIsSending",
+  ]);
+  // The sending flag is only raised after the rejected early return.
+  const acceptedGuard = findNodes(sendMessage, ts.isIfStatement).find((statement) =>
+    compactText(statement.expression).includes("submission.accepted"),
   );
-  const submissionIndex = sourceIndex(
-    sendMessageSource,
-    "const submission = submitComposerDraftToThread({",
-  );
-  const rejectedGuardIndex = sourceIndex(
-    sendMessageSource,
-    "if (!submission.accepted) {",
-    submissionIndex,
-  );
-  const rejectedReturnIndex = sourceIndex(
-    sendMessageSource,
-    "return;",
-    rejectedGuardIndex,
-  );
-  const sendingStartIndex = sourceIndex(
-    sendMessageSource,
-    "setIsSending(true);",
-    rejectedReturnIndex,
-  );
-  const errorClearIndex = sourceIndex(
-    sendMessageSource,
-    "setError(null);",
-    sendingStartIndex,
-  );
-  const completionIndex = sourceIndex(
-    sendMessageSource,
-    "await submission.completion;",
-    errorClearIndex,
-  );
-  const sendingEndIndex = sourceIndex(
-    sendMessageSource,
-    "setIsSending(false);",
-    completionIndex,
-  );
-
+  assert.ok(acceptedGuard, "accepted guard");
   assert.ok(
-    submissionIndex <
-      rejectedGuardIndex &&
-      rejectedGuardIndex < rejectedReturnIndex &&
-      rejectedReturnIndex < sendingStartIndex &&
-      sendingStartIndex < errorClearIndex &&
-      errorClearIndex < completionIndex &&
-      completionIndex < sendingEndIndex,
+    compactText(acceptedGuard!.thenStatement).includes("return"),
+    "rejected submission returns before starting UI policy",
+  );
+  const sendingAfterGuard = namedCalls(sendMessage, "setIsSending").find(
+    (call) => call.getStart() > acceptedGuard!.getStart(),
+  );
+  assert.ok(sendingAfterGuard, "setIsSending only after the accepted guard");
+  assert.ok(
+    compactText(sendingAfterGuard!).includes("setIsSending(true)"),
+    "sending flag raised after the gate accepts",
   );
 });
 
 test("exact compact command uses the typed RPC without entering user message submission", () => {
-  const sendMessageSource = sourceSlice(
-    appSource,
-    "  async function sendMessage() {",
-    "  function submitComposerDraftToThread(",
+  const sendMessage = functionBody(app, "sendComposerMessage");
+  assertMarkerOrder(sendMessage, [
+    "isCompactComposerCommand",
+    "compactThread",
+    "consumeSubmittedComposerDraftForThread",
+    "submitComposerDraftToThread",
+  ]);
+  const compactCalls = findNodes(sendMessage, ts.isCallExpression).filter(
+    (call) => call.expression.getText().replace(/\s+/g, "") === "window.codexDesktop.compactThread",
   );
-  const compactGuardIndex = sourceIndex(
-    sendMessageSource,
-    "if (isCompactComposerCommand(draftToSend)) {",
+  assert.equal(compactCalls.length, 1, "single compactThread RPC");
+  // The compact branch returns before user submission; failure surfaces as error.
+  const compactIf = findNodes(sendMessage, ts.isIfStatement).find((statement) =>
+    compactText(statement.expression).includes("isCompactComposerCommand"),
   );
-  const compactRequestIndex = sourceIndex(
-    sendMessageSource,
-    "await window.codexDesktop.compactThread(threadId);",
-    compactGuardIndex,
-  );
-  const consumeDraftIndex = sourceIndex(
-    sendMessageSource,
-    "consumeSubmittedComposerDraftForThread(threadId, draftToSend);",
-    compactRequestIndex,
-  );
-  const compactReturnIndex = sourceIndex(
-    sendMessageSource,
-    "return;",
-    consumeDraftIndex,
-  );
-  const userSubmissionIndex = sourceIndex(
-    sendMessageSource,
-    "const submission = submitComposerDraftToThread({",
-    compactReturnIndex,
-  );
-
-  assert.ok(
-    compactGuardIndex <
-      compactRequestIndex &&
-      compactRequestIndex < consumeDraftIndex &&
-      consumeDraftIndex < compactReturnIndex &&
-      compactReturnIndex < userSubmissionIndex,
-  );
-  assert.equal(
-    sendMessageSource.match(/window\.codexDesktop\.compactThread\(/g)?.length,
-    1,
-  );
-  assert.match(
-    sendMessageSource,
-    /catch \(compactError\) \{\s*setError\(toErrorMessage\(compactError\)\);/,
-  );
+  assert.ok(compactIf, "compact command guard");
+  assert.ok(compactText(compactIf!.thenStatement).includes("return"), "compact branch returns");
+  const compactCatch = findNodes(compactIf!.thenStatement, ts.isCatchClause)[0];
+  assert.ok(compactCatch, "compact failure catch");
+  assert.ok(compactText(compactCatch!).includes("setError(toErrorMessage(compactError))"));
 });
 
 test("annotation-only Send now uses the shared gate and consumes only its matching snapshot after success", () => {
-  const browserSubmissionSource = sourceSlice(
-    appSource,
-    "  async function sendConversationAnnotation(",
-    "  function runComposerSlashCommand(",
-  );
-  assert.match(
-    browserSubmissionSource,
-    /threadId: annotation\.threadId/,
-  );
-  assert.match(
-    browserSubmissionSource,
-    /const draft = annotationOnlyComposerDraft\(annotation\)/,
-  );
-  assert.match(
-    browserSubmissionSource,
-    /consumeDraft: \(targetThreadId\) =>\s*consumeMatchingAnnotationSnapshot\(targetThreadId, annotation\)/,
-  );
-  assert.doesNotMatch(
-    browserSubmissionSource,
-    /composerDraftsRef|getComposerDraft/,
-  );
-
-  const sendDraftSource = sourceSlice(
-    appSource,
-    "  async function sendDraftToThread(",
-    "  function addAnnotationToPrompt(",
-  );
-  const targetIndex = sourceIndex(sendDraftSource, "if (!targetThread) {");
-  assert.match(
-    sendDraftSource.slice(targetIndex),
-    /^if \(!targetThread\) \{\s*throw new UiError\([^;]+\);\s*\}/,
-  );
-  const subscriptionIndex = sourceIndex(
-    sendDraftSource,
-    "await ensureThreadSubscribed(threadId);",
-    targetIndex,
-  );
-  const submissionIndex = sourceIndex(
-    sendDraftSource,
-    "const submission = submitComposerDraftToThread({",
-    subscriptionIndex,
-  );
-  const acceptedIndex = sourceIndex(
-    sendDraftSource,
-    "if (!submission.accepted) {",
-    submissionIndex,
-  );
-  const completionIndex = sourceIndex(
-    sendDraftSource,
-    "await submission.completion;",
-    acceptedIndex,
-  );
+  const annotationSend = functionBody(app, "sendConversationAnnotation");
+  const annotationText = compactText(annotationSend);
+  assert.ok(annotationText.includes("threadId:annotation.threadId"));
+  assert.ok(annotationText.includes("constdraft=annotationOnlyComposerDraft(annotation)"));
   assert.ok(
-    targetIndex <
-      subscriptionIndex &&
-      subscriptionIndex < submissionIndex &&
-      submissionIndex < acceptedIndex &&
-      acceptedIndex < completionIndex,
+    annotationText.includes(
+      "consumeDraft:(targetThreadId)=>consumeMatchingAnnotationSnapshot(targetThreadId,annotation)",
+    ),
+  );
+  assertIdentifiersAbsent(annotationSend, ["composerDraftsRef", "getComposerDraft"]);
+
+  const sendDraft = functionBody(app, "sendDraftToThread");
+  assertMarkerOrder(sendDraft, [
+    "targetThread",
+    "ensureThreadSubscribed",
+    "submitComposerDraftToThread",
+    "accepted",
+    "completion",
+  ]);
+  // A missing target thread throws before any subscribe/submit work.
+  const targetGuard = findNodes(sendDraft, ts.isIfStatement).find(
+    (statement) => statement.expression.getText() === "!targetThread",
+  );
+  assert.ok(targetGuard, "missing target thread guard");
+  assert.ok(
+    compactText(targetGuard!.thenStatement).includes("thrownewUiError("),
+    "guard throws a UiError",
   );
 });
 
 test("ordinary composer emits App annotation confirmation only from consumed snapshots", () => {
-  const consumeSource = sourceSlice(
-    appSource,
-    "  function consumeSubmittedComposerDraftForThread(",
-    "  function consumeMatchingAnnotationSnapshot(",
+  const consume = functionBody(app, "consumeSubmittedComposerDraftForThread");
+  const consumeText = compactText(consume);
+  assert.ok(
+    consumeText.includes("consumption.consumedAnnotations.filter"),
+    "filters consumed annotations",
   );
-  assert.match(
-    consumeSource,
-    /consumption\.consumedAnnotations\.filter\([\s\S]*annotation\.source\.type === "app_dom"/,
-  );
-  assert.match(
-    consumeSource,
-    /if \(consumedAppAnnotations\.length > 0\)[\s\S]*setAppAnnotationConfirmedConsumption/,
-  );
+  assert.ok(consumeText.includes('annotation.source.type==="app_dom"'));
+  assert.ok(consumeText.includes("if(consumedAppAnnotations.length>0)"));
+  assert.ok(consumeText.includes("setAppAnnotationConfirmedConsumption"));
 });

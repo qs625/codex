@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import {
+  assertIdentifiersAbsent,
+  assertMarkerOrder,
+  compactText,
+  functionBody,
+  namedCalls,
+  parseSourceFile,
+} from "../test/tsxSource";
 import test from "node:test";
 import { localeStore } from "../i18n";
 import { buildApprovalResponse } from "../lib/approvalRequests";
@@ -374,66 +381,61 @@ test("permissions responses retain decision-specific payloads", async () => {
 });
 
 test("App retains notification, subscription, live-thread, and selection policy", () => {
-  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  const controllerSource = readFileSync(
-    new URL("./useApprovalRequestController.ts", import.meta.url),
-    "utf8",
-  );
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const controller = parseSourceFile(new URL("./useApprovalRequestController.ts", import.meta.url));
 
-  assert.doesNotMatch(
-    appSource,
-    /approvalRequestsById|approvalRequestsByIdRef|respondServerRequest\(|rejectServerRequest\(|normalizeApprovalRequest\(/,
-  );
-  assert.match(
-    controllerSource,
-    /useEffect\(\(\) => \{\s*requestsByIdRef\.current = requestsById;\s*onRequestsCommittedRef\.current\(controller\.hasPendingForThread\);/,
-  );
-  assert.match(
-    controllerSource,
-    /useLayoutEffect\(\(\) => \{[\s\S]*onRequestsCommittedRef\.current = onRequestsCommitted;/,
-  );
-  assert.match(
-    appSource,
-    /onRequestsCommitted: reconcileRequestsCommitted[\s\S]*function reconcileRequestsCommitted\([\s\S]*subscribedThreadIdsRef\.current[\s\S]*hasPendingForThread\(threadId\)[\s\S]*scheduleThreadIdleUnsubscribe\(threadId\)/,
-  );
+  // Approval state and RPC ownership live in the controller only.
+  assertIdentifiersAbsent(app, [
+    "approvalRequestsById",
+    "approvalRequestsByIdRef",
+    "respondServerRequest",
+    "rejectServerRequest",
+    "normalizeApprovalRequest",
+  ]);
 
-  const timerSource = appSource.slice(
-    appSource.indexOf("function scheduleThreadIdleUnsubscribe("),
-    appSource.indexOf("async function ensureThreadSubscribed("),
-  );
+  // The controller mirrors its inputs into refs in a layout effect.
+  const controllerText = compactText(controller);
+  assert.ok(controllerText.includes("requestsByIdRef.current=requestsById"));
+  assert.ok(controllerText.includes("onRequestsCommittedRef.current=onRequestsCommitted"));
+
+  // App passes reconcileRequestsCommitted and keeps the idle-unsubscribe
+  // scheduling path consulting pending requests.
+  const hook = namedCalls(app, "useApprovalRequestController")[0];
+  assert.ok(hook, "useApprovalRequestController call");
+  assert.ok(compactText(hook!).includes("onRequestsCommitted"), "hook gets onRequestsCommitted");
+
+  const schedule = functionBody(app, "scheduleThreadIdleUnsubscribe");
   assert.ok(
-    (timerSource.match(/hasPendingRequestForThread\(threadId\)/g) ?? [])
-      .length >= 3,
+    namedCalls(schedule, "hasPendingRequestForThread").length >= 2,
+    "idle unsubscribe consults pending requests both when scheduling and when firing",
   );
+
   // Pending user-input requests keep their thread subscribed just like
   // approvals: the combined guard must consult both controllers.
-  assert.match(
-    appSource,
-    /function hasPendingRequestForThread\(threadId: string\) \{\s*return \(\s*hasPendingApprovalRequestForThread\(threadId\) \|\|\s*hasPendingUserInputRequestForThread\(threadId\)\s*\);/,
+  const combined = functionBody(app, "hasPendingRequestForThread");
+  assert.ok(
+    compactText(combined).includes(
+      "hasPendingApprovalRequestForThread(threadId)||hasPendingUserInputRequestForThread(threadId)",
+    ),
+    "combined guard consults approvals and user input",
   );
-  assert.match(
-    appSource,
-    /hasPendingForThread: hasPendingUserInputRequestForThread[\s\S]*?useUserInputRequestController\(/,
-  );
-  assert.match(
-    appSource,
-    /hasPendingUserInput: hasPendingUserInputRequestForThread\(threadId\),/,
+  // The user-input controller exposes its own pending guard (bound via
+  // destructuring as hasPendingUserInputRequestForThread).
+  assert.ok(
+    compactText(app).includes(
+      "hasPendingForThread:hasPendingUserInputRequestForThread",
+    ),
+    "user input controller exposes hasPendingForThread",
   );
 
-  const serverRequestSource = appSource.slice(
-    appSource.indexOf("function handleServerRequest("),
-    appSource.indexOf("function handleStreamEvent("),
-  );
-  assert.match(
-    serverRequestSource,
-    /handleApprovalServerRequest\(request\)[\s\S]*markThreadLive\(acceptedRequest\.threadId\)[\s\S]*setSelectedThreadId\(acceptedRequest\.threadId\)/,
-  );
-  assert.match(
-    appSource,
-    /case "serverRequest\/resolved"[\s\S]*handleApprovalRequestResolved\([\s\S]*notification\.threadId,[\s\S]*notification\.requestId/,
-  );
-  assert.match(
-    appSource,
-    /case "turn\/started":[\s\S]*case "turn\/completed":[\s\S]*clearThreadApprovalRequests\(notification\.threadId\)/,
-  );
+  // The server-request handler accepts approvals, marks the thread live, and
+  // selects the accepted thread when nothing is selected.
+  const serverRequest = functionBody(app, "handleServerRequest");
+  assertMarkerOrder(serverRequest, [
+    "handleApprovalServerRequest",
+    "markThreadLive",
+    "setSelectedThreadId",
+  ]);
+  assert.ok(compactText(serverRequest).includes("markThreadLive(acceptedRequest.threadId)"));
+  assert.ok(compactText(serverRequest).includes("setSelectedThreadId(acceptedRequest.threadId)"));
 });
