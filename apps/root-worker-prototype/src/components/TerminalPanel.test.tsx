@@ -1,88 +1,119 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readSource, sourceIndex, sourceSlice } from "../test/sourceAssertions";
+import ts from "typescript";
+import {
+  assertCssDeclarations,
+  readCss,
+} from "../test/cssSource";
+import {
+  assertCompactAbsent,
+  assertCompactContains,
+  assertCompactSequence,
+  assertIdentifiersAbsent,
+  assertMarkerOrder,
+  compactText,
+  findNodes,
+  jsxByClassName,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  parseSourceFile,
+  variableInitializer,
+} from "../test/tsxSource";
 
-const terminalPanelSource = () =>
-  readSource(new URL("./TerminalPanel.tsx", import.meta.url));
-const stylesSource = () =>
-  readSource(new URL("../styles.css", import.meta.url));
+const terminalFile = parseSourceFile(new URL("./TerminalPanel.tsx", import.meta.url));
+const terminalPanelSource = () => terminalFile.text;
+const stylesFile = readCss(new URL("../styles.css", import.meta.url));
+
+// Whitespace-insensitive source markers. The terminal wiring tests assert on
+// statement ORDER inside long effects; matching on a whitespace-normalized
+// copy keeps that intent without depending on line breaks or indentation
+// (reflowing the effect must not fail the suite).
+// Build a whitespace-flexible matcher for a source snippet: every run of
+// whitespace in the needle matches any whitespace run in the source, so
+// reformatting the effect does not break the assertion.
+function flexiblePattern(needle: string): RegExp {
+  const parts = needle.split(/\s+/).filter(Boolean).map((part) =>
+    part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+  );
+  return new RegExp(parts.join("\\s+"));
+}
+function sourceIndex(source: string, needle: string, fromIndex = 0): number {
+  const match = flexiblePattern(needle).exec(source.slice(fromIndex));
+  assert.notEqual(match, null, `Expected source to contain ${JSON.stringify(needle)}`);
+  return fromIndex + match!.index;
+}
+function sourceSlice(source: string, start: string, end: string, fromIndex = 0): string {
+  const from = sourceIndex(source, start, fromIndex);
+  const to = sourceIndex(source, end, from);
+  return source.slice(from, to);
+}
+
+// The mount effect that creates the xterm instance and wires its input: the
+// outermost arrow that mentions the xterm subscriptions.
+function xtermMountEffect() {
+  const candidates = findNodes(terminalFile, ts.isArrowFunction).filter((fn) =>
+    compactText(fn).includes("dataSubscription=terminal.onData"),
+  );
+  assert.ok(candidates.length > 0, "xterm mount effect");
+  return candidates.reduce((widest, candidate) =>
+    candidate.getWidth() > widest.getWidth() ? candidate : widest,
+  );
+}
 
 test("TerminalPanel header uses the compact single-title panel style", () => {
-  const source = terminalPanelSource();
-
-  assert.match(source, /className="panel-content-header terminal-header"/);
-  assert.doesNotMatch(source, /panel-eyebrow/);
-  assert.doesNotMatch(source, /<p title=\{activeTab\?\.cwd\}>/);
+  const headers = jsxByClassName(terminalFile, "header", "panel-content-header terminal-header");
+  assert.equal(headers.length, 1, "single compact panel header");
+  assertIdentifiersAbsent(terminalFile, ["panel-eyebrow"]);
+  assert.equal(
+    findNodes(terminalFile, ts.isJsxElement).some(
+      (element) =>
+        element.openingElement.tagName.getText() === "p" &&
+        element.openingElement.attributes.properties.some(
+          (property) =>
+            ts.isJsxAttribute(property) &&
+            property.name.getText() === "title" &&
+            property.initializer?.getText().replace(/\s+/g, "") === "{activeTab?.cwd}",
+        ),
+    ),
+    false,
+    "no cwd subtitle paragraph",
+  );
 });
 
 test("TerminalPanel attaches xterm input forwarding before replay writes", () => {
-  const source = terminalPanelSource();
-  const onDataIndex = sourceIndex(source, "dataSubscription = terminal.onData");
-  const onBinaryIndex = sourceIndex(
-    source,
+  // Ordering inside the xterm mount effect: subscribe input, restore the PTY
+  // size, write the replay, then fit to the current viewport.
+  const mount = xtermMountEffect();
+  assertCompactSequence(mount, [
+    "dataSubscription = terminal.onData",
     "binarySubscription = terminal.onBinary",
-  );
-  const recordedSizeIndex = sourceIndex(
-    source,
-    "resizeToRecordedReplaySize();",
-  );
-  const replayWriteIndex = sourceIndex(
-    source,
+    "resizeToRecordedReplaySize()",
     "decodeBase64(mountedTab.replayBase64)",
-    onDataIndex,
-  );
-  const postReplayFitIndex = sourceIndex(
-    source,
-    "if (shouldReplayAtRecordedSize) {\n          sendSize();",
-    replayWriteIndex,
-  );
-
-  assert.ok(
-    onDataIndex < replayWriteIndex,
-    "input forwarding must be subscribed before replay so the replay gate can veto xterm answers",
-  );
-  assert.ok(
-    onBinaryIndex < replayWriteIndex,
-    "binary input forwarding must be subscribed before replay so the replay gate can veto xterm answers",
-  );
-  assert.ok(
-    recordedSizeIndex < replayWriteIndex,
-    "terminal replay should be written after restoring the recorded PTY size",
-  );
-  assert.ok(
-    replayWriteIndex < postReplayFitIndex,
-    "terminal should fit to the current viewport after replaying recorded output",
-  );
+    "shouldReplayAtRecordedSize",
+  ]);
+  assertCompactContains(mount, "if (shouldReplayAtRecordedSize) { sendSize();");
 });
 
 test("TerminalPanel gates xterm input forwarding behind the replay state", () => {
-  const source = terminalPanelSource();
-  const dataGateIndex = sourceIndex(
-    source,
-    "if (gate.isReplaying()) {\n            return;\n          }\n          const currentTab = activeTabRuntimeRef.current;",
-  );
-  const binaryGateIndex = sourceIndex(
-    source,
-    "if (gate.isReplaying()) {\n            return;\n          }\n          const currentTab = activeTabRuntimeRef.current;",
-    dataGateIndex + 1,
-  );
-  const dataWriteIndex = sourceIndex(
-    source,
-    "deltaBase64: encodeUtf8(data),",
-  );
-  const binaryWriteIndex = sourceIndex(
-    source,
-    "deltaBase64: encodeBinary(data),",
-  );
-
-  assert.ok(
-    dataGateIndex < dataWriteIndex,
-    "onData must check the replay gate before forwarding to the PTY",
-  );
-  assert.ok(
-    binaryGateIndex < binaryWriteIndex,
-    "onBinary must check the replay gate before forwarding to the PTY",
-  );
+  const mount = xtermMountEffect();
+  // Both xterm input subscriptions check the replay gate before writing.
+  const gatedHandlers = findNodes(mount, ts.isArrowFunction).filter((fn) => {
+    const body = compactText(fn);
+    return body.includes("gate.isReplaying()") &&
+      (body.includes("encodeUtf8(data)") || body.includes("encodeBinary(data)"));
+  });
+  assert.ok(gatedHandlers.length >= 2, "onData and onBinary are both replay-gated");
+  for (const handler of gatedHandlers) {
+    assertCompactSequence(handler, ["gate.isReplaying()", "return", "activeTabRuntimeRef.current"]);
+  }
+  // Both input subscriptions are the replay-gated ones.
+  for (const marker of ["encodeUtf8(data)", "encodeBinary(data)"]) {
+    assert.ok(
+      gatedHandlers.some((handler) => compactText(handler).includes(marker.replace(/\s+/g, ""))),
+      `${marker} handler is gated`,
+    );
+  }
 });
 
 test("TerminalPanel releases the replay gate only from xterm write callbacks", () => {
@@ -180,20 +211,23 @@ test("TerminalPanel uses a light xterm surface theme", () => {
 });
 
 test("TerminalPanel viewport chrome uses the light panel surface", () => {
-  const source = stylesSource();
-  const shellStart = sourceIndex(source, ".terminal-viewport-shell {");
-  const emptyStart = sourceIndex(source, ".terminal-empty {", shellStart);
-  const emptyButtonEnd = sourceIndex(
-    source,
-    ".preview-editor-shell {",
-    emptyStart,
+  const shell = stylesFile.filter(
+    (rule) => rule.selector.startsWith(".terminal-viewport") ||
+      rule.selector.startsWith(".terminal-empty") ||
+      rule.selector.startsWith(".terminal-panel"),
   );
-  const terminalViewportSource = source.slice(shellStart, emptyButtonEnd);
-
-  assert.match(terminalViewportSource, /background: #fbfaf8/);
-  assert.match(terminalViewportSource, /background: #f5f3f0/);
-  assert.match(terminalViewportSource, /scrollbar-color: #d6d3d1 #fbfaf8/);
-  assert.doesNotMatch(terminalViewportSource, /#111827/);
+  const values = shell.flatMap((rule) => [...rule.declarations.values()]);
+  assert.ok(values.includes("#f5f3f0"), "light viewport shell surface");
+  assert.ok(values.includes("#fbfaf8"), "light xterm viewport surface");
+  assert.ok(
+    values.some((value) => value.includes("#d6d3d1 #fbfaf8")),
+    "light scrollbar colors",
+  );
+  assert.equal(
+    values.some((value) => value.includes("#111827")),
+    false,
+    "no dark surface color",
+  );
 });
 
 test("TerminalPanel updates live capabilities without rebuilding xterm", () => {

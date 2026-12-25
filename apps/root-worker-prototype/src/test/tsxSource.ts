@@ -515,3 +515,30 @@ export function assertMarkerAbsent(root: ts.Node, marker: string, message?: stri
   });
   assert.equal(found, false, message ?? `unexpected ${marker}`);
 }
+
+// Whitespace-insensitive source checks. Use when a test genuinely must assert
+// on the shape of a code block (e.g. a long call sequence inside an effect)
+// and AST-level checks would be impractical: the check survives reformatting
+// and comment edits, unlike a raw regex over the file text.
+export function assertCompactContains(root: ts.Node, needle: string, message?: string): void {
+  const haystack = compactText(root);
+  const target = needle.replace(/\s+/g, "");
+  assert.ok(haystack.includes(target), message ?? `expected source to contain ${needle}`);
+}
+
+export function assertCompactAbsent(root: ts.Node, needle: string, message?: string): void {
+  const haystack = compactText(root);
+  const target = needle.replace(/\s+/g, "");
+  assert.equal(haystack.includes(target), false, message ?? `unexpected source ${needle}`);
+}
+
+export function assertCompactSequence(root: ts.Node, needles: readonly string[], message?: string): void {
+  const haystack = compactText(root);
+  let cursor = -1;
+  for (const needle of needles) {
+    const target = needle.replace(/\s+/g, "");
+    const at = haystack.indexOf(target, cursor + 1);
+    assert.notEqual(at, -1, message ?? `expected source to contain ${needle} in order`);
+    cursor = at;
+  }
+}
