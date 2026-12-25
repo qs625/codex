@@ -15,7 +15,7 @@ mod tool_dispatch_regressions {
     use hooks_api::HookConfigLayerEntry;
     use hooks_api::HookConfigLayerStack;
     use hooks_api::SharedHookRuntime;
-    use opentelemetry::KeyValue;
+    use pretty_assertions::assert_eq;
     use serde_json::json;
     use std::collections::BTreeMap;
     use std::sync::atomic::AtomicBool;
