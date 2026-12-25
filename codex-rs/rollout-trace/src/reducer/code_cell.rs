@@ -88,6 +88,14 @@ impl TraceReducer {
     /// exact conversation item that authored its JavaScript.
     pub(super) fn start_or_queue_code_cell(&mut self, pending: PendingCodeCellStart) -> Result<()> {
         let code_cell_id = pending.started.code_cell_id.clone();
+        // Reject a missing turn id before queueing: a queued start whose source
+        // item never arrives would otherwise leave an unvalidated pending entry
+        // behind and replay would still succeed.
+        if pending.codex_turn_id.is_none() {
+            bail!(
+                "code cell start {code_cell_id} did not include a Codex turn id"
+            );
+        }
         if self
             .source_item_id_for_pending_code_cell(&pending)?
             .is_none()

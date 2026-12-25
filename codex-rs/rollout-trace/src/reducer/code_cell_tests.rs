@@ -12,6 +12,7 @@ use crate::payload::RawPayloadKind;
 use crate::raw_event::RawToolCallRequester;
 use crate::raw_event::RawTraceEventPayload;
 use crate::reducer::test_support::create_started_writer;
+use crate::reducer::test_support::expect_replay_error;
 use crate::reducer::test_support::message;
 use crate::reducer::test_support::start_turn;
 use crate::reducer::test_support::start_turn_for_thread;
@@ -420,6 +421,27 @@ fn runtime_code_cell_ids_can_repeat_across_threads() -> anyhow::Result<()> {
     );
 
     Ok(())
+}
+
+#[test]
+fn code_cell_start_without_codex_turn_id_is_reducer_error() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let writer = create_started_writer(&temp)?;
+    // The thread id is known, but no turn id: the start must fail before it
+    // can be queued waiting for a source item that may never arrive.
+    writer.append_with_context(
+        crate::raw_event::RawTraceEventContext {
+            thread_id: Some("thread-root".to_string()),
+            codex_turn_id: None,
+        },
+        RawTraceEventPayload::CodeCellStarted {
+            runtime_cell_id: "1".to_string(),
+            model_visible_call_id: "call-code".to_string(),
+            source_js: "text('hi')".to_string(),
+        },
+    )?;
+
+    expect_replay_error(&temp, "did not include a Codex turn id")
 }
 
 fn test_reduced_code_cell_id(model_visible_call_id: &str) -> String {

@@ -109,7 +109,6 @@ pub(crate) struct HeadTailSummary {
     model_provider: Option<String>,
     cli_version: Option<String>,
     created_at: Option<String>,
-    updated_at: Option<String>,
 }
 
 #[cfg(test)]
@@ -439,11 +438,13 @@ pub async fn get_threads_in_root(
         .model_providers
         .and_then(|filters| ProviderMatcher::new(filters, config.default_provider));
 
+    let _ = sort_key;
+    // Ordering and the cursor key both use the head segment mtime; see
+    // `traverse_root_by_updated_at`.
     traverse_root_by_updated_at(
         root,
         page_size,
         anchor,
-        sort_key,
         config.allowed_sources,
         provider_matcher.as_ref(),
         config.cwd_filters,
@@ -461,7 +462,6 @@ async fn traverse_root_by_updated_at(
     root: PathBuf,
     page_size: usize,
     anchor: Option<Cursor>,
-    sort_key: ThreadSortKey,
     allowed_sources: &[SessionSource],
     provider_matcher: Option<&ProviderMatcher<'_>>,
     cwd_filters: Option<&[PathBuf]>,
@@ -477,6 +477,7 @@ async fn traverse_root_by_updated_at(
         (Reverse(ts), Reverse(candidate.id))
     });
 
+    let mut last_sort_key: Option<(OffsetDateTime, Uuid)> = None;
     for candidate in candidates.into_iter() {
         let ts = candidate.updated_at.unwrap_or(OffsetDateTime::UNIX_EPOCH);
         if anchor_state.should_skip(ts, candidate.id) {
@@ -497,6 +498,10 @@ async fn traverse_root_by_updated_at(
         )
         .await
         {
+            // The cursor must use the same clock as the candidate ordering,
+            // not the item's display timestamp (which can fall back to
+            // created_at when the file mtime is unavailable).
+            last_sort_key = Some((ts, candidate.id));
             items.push(item);
         }
     }
@@ -507,7 +512,7 @@ async fn traverse_root_by_updated_at(
     }
 
     let next = if more_matches_available {
-        build_next_cursor(&items, sort_key)
+        last_sort_key.map(|(ts, id)| Cursor::new_with_id(ts, id))
     } else {
         None
     };
@@ -539,18 +544,6 @@ pub fn parse_cursor(token: &str) -> Option<Cursor> {
         })?;
 
     Some(Cursor { ts, id })
-}
-
-fn build_next_cursor(items: &[ThreadItem], sort_key: ThreadSortKey) -> Option<Cursor> {
-    let last = items.last()?;
-    let id = layout::parse_uuid_from_rollout_path(&last.path)?;
-    let ts = match sort_key {
-        ThreadSortKey::CreatedAt | ThreadSortKey::UpdatedAt => {
-            let updated_at = last.updated_at.as_deref()?;
-            OffsetDateTime::parse(updated_at, &Rfc3339).ok()?
-        }
-    };
-    Some(Cursor::new_with_id(ts, id))
 }
 
 async fn build_thread_item(
@@ -596,12 +589,9 @@ fn thread_item_from_summary(
         model_provider,
         cli_version,
         created_at,
-        updated_at: mut summary_updated_at,
         ..
     } = summary;
-    if summary_updated_at.is_none() {
-        summary_updated_at = updated_at.or_else(|| created_at.clone());
-    }
+    let updated_at = updated_at.or_else(|| created_at.clone());
     Some(ThreadItem {
         path,
         thread_id,
@@ -623,7 +613,7 @@ fn thread_item_from_summary(
         model_provider,
         cli_version,
         created_at,
-        updated_at: summary_updated_at,
+        updated_at,
     })
 }
 

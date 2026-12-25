@@ -123,7 +123,15 @@ impl TraceReducer {
         tool_call_id: &str,
         runtime_payload: &RawPayloadRef,
     ) -> Result<()> {
-        let kind = self.rollout.tool_calls[tool_call_id].kind.clone();
+        let kind = self
+            .rollout
+            .tool_calls
+            .get(tool_call_id)
+            .with_context(|| {
+                format!("agent runtime end referenced unknown tool call {tool_call_id}")
+            })?
+            .kind
+            .clone();
         match kind {
             ToolCallKind::SpawnAgent => {
                 let payload: CollabAgentSpawnEndEvent =
@@ -218,7 +226,13 @@ impl TraceReducer {
         let Some(child_thread_id) = payload.new_thread_id else {
             return Ok(());
         };
-        let tool_call = &self.rollout.tool_calls[tool_call_id];
+        let tool_call = self
+            .rollout
+            .tool_calls
+            .get(tool_call_id)
+            .with_context(|| {
+                format!("spawn agent edge referenced unknown tool call {tool_call_id}")
+            })?;
         let child_thread_id = child_thread_id.to_string();
         let edge_id = spawn_edge_id(&payload.sender_thread_id.to_string(), &child_thread_id);
 
@@ -261,7 +275,11 @@ impl TraceReducer {
         message_content: String,
         ended_at_unix_ms: Option<i64>,
     ) -> Result<()> {
-        let tool_call = &self.rollout.tool_calls[tool_call_id];
+        let tool_call = self
+            .rollout
+            .tool_calls
+            .get(tool_call_id)
+            .with_context(|| format!("agent edge referenced unknown tool call {tool_call_id}"))?;
         self.queue_or_resolve_agent_interaction_edge(PendingAgentInteractionEdge {
             edge_id: tool_edge_id(tool_call_id),
             kind,

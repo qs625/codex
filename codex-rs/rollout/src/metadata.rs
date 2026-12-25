@@ -323,6 +323,7 @@ pub(crate) async fn backfill_sessions_with_lease(
     };
     let mut last_watermark = backfill_state.last_watermark.clone();
     for batch in rollout_paths.chunks(BACKFILL_BATCH_SIZE) {
+        let failed_before_batch = stats.failed;
         for rollout in batch {
             stats.scanned = stats.scanned.saturating_add(1);
             match extract_metadata_from_rollout(&rollout.path, default_provider).await {
@@ -399,6 +400,16 @@ pub(crate) async fn backfill_sessions_with_lease(
             }
         }
 
+        if stats.failed > failed_before_batch {
+            // Do not advance the watermark past a failed rollout: the next
+            // backfill run must retry it instead of skipping it forever.
+            warn!(
+                "backfill batch at {} had failed rollouts; keeping watermark at {:?}",
+                codex_home.display(),
+                last_watermark
+            );
+            break;
+        }
         if let Some(last_entry) = batch.last() {
             if let Err(err) = runtime
                 .checkpoint_backfill(last_entry.watermark.as_str())
@@ -413,13 +424,23 @@ pub(crate) async fn backfill_sessions_with_lease(
             }
         }
     }
-    if let Err(err) = runtime
-        .mark_backfill_complete(last_watermark.as_deref())
-        .await
-    {
+    if stats.failed == 0 {
+        if let Err(err) = runtime
+            .mark_backfill_complete(last_watermark.as_deref())
+            .await
+        {
+            warn!(
+                "failed to mark backfill complete at {}: {err}",
+                codex_home.display()
+            );
+        }
+    } else {
+        // Leave the backfill state Running so the lease expires and the next
+        // startup retries the unwatermarked rollouts.
         warn!(
-            "failed to mark backfill complete at {}: {err}",
-            codex_home.display()
+            "backfill at {} had {} failed rollouts; not marking complete",
+            codex_home.display(),
+            stats.failed
         );
     }
 

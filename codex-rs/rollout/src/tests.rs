@@ -4067,3 +4067,50 @@ async fn measure_head_probe_vs_scan() {
     );
 
 }
+
+/// The next-page cursor uses the same clock as candidate ordering (head
+/// segment mtime) rather than the item's display `updated_at` fallback.
+#[tokio::test]
+async fn test_next_cursor_uses_head_mtime_clock() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path();
+    let u1 = Uuid::from_u128(501);
+    let u2 = Uuid::from_u128(502);
+    let u3 = Uuid::from_u128(503);
+    for (ts, uuid) in [
+        ("2025-03-01T09-00-00", u1),
+        ("2025-03-02T09-00-00", u2),
+        ("2025-03-03T09-00-00", u3),
+    ] {
+        let (dt, _) = write_session_file(home, ts, uuid, 1, Some(SessionSource::VSCode)).unwrap();
+        // Give all three files the same mtime so the ordering clock is equal
+        // and the tie-break is the reversed uuid, independent of created_at.
+        let path = home
+            .join("sessions")
+            .join(format!("{:04}", dt.year()))
+            .join(format!("{:02}", u8::from(dt.month())))
+            .join(format!("{:02}", dt.day()))
+            .join(format!("rollout-{ts}-{uuid}.jsonl"));
+        let file = File::options().write(true).open(&path).unwrap();
+        file.set_times(FileTimes::new().set_modified(std::time::SystemTime::UNIX_EPOCH))
+            .unwrap();
+    }
+
+    let provider_filter = provider_vec(&[TEST_PROVIDER]);
+    let page = get_threads(
+        home,
+        1,
+        None,
+        ThreadSortKey::UpdatedAt,
+        INTERACTIVE_SESSION_SOURCES.as_slice(),
+        Some(provider_filter.as_slice()),
+        None,
+        TEST_PROVIDER,
+    )
+    .await
+    .unwrap();
+    assert_eq!(page.items.len(), 1);
+    let cursor = page.next_cursor.expect("cursor");
+    assert_eq!(cursor.timestamp(), OffsetDateTime::UNIX_EPOCH);
+    assert!(page.items[0].updated_at.is_some());
+}
