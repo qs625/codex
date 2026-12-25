@@ -1,5 +1,6 @@
 use crate::policy::is_non_public_ip;
 use crate::state::NetworkProxyState;
+use crate::timeouts::UPSTREAM_CONNECT_TIMEOUT;
 use rama_core::Service;
 use rama_core::error::BoxError;
 use rama_core::error::ErrorExt as _;
@@ -75,10 +76,20 @@ impl TcpStreamConnector for TargetCheckedStreamConnector {
             .into());
         }
 
-        tokio::net::TcpStream::connect(addr)
-            .await
-            .map(TcpStream::from)
-            .map_err(Into::into)
+        match tokio::time::timeout(
+            UPSTREAM_CONNECT_TIMEOUT,
+            tokio::net::TcpStream::connect(addr),
+        )
+        .await
+        {
+            Ok(Ok(stream)) => Ok(TcpStream::from(stream)),
+            Ok(Err(err)) => Err(err.into()),
+            Err(_) => Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("upstream connect to {addr} timed out"),
+            )
+            .into()),
+        }
     }
 }
 

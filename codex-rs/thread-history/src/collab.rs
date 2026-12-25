@@ -46,6 +46,8 @@ impl ThreadHistoryBuilder {
                 let receiver_id = id.to_string();
                 let mut received_status = CollabAgentState::from(payload.status.clone());
                 received_status.path = payload.new_agent_path.clone();
+                received_status.agent_nickname = payload.new_agent_nickname.clone();
+                received_status.agent_role = payload.new_agent_role.clone();
                 (
                     vec![receiver_id.clone()],
                     [(receiver_id, received_status)].into_iter().collect(),
@@ -109,6 +111,8 @@ impl ThreadHistoryBuilder {
         let receiver_id = payload.receiver_thread_id.to_string();
         let mut received_status = CollabAgentState::from(payload.status.clone());
         received_status.path = Some(payload.receiver_agent_path.clone());
+        received_status.agent_nickname = payload.receiver_agent_nickname.clone();
+        received_status.agent_role = payload.receiver_agent_role.clone();
         self.upsert_item_in_current_turn(ThreadItem::CollabAgentToolCall {
             id: payload.call_id.clone(),
             tool: CollabAgentTool::SendInput,
@@ -252,11 +256,13 @@ impl ThreadHistoryBuilder {
             .iter()
             .map(|(id, status)| {
                 let mut state = CollabAgentState::from(status.clone());
-                state.path = payload
+                let entry = payload
                     .agent_lifecycles
                     .iter()
-                    .find(|entry| entry.thread_id == *id)
-                    .and_then(|entry| entry.agent_path.clone());
+                    .find(|entry| entry.thread_id == *id);
+                state.path = entry.and_then(|entry| entry.agent_path.clone());
+                state.agent_nickname = entry.and_then(|entry| entry.agent_nickname.clone());
+                state.agent_role = entry.and_then(|entry| entry.agent_role.clone());
                 (id.to_string(), state)
             })
             .collect();
@@ -307,6 +313,8 @@ impl ThreadHistoryBuilder {
             &payload.sender_agent_path,
             &payload.receiver_thread_id,
             &payload.receiver_agent_path,
+            payload.receiver_agent_nickname.clone(),
+            payload.receiver_agent_role.clone(),
         );
     }
 
@@ -336,6 +344,8 @@ impl ThreadHistoryBuilder {
             &payload.sender_agent_path,
             &payload.receiver_thread_id,
             &payload.receiver_agent_path,
+            payload.receiver_agent_nickname.clone(),
+            payload.receiver_agent_role.clone(),
         );
     }
 
@@ -375,6 +385,8 @@ impl ThreadHistoryBuilder {
         sender_agent_path: &str,
         receiver_thread_id: &protocol::ThreadId,
         receiver_agent_path: &str,
+        receiver_agent_nickname: Option<String>,
+        receiver_agent_role: Option<String>,
     ) {
         let status = match payload_status {
             AgentStatus::Errored(_) | AgentStatus::NotFound => CollabAgentToolCallStatus::Failed,
@@ -383,6 +395,8 @@ impl ThreadHistoryBuilder {
         let receiver_id = receiver_thread_id.to_string();
         let mut state = CollabAgentState::from(payload_status.clone());
         state.path = Some(receiver_agent_path.to_string());
+        state.agent_nickname = receiver_agent_nickname;
+        state.agent_role = receiver_agent_role;
         let agents_states = [(receiver_id.clone(), state)].into_iter().collect();
         self.upsert_item_in_current_turn(ThreadItem::CollabAgentToolCall {
             id: call_id.to_string(),

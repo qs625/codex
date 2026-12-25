@@ -111,6 +111,7 @@ pub struct NetworkProxyState {
     reloader: Arc<dyn ConfigReloader>,
     blocked_request_observer: Arc<RwLock<Option<Arc<dyn BlockedRequestObserver>>>>,
     audit_metadata: NetworkProxyAuditMetadata,
+    listener_addrs: Arc<std::sync::RwLock<Vec<SocketAddr>>>,
 }
 
 impl std::fmt::Debug for NetworkProxyState {
@@ -128,6 +129,7 @@ impl Clone for NetworkProxyState {
             reloader: self.reloader.clone(),
             blocked_request_observer: self.blocked_request_observer.clone(),
             audit_metadata: self.audit_metadata.clone(),
+            listener_addrs: self.listener_addrs.clone(),
         }
     }
 }
@@ -165,6 +167,22 @@ impl NetworkProxyState {
             reloader,
             blocked_request_observer: Arc::new(RwLock::new(blocked_request_observer)),
             audit_metadata,
+            listener_addrs: Arc::new(std::sync::RwLock::new(Vec::new())),
+        }
+    }
+
+    /// Record the proxy's own listening addresses so upstream proxy selection
+    /// can detect a self-referential loop.
+    pub fn set_listener_addrs(&self, addrs: Vec<SocketAddr>) {
+        if let Ok(mut guard) = self.listener_addrs.write() {
+            *guard = addrs;
+        }
+    }
+
+    pub fn listener_addrs(&self) -> Vec<SocketAddr> {
+        match self.listener_addrs.read() {
+            Ok(guard) => guard.clone(),
+            Err(_) => Vec::new(),
         }
     }
 

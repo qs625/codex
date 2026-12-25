@@ -785,3 +785,135 @@ fn late_compaction_completion_for_forgotten_turn_attaches_to_its_own_turn() {
         "active turn must not absorb another turn's compaction: {turn_x:?}"
     );
 }
+
+#[test]
+fn late_projected_item_for_forgotten_turn_attaches_to_its_own_turn() {
+    // The projected-event path (BuiltinToolCallCompleted / workflow / collab
+    // status updates) shares the strict turn-scoped upsert. A late projected
+    // item for a turn the builder forgot must attach to its own turn instead
+    // of being folded into the active turn.
+    let thread_id = ThreadId::new();
+    let mut builder = ThreadHistoryBuilder::new();
+    builder.handle_event(&EventMsg::TurnStarted(TurnStartedEvent {
+        turn_id: "turn-y".into(),
+        started_at: None,
+        model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }));
+    builder.handle_event(&EventMsg::TurnComplete(TurnCompleteEvent {
+        turn_id: "turn-y".into(),
+        last_agent_message: None,
+        completed_at: None,
+        duration_ms: None,
+        time_to_first_token_ms: None,
+    }));
+    // Rejoin/terminal reset forgets the finished turn.
+    builder.reset();
+    builder.handle_event(&EventMsg::TurnStarted(TurnStartedEvent {
+        turn_id: "turn-x".into(),
+        started_at: None,
+        model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }));
+    builder.handle_event(&EventMsg::BuiltinToolCallCompleted(
+        protocol::protocol::BuiltinToolCallDisplayEvent {
+            thread_id,
+            turn_id: "turn-y".into(),
+            id: "builtin-late".into(),
+            tool: "poll_event".into(),
+            arguments: serde_json::json!({}),
+            status: protocol::protocol::BuiltinToolCallStatus::Completed,
+            output: None,
+            lifecycle_at_ms: 123,
+        },
+    ));
+
+    let turns = builder.finish();
+    let turn_y = turns
+        .iter()
+        .find(|turn| turn.id == "turn-y")
+        .expect("turn-y kept");
+    assert!(
+        turn_y.items.iter().any(|item| item.id() == "builtin-late"),
+        "late projected item must attach to its own turn: {turn_y:?}"
+    );
+    let turn_x = turns
+        .iter()
+        .find(|turn| turn.id == "turn-x")
+        .expect("turn-x");
+    assert!(
+        !turn_x.items.iter().any(|item| item.id() == "builtin-late"),
+        "active turn must not absorb another turn's projected item: {turn_x:?}"
+    );
+}
+
+#[test]
+fn late_projected_item_for_rolled_back_turn_is_not_resurrected() {
+    let thread_id = ThreadId::new();
+    let mut builder = ThreadHistoryBuilder::new();
+    builder.handle_event(&EventMsg::TurnStarted(TurnStartedEvent {
+        turn_id: "turn-a".into(),
+        started_at: None,
+        model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }));
+    builder.handle_event(&EventMsg::UserMessage(UserMessageEvent {
+        message: "first".into(),
+        images: None,
+        text_elements: Vec::new(),
+        local_images: Vec::new(),
+        skills: Vec::new(),
+    }));
+    builder.handle_event(&EventMsg::TurnComplete(TurnCompleteEvent {
+        turn_id: "turn-a".into(),
+        last_agent_message: None,
+        completed_at: None,
+        duration_ms: None,
+        time_to_first_token_ms: None,
+    }));
+    builder.handle_event(&EventMsg::ThreadRolledBack(ThreadRolledBackEvent {
+        num_turns: 1,
+    }));
+    builder.handle_event(&EventMsg::TurnStarted(TurnStartedEvent {
+        turn_id: "turn-b".into(),
+        started_at: None,
+        model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }));
+    builder.handle_event(&EventMsg::BuiltinToolCallCompleted(
+        protocol::protocol::BuiltinToolCallDisplayEvent {
+            thread_id,
+            turn_id: "turn-a".into(),
+            id: "builtin-rolled-back".into(),
+            tool: "poll_event".into(),
+            arguments: serde_json::json!({}),
+            status: protocol::protocol::BuiltinToolCallStatus::Completed,
+            output: None,
+            lifecycle_at_ms: 123,
+        },
+    ));
+
+    let turns = builder.finish();
+    assert!(
+        turns.iter().all(|turn| turn.id != "turn-a"),
+        "rolled-back turn-a must not be resurrected by a late projected item: {turns:?}"
+    );
+    assert!(
+        !turns
+            .iter()
+            .flat_map(|turn| &turn.items)
+            .any(|item| item.id() == "builtin-rolled-back"),
+        "the late projected item of a rolled-back turn must not appear"
+    );
+    let turn_b = turns
+        .iter()
+        .find(|turn| turn.id == "turn-b")
+        .expect("turn-b");
+    assert!(
+        turn_b
+            .items
+            .iter()
+            .all(|item| item.id() != "builtin-rolled-back"),
+        "active turn must not absorb another turn's projected item: {turn_b:?}"
+    );
+}
