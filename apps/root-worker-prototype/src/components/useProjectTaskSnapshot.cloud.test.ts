@@ -53,20 +53,28 @@ test("cloud project task client routes snapshot/create to the cloud IPC methods"
   };
   const client = withCodexDesktop(api, () => getCloudProjectTaskClient());
   assert.ok(client, "cloud client is available when the bridge exposes the methods");
-  const snapshot = await client!.snapshot({ cwd: "/qs_bot", threadId: "thread-1" });
+  const snapshot = (await client!.snapshot({
+    cwd: "/qs_bot",
+    threadId: "thread-1",
+  })) as {
+    ok: boolean;
+    version: number;
+    projectPath: string;
+    tasks: unknown[];
+  };
   assert.deepEqual(snapshot, {
     ok: true,
     version: 3,
     projectPath: "/qs_bot",
     tasks: [wireTask],
   });
-  const created = await client!.create({
+  const created = (await client!.create({
     cwd: "/qs_bot",
     threadId: "thread-1",
     title: "Ship it",
     description: "",
     idempotencyKey: "k1",
-  });
+  })) as { ok: boolean; version: number; task: unknown };
   assert.equal(created.ok, true);
   assert.deepEqual(calls, [
     ["snapshot", "thread-1"],
