@@ -2511,3 +2511,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-43（owner_dev_3，fix/t68-43-history-proxy-p3 @5c6ea18aea，2 commits，14 文件 +462/-68）：thread-history 确定性 MCP id（next_item_index）、rollback 后 next_item_index 保持单调、迟到 TurnAborted/TurnComplete 带不匹配 turn_id 忽略、删 pending_compact_summary_echo；network-proxy IPv6 非公网 CIDR 补全、MITM 内层重查 Denied/NotAllowed、证书缓存、NO_PROXY、drop abort、reload 校验 constraints。分支 CI 1277851760386 succeeded 1344s（6/6）→ merge --no-ff main dcf7aad662 → main CI 触发。T68-43 done。
 - T68-42 分支 CI 1277784521474 仍 running：5/6 job 绿，State and rollout lib tests 卡 Cache rust target 1900s+（runner 慢）。
 - 在途：T68-41（owner_dev_5）、T68-42、T68-44（owner_dev）、T68-45（owner_dev_4）。TLB 575462 仍 pending review。
+
+## 2026-12-25 11:55 发现 CI 测试覆盖缺口 → 建 T68-46（owner_control_web，ci.yaml 加 core crate lib 测试 job）
+- T68-43 owner 回报指出：morpheus ci 只 cargo check --all-targets，不跑 protocol/app-server-protocol/thread-history/network-proxy/rollout-trace/tool-service/command-service/config 的 lib 测试，本轮审计修的 P2/P3 单测只过编译未执行。
+- 建 T68-46（owner_control_web，worktree /Users/bytedance/.morpheus/source_workspace-ci-tests，分支 ci/t68-46-core-crate-tests @63604b7559）：ci.yaml 新增 job（rust-target-core-tests- 独立缓存，timeout 90-120）跑上述 8 个 crate 的 --lib --offline 测试；既有 flake 用 --skip 注释，本轮新增测试必须真绿；记录耗时。
+- T68-42 分支 CI 1277784521474 仍卡 State and rollout lib tests 的 Cache rust target（runner 慢，>2600s）。main CI 331（dcf7aad662，T68-43）运行中。
