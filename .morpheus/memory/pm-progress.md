@@ -2445,3 +2445,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派发（并行）：T68-31（owner_dev_3，refactor/t68-source-assertions @b62fe23bf4，前端 26 文件 75 处源码文本断言治理）；T68-32（owner_dev_4，audit/t68-config，/tmp/t68-32-report.md）；T68-33（owner_dev_2，audit/t68-protocol，/tmp/t68-33-report.md）；T68-34（owner_control_web，audit/t68-rollout，/tmp/t68-34-report.md；PM 为其新建 worktree /Users/bytedance/.morpheus/source_workspace-audit-rollout @b62fe23bf4，owner 已开始使用）；T68-35（owner_dev，audit/t68-tool-cmd，/tmp/t68-35-report.md）；T68-36（owner_dev_5，audit/t68-history-proxy，/tmp/t68-36-report.md）。
 - TLB 工单 575462 仍 pending（flow 580146 stage review，pending_actions common.approve/common.cancel/common.replace_reviewers；我们无 approve 权限；等 reviewer egbert.liu）。
 - 注意：dist-web 仍为 26c3d61fc5 的构建（T68-25 之后前端有 P3 改动但未重 build/mirror）；如需刷新可 pnpm build:web + mirror TOS。
+
+## 2026-12-25 09:05 Capsule 95 已安装生效（main 52677c995c，含 T68-29 + 刷新 web dist）
+- main CI 325（b62fe23bf4）succeeded 363s（6 job 全绿）。
+- dist-web 用 main 52677c995c 重新 build:web 并 mirror TOS（web-client/latest.json → 52677c995c，510121 bytes，sha256 64056182…）。
+- Capsule 95（run 1277737317890 / runSeq 95 @52677c995c）succeeded 534s → 解包/select-candidate/restart：releaseId sha256:1cb25ac30a4f705d0…，rev 550356，directChild pid 25226。
+- 在途：T68-31（owner_dev_3，已 push 83faf2f278，分支 CI 1277760825602 等待）、T68-32..36 五个审计（owner 均在跑）。
