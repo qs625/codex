@@ -284,13 +284,14 @@ pub(crate) struct TurnStartObservation {
     pub(crate) turn_id: Option<String>,
 }
 
-/// Build a model-visible inter-agent communication from opaque client facts.
+/// Build a model-visible inter-agent communication from client facts.
 ///
-/// The server does not own agent identity: `author` / `recipient` are client
-/// strings recorded verbatim after only non-empty + bounded-length checks, and
-/// the operation label is mapped leniently. The envelope targets `thread_id`,
-/// so it is recorded as the recipient thread; the sender thread id stays
-/// unknown because the client owns that mapping.
+/// The client owns agent identity, but `author` / `recipient` are persisted as
+/// `AgentPath` and must satisfy its absolute-path rules so the recorded
+/// envelope can be read back from rollouts. The operation label is mapped
+/// leniently. The envelope targets `thread_id`, so it is recorded as the
+/// recipient thread; the sender thread id stays unknown because the client
+/// owns that mapping.
 fn build_client_inter_agent_communication(
     author: &str,
     recipient: &str,

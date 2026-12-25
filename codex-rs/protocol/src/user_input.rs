@@ -115,9 +115,10 @@ pub enum UserInput {
     },
     /// Client-authored inter-agent message envelope.
     ///
-    /// The server does not own agent identity: `author` and `recipient` are
-    /// opaque client strings recorded verbatim after only non-empty/bounded
-    /// length checks. The server maps this into a model-visible
+    /// The client owns agent identity; `author` and `recipient` must be valid
+    /// absolute `AgentPath` values (the same rules `AgentPath` enforces on
+    /// deserialize) so the recorded envelope can be read back from rollouts.
+    /// The server maps this into a model-visible
     /// `InterAgentCommunication` record so the existing model envelope and the
     /// `collabAgentMessage` UI card both render without new projection code.
     InterAgent {

@@ -356,46 +356,66 @@ impl UserInput {
     }
 }
 
+/// Project a core `UserInput` onto the app-server wire representation.
+///
+/// `CoreUserInput` is `#[non_exhaustive]`, so a new core variant would compile
+/// through this match. Returning `None` (instead of panicking) keeps an
+/// unmodeled variant from crashing live notifications and history replay; the
+/// caller drops it and logs at the protocol edge.
+pub fn user_input_from_core(value: CoreUserInput) -> Option<UserInput> {
+    Some(match value {
+        CoreUserInput::Text {
+            text,
+            text_elements,
+        } => UserInput::Text {
+            text,
+            text_elements: text_elements.into_iter().map(Into::into).collect(),
+        },
+        CoreUserInput::Image { image_url, .. } => UserInput::Image { url: image_url },
+        CoreUserInput::LocalImage { path, .. } => UserInput::LocalImage { path },
+        CoreUserInput::Skill { name, path } => UserInput::Skill { name, path },
+        CoreUserInput::Mention { name, path } => UserInput::Mention { name, path },
+        CoreUserInput::ConversationAnnotation {
+            id,
+            destination_thread_id,
+            source,
+            comment,
+            selections,
+        } => UserInput::ConversationAnnotation {
+            id,
+            destination_thread_id,
+            source,
+            comment,
+            selections,
+        },
+        CoreUserInput::InterAgent {
+            author,
+            recipient,
+            operation,
+            content,
+        } => UserInput::InterAgent {
+            author,
+            recipient,
+            operation,
+            content,
+        },
+        _ => return None,
+    })
+}
+
+/// Infallible projection for callers that need a value.
+///
+/// Unknown core variants (possible because `CoreUserInput` is
+/// `#[non_exhaustive]`) become a conservative placeholder instead of panicking.
 impl From<CoreUserInput> for UserInput {
     fn from(value: CoreUserInput) -> Self {
-        match value {
-            CoreUserInput::Text {
-                text,
-                text_elements,
-            } => UserInput::Text {
-                text,
-                text_elements: text_elements.into_iter().map(Into::into).collect(),
-            },
-            CoreUserInput::Image { image_url, .. } => UserInput::Image { url: image_url },
-            CoreUserInput::LocalImage { path, .. } => UserInput::LocalImage { path },
-            CoreUserInput::Skill { name, path } => UserInput::Skill { name, path },
-            CoreUserInput::Mention { name, path } => UserInput::Mention { name, path },
-            CoreUserInput::ConversationAnnotation {
-                id,
-                destination_thread_id,
-                source,
-                comment,
-                selections,
-            } => UserInput::ConversationAnnotation {
-                id,
-                destination_thread_id,
-                source,
-                comment,
-                selections,
-            },
-            CoreUserInput::InterAgent {
-                author,
-                recipient,
-                operation,
-                content,
-            } => UserInput::InterAgent {
-                author,
-                recipient,
-                operation,
-                content,
-            },
-            _ => unreachable!("unsupported user input variant"),
-        }
+        user_input_from_core(value).unwrap_or_else(|| {
+            tracing::warn!("projecting unsupported core user input variant as placeholder");
+            UserInput::Text {
+                text: "[unsupported user input variant]".to_string(),
+                text_elements: Vec::new(),
+            }
+        })
     }
 }
 

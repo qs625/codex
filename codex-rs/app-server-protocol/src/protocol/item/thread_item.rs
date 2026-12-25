@@ -656,7 +656,7 @@ pub struct InjectedContextSection {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_known_init_context_structured"
+        deserialize_with = "protocol::protocol::deserialize_known_init_context_structured"
     )]
     #[cfg_attr(feature = "schema-export", ts(optional))]
     pub structured: Option<protocol::protocol::InitContextStructured>,
@@ -674,52 +674,6 @@ mod owned_tools_compat {
 fn default_injected_context_section_kind() -> String {
     "other".to_string()
 }
-
-fn deserialize_known_init_context_structured<'de, D>(
-    deserializer: D,
-) -> Result<Option<protocol::protocol::InitContextStructured>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
-    let Some(value) = value else {
-        return Ok(None);
-    };
-    let Some(tag) = value.get("type").and_then(serde_json::Value::as_str) else {
-        return Ok(None);
-    };
-    const KNOWN: &[&str] = &[
-        "tools",
-        "permissions",
-        "apps",
-        "skills",
-        "workflows",
-        "agentRole",
-        "environment",
-        "runtimeActivity",
-    ];
-    if !KNOWN.contains(&tag) {
-        return Ok(None);
-    }
-    if tag == "tools" {
-        // Keep the initial Value normalization, but skip outer tagged buffering.
-        #[derive(Deserialize)]
-        struct ToolsPayload {
-            tools: Vec<protocol::protocol::InitContextToolFact>,
-        }
-        return serde_json::from_value::<ToolsPayload>(value)
-            .map(|payload| {
-                Some(protocol::protocol::InitContextStructured::Tools {
-                    tools: payload.tools,
-                })
-            })
-            .map_err(serde::de::Error::custom);
-    }
-    serde_json::from_value(value)
-        .map(Some)
-        .map_err(serde::de::Error::custom)
-}
-
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

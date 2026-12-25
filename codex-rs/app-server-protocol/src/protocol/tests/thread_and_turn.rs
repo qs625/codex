@@ -835,6 +835,32 @@ fn live_projection_preserves_user_item_that_mentions_subagent_notification_marke
 }
 
 #[test]
+fn user_input_from_core_projects_every_modeled_variant() {
+    let text = crate::protocol::user_input_from_core(protocol::user_input::UserInput::Text {
+        text: "hello".to_string(),
+        text_elements: Vec::new(),
+    });
+    assert_eq!(
+        text,
+        Some(UserInput::Text {
+            text: "hello".to_string(),
+            text_elements: Vec::new(),
+        })
+    );
+
+    let image = crate::protocol::user_input_from_core(protocol::user_input::UserInput::Image {
+        image_url: "data:image/png;base64,AA==".to_string(),
+        attachment_id: Some("img-1".to_string()),
+    });
+    assert_eq!(
+        image,
+        Some(UserInput::Image {
+            url: "data:image/png;base64,AA==".to_string(),
+        })
+    );
+}
+
+#[test]
 fn client_recovery_projects_to_non_tool_thread_item() {
     let event =
         protocol::protocol::EventMsg::ClientRecovery(protocol::protocol::ClientRecoveryEvent {

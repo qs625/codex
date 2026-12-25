@@ -641,19 +641,29 @@ fn non_zero_u64(value: u64, field_name: &str) -> NonZeroU64 {
 }
 
 fn default_provider_auth_cwd() -> AbsolutePathBuf {
+    // Prefer the thread-local base path when a deserialization guard is active
+    // (config loading resolves relative paths against the config directory).
     let deserializer = serde::de::value::StrDeserializer::<serde::de::value::Error>::new(".");
     if let Ok(cwd) = AbsolutePathBuf::deserialize(deserializer) {
         return cwd;
     }
 
-    match AbsolutePathBuf::current_dir() {
-        Ok(cwd) => cwd,
-        Err(err) => panic!("provider auth cwd must resolve: {err}"),
-    }
+    // Called from serde defaults and from schemars schema generation. A
+    // process whose cwd was removed or is unreadable must not panic here; fall
+    // back to the platform root, which is always absolute.
+    AbsolutePathBuf::current_dir().unwrap_or_else(|_| fallback_provider_auth_cwd())
 }
 
 fn is_default_provider_auth_cwd(path: &AbsolutePathBuf) -> bool {
     path == &default_provider_auth_cwd()
+}
+
+fn fallback_provider_auth_cwd() -> AbsolutePathBuf {
+    #[cfg(windows)]
+    const ROOT: &str = r"C:\";
+    #[cfg(not(windows))]
+    const ROOT: &str = "/";
+    AbsolutePathBuf::resolve_path_against_base(ROOT, ROOT)
 }
 
 /// Represents the trust level for a project directory.
@@ -829,6 +839,52 @@ pub struct CollaborationModeMask {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn provider_auth_cwd_helpers_compare_against_current_dir() {
+        let cwd = AbsolutePathBuf::current_dir().expect("current dir");
+        assert!(is_default_provider_auth_cwd(&cwd));
+        assert_eq!(default_provider_auth_cwd(), cwd);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn provider_auth_cwd_helpers_survive_removed_current_dir() {
+        const CHILD_ENV: &str = "CODEX_PROTOCOL_REMOVED_CWD_CHILD";
+        if std::env::var_os(CHILD_ENV).is_none() {
+            let output = std::process::Command::new(
+                std::env::current_exe().expect("current test binary"),
+            )
+            .env(CHILD_ENV, "1")
+            .arg("--exact")
+            .arg("config_types::tests::provider_auth_cwd_helpers_survive_removed_current_dir")
+            .output()
+            .expect("run removed-cwd subprocess test");
+            assert!(
+                output.status.success(),
+                "removed-cwd subprocess test failed\nstdout:\n{}\nstderr:\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let original_cwd = std::env::current_dir().expect("original cwd");
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let removed_cwd = temp_dir.path().to_path_buf();
+        std::env::set_current_dir(&removed_cwd).expect("enter temp dir");
+        std::fs::remove_dir(&removed_cwd).expect("remove current dir");
+        assert!(
+            AbsolutePathBuf::current_dir().is_err(),
+            "current dir should be unavailable"
+        );
+
+        let default_cwd = default_provider_auth_cwd();
+        assert_eq!(default_cwd, fallback_provider_auth_cwd());
+        assert!(is_default_provider_auth_cwd(&default_cwd));
+
+        std::env::set_current_dir(original_cwd).expect("restore cwd");
+    }
 
     #[test]
     fn apply_mask_can_clear_optional_fields() {

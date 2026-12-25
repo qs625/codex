@@ -21,6 +21,7 @@ use crate::protocol::response_item_projection::is_legacy_structured_user_inputs;
 use crate::protocol::response_item_projection::thread_goal_from_update_goal;
 use crate::protocol::response_item_projection::thread_goal_status_from_update_status;
 use crate::protocol::response_item_projection::thread_item_from_inter_agent_communication;
+use crate::protocol::user_input_from_core;
 use protocol::items::AgentMessageContent as CoreAgentMessageContent;
 use protocol::items::TurnItem as CoreTurnItem;
 use protocol::models::ResponseItem;
@@ -386,7 +387,15 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
             let content = user
                 .content
                 .into_iter()
-                .map(UserInput::from)
+                .filter_map(|input| {
+                    let projected = user_input_from_core(input);
+                    if projected.is_none() {
+                        tracing::warn!(
+                            "dropping user input variant not modeled by app-server protocol"
+                        );
+                    }
+                    projected
+                })
                 .collect::<Vec<_>>();
             if is_legacy_structured_user_inputs(&content) {
                 return None;
