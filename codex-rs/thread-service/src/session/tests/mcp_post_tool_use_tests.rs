@@ -36,7 +36,6 @@ mod mcp_post_tool_use_tests {
     use tool_service_api::ToolCallSource;
     use tool_service_api::ToolName;
     use tool_service_api::ToolPayload;
-    use tool_service_api::ToolServiceApi;
 
     fn mcp_tool_info() -> ToolInfo {
         ToolInfo {
@@ -338,9 +337,7 @@ mod mcp_post_tool_use_tests {
         )
         .await
         .expect("MCP tool call should dispatch");
-        let ToolCallOutcome::ReturnToModel(output) = outcome else {
-            panic!("expected ReturnToModel for MCP tool call");
-        };
+        let ToolCallOutcome::ReturnToModel(output) = outcome;
         let response = output.result.to_response_item("call-mcp-1", &output.payload);
         let text = match response {
             ResponseInputItem::FunctionCallOutput { output, .. } => {
