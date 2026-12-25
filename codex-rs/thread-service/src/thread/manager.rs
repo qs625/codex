@@ -607,6 +607,7 @@ impl ThreadService {
                     default_provider_id: Some(config.model_provider_id.clone()),
                     default_provider: Some(config.model_provider.clone()),
                     providers_by_id: config.model_providers.clone(),
+                    model_context_window: config.model_context_window,
                     model_metadata_overrides: config
                         .to_models_manager_config()
                         .model_metadata_overrides,
@@ -758,6 +759,7 @@ impl ThreadService {
                     default_provider_id: Some(OPENAI_PROVIDER_ID.to_string()),
                     default_provider: Some(provider),
                     providers_by_id: std::collections::HashMap::new(),
+                    model_context_window: None,
                     model_metadata_overrides: Vec::new(),
                     model_supports_reasoning_summaries: None,
                     attestation_provider: None,
@@ -905,6 +907,7 @@ impl ThreadService {
             default_provider_id: Some(provider_id.to_string()),
             default_provider: Some(config.model_provider.clone()),
             providers_by_id: config.model_providers.clone(),
+            model_context_window: config.model_context_window,
             model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
             model_supports_reasoning_summaries: config.model_supports_reasoning_summaries,
             attestation_provider: self.state.attestation_provider.clone(),

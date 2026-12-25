@@ -2141,6 +2141,7 @@ where
                 default_provider_id: Some(default_provider_id),
                 default_provider: Some(session_configuration.provider.clone()),
                 providers_by_id,
+                model_context_window: config.model_context_window,
                 model_metadata_overrides: config
                     .to_models_manager_config()
                     .model_metadata_overrides,
