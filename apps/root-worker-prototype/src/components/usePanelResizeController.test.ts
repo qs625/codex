@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import ts from "typescript";
+import {
+  findNodes,
+  jsxElements,
+  jsxPropExpression,
+  namedCalls,
+  normalizeText,
+  parseSourceFile,
+  variableInitializer,
+} from "../test/tsxSource";
 import test from "node:test";
 
 import { createPanelResizeLifecycle } from "./usePanelResizeController";
@@ -141,39 +150,80 @@ test("viewport generation cleanup ends active drag before rebinding", () => {
 });
 
 test("App delegates resize lifecycle while retaining layout consumption", () => {
-  const appSource = readFileSync(
-    new URL("../App.tsx", import.meta.url),
-    "utf8",
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const controller = parseSourceFile(new URL("./usePanelResizeController.ts", import.meta.url));
+
+  // The App only consumes the controller: one hook call, layout widths wired
+  // into the grid and the right panel, and no pointer handling of its own.
+  assert.equal(namedCalls(app, "usePanelResizeController").length, 1);
+  // The resize state feeds the browser surface and the right panel.
+  const browserPanels = jsxElements(app, "BrowserPanel");
+  assert.ok(
+    browserPanels.some(
+      (panel) => jsxPropExpression(panel, "resizing")?.getText() === "isRightPanelResizing",
+    ),
+    "browser surface consumes isRightPanelResizing",
   );
-  const controllerSource = readFileSync(
-    new URL("./usePanelResizeController.ts", import.meta.url),
-    "utf8",
+  const rightPanels = jsxElements(app, "RightPanel");
+  assert.equal(rightPanels.length, 1);
+  assert.equal(
+    jsxPropExpression(rightPanels[0]!, "browserPanelResizing")?.getText(),
+    "isRightPanelResizing",
+  );
+  assert.equal(
+    namedCalls(app, "addEventListener").filter((call) => call.arguments[0]?.getText() === '"pointermove"').length,
+    0,
+    "App must not bind pointermove itself",
+  );
+  assert.equal(namedCalls(app, "setPointerCapture").length, 0, "App must not capture the pointer");
+  const gridTemplates = findNodes(app, ts.isPropertyAssignment).filter(
+    (property) => ts.isIdentifier(property.name) && property.name.text === "gridTemplateColumns",
+  );
+  const desktopGrid = gridTemplates.find((property) => property.initializer.getText().includes("sidebarWidth"));
+  assert.ok(desktopGrid, "desktop grid template consumes sidebarWidth/rightPanelWidth");
+  assert.ok(desktopGrid!.initializer.getText().includes("rightPanelWidth"));
+
+  // The controller binds the lifecycle to the window keyed on viewport width.
+  const bindEffect = namedCalls(controller, "useEffect").find((call) =>
+    call.arguments[0]?.getText().includes("lifecycle.bind(window"),
+  );
+  assert.ok(bindEffect, "controller binds the lifecycle in an effect");
+  assert.equal(bindEffect!.arguments[1]?.getText().replace(/\s+/g, ""), "[lifecycle,viewportWidth]");
+
+  // Latest widths are mirrored into refs exactly once each.
+  for (const name of ["viewportWidth", "sidebarWidth", "rightPanelWidth"]) {
+    const assignments = findNodes(controller, ts.isBinaryExpression).filter(
+      (binary) =>
+        binary.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        binary.left.getText().replace(/\s+/g, "") === `${name}Ref.current`,
+    );
+    assert.equal(assignments.length, 1, `${name}Ref assignment count`);
+    assert.equal(assignments[0]!.right.getText(), name);
+  }
+  const layoutEffect = namedCalls(controller, "useLayoutEffect")[0];
+  assert.ok(layoutEffect, "refs sync in a layout effect");
+  const layoutText = layoutEffect!.arguments[0]?.getText().replace(/\s+/g, "") ?? "";
+  for (const name of ["viewportWidth", "sidebarWidth", "rightPanelWidth"]) {
+    assert.ok(layoutText.includes(`${name}Ref.current=${name}`), `layout effect mirrors ${name}`);
+  }
+  assert.equal(
+    layoutEffect!.arguments[1]?.getText().replace(/\s+/g, ""),
+    "[viewportWidth,sidebarWidth,rightPanelWidth]",
   );
 
-  assert.match(
-    appSource,
-    /usePanelResizeController\(\)[\s\S]*gridTemplateColumns:[\s\S]*sidebarWidth[\s\S]*rightPanelWidth/,
+  // On viewport resize each width re-clamps against the viewport for its own side.
+  const resizeEffect = namedCalls(controller, "useEffect").find((call) =>
+    call.arguments[1]?.getText().replace(/\s+/g, "") === "[viewportWidth]",
   );
-  assert.match(appSource, /resizing=\{isRightPanelResizing\}/);
-  assert.doesNotMatch(appSource, /addEventListener\("pointermove"/);
-  assert.doesNotMatch(appSource, /setPointerCapture\(/);
-  assert.match(
-    controllerSource,
-    /useEffect\([\s\S]*lifecycle\.bind\(window[\s\S]*\[lifecycle, viewportWidth\]/,
-  );
-  for (const assignment of [
-    "viewportWidthRef.current = viewportWidth",
-    "sidebarWidthRef.current = sidebarWidth",
-    "rightPanelWidthRef.current = rightPanelWidth",
-  ]) {
-    assert.equal(controllerSource.split(`${assignment};`).length - 1, 1);
+  assert.ok(resizeEffect, "viewport-change effect re-clamps widths");
+  for (const [setter, side] of [["setSidebarWidth", "left"], ["setRightPanelWidth", "right"]] as const) {
+    const setterCall = namedCalls(resizeEffect!, setter)[0];
+    assert.ok(setterCall, `${setter} re-clamped on viewport change`);
+    const clamp = namedCalls(setterCall!, "clampPanelWidth")[0];
+    assert.ok(clamp, `${setter} clamps through clampPanelWidth`);
+    assert.deepEqual(
+      clamp!.arguments.map((argument) => normalizeText(argument)),
+      ["current", "viewportWidth", `"${side}"`],
+    );
   }
-  assert.match(
-    controllerSource,
-    /useLayoutEffect\(\(\) => \{[\s\S]*viewportWidthRef\.current = viewportWidth;[\s\S]*sidebarWidthRef\.current = sidebarWidth;[\s\S]*rightPanelWidthRef\.current = rightPanelWidth;[\s\S]*\}, \[viewportWidth, sidebarWidth, rightPanelWidth\]\);/,
-  );
-  assert.match(
-    controllerSource,
-    /setSidebarWidth\(\(current\)[\s\S]*clampPanelWidth\(current, viewportWidth, "left"\)[\s\S]*setRightPanelWidth\(\(current\)[\s\S]*clampPanelWidth\(current, viewportWidth, "right"\)/,
-  );
 });
