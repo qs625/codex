@@ -2007,7 +2007,8 @@ impl Session {
                         None
                     }
                 };
-                (Some(path), role)
+                let role_file_path = role.as_ref().map(|_| path);
+                (role_file_path, role)
             }
             Ok(None) => (None, None),
             Err(err) => {
@@ -2026,10 +2027,10 @@ impl Session {
         let settings_lock_started = Instant::now();
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let settings_lock_wait = settings_lock_started.elapsed();
-        let durable_role_present = root_agent_role_description.is_some()
-            || root_agent_role_instructions.is_some();
-        let update_root_agent_metadata =
-            root_agent_role.is_some() || durable_role_present || applied_base_instructions.is_some();
+        let resume_role_present = root_agent_role.is_some()
+            || root_agent_role_description.is_some()
+            || root_agent_role_instructions.is_some()
+            || role_file_path.is_some();
         let caller_overrode_base_instructions = resume_config.base_instructions.is_some();
         let instr_started = Instant::now();
         let resume_user_instructions = AgentsMdManager::new(&resume_config)
@@ -2063,6 +2064,16 @@ impl Session {
                         .agent_control
                         .get_agent_metadata(self.conversation_id)
                 });
+            let current_root_agent_metadata_present =
+                current_root_agent_metadata.as_ref().is_some_and(|metadata| {
+                    metadata.agent_role.is_some()
+                        || metadata.agent_role_description.is_some()
+                        || metadata.agent_role_instructions.is_some()
+                        || metadata.applied_base_instructions.is_some()
+                });
+            let update_root_agent_metadata = resume_role_present
+                || applied_base_instructions.is_some()
+                || current_root_agent_metadata_present;
             let previous_config =
                 Self::build_effective_session_config(&state.session_configuration);
             let previous_permission_profile = state.session_configuration.permission_profile();
@@ -2084,12 +2095,10 @@ impl Session {
             // Durable role facts live on the thread itself; a resume must
             // restore the latest role file when present, otherwise the
             // legacy durable metadata.
-            if durable_role_present {
-                next_configuration.agent_role_description =
-                    root_agent_role_description.clone();
-                next_configuration.agent_role_instructions =
-                    root_agent_role_instructions.clone();
-            }
+            next_configuration.agent_role_description =
+                root_agent_role_description.clone();
+            next_configuration.agent_role_instructions =
+                root_agent_role_instructions.clone();
             next_configuration.agent_role_file_path = role_file_path.clone();
             if !caller_overrode_base_instructions
                 && let Some(applied_base_instructions) = applied_base_instructions.as_ref()
@@ -2133,10 +2142,8 @@ impl Session {
                 if let Some(agent_role) = root_agent_role {
                     metadata.agent_role = Some(agent_role);
                 }
-                if durable_role_present {
-                    metadata.agent_role_description = root_agent_role_description.clone();
-                    metadata.agent_role_instructions = root_agent_role_instructions.clone();
-                }
+                metadata.agent_role_description = root_agent_role_description.clone();
+                metadata.agent_role_instructions = root_agent_role_instructions.clone();
                 metadata.applied_base_instructions = Some(effective_base_instructions);
                 metadata
             });

@@ -301,6 +301,33 @@ async fn role_file_stays_pending_until_compact_and_applies_after_compact() {
         );
     }
 
+    let flat_root = tempfile::tempdir().expect("flat role tempdir");
+    let flat_rollout = flat_root
+        .path()
+        .join("rollout-2025-01-01-abc.compact-000001.jsonl");
+    let flat_role_path = crate::role_file::role_file_path_for_rollout(&flat_rollout);
+    let flat_sibling_role = flat_root.path().join("rollout-2025-01-01-def.role.md");
+    {
+        let mut state = session.state.lock().await;
+        state.session_configuration.agent_role_file_path = Some(flat_role_path.clone());
+        let permission_profile = state.session_configuration.permission_profile();
+        let file_system = permission_profile.file_system_sandbox_policy();
+        assert!(
+            file_system.can_write_path_with_cwd(
+                flat_role_path.as_path(),
+                state.session_configuration.cwd.as_path()
+            ),
+            "flat layout must allow writing only the exact role file"
+        );
+        assert!(
+            !file_system.can_write_path_with_cwd(
+                flat_sibling_role.as_path(),
+                state.session_configuration.cwd.as_path()
+            ),
+            "flat layout role file access must not leak to sibling threads"
+        );
+    }
+
     // The next turn keeps the previous base instructions until compaction.
     let session_configuration = {
         let state = session.state.lock().await;

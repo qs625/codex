@@ -1232,10 +1232,21 @@ async fn role_file_survives_compact_and_resume_metadata() {
         .expect("fresh compact initial context");
     assert!(
         snapshot.initialization_display_item.sections.iter().any(|section| {
+            let maintenance = section
+                .text
+                .split_once("## Maintaining This Role")
+                .map(|(_, maintenance)| maintenance);
             section.label == "Agent Role"
                 && section.text.starts_with(instructions)
                 && section.text.contains(&role_path_text)
-                && section.text.contains("## Maintaining This Role")
+                && maintenance.is_some_and(|maintenance| {
+                    !maintenance.contains("read")
+                        && !maintenance.contains("rg")
+                        && !maintenance.contains("apply_patch")
+                        && !maintenance.contains("pending")
+                        && !maintenance.contains("next compact")
+                        && !maintenance.contains("compact")
+                })
                 && matches!(
                     section.structured,
                     Some(protocol::protocol::InitContextStructured::AgentRole(
@@ -1291,6 +1302,75 @@ async fn role_file_survives_compact_and_resume_metadata() {
     };
     assert_eq!(stored_description.as_deref(), Some(description));
     assert_eq!(stored_instructions.as_deref(), Some(instructions));
+}
+
+#[tokio::test]
+async fn compact_clears_stale_durable_role_and_restores_clean_base() {
+    let (mut session, _turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let clean_base = session.base_instructions_for_turn().await;
+    {
+        let mut state = session.state.lock().await;
+        state.session_configuration.agent_role_description = Some("Legacy role.".to_string());
+        state.session_configuration.agent_role_instructions =
+            Some("Legacy role instructions.".to_string());
+    }
+    crate::role_file::write_role_file(
+        &rollout_path,
+        Some("Temporary role."),
+        "Temporary role instructions.",
+    )
+    .await
+    .expect("write role file");
+    session
+        .replace_compacted_history(
+            vec![],
+            vec![],
+            None,
+            protocol::protocol::CompactedItem {
+                message: "compact role".to_string(),
+                replacement_history: Some(vec![]),
+                visible_replacement_history_len: Some(0),
+            },
+            None,
+        )
+        .await
+        .expect("compact with role succeeds");
+    assert_eq!(
+        session.base_instructions_for_turn().await,
+        "Temporary role instructions."
+    );
+
+    crate::role_file::write_role_file(&rollout_path, None, "")
+        .await
+        .expect("clear role file");
+    session
+        .replace_compacted_history(
+            vec![],
+            vec![],
+            None,
+            protocol::protocol::CompactedItem {
+                message: "compact without role".to_string(),
+                replacement_history: Some(vec![]),
+                visible_replacement_history_len: Some(0),
+            },
+            None,
+        )
+        .await
+        .expect("compact without role succeeds");
+    assert_eq!(session.base_instructions_for_turn().await, clean_base);
+    let stored = session
+        .services
+        .thread_store
+        .read_thread(thread_store_api::ReadThreadParams {
+            thread_id: session.conversation_id,
+            include_archived: true,
+            include_history: false,
+        })
+        .await
+        .expect("read compacted thread");
+    assert_eq!(stored.agent_role_description, None);
+    assert_eq!(stored.agent_role_instructions, None);
 }
 
 #[tokio::test]
@@ -3136,6 +3216,51 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
     );
     let base_instructions = session.base_instructions_for_turn().await;
     assert_eq!(base_instructions, "resume role instructions");
+}
+
+#[tokio::test]
+async fn persisted_resume_metadata_clears_stale_role_when_file_and_metadata_are_empty() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    {
+        let mut state = session.state.lock().await;
+        state.session_configuration.agent_role_description = Some("Stale role.".to_string());
+        state.session_configuration.agent_role_instructions =
+            Some("Stale role instructions.".to_string());
+        state.session_configuration.root_agent_metadata =
+            Some(agent_runtime::AgentMetadata {
+                agent_id: Some(session.conversation_id),
+                agent_role_description: Some("Stale role.".to_string()),
+                agent_role_instructions: Some("Stale role instructions.".to_string()),
+                ..Default::default()
+            });
+    }
+
+    session
+        .apply_persisted_resume_metadata(
+            (*turn_context.config).clone(),
+            turn_context.config.cwd.clone(),
+            None,
+            None,
+            None,
+            None,
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
+        )
+        .await
+        .expect("resume metadata applies");
+
+    let state = session.state.lock().await;
+    assert_eq!(
+        state.session_configuration.durable_agent_role(),
+        (None, None)
+    );
+    let root_metadata = state
+        .session_configuration
+        .root_agent_metadata
+        .as_ref()
+        .expect("root metadata remains registered");
+    assert_eq!(root_metadata.agent_role_description, None);
+    assert_eq!(root_metadata.agent_role_instructions, None);
 }
 
 

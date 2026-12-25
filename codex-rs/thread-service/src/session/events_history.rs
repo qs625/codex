@@ -1354,7 +1354,7 @@ fn agent_role_display_text(role: &AgentRoleDeveloperInstructions) -> String {
         text.push_str("## Maintaining This Role\n\n");
         text.push_str(&format!("Role file: {}\n\n", path.display()));
         text.push_str(
-            "Keep this role file current when your standing duties change. Edit it directly with the file tools (read, rg, apply_patch). Use YAML frontmatter with a `description:` field for a one-line summary of what you are for, followed by the standing instructions that define how you should work. Put lasting responsibilities and working expectations here; keep task-specific notes and one-off requests in the conversation or project memory instead. Edits are pending and take effect on the next successful compact.",
+            "Keep this file focused on durable standing guidance. Use YAML frontmatter with a `description:` field for a one-line summary of what you are for, followed by the standing instructions that define your responsibilities, working style, boundaries, and stable collaboration agreements. Keep task-specific steps, temporary plans, progress notes, and one-off details out of this file.",
         );
     }
     text
@@ -2154,13 +2154,13 @@ impl Session {
                 (None, None)
             }
         };
+        let role_file_path = role_file.as_ref().and_then(|_| role_file_path);
         let (description, instructions) = match role_file {
             Some(role) => (role.description, role.instructions),
             None => (metadata_description, metadata_instructions),
         };
         let instructions = instructions.as_deref().map(str::trim).unwrap_or_default();
-        let has_role = description.is_some() || !instructions.is_empty();
-        if !has_role && role_file_path.is_none() {
+        if description.is_none() && instructions.is_empty() {
             return None;
         }
         Some(AgentRoleDeveloperInstructions {
@@ -3029,6 +3029,8 @@ impl Session {
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let mut state = self.state.lock().await;
         let previous_base_instructions = state.session_configuration.base_instructions.clone();
+        let previous_role_present = state.session_configuration.agent_role_description.is_some()
+            || state.session_configuration.agent_role_instructions.is_some();
         let pending_role_instructions = pending_agent_role
             .as_ref()
             .map(|role| role.instructions.trim())
@@ -3084,30 +3086,22 @@ impl Session {
             Some(compact_window_start),
         );
         drop(state);
-        if (applied_base_changed || applied_role.is_some())
+        if (applied_base_changed || applied_role.is_some() || previous_role_present)
             && let Some(live_thread) = self.live_thread()
         {
-            let metadata_patch = if applied_base_changed {
-                thread_store_api::ThreadMetadataPatch {
-                    applied_base_instructions: Some(Some(applied_base_instructions.clone())),
-                    agent_role_description: applied_role
-                        .as_ref()
-                        .map(|(description, _)| description.clone()),
-                    agent_role_instructions: applied_role
-                        .as_ref()
-                        .map(|(_, instructions)| instructions.clone()),
-                    ..Default::default()
-                }
-            } else {
-                thread_store_api::ThreadMetadataPatch {
-                    agent_role_description: applied_role
-                        .as_ref()
-                        .map(|(description, _)| description.clone()),
-                    agent_role_instructions: applied_role
-                        .as_ref()
-                        .map(|(_, instructions)| instructions.clone()),
-                    ..Default::default()
-                }
+            let (agent_role_description, agent_role_instructions) = match applied_role.as_ref() {
+                Some((description, instructions)) => (
+                    Some(description.clone()),
+                    Some(instructions.clone()),
+                ),
+                None => (Some(None), Some(None)),
+            };
+            let metadata_patch = thread_store_api::ThreadMetadataPatch {
+                applied_base_instructions: applied_base_changed
+                    .then(|| Some(applied_base_instructions.clone())),
+                agent_role_description,
+                agent_role_instructions,
+                ..Default::default()
             };
             if let Err(err) = live_thread
                 .update_metadata(metadata_patch, /*include_archived*/ true)
