@@ -2521,3 +2521,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-42 分支 run 1277784521474：5/6 job 绿，State and rollout lib tests 的 Cache rust target 卡 2600s+ → bits pipeline-run cancel --run-id 1277784521474 --reason '...' --yes → cancelled；重跑 branch fix/t68-42-protocol-p3 → run 1277853310978（3cf891b496）running。
 - main CI 331（1277798098178 @dcf7aad662，T68-43）running（5 job 进行中）。
 - T68-46（owner_control_web，ci/t68-46-core-crate-tests）在途；T68-41（owner_dev_5）、T68-44（owner_dev）、T68-45（owner_dev_4）在途。TLB 575462 仍 pending review。
+
+## 2026-12-25 12:05 main CI 331（dcf7aad662）Thread service lib tests 既有 flake 失败 → retry；T68-42 分支 CI 1277853310978 运行中
+- main CI 331（1277798098178 @dcf7aad662）Thread service lib tests failed：`session::tests::code_mode_cells::normal_done_cell_output_automatically_starts_a_fresh_model_turn`（wiremock 期望 3 次 POST 实际 2 次，既有时序 flake）→ bits pipeline-run retry --run-id 1277798098178 --yes（status 2）。
+- T68-42 分支 CI 1277853310978（3cf891b496）running，5 job 进行中。
