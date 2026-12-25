@@ -10,6 +10,8 @@ import { readFileSync } from "node:fs";
 export type CssRule = {
   selector: string;
   declarations: Map<string, string>;
+  // Enclosing grouping at-rule prelude (e.g. `@media (max-width: 720px)`), if any.
+  media?: string;
 };
 
 function normalizeSelector(selector: string): string {
@@ -23,7 +25,13 @@ export function parseCss(cssText: string): CssRule[] {
   return rules;
 }
 
-function parseBlock(text: string, start: number, end: number, rules: CssRule[]): void {
+function parseBlock(
+  text: string,
+  start: number,
+  end: number,
+  rules: CssRule[],
+  media?: string,
+): void {
   let index = start;
   let selectorStart = start;
   while (index < end) {
@@ -33,11 +41,15 @@ function parseBlock(text: string, start: number, end: number, rules: CssRule[]):
       const close = findMatchingBrace(text, index, end);
       const body = text.slice(index + 1, close);
       if (selector.startsWith("@")) {
-        parseBlock(body, 0, body.length, rules);
+        parseBlock(body, 0, body.length, rules, media ?? selector);
       } else {
         // A selector list applies to each selector independently.
         for (const part of selector.split(",")) {
-          rules.push({ selector: normalizeSelector(part), declarations: parseDeclarations(body) });
+          rules.push({
+            selector: normalizeSelector(part),
+            declarations: parseDeclarations(body),
+            ...(media ? { media } : {}),
+          });
         }
       }
       index = close + 1;
