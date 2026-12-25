@@ -4767,12 +4767,37 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /\.workspace-tab-add-button \{[\s\S]*-webkit-app-region: no-drag;/,
     /\.workspace-tab-add-menu \{[\s\S]*-webkit-app-region: no-drag;/,
   ]);
-  // The workspace tab close button stays hidden unless the tab is active,
-  // hovered or holds keyboard focus; it keeps its box so labels never shift.
+  // The workspace tab close button is hidden AND collapsed (no reserved
+  // width or margin) unless the tab is active, hovered or holds keyboard
+  // focus; only then does it take up its 18px box again.
   assertMatches(stylesSource, [
-    /\.workspace-tab-close \{[\s\S]*opacity: 0;[\s\S]*pointer-events: none;[\s\S]*-webkit-app-region: no-drag;/,
-    /\.workspace-tab\.active \.workspace-tab-close,[\s\S]*\.workspace-tab:hover \.workspace-tab-close,[\s\S]*\.workspace-tab:focus-within \.workspace-tab-close \{[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
+    /\.workspace-tab-close \{[\s\S]*width: 0;[\s\S]*flex: 0 0 0;[\s\S]*margin-left: -6px;[\s\S]*opacity: 0;[\s\S]*pointer-events: none;[\s\S]*-webkit-app-region: no-drag;/,
+    /\.workspace-tab\.active \.workspace-tab-close,[\s\S]*\.workspace-tab:hover \.workspace-tab-close,[\s\S]*\.workspace-tab:focus-within \.workspace-tab-close \{[\s\S]*width: 18px;[\s\S]*flex: 0 0 18px;[\s\S]*margin-left: 2px;[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
   ]);
+  // Same contract via the parsed stylesheet: collapsed box + hidden by
+  // default, full 18px box + visible only on active / hover / focus-within.
+  const stylesCss = readCss(new URL("../styles.css", import.meta.url));
+  assertCssDeclarations(stylesCss, ".workspace-tab-close", {
+    width: "0",
+    height: "18px",
+    flex: "0 0 0",
+    "margin-left": "-6px",
+    opacity: "0",
+    "pointer-events": "none",
+  });
+  for (const reveal of [
+    ".workspace-tab.active .workspace-tab-close",
+    ".workspace-tab:hover .workspace-tab-close",
+    ".workspace-tab:focus-within .workspace-tab-close",
+  ]) {
+    assertCssDeclarations(stylesCss, reveal, {
+      width: "18px",
+      flex: "0 0 18px",
+      "margin-left": "2px",
+      opacity: "1",
+      "pointer-events": "auto",
+    });
+  }
   assertDoesNotMatchAny(stylesSource, [
     /\.file-object-toolbar/,
     /\.panel-eyebrow/,

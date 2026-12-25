@@ -17,6 +17,7 @@ import {
   type ProviderRetryField, type ConfigWorkspaceSection,
 } from "../lib/configWorkspace";
 import { formatTokenCount } from "../lib/shared";
+import { createTransientNoticeTimer, type TransientNoticeTimer } from "../lib/transientNotice";
 import { ConfigResources } from "./ConfigResources";
 import { ConfigAccount } from "./ConfigAccount";
 import { SettingsPanel } from "./SettingsPanel";
@@ -203,6 +204,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   const afterLoad = useRef<Navigation | null>(null);
   const root = useRef<HTMLElement>(null);
   const autosaveTimer = useRef<number | null>(null);
+  const noticeTimer = useRef<TransientNoticeTimer | null>(null);
   const writeChain = useRef<Promise<void>>(Promise.resolve());
   const savingRef = useRef(false);
   const immediateAutosave = useRef(false);
@@ -214,6 +216,27 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     if (root.current) observer.observe(root.current);
     return () => observer.disconnect();
   }, []);
+  useEffect(() => () => {
+    noticeTimer.current?.dispose();
+    noticeTimer.current = null;
+  }, []);
+
+  /// The "saved" confirmation is transient: it clears itself after a short
+  /// delay, and any edit, new save or unmount cancels the pending countdown.
+  function clearNotice() {
+    noticeTimer.current?.clear();
+    setNotice(null);
+  }
+  function showNotice(message: () => string) {
+    setNotice(() => message);
+    const timer = (noticeTimer.current ??= createTransientNoticeTimer({
+      onExpire: () => {
+        noticeTimer.current = null;
+        setNotice(null);
+      },
+    }));
+    timer.show();
+  }
 
   function setPhase(value: Phase) { phaseRef.current = value; setPhaseState(value); }
   function setDraft(value: ConfigDraft) { draftRef.current = value; setDraftState(value); }
@@ -222,6 +245,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   function editDraft(value: ConfigDraft, immediate = false) {
     setDraft(value);
     immediateAutosave.current = immediate;
+    clearNotice();
   }
   function applySnapshot(value: ConfigWorkspaceReadResponse, request: ConfigWorkspaceReadParams, nextDraft?: ConfigDraft) {
     // Any full snapshot read supersedes a silent catalog re-read in flight.
@@ -261,6 +285,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     } });
     focusNewProvider.current = true;
     setEditor(key);
+    clearNotice();
   }
   function finishNavigation(nav: Navigation | null) {
     if (!nav) return;
@@ -290,7 +315,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       setThreadTarget(target);
     }
     if (continuation) afterLoad.current = continuation;
-    setPhase("loading"); setError(null);
+    setPhase("loading"); setError(null); clearNotice();
     try {
       const response = await window.codexDesktop.readWorkspaceConfig(request);
       if (token !== sequence.current) return;
@@ -423,7 +448,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     const draftAtWrite = draft;
     const bound = requestRef.current;
     savingRef.current = true;
-    setError(null); setNotice(null);
+    setError(null); clearNotice();
     let written = false;
     try {
       const result = await window.codexDesktop.writeWorkspaceConfig(params);
@@ -437,7 +462,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       written = true;
       lastWrittenParams.current = JSON.stringify(params);
       props.onSaved?.();
-      setNotice(() => () => configT("savedTarget", { path: result.response.filePath }));
+      showNotice(() => configT("savedTarget", { path: result.response.filePath }));
       lastWrittenDraft.current = draftAtWrite;
       const response = await window.codexDesktop.readWorkspaceConfig(bound);
       const latestDraft = draftRef.current;
@@ -579,6 +604,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       setDraft({ ...draft, providers: { ...draft.providers, [editor]: {
         originalId: editorOriginal.id, value: null, patch: changes,
       } } });
+      clearNotice();
       return;
     }
     const models = !editorOriginal && patch.id ? Object.fromEntries(Object.entries(draft.models).map(([key, row]) =>
@@ -588,7 +614,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       value: { ...editorValue, ...patch },
       patch: editorChange?.patch,
     } } });
-    setNotice(null);
+    clearNotice();
   }
   function updateRetry(field: ProviderRetryField, raw: string) {
     const trimmed = raw.trim();
@@ -617,7 +643,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   }
   function changeField(key: string, value: JsonConfigValue) {
     setDraft({ ...draftRef.current, fields: { ...draftRef.current.fields, [key]: value } });
-    setNotice(null);
+    clearNotice();
   }
   async function reloadDiscard() {
     await flushPending();
@@ -636,6 +662,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     if (change?.originalId && change.value) setDraft({ ...draft, providers: {
       ...draft.providers, [key]: { ...change, value: { ...change.value, id: change.originalId } },
     } });
+    clearNotice();
   }
   function discardNewProvider(key: string) {
     const id = draft.providers[key]?.value?.id;
@@ -662,6 +689,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     const providers = { ...draft.providers }; delete providers[key];
     const models = Object.fromEntries(Object.entries(draft.models).filter(([, row]) => row.index !== null || row.provider !== id));
     setDraft({ ...draft, providers, models });
+    clearNotice();
     if (editor === key) {
       const first = snapshot.providers[0];
       setEditor(first ? providerSelectionKey(snapshot, first) : null);
@@ -874,6 +902,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             const key = newModelKey(++nextRow.current);
             modelFocus.current = `config-model-name-${key}`;
             setDraft({ ...draft, models: { ...draft.models, [key]: { index: null, model: "", provider: editorValue.id, remove: false, contextWindow: "" } } });
+            clearNotice();
           }}><PlusIcon /></button>
       </div>
       {visibleRows.map(renderRow)}
