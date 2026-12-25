@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>黑色主题（Dark Theme）· review</title>
+<style>
+:root{--bg:#fafaf9;--line:rgba(0,0,0,.08);--line2:rgba(0,0,0,.14);--text:#1d1d1f;--muted:#78716c;--accent:#3b6ef5;--ok:#16a34a;--r:14px}
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:var(--bg);color:var(--text);font-family:"SF Pro Display","Segoe UI",sans-serif;font-size:14px;line-height:1.62;-webkit-font-smoothing:antialiased}
+.layout{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:22px 12px 32px;border-right:1px solid var(--line);background:rgba(250,250,249,.94)}
+nav.toc .brand{font-size:11px;letter-spacing:.04em;color:var(--muted);margin-bottom:14px;line-height:1.5}
+nav.toc ol{list-style:none;margin:0;padding:0}nav.toc li{margin:0 0 1px}
+nav.toc a{display:block;padding:5px 8px;border-radius:8px;color:var(--text);text-decoration:none;font-size:12.5px;line-height:1.4}
+nav.toc a:hover{background:rgba(0,0,0,.05)}nav.toc a .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:7px}
+nav.toc .sep{height:1px;background:var(--line);margin:10px 6px}
+main{padding:30px 38px 92px;max-width:1120px}
+section{scroll-margin-top:18px;padding-bottom:28px;margin-bottom:28px;border-bottom:1px solid var(--line)}section:last-of-type{border-bottom:0}
+h1{font-size:21px;line-height:1.35;margin:0 0 7px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:15.5px;margin:0 0 5px;font-weight:650}h2 .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:8px;font-weight:500}
+h3{font-size:12.5px;margin:16px 0 5px;font-weight:650;color:var(--muted);letter-spacing:.02em}
+p{margin:6px 0}p.sub,.lead{color:var(--muted);font-size:13px}.lead{margin-bottom:16px}
+figure{margin:12px 0 0}
+button.shot{display:block;width:100%;padding:0;margin:0;border:1px solid var(--line2);border-radius:var(--r);background:#fff;cursor:zoom-in;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+button.shot:hover{border-color:rgba(0,0,0,.24)}button.shot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.shot img{display:block;width:100%;height:auto}
+figcaption{font-size:12px;color:var(--muted);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap}
+.pair{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+.pair-wide{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.label{font-size:11px;letter-spacing:.04em;color:var(--muted);margin:0 0 5px;font-weight:600}
+.note{border-left:2px solid var(--line2);padding:2px 0 2px 12px;color:var(--muted);font-size:13px;margin:12px 0}
+.refgap{border:1px dashed rgba(178,59,59,.4);border-radius:12px;padding:12px 14px;background:#fdf7f7;color:#7c3a3a;font-size:12.5px;line-height:1.55}.refgap b{display:block;margin-bottom:4px;font-size:12px}
+ul.tight{margin:5px 0;padding-left:18px}ul.tight li{margin:2px 0}
+code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:12px;background:rgba(0,0,0,.05);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:12.5px;margin:9px 0}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:650;font-size:11.5px;letter-spacing:.02em}.tablewrap{overflow-x:auto}
+.refbox{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff}.stepmeta{font-size:12px;color:var(--muted);margin:0 0 8px}
+.swatch{display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid rgba(0,0,0,.18);vertical-align:-2px;margin-right:5px}
+.sw-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.sw-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;font-size:11.5px;background:#fff;font-family:"SF Mono",ui-monospace,Menlo,monospace}
+.sw-chip i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(0,0,0,.18)}
+.dark-demo{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0}
+.dark-demo div{border-radius:10px;padding:10px;font-size:11.5px;line-height:1.45;border:1px solid rgba(255,255,255,.08)}
+dialog.review-lightbox{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100vw;height:100vh;overflow:hidden}
+dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
+.review-lightbox__dialog{position:relative;width:96vw;height:94vh;max-width:96vw;max-height:94vh;margin:3vh auto;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.review-lightbox__image{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:10px;background:#fff}
+.review-lightbox__caption{color:rgba(255,255,255,.84);font-size:12.5px;margin-top:10px;text-align:center;max-width:90vw}
+.review-lightbox__close{position:absolute;top:-6px;right:-6px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(20,20,22,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer}
+.review-lightbox__close:focus-visible{outline:2px solid #fff;outline-offset:2px}body.lb-open{overflow:hidden}
+@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}nav.toc{position:sticky;top:0;height:auto;max-height:42vh;border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}main{padding:20px 16px 72px}.pair,.pair-wide,.grid2{grid-template-columns:1fr}.dark-demo{grid-template-columns:repeat(2,minmax(0,1fr))}.review-lightbox__dialog{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0}.review-lightbox__image{border-radius:0}.review-lightbox__close{top:8px;right:8px;width:44px;height:44px}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="设计步骤目录">
+<div class="brand">黑色主题（Dark Theme）· 唯一权威稿</div>
+<ol>
+<li><a href="#baseline"><span class="n">00</span>真实 baseline 与现状</a></li>
+<li><a href="#step-01"><span class="n">01</span>全局深色外壳（三栏）</a></li>
+<li><a href="#step-02"><span class="n">02</span>左栏：树 / 会话列表</a></li>
+<li><a href="#step-03"><span class="n">03</span>对话流与状态色</a></li>
+<li><a href="#step-04"><span class="n">04</span>右栏：分析 / 任务 / rail</a></li>
+<li><a href="#step-05"><span class="n">05</span>弹窗与菜单</a></li>
+<li><a href="#step-06"><span class="n">06</span>Config 工作区</a></li>
+<li><a href="#tokens"><span class="n">T</span>Token 表与对比度</a></li>
+<li><a href="#reuse"><span class="n">R</span>复用 / 新增与分批</a></li>
+<li><a href="#contract"><span class="n">C</span>交互 contract</a></li>
+<li><a href="#accept"><span class="n">A</span>验收矩阵</a></li>
+<li><a href="#refs"><span class="n">G</span>参考与缺口</a></li>
+</ol>
+</nav>
+<main>
+<h1>黑色主题：同一套布局，换成一层深色语义 token</h1>
+<p class="lead">范围：客户端整窗（左栏 / 中间对话流 / 右栏 + rail / 弹窗与菜单 / Config 工作区 / 云端 Agent 控制台）在深色下的背景、表面、边框、文字、强调色、状态色、代码高亮、滚动条。不改布局、密度、文案与任何 runtime 行为。当前源码里 <code>styles.css</code> 有 763 个 hex、409 个 rgba（137 个不同 hex），但只有 25 个 CSS 变量定义，且仅 <code>.project-task-list-card</code> 预留了 <code>--ptb-*-dark</code>；<code>color-scheme</code> 全仓未设置。因此深色不能只靠「换变量」：先建语义 token 层，再把高频字面色映射进去。</p>
+
+<section id="baseline" data-review-status="self-checked">
+<h2><span class="n">00</span>真实 baseline 与现状</h2>
+<p class="sub">当前安装态客户端（Capsule 97，main <code>fa01d0ddc1</code>，<code>apps/root-worker-prototype/src</code>，1728×1085）是纯浅色：页面底色 <code>#f7f5f1 → #f1efea</code> 渐变、<code>.workspace</code> 为 <code>rgba(255,255,255,.9)</code>、右栏 <code>rgba(252,251,249,.62)</code>、composer <code>rgba(255,255,255,.72)</code>；文字 <code>#171717</code> / <code>#57534e</code> / <code>#78716c</code>；强调色 <code>#2563eb</code>、品牌青 <code>#0f766e</code>；状态绿 <code>#16a34a</code>、琥珀 <code>#d97706</code>、红 <code>#b91c1c</code>。下面三张是当前安装态 app-ui 原始截图（整窗与左右栏裁剪）。</p>
+<div class="pair">
+<figure><p class="label">Baseline · 整窗（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-full.png" data-caption="当前安装态整窗：左栏本地/云端 + / root + self 树 + 对话；中间 goal strip、活动、消息、composer；右侧 Thread 分析 + rail。" data-source="Morpheus 安装态 app-ui 截图 · 2026-12-25 · 1728×1085"><img src="assets/baseline-full.png" alt="Morpheus 当前浅色主题整窗真实截图"></button><figcaption><span>真实 baseline</span><span class="src">1728×1085</span></figcaption></figure>
+<figure><p class="label">Baseline · 左栏 / 右栏裁剪（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-left-panel.png" data-caption="左栏：本地/云端分段、/ root、self 树（行内状态点 + 计数）、对话、设置。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-25 · 516×2170"><img src="assets/baseline-left-panel.png" alt="Morpheus 当前左栏真实截图"></button><figcaption><span>真实 baseline</span><span class="src">516×2170</span></figcaption></figure>
+</div>
+<figure><p class="label">Baseline · 右栏 Thread 分析（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-right-panel.png" data-caption="右栏：Thread 分析标题、目标卡、任务三段 tab 与任务卡、上下文分段条、rail 图标与角标。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-25 · 892×2170"><img src="assets/baseline-right-panel.png" alt="Morpheus 当前右栏 Thread 分析真实截图"></button><figcaption><span>真实 baseline</span><span class="src">892×2170</span></figcaption></figure>
+<h3>要解决的问题</h3>
+<ul class="tight">
+<li><b>无主题层</b>：颜色几乎全是字面值；同一语义（正文 / 次级文字 / 边框 / 表面）在几十个规则里各写各的 hex 与 rgba，深色无处挂。</li>
+<li><b>依赖白底</b>：半透明白（<code>.72</code>/<code>.86</code>/<code>.9</code>）、<code>backdrop-filter</code>、径向渐变、<code>box-shadow</code> 叠层在深色下会发灰、发脏；<code>.workspace</code> 的渐变底要整体替换。</li>
+<li><b>状态色对比不足</b>：<code>#16a34a</code> 在白底仅 3.30:1（小圆点 / 小字）；深色需要提亮到 ≥4.5:1 的对应色。</li>
+<li><b>原生控件与滚动条</b>：未设 <code>color-scheme</code>，select / input / checkbox / 滚动条在深色下会保持浅色。</li>
+</ul>
+</section>
+
+<section id="step-01" data-review-step="1" data-review-status="self-checked">
+<h2><span class="n">01</span>全局深色外壳：三层表面 + 一档抬升</h2>
+<p class="sub">同一张整窗换成深色：画布 <code>#141517</code>，左栏 <code>#17181A</code>，中间对话面 <code>#1B1C1F</code>，右栏 <code>#18191B</code>，卡片 / 输入 / 弹层 <code>#232529</code>，分隔线 1px <code>rgba(255,255,255,.07)</code>，正文 <code>#ECECEE</code>，次级 <code>#B4B7BE</code>，三级 <code>#8A8E97</code>，强调 <code>#6FA8FF</code>。不再用白色半透明叠层与渐变底；层级靠表面明度差与 1px 边框，不靠阴影。</p>
+<div class="pair-wide">
+<figure><p class="label">深色整窗（image_gen 视觉稿）</p><button type="button" class="shot" data-morpheus-review-image="assets/state-01-dark-full.png" data-caption="深色整窗：左栏 #17181A、主区 #1B1C1F、右栏 #18191B、卡片 #232529、正文 #ECECEE、强调 #6FA8FF；布局、密度与浅色版一致。" data-source="image_gen 视觉稿 · 基于真实 baseline 整窗 + Codex 深色参考 · 1583×994 · 非运行截图"><img src="assets/state-01-dark-full.png" alt="Morpheus 深色主题整窗视觉稿：三栏深色表面与抬升卡片"></button><figcaption><span>状态图</span><span class="src">image_gen · 1583×994 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Codex 深色左侧与主区</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-sidebar.png" data-caption="Codex 深色：侧栏与主区用近黑两级表面区分，选中项浅一档，边框极淡，强调色仅用于主按钮与链接。" data-source="真实参考截图 · 原归档 left-panel-redesign/assets/ref-codex-sidebar.png · 3456×2170"><img src="assets/ref-codex-sidebar.png" alt="Codex 深色主题参考截图"></button><p class="stepmeta"><b>采用：</b>两级近黑表面（侧栏略深于主区）、选中项抬一档、低对比 1px 边框、强调色克制。<br><b>拒绝：</b>纯黑 <code>#000</code> 底、大面积发光 / 霓虹、品牌配色。</p></div>
+</div>
+</section>
+
+<section id="step-02" data-review-step="2" data-review-status="self-checked">
+<h2><span class="n">02</span>左栏：树、会话列表、底部设置</h2>
+<p class="sub">左栏整体 <code>#17181A</code>；分段 tab 底 <code>rgba(255,255,255,.05)</code>，选中胶囊 <code>#2A2C31</code> + 文字 <code>#ECECEE</code>；<code>/</code> root 行 <code>rgba(255,255,255,.04)</code>；树行悬停 <code>rgba(255,255,255,.06)</code>，当前行 <code>rgba(255,255,255,.09)</code> + 左侧 2px <code>#6FA8FF</code> 条 + 名称前 6px 蓝点；连接线 <code>rgba(255,255,255,.12)</code>；行内状态点用深色状态色（运行 <code>#5CC98B</code>、等待 <code>#8A8E97</code>、待决策 <code>#F2B35C</code>）；底部「设置」上方 1px 分隔线，图标与文字 <code>#B4B7BE</code>。</p>
+<div class="pair">
+<figure><p class="label">Baseline · 左栏（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-left-panel.png" data-caption="对照 baseline：左栏浅色底、白色胶囊 tab、浅灰 root 行、黑点当前行与灰色状态点。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-25 · 516×2170"><img src="assets/baseline-left-panel.png" alt="浅色左栏 baseline，用于对照深色左栏"></button><figcaption><span>真实 baseline</span><span class="src">516×2170</span></figcaption></figure>
+<figure><p class="label">深色左栏（同一步骤状态）</p><button type="button" class="shot" data-morpheus-review-image="assets/state-01-dark-full.png" data-caption="深色整窗中的左栏：分段 tab、/ root、self 树、对话与设置均落在 #17181A 上；当前行 #6FA8FF 标记，状态点提亮。" data-source="image_gen 视觉稿 · 1583×994 · 非运行截图"><img src="assets/state-01-dark-full.png" alt="深色左栏视觉稿：深色分段 tab、树与当前行强调"></button><figcaption><span>状态图</span><span class="src">image_gen · 1583×994 · 非运行截图</span></figcaption></figure>
+</div>
+<p class="note">对比：当前行强调色在深色下必须同时有「左侧 2px 条 + 名称前圆点 + 加粗 + 抬升底」四重冗余（不单靠颜色）；树行状态点 <code>7px</code> 在深色底上对比 ≥4.5:1（<code>#5CC98B</code> on <code>#17181A</code> = 8.2:1）。</p>
+</section>
+
+<section id="step-03" data-review-step="3" data-review-status="self-checked">
+<h2><span class="n">03</span>对话流与状态色：气泡、工具、审批卡</h2>
+<p class="sub">主区 <code>#1B1C1F</code>；assistant / 工具块 <code>#232529</code> + 1px <code>rgba(255,255,255,.07)</code>；user 气泡 <code>#2E3440</code>（或 <code>rgba(111,168,255,.16)</code> 蓝调）；代码块 <code>#15161A</code>、行内 code <code>#232529</code>、正文 <code>#D8DAE0</code>；工具状态点：运行 <code>#5CC98B</code>、完成 <code>#8A8E97</code>、失败 <code>#F87171</code>、待决策 <code>#F2B35C</code>；审批卡用琥珀底 <code>#2A2317</code> + 边框 <code>rgba(242,179,92,.35)</code> + 主按钮 <code>#F2B35C</code>（文字 <code>#1A1305</code>，对比 9.2:1）。goal strip 用 <code>#1F2024</code>，状态徽标用深色绿底 <code>#17251C</code> / 文字 <code>#9FD0B2</code>。</p>
+<div class="pair-wide">
+<figure><p class="label">深色对话流 + 待审批卡（image_gen 视觉稿）</p><button type="button" class="shot" data-morpheus-review-image="assets/state-04-dark-approval.png" data-caption="深色对话流：琥珀色待审批卡（图标、标题 需要审批、等宽命令、拒绝 / 允许一次），工具与消息落在 #232529，代码块 #15161A。" data-source="image_gen 视觉稿 · 基于真实 baseline 整窗 · 1583×993 · 非运行截图"><img src="assets/state-04-dark-approval.png" alt="深色对话流与待审批卡视觉稿"></button><figcaption><span>状态图</span><span class="src">image_gen · 1583×993 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Anthropic 审批卡（深色）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-anthropic-approval.png" data-caption="Anthropic 深色审批卡：琥珀 / 橙色语义承载「需要你决定」，主次按钮并排，命令文本等宽。" data-source="真实参考截图 · 原归档 tool-item-redesign-v3/references/d-anthropic-approval.png · 632×357"><img src="assets/ref-anthropic-approval.png" alt="Anthropic 深色审批卡参考截图"></button><p class="stepmeta"><b>采用：</b>审批用琥珀色专属语义（不与蓝 / 绿混用），主按钮实心、次按钮描边，命令等宽。<br><b>拒绝：</b>整块高饱和黄底、仅靠颜色区分「允许 / 拒绝」。</p></div>
+</div>
+<figure><p class="label">Baseline · 当前浅色对话流（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-center.png" data-caption="当前浅色中间对话流：goal strip、活动折叠、消息气泡、composer；白底与半透明白卡片。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-25 · 2040×2170"><img src="assets/baseline-center.png" alt="当前浅色对话流真实截图"></button><figcaption><span>真实 baseline</span><span class="src">2040×2170</span></figcaption></figure>
+</section>
+
+<section id="step-04" data-review-step="4" data-review-status="self-checked">
+<h2><span class="n">04</span>右栏：Thread 分析 / 任务面板 / rail 角标</h2>
+<p class="sub">右栏底 <code>#18191B</code>；卡片 <code>#212327</code>（比主区略抬一档，不再用白卡）；任务 tab 轨道 <code>rgba(255,255,255,.04)</code>、选中 <code>#2A2C31</code>；任务卡沿用已预留的 <code>--ptb-*-dark</code>（todo <code>#D6D3D1/#2A2724</code>、doing <code>#A8C8E8/#1B2633</code>、done <code>#9FD0B2/#17251C</code>、decision <code>#E8C58A/#2A2216</code>）；上下文分段条沿用原 14 色分类但每色在深底上提亮一档、余量轨 <code>rgba(255,255,255,.08)</code>；rail 图标默认 <code>#8A8E97</code>、active <code>#ECECEE</code> + <code>rgba(255,255,255,.08)</code> 底，角标 <code>#6FA8FF</code> 底 + <code>#0B1220</code> 字（对比 7.8:1）；Tool Inspector 全屏层底 <code>#17181B</code>、代码块 <code>#111215</code>。</p>
+<div class="pair">
+<figure><p class="label">Baseline · 右栏（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-right-panel.png" data-caption="对照 baseline：右栏浅灰纸底、白卡任务列表、黑底角标。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-25 · 892×2170"><img src="assets/baseline-right-panel.png" alt="浅色右栏 Thread 分析 baseline"></button><figcaption><span>真实 baseline</span><span class="src">892×2170</span></figcaption></figure>
+<figure><p class="label">深色右栏（同一步骤状态）</p><button type="button" class="shot" data-morpheus-review-image="assets/state-01-dark-full.png" data-caption="深色整窗中的右栏：卡片 #212327、任务 tab 抬升选中、上下文分段条与 rail 角标在深底上保持可读。" data-source="image_gen 视觉稿 · 1583×994 · 非运行截图"><img src="assets/state-01-dark-full.png" alt="深色右栏视觉稿：任务卡、上下文条与 rail"></button><figcaption><span>状态图</span><span class="src">image_gen · 1583×994 · 非运行截图</span></figcaption></figure>
+</div>
+</section>
+
+<section id="step-05" data-review-step="5" data-review-status="self-checked">
+<h2><span class="n">05</span>弹窗与菜单：模态面抬到最高一档</h2>
+<p class="sub">弹窗（新建 Thread / 新建云端 Agent / 设置）表面 <code>#232529</code>，遮罩 <code>rgba(8,9,11,.66)</code>；输入框 <code>#1B1D21</code> + 1px <code>rgba(255,255,255,.10)</code>，focus 环 2px <code>#6FA8FF</code>；label <code>#B4B7BE</code>、路径预览 <code>#8A8E97</code> 等宽；主按钮 <code>#4C8DF6</code> + 白字，次按钮 <code>#2A2D33</code> + <code>#ECECEE</code>；错误 <code>#F87171</code> + 输入框红边。菜单 / popover（run-config、slash、usage、workspace tab +）表面 <code>#25272C</code> + 1px <code>rgba(255,255,255,.10)</code> + 阴影 <code>0 18px 40px rgba(0,0,0,.5)</code>；菜单项 hover <code>rgba(255,255,255,.07)</code>。</p>
+<div class="pair-wide">
+<figure><p class="label">深色「新建 Thread」弹窗（image_gen 视觉稿）</p><button type="button" class="shot" data-morpheus-review-image="assets/state-02-dark-add-dialog.png" data-caption="深色新建 Thread 弹窗：模态面 #232529，输入 #1B1D21，主按钮 #4C8DF6，次按钮 #2A2D33，字段与浅色版一致。" data-source="image_gen 视觉稿 · 基于真实 baseline 弹窗 · 1583×993 · 非运行截图"><img src="assets/state-02-dark-add-dialog.png" alt="深色新建 Thread 弹窗视觉稿"></button><figcaption><span>状态图</span><span class="src">image_gen · 1583×993 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Codex 桌面端深色浮层</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-app-dark.png" data-caption="Codex 深色窗口：浮层 / 卡片抬到比主区更亮一档，边框极淡，主按钮蓝色实心。" data-source="真实参考截图 · 原归档 update-tool-item/assets/reference-gpt-app-completed-20261112.png · 3680×2394"><img src="assets/ref-codex-app-dark.png" alt="Codex 深色桌面端参考截图"></button><p class="stepmeta"><b>采用：</b>浮层比主区亮一档 + 轻边框 + 深阴影，主按钮单一蓝色实心。<br><b>拒绝：</b>纯黑浮层、彩色描边按钮、玻璃模糊叠层。</p></div>
+</div>
+<figure><p class="label">Baseline · 当前浅色弹窗（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-add-dialog.png" data-caption="当前浅色新建 Thread 弹窗：白底、白输入、黑主按钮。" data-source="Morpheus 安装态 app-ui 截图 · 2026-12-20 · 1728×1085"><img src="assets/baseline-add-dialog.png" alt="当前浅色新建 Thread 弹窗真实截图"></button><figcaption><span>真实 baseline</span><span class="src">1728×1085</span></figcaption></figure>
+</section>
+
+<section id="step-06" data-review-step="6" data-review-status="self-checked">
+<h2><span class="n">06</span>Config 工作区：表单、导航、二维码卡片</h2>
+<p class="sub">Config 页底 <code>#1B1C1F</code>，左侧导航 <code>#17181A</code>，选中项 <code>rgba(111,168,255,.16)</code> 底 + <code>#9CC2FF</code> 文字 + 左侧 2px 蓝条；输入 / select <code>#232529</code> + 1px <code>rgba(255,255,255,.10)</code>；成功提示条 <code>#17251C</code> 底 + <code>#9FD0B2</code> 字 + <code>rgba(92,201,139,.3)</code> 边；主按钮 <code>#4C8DF6</code>；危险操作 <code>#F87171</code> 文字 + <code>rgba(248,113,113,.18)</code> 底。Config 里 <code>ConfigWorkspace.css</code>（71 hex / 13 rgba）与 <code>CloudAgentConsole.css</code>（86 hex / 26 rgba）需同步 token 化。</p>
+<div class="pair">
+<figure><p class="label">Baseline · Config 应用页（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-config.png" data-caption="当前 Config 应用页：左侧导航、语言与终端显示字段、Android 配套应用卡片（浅色成功条 + 二维码占位）。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 1810×2094"><img src="assets/baseline-config.png" alt="当前浅色 Config 工作区真实截图"></button><figcaption><span>真实 baseline</span><span class="src">1810×2094</span></figcaption></figure>
+<div class="refbox"><h3>参考 · VS Code 深色设置页</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-vscode-dark-settings.png" data-caption="VS Code 深色设置：导航选中蓝条 + 蓝字，输入框深灰 #232529，成功 / 链接用提亮的蓝。" data-source="真实参考截图 · 原归档 config-workspace-tab/assets/reference-vscode-settings-workspace.png · 1280×720"><img src="assets/ref-vscode-dark-settings.png" alt="VS Code 深色设置页参考截图"></button><p class="stepmeta"><b>采用：</b>导航选中左侧蓝条 + 浅蓝字、输入深灰带 1px 边框、链接提亮蓝。<br><b>拒绝：</b>整页纯黑、设置项整块高亮底。</p></div>
+</div>
+<figure><p class="label">深色 Config 应用页（image_gen 视觉稿）</p><button type="button" class="shot" data-morpheus-review-image="assets/state-03-dark-config.png" data-caption="深色 Config：导航选中蓝色左侧条 + #9CC2FF 文字，输入 #232529，成功条深绿 #17251C + #9FD0B2。" data-source="image_gen 视觉稿 · 基于真实 baseline Config · 1166×1349 · 非运行截图"><img src="assets/state-03-dark-config.png" alt="深色 Config 工作区视觉稿"></button><figcaption><span>状态图</span><span class="src">image_gen · 1166×1349 · 非运行截图</span></figcaption></figure>
+</section>
+
+<section id="tokens" data-review-status="self-checked">
+<h2><span class="n">T</span>Token 表与对比度</h2>
+<p class="sub">语义变量统一挂在 <code>:root</code>（浅色默认）与 <code>[data-theme="dark"]</code>（深色覆盖）；<code>@media (prefers-color-scheme: dark)</code> 只在 <code>data-theme="system"</code> 时生效。以下色值即实现值，对比度为 WCAG 2.x 相对亮度计算结果。</p>
+<h3>表面与边框</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>变量</th><th>深色值</th><th>用途 / 映射到的现有选择器</th></tr></thead>
+<tbody>
+<tr><td><code>--bg-canvas</code></td><td><span class="swatch" style="background:#141517"></span><code>#141517</code></td><td>body / <code>:root</code> 渐变底替换；<code>.workspace</code> 外缘</td></tr>
+<tr><td><code>--bg-sidebar</code></td><td><span class="swatch" style="background:#17181A"></span><code>#17181A</code></td><td><code>.sidebar</code>、<code>.panel-rail</code>、<code>.sidebar-footer</code></td></tr>
+<tr><td><code>--bg-main</code></td><td><span class="swatch" style="background:#1B1C1F"></span><code>#1B1C1F</code></td><td><code>.workspace</code>、<code>.conversation-scroll</code>、<code>.workspace-tab-panel</code></td></tr>
+<tr><td><code>--bg-panel</code></td><td><span class="swatch" style="background:#18191B"></span><code>#18191B</code></td><td><code>.right-panel</code>、<code>.tool-inspector-layer</code></td></tr>
+<tr><td><code>--bg-raised</code></td><td><span class="swatch" style="background:#232529"></span><code>#232529</code></td><td><code>.composer-input-shell</code>、<code>.message-bubble</code>、<code>.context-section-card</code>、<code>.project-task-card</code>、<code>.sidebar-create-popover</code></td></tr>
+<tr><td><code>--bg-raised-2</code></td><td><span class="swatch" style="background:#2A2C31"></span><code>#2A2C31</code></td><td>分段 tab 选中、任务 tab 选中、popover 菜单面 <code>#25272C</code></td></tr>
+<tr><td><code>--bg-code</code></td><td><span class="swatch" style="background:#15161A"></span><code>#15161A</code></td><td><code>.markdown-content pre</code>、<code>.tool-inspector-full-view pre</code>、<code>.artifact-source pre</code></td></tr>
+<tr><td><code>--bg-hover</code> / <code>--bg-active</code></td><td><code>rgba(255,255,255,.06)</code> / <code>rgba(255,255,255,.09)</code></td><td><code>.tree-node-button:hover</code>、<code>.chat-list-row-shell:hover/.selected</code>、<code>.panel-rail-button:hover/.active</code></td></tr>
+<tr><td><code>--border-subtle</code> / <code>--border-default</code> / <code>--border-strong</code></td><td><code>rgba(255,255,255,.07)</code> / <code>.10</code> / <code>.18</code></td><td>卡片与分区线 / 输入与浮层 / hover 与 focus 前态</td></tr>
+<tr><td><code>--overlay</code></td><td><code>rgba(8,9,11,.66)</code></td><td>模态遮罩（<code>.new-thread-dialog</code> 等）</td></tr>
+<tr><td><code>--shadow-popover</code></td><td><code>0 18px 40px rgba(0,0,0,.5)</code></td><td>弹窗 / popover / menu；卡片不再投影</td></tr>
+</tbody></table></div>
+<h3>文字与强调</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>变量</th><th>深色值</th><th>对比（在 <code>#1B1C1F</code> 上）</th><th>用途</th></tr></thead>
+<tbody>
+<tr><td><code>--text-primary</code></td><td><span class="swatch" style="background:#ECECEE"></span><code>#ECECEE</code></td><td>14.4:1</td><td>正文、标题、当前行名称；替换 <code>#171717</code>/<code>#18181b</code>/<code>#1c1917</code></td></tr>
+<tr><td><code>--text-secondary</code></td><td><span class="swatch" style="background:#B4B7BE"></span><code>#B4B7BE</code></td><td>8.5:1</td><td>次级说明、label、图标默认；替换 <code>#57534e</code>/<code>#44403c</code></td></tr>
+<tr><td><code>--text-tertiary</code></td><td><span class="swatch" style="background:#8A8E97"></span><code>#8A8E97</code></td><td>5.2:1（在 <code>#232529</code> 上 4.7:1）</td><td>时间戳、元信息、占位符；替换 <code>#78716c</code>/<code>#a8a29e</code>（<code>#a8a29e</code> 深底不可用）</td></tr>
+<tr><td><code>--accent</code></td><td><span class="swatch" style="background:#6FA8FF"></span><code>#6FA8FF</code></td><td>7.1:1</td><td>链接、选中指示、focus ring；替换 <code>#2563eb</code>/<code>#1d4ed8</code></td></tr>
+<tr><td><code>--accent-strong</code></td><td><span class="swatch" style="background:#4C8DF6"></span><code>#4C8DF6</code></td><td>白字 3.3:1（仅用于 ≥15px 粗体或图标）</td><td>主按钮底；<b>需确认</b>：若主按钮文字为 13px，改用 <code>#2F6F9E</code>（白字 5.4:1）或深字 <code>#0B1220</code> on <code>#6FA8FF</code>（7.8:1）</td></tr>
+<tr><td><code>--accent-soft</code></td><td><code>rgba(111,168,255,.16)</code></td><td>文字 <code>#9CC2FF</code> 在混合底上 ≥5:1</td><td>选中导航底、tab 选中底、品牌青 <code>#0f766e</code> 的深色替身</td></tr>
+</tbody></table></div>
+<h3>状态色</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>语义</th><th>前景 / 底</th><th>对比</th><th>现有映射</th></tr></thead>
+<tbody>
+<tr><td>运行中 / 成功</td><td><span class="swatch" style="background:#5CC98B"></span><code>#5CC98B</code> / <code>#17251C</code></td><td>8.3:1 / 7.7:1</td><td><code>.tree-inline-status.doing</code>、<code>.tool-v3-status-dot.done</code>、<code>--ptb-done-*-dark</code>、<code>.goal-status-badge</code></td></tr>
+<tr><td>待决策 / 审批</td><td><span class="swatch" style="background:#F2B35C"></span><code>#F2B35C</code> / <code>#2A2317</code></td><td>9.2:1 / 8.4:1</td><td><code>.approval-request-card</code>、<code>.goal-status-badge.paused</code>、<code>--ptb-decision-*-dark</code></td></tr>
+<tr><td>失败 / 危险</td><td><span class="swatch" style="background:#F87171"></span><code>#F87171</code> / <code>#2A1A1A</code></td><td>6.2:1 / 6.0:1</td><td><code>.error-banner</code>、<code>.approval-request-error</code>、<code>.goal-status-badge.budgetLimited</code>、<code>.tool-v3-status-dot</code> 失败态</td></tr>
+<tr><td>进行中 / 信息</td><td><span class="swatch" style="background:#6FA8FF"></span><code>#6FA8FF</code> / <code>#1B2633</code></td><td>7.1:1 / 6.4:1</td><td><code>.tool-v3-status-dot.doing</code>、<code>--ptb-doing-*-dark</code>、<code>.panel-rail-badge</code> 底</td></tr>
+<tr><td>空闲 / 待处理</td><td><span class="swatch" style="background:#8A8E97"></span><code>#8A8E97</code> / <code>#2A2724</code></td><td>5.2:1 / 5.0:1</td><td><code>.tree-inline-status.todo</code>、<code>--ptb-todo-*-dark</code></td></tr>
+</tbody></table></div>
+<h3>代码高亮（<code>--bg-code #15161A</code> 上）</h3>
+<div class="sw-row">
+<span class="sw-chip"><i style="background:#D8DAE0"></i>正文 #D8DAE0 · 12.9:1</span>
+<span class="sw-chip"><i style="background:#8A8E97"></i>注释 #8A8E97 · 5.5:1</span>
+<span class="sw-chip"><i style="background:#C792EA"></i>关键字 #C792EA · 7.5:1</span>
+<span class="sw-chip"><i style="background:#A5D6A7"></i>字符串 #A5D6A7 · 11.0:1</span>
+<span class="sw-chip"><i style="background:#F78C6C"></i>数字 #F78C6C · 7.7:1</span>
+<span class="sw-chip"><i style="background:#82AAFF"></i>函数 #82AAFF · 7.9:1</span>
+<span class="sw-chip"><i style="background:#F2B35C"></i>类型 / 警告 #F2B35C · 9.2:1</span>
+<span class="sw-chip"><i style="background:#B4B7BE"></i>标点 #B4B7BE · 8.7:1</span>
+</div>
+<p class="sub">代码高亮目前没有语法着色实现（<code>.markdown-content code</code> 仅 <code>#f5f5f4</code> 底 + <code>#44403c</code> 字），本表是新增 token；若本轮不引入语法高亮，只需 <code>--bg-code</code> + <code>--code-text</code> 两项。</p>
+<h3>深色下的语义面板预览</h3>
+<div class="dark-demo">
+<div style="background:#17181A;color:#ECECEE">左栏表面<br><span style="color:#B4B7BE">次级文字 #B4B7BE</span><br><span style="color:#8A8E97">三级文字 #8A8E97</span></div>
+<div style="background:#1B1C1F;color:#ECECEE">主区表面<br><span style="color:#6FA8FF">链接 / 选中 #6FA8FF</span><br><span style="color:#5CC98B">运行中 #5CC98B</span></div>
+<div style="background:#2A2317;color:#E8C58A;border-color:rgba(242,179,92,.35)">待审批卡<br><span style="color:#F2B35C">需要审批 · 命令</span><br><span style="color:#B4B7BE">拒绝 / 允许一次</span></div>
+<div style="background:#15161A;color:#D8DAE0">代码块<br><span style="color:#C792EA">const</span> <span style="color:#82AAFF">run</span> = <span style="color:#A5D6A7">"ok"</span>;<br><span style="color:#8A8E97">// 注释</span></div>
+</div>
+</section>
+
+<section id="reuse" data-review-status="self-checked">
+<h2><span class="n">R</span>现有变量 / 类复用与新增，分批实现建议</h2>
+<h3>可直接复用（不改名）</h3>
+<ul class="tight">
+<li><code>--ptb-todo-fg-dark / -bg-dark</code>、<code>--ptb-doing-*-dark</code>、<code>--ptb-done-*-dark</code>、<code>--ptb-decision-*-dark</code>（已定义在 <code>.project-task-list-card</code>）：深色下直接把 <code>--ptb-*-fg/bg</code> 指向对应 <code>-dark</code> 值。</li>
+<li><code>--git-surface / -raised / -hover / -active / --git-border</code>（定义在 <code>.git-panel</code>）：在 <code>[data-theme="dark"] .git-panel</code> 覆盖为 <code>#1B1C1F / #232529 / rgba(255,255,255,.06) / rgba(111,168,255,.16) / rgba(255,255,255,.07)</code>。</li>
+<li>几何变量 <code>--tree-depth-step</code>、<code>--tree-guide-x</code>、<code>--composer-max-height</code>、<code>--right-panel-width</code>、<code>--composer-materials-max-height</code>：与主题无关，不动。</li>
+<li>结构类名全部保留：<code>.workspace</code>、<code>.sidebar</code>、<code>.sidebar-tab-list</code>、<code>.sidebar-root-row</code>、<code>.tree-node-button</code>、<code>.chat-list-row-shell</code>、<code>.workspace-tab</code>、<code>.conversation-scroll</code>、<code>.message-bubble</code>、<code>.mcp-input-bubble</code>、<code>.thinking-bubble</code>、<code>.composer-input-shell</code>、<code>.composer-usage-footer</code>、<code>.send-button</code>、<code>.right-panel</code>、<code>.panel-rail-button</code>、<code>.panel-rail-badge</code>、<code>.approval-request-card</code>、<code>.goal-strip</code>、<code>.goal-status-badge</code>、<code>.project-task-card</code>、<code>.project-task-list-tab</code>、<code>.context-section-card</code>、<code>.tool-inspector-layer</code>、<code>.sidebar-create-popover</code>、<code>.run-config-popover</code>、<code>.workspace-tab-add-menu</code>、<code>.error-banner</code>。</li>
+</ul>
+<h3>需要新增的变量（建议单独文件 <code>src/theme.css</code>，在 <code>main.tsx</code> / <code>styles.css</code> 顶部引入）</h3>
+<ul class="tight">
+<li>表面：<code>--bg-canvas</code> <code>--bg-sidebar</code> <code>--bg-main</code> <code>--bg-panel</code> <code>--bg-raised</code> <code>--bg-raised-2</code> <code>--bg-code</code> <code>--bg-hover</code> <code>--bg-active</code> <code>--overlay</code>。</li>
+<li>边框：<code>--border-subtle</code> <code>--border-default</code> <code>--border-strong</code>。</li>
+<li>文字：<code>--text-primary</code> <code>--text-secondary</code> <code>--text-tertiary</code> <code>--text-on-accent</code>。</li>
+<li>强调：<code>--accent</code> <code>--accent-strong</code> <code>--accent-soft</code> <code>--accent-text</code>。</li>
+<li>状态：<code>--status-running</code> <code>--status-success</code> <code>--status-warning</code> <code>--status-danger</code> <code>--status-info</code> <code>--status-idle</code> + 各自 <code>-bg</code>。</li>
+<li>代码：<code>--code-text</code> <code>--code-comment</code> <code>--code-keyword</code> <code>--code-string</code> <code>--code-number</code> <code>--code-function</code> <code>--code-type</code>。</li>
+<li>滚动条：<code>--scrollbar-thumb</code> <code>--scrollbar-thumb-hover</code> <code>--scrollbar-track</code>；全局 <code>color-scheme: light dark</code>（按主题切换 <code>color-scheme: dark</code>）。</li>
+</ul>
+<h3>高频字面值 → token 的映射（按出现次数）</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>字面值（<code>styles.css</code> 出现次数）</th><th>深色 token</th></tr></thead>
+<tbody>
+<tr><td><code>#78716c</code>（98）</td><td><code>var(--text-tertiary)</code></td></tr>
+<tr><td><code>#ffffff</code> / <code>#fff</code>（69）</td><td>表面 → <code>var(--bg-raised)</code>；反白文字 → <code>var(--text-on-accent)</code> 或 <code>#0B1220</code>（按钮上）</td></tr>
+<tr><td><code>#57534e</code>（55）</td><td><code>var(--text-secondary)</code></td></tr>
+<tr><td><code>#292524</code>（39） / <code>#44403c</code>（36） / <code>#18181b</code>（22） / <code>#171717</code>（10） / <code>#1c1917</code>（7）</td><td><code>var(--text-primary)</code></td></tr>
+<tr><td><code>#a8a29e</code>（34） / <code>#d6d3d1</code>（8）</td><td><code>var(--status-idle)</code> / <code>var(--border-strong)</code></td></tr>
+<tr><td><code>#2563eb</code>（29） / <code>#1d4ed8</code>（13）</td><td><code>var(--accent)</code></td></tr>
+<tr><td><code>#0f766e</code>（21）</td><td><code>var(--accent-soft)</code> 底 + <code>var(--accent-text)</code> 字</td></tr>
+<tr><td><code>#f5f5f4</code>（13） / <code>#fafaf9</code>（9） / <code>#fbfaf8</code>（5） / <code>#f8fafc</code>（10）</td><td><code>var(--bg-raised)</code> / <code>var(--bg-code)</code></td></tr>
+<tr><td><code>#667085</code>（13） / <code>#64748b</code>（8）</td><td><code>var(--text-tertiary)</code></td></tr>
+<tr><td><code>#16a34a</code>（6） / <code>#166534</code>（5）</td><td><code>var(--status-success)</code> / 文字用 <code>#9FD0B2</code></td></tr>
+<tr><td><code>#d97706</code>（6） / <code>#b45309</code>（7） / <code>#92400e</code>（8） / <code>#ca8a04</code>（4）</td><td><code>var(--status-warning)</code> / 文字用 <code>#E8C58A</code></td></tr>
+<tr><td><code>#dc2626</code>（6） / <code>#b91c1c</code>（9） / <code>#b42318</code>（12）</td><td><code>var(--status-danger)</code> / 文字用 <code>#F87171</code></td></tr>
+<tr><td>409 个 <code>rgba(...)</code>（白 / 黑 / 状态色透明叠层）</td><td>白叠层 → <code>--bg-hover/active</code>、<code>--border-*</code>；状态透明底 → <code>--status-*-bg</code></td></tr>
+</tbody></table></div>
+<h3>实现分批（每批独立可验收，均不改行为）</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>批次</th><th>范围</th><th>改动点</th></tr></thead>
+<tbody>
+<tr><td>0 · token 层</td><td><code>src/theme.css</code>（新）+ 入口引入 + <code>color-scheme</code></td><td>定义浅 / 深 token；<code>[data-theme="dark"]</code> 与 <code>data-theme="system"</code> 的 media 规则；全局滚动条 <code>scrollbar-color</code>；全局 <code>::selection</code>。</td></tr>
+<tr><td>1 · 外壳</td><td>body / <code>.workspace</code> / <code>.sidebar</code> / <code>.panel-rail</code> / <code>.right-panel</code> / <code>.workspace-tab-strip</code> / <code>.conversation-scroll</code> / resizer</td><td>去渐变与白色半透明，接 <code>--bg-*</code> 与 <code>--border-*</code>。</td></tr>
+<tr><td>2 · 对话流</td><td>message / inter-agent / mcp-input / thinking / tool-v3 / goal strip / approval / user-input / compact / artifact / error-banner</td><td>气泡与卡片接 <code>--bg-raised</code>，状态点接 <code>--status-*</code>，<code>markdown-content code/pre</code> 接 <code>--bg-code</code>。</td></tr>
+<tr><td>3 · 左栏</td><td>分段 tab、root 行、树行、对话列表、底部设置</td><td>悬停 / 选中 / 当前条 / 连接线接 <code>--bg-hover/active</code>、<code>--accent</code>。</td></tr>
+<tr><td>4 · composer</td><td><code>.composer-input-shell</code>、thread-chip、run-config popover、slash menu、usage footer、context track/fill、send button</td><td>输入面 <code>--bg-raised</code>；context 轨道 <code>rgba(255,255,255,.08)</code>；14 类分段色提亮一档。</td></tr>
+<tr><td>5 · 右栏与 inspector</td><td>Thread 分析卡、任务面板（启用 <code>--ptb-*-dark</code>）、上下文、skills、git、Tool Inspector</td><td>卡片 <code>--bg-raised</code>；inspector 代码底 <code>--bg-code</code>；rail 角标 <code>--accent</code>。</td></tr>
+<tr><td>6 · 浮层与次级工作区</td><td><code>ConfigWorkspace.css</code>、<code>CloudAgentConsole.css</code>、新建 Thread / 云端 Agent 弹窗、菜单、设置、toast</td><td>模态面 <code>--bg-raised</code>，输入 <code>#1B1D21</code>，主按钮 <code>--accent-strong</code>，错误 <code>--status-danger</code>。</td></tr>
+<tr><td>7 · 主题开关与持久化</td><td>Config「应用」→ 外观（三态 select）+ localStorage + 启动首帧应用</td><td>复用 <code>terminalDisplayPreferences</code> 的读写模式；在首次绘制前设置 <code>document.documentElement.dataset.theme</code>，避免闪白；监听 <code>matchMedia('(prefers-color-scheme: dark)')</code>。</td></tr>
+</tbody></table></div>
+<p class="note">建议规模：批次 0–5 主要是 CSS 改动；批次 6 需覆盖 2 个独立 CSS 文件（157 hex / 39 rgba）；批次 7 需新增 1 个偏好模块 + 1 个 Config 字段。不做 per-component 主题分支，不做双份样式表。</p>
+</section>
+
+<section id="contract" data-review-status="self-checked">
+<h2><span class="n">C</span>交互 contract</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>范围</th><th>契约</th></tr></thead>
+<tbody>
+<tr><td>主题选择</td><td>入口：Config → 应用 → 「外观」下拉，三项：跟随系统 / 浅色 / 深色（默认「跟随系统」）。选中即生效，不刷新、不重载会话；切换时保持滚动位置、输入草稿、打开的弹窗。</td></tr>
+<tr><td>持久化与首帧</td><td>偏好写入 <code>localStorage</code>（单个 key，如 <code>morpheus.theme</code>，值 <code>system|light|dark</code>）；无效值回退 <code>system</code>。启动时在 React 首次绘制前应用 <code>document.documentElement.dataset.theme</code>，不出现浅色闪屏。不写 runtime / 不新增 IPC / 不改 app-server 协议。</td></tr>
+<tr><td>系统跟随</td><td><code>data-theme="system"</code> 时由 <code>@media (prefers-color-scheme: dark)</code> 决定；系统外观变化即时跟随，无需重启。</td></tr>
+<tr><td>原生控件与滚动条</td><td>根元素设 <code>color-scheme</code>（深色时 <code>dark</code>）：select / input / checkbox / 日期与滚动条跟随；滚动条 <code>scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track)</code>，细轨道透明、thumb <code>rgba(255,255,255,.16)</code>、hover <code>.26</code>；不出现亮色滚动条。</td></tr>
+<tr><td>表面层级</td><td>只用四级：<code>--bg-sidebar/panel</code> &lt; <code>--bg-main</code> &lt; <code>--bg-raised</code> &lt; <code>--bg-raised-2</code>；不使用纯 <code>#000</code>、不使用白色半透明叠层、不用渐变背景；卡片默认无阴影，只有浮层有 <code>--shadow-popover</code>。</td></tr>
+<tr><td>对比度</td><td>正文与次级文字在各自表面 ≥4.5:1；三级文字 ≥4.5:1；状态色文字 ≥4.5:1；focus ring 与相邻色 ≥3:1；主按钮白字若小于 15px 粗体则不满足 AA（3.3:1），需改深字或换 <code>#2F6F9E</code>（待确认项）。</td></tr>
+<tr><td>状态不单靠颜色</td><td>运行 / 失败 / 待决策 / 成功均保留现有图标或文字（状态点 + 文案 / 徽标），深色只替换色值；审批卡保留图标、标题与按钮文字。</td></tr>
+<tr><td>焦点与键盘</td><td>focus-visible 统一 2px <code>var(--accent)</code> 圆角环、offset 2px，深色底可见；主题下拉用原生 select，Tab / ↑↓ / Enter 可操作。</td></tr>
+<tr><td>窄窗与响应式</td><td>既有 900 / 760 / 720 / 640 / 520 断点下颜色与层级不变；窄窗全宽浮层仍用 <code>--bg-raised</code> + <code>--overlay</code>。</td></tr>
+<tr><td>不改动项</td><td>布局、行高、间距、字号、图标、文案、组件结构、滚动行为、消息渲染与状态机；图片 / artifact / 内嵌浏览器内容不做反色；<code>terminal-viewport</code> 的 xterm 主题仅在批次 5 跟随（保持现有暗色终端配色）。</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="accept" data-review-status="self-checked">
+<h2><span class="n">A</span>验收矩阵</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>#</th><th>验收项</th><th>方式</th><th>对应</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Config → 应用 → 外观可选 跟随系统 / 浅色 / 深色，切换即时生效且不丢草稿与滚动位置</td><td>安装态交互</td><td>C</td></tr>
+<tr><td>2</td><td>重启后保持上次选择；无浅色闪屏；无效存储值回退「跟随系统」</td><td>安装态重启 + 清存储</td><td>C</td></tr>
+<tr><td>3</td><td>三栏表面与 01 一致：左 <code>#17181A</code>、主 <code>#1B1C1F</code>、右 <code>#18191B</code>、卡片 <code>#232529</code>；无纯黑、无白色半透明叠层、无渐变</td><td>截图取色 + 样式检查</td><td>01 / T</td></tr>
+<tr><td>4</td><td>左栏树：当前行四重标记（2px 蓝条 + 圆点 + 加粗 + 抬升底）、悬停、连接线、状态点在深色下可辨</td><td>截图 + 对比度</td><td>02</td></tr>
+<tr><td>5</td><td>对话流：消息 / 工具 / 代码块 / 审批卡 / goal strip 全部深色且文字 ≥4.5:1；审批卡琥珀语义与主次按钮清楚</td><td>截图 + 对比度</td><td>03 / T</td></tr>
+<tr><td>6</td><td>右栏：任务 tab 选中、任务卡四种状态、上下文分段条、rail 角标（<code>#0B1220</code> on <code>#6FA8FF</code>）在深色下可读</td><td>截图</td><td>04</td></tr>
+<tr><td>7</td><td>弹窗 / 菜单 / 下拉 / toast：表面抬一档、输入深灰、focus 环可见、错误红可见</td><td>安装态交互</td><td>05</td></tr>
+<tr><td>8</td><td>Config 工作区与云端 Agent 控制台（<code>ConfigWorkspace.css</code>、<code>CloudAgentConsole.css</code>）无残留浅色块</td><td>截图巡检</td><td>06 / R</td></tr>
+<tr><td>9</td><td>原生 select / input / 滚动条随 <code>color-scheme</code> 变深，无亮色滚动条</td><td>安装态截图</td><td>C</td></tr>
+<tr><td>10</td><td>浅色模式与当前安装态逐像素一致（除新增「外观」字段），深色不改变任何布局几何</td><td>前后对比截图 + 几何</td><td>R</td></tr>
+<tr><td>11</td><td>系统外观切换时「跟随系统」即时跟随；键盘 focus-visible 在深色下 ≥3:1</td><td>系统切换 + 键盘走查</td><td>C</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="refs" data-review-status="self-checked">
+<h2><span class="n">G</span>参考与缺口</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>参考</th><th>真实来源</th><th>采用</th><th>拒绝</th></tr></thead>
+<tbody>
+<tr><td>Codex 深色侧栏 / 主区</td><td><code>ref-codex-sidebar.png</code></td><td>两级近黑表面、选中抬一档、极淡 1px 边框、强调色克制</td><td>品牌配色、左侧多分组</td></tr>
+<tr><td>Codex 深色浮层</td><td><code>ref-codex-app-dark.png</code></td><td>浮层比主区亮一档、深阴影、单一蓝色实心主按钮</td><td>玻璃模糊、彩色描边</td></tr>
+<tr><td>VS Code 深色设置</td><td><code>ref-vscode-dark-settings.png</code></td><td>导航选中蓝条 + 浅蓝字、深灰输入、成功 / 链接提亮</td><td>整页纯黑、设置项整块高亮</td></tr>
+<tr><td>Anthropic 深色审批卡</td><td><code>ref-anthropic-approval.png</code></td><td>琥珀专属审批语义、主次按钮并排、命令等宽</td><td>整块高饱和黄底</td></tr>
+</tbody></table></div>
+<div class="refgap"><b>证据缺口与残余风险</b>
+1）4 张状态图（<code>state-01</code>～<code>state-04</code>）是 image_gen 视觉稿，基于当前安装态真实整窗 / 弹窗 / Config 截图编辑，非运行截图；6 张真实 baseline 来自安装态 app-ui 截图与裁剪（整窗 1728×1085、左栏 516×2170、中区 2040×2170、右栏 892×2170、Add 弹窗 1728×1085、Config 1810×2094）。<br>
+2）概念图只覆盖：整窗（01）、新建 Thread 弹窗（05）、Config 应用页（06）、审批卡（03）；<b>未单独出图</b>的状态：工具菜单 / popover 展开、Tool Inspector 全屏、云端 Agent 控制台、toast、窄窗 —— 其颜色由 Token 表与 C 节契约约束，实现时按表取值。<br>
+3）深色主按钮对比度：<code>#FFFFFF</code> on <code>#4C8DF6</code> 仅 3.26:1，不满足小字 AA。本稿保留 <code>#4C8DF6</code> 作为视觉主按钮，并标注两种合规替代（深字 <code>#0B1220</code> on <code>#6FA8FF</code> = 7.78:1，或 <code>#2F6F9E</code> + 白字 = 5.40:1），需用户确认取哪一种。<br>
+4）主题默认值与入口：本稿默认「跟随系统」并放在 Config → 应用 → 外观；若用户希望默认浅色或放到顶栏切换，属实现前需确认项。<br>
+5）上下文分段条 14 个分类色、代码语法高亮 8 色为本稿新增建议值，尚未在真实渲染里验证；分段条若沿用现有浅色值会在深底偏暗，需在实现时逐色提亮。<br>
+6）既有 <code>.workspace</code> 的 <code>backdrop-filter</code> 与渐变底在深色下必须移除，否则会产生灰雾；实现时以纯色表面为准。<br>
+7）本次不改任何布局 / 组件结构 / 状态机；浅色模式必须保持与当前安装态一致（仅多出「外观」字段）。
+</div>
+<div class="note">自检：6 张真实 baseline、4 张 image_gen 状态图、4 张真实参考截图、1 个共享 lightbox；所有图片触发器 <code>data-morpheus-review-image</code> 与 <code>img src</code> 一致；不设独立 reviewer；不把概念图当作运行态验收。</div>
+</section>
+</main>
+</div>
+<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览"><div class="review-lightbox__dialog"><button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button><img class="review-lightbox__image" src="assets/state-01-dark-full.png" alt="设计稿图片预览"><p class="review-lightbox__caption"></p></div></dialog>
+<script>
+(function(){var dlg=document.getElementById('review-lightbox'),img=dlg.querySelector('.review-lightbox__image'),cap=dlg.querySelector('.review-lightbox__caption'),closeBtn=dlg.querySelector('.review-lightbox__close'),last=null;function open(btn){var src=btn.getAttribute('data-morpheus-review-image'),inner=btn.querySelector('img');if(!inner||inner.getAttribute('src')!==src)return;last=btn;img.src=src;img.alt=inner.getAttribute('alt')||'';var c=btn.getAttribute('data-caption')||'',s=btn.getAttribute('data-source')||'';cap.textContent=s?c+' · '+s:c;document.body.classList.add('lb-open');if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','');closeBtn.focus();}function close(){if(typeof dlg.close==='function'&&dlg.open)dlg.close();else dlg.removeAttribute('open');document.body.classList.remove('lb-open');if(last){last.focus();last=null;}}document.querySelectorAll('button.shot[data-morpheus-review-image]').forEach(function(btn){btn.addEventListener('click',function(e){e.preventDefault();open(btn);});btn.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();open(btn);}});});closeBtn.addEventListener('click',close);dlg.addEventListener('cancel',function(e){e.preventDefault();close();});dlg.addEventListener('click',function(e){if(e.target===dlg)close();});})();
+</script>
+</body>
+</html>
