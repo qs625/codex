@@ -22,6 +22,10 @@ import {
   type WebCloudThreadEvent,
   type WebSocketProvider,
 } from "./webCloudThreadClient";
+import {
+  cloudProjectTaskCreateResult,
+  cloudProjectTaskSnapshotResult,
+} from "./cloudProjectTasks";
 import { normalizeThreadGoal, normalizeThread } from "./webNormalize";
 import { buildWebThreadInputRequest } from "./webTurnInput";
 import {
@@ -194,9 +198,51 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     );
   }
 
+  async function projectTasksSnapshot(threadId: string) {
+    const id = typeof threadId === "string" ? threadId.trim() : "";
+    if (!id) {
+      return typedFailure("invalid_thread_id", "A thread id is required.");
+    }
+    const result = await apiFetch(
+      `api/instances/${encodeURIComponent(id)}/project-tasks`,
+    );
+    if (!result.ok) {
+      return result;
+    }
+    return { ok: true, structured: result.structured };
+  }
+
+  async function projectTasksCreate(
+    threadId: string,
+    payload: { title?: string; description?: string; idempotencyKey?: string } = {},
+  ) {
+    const id = typeof threadId === "string" ? threadId.trim() : "";
+    if (!id) {
+      return typedFailure("invalid_thread_id", "A thread id is required.");
+    }
+    const result = await apiFetch(
+      `api/instances/${encodeURIComponent(id)}/project-tasks`,
+      {
+        method: "POST",
+        body: {
+          title: typeof payload?.title === "string" ? payload.title : "",
+          description: typeof payload?.description === "string" ? payload.description : "",
+          idempotencyKey:
+            typeof payload?.idempotencyKey === "string" ? payload.idempotencyKey : "",
+        },
+      },
+    );
+    if (!result.ok) {
+      return result;
+    }
+    return { ok: true, structured: result.structured };
+  }
+
   const bridge = {
     // ---------------------------------------------------------------- cloud API
     listCloudAgentInstances: () => apiFetch("api/instances"),
+    projectTasksSnapshot,
+    projectTasksCreate,
     listCloudAgentBuiltinModels: () => apiFetch("api/model-proxy/v1/models"),
     spawnCloudAgentInstance: async (input: any) => {
       const botSetupId = typeof input?.botSetupId === "string" ? input.botSetupId.trim() : "";
@@ -506,8 +552,32 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     retryRendererCrash: async () => ({ ok: false, reason: "unavailable_in_web" }),
     openRendererSafeEntry: async () => ({ ok: false, reason: "unavailable_in_web" }),
     setUiLocale: async (locale: "en" | "zh-CN") => ({ locale }),
-    snapshot: async () => ({ tasks: [], version: 0 }),
-    create: async () => unavailable("create"),
+    // Cloud thread task board: the web client has no local project task
+    // store, so both calls go through the control service with the thread id
+    // the panel passes. The cloud bridge names (`projectTasksSnapshot` /
+    // `projectTasksCreate`) are exposed too, so the shared cloud task client
+    // talks to the control service in both runtimes; `snapshot` / `create`
+    // keep the local-board call shape the panel passes.
+    snapshot: async (payload: { cwd?: string; threadId?: string | null } = {}) => {
+      const threadId = typeof payload?.threadId === "string" ? payload.threadId.trim() : "";
+      if (!threadId) {
+        return { ok: true, version: 0, projectPath: payload?.cwd ?? "", tasks: [] };
+      }
+      return cloudProjectTaskSnapshotResult(await projectTasksSnapshot(threadId));
+    },
+    create: async (payload: {
+      cwd?: string;
+      threadId?: string | null;
+      title?: string;
+      description?: string;
+      idempotencyKey?: string;
+    } = {}) => {
+      const threadId = typeof payload?.threadId === "string" ? payload.threadId.trim() : "";
+      if (!threadId) {
+        return unavailable("create");
+      }
+      return cloudProjectTaskCreateResult(await projectTasksCreate(threadId, payload));
+    },
     subscribeProjectTasksChanged: () => () => {},
 
     openLink: async (target: string) => {

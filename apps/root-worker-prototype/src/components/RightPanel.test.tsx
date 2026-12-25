@@ -1300,6 +1300,7 @@ function renderRightPanel(
     todoItems?: React.ComponentProps<typeof RightPanel>["todoItems"];
     workspaceTabsEnabled?: boolean;
     webRuntime?: boolean;
+    cloudThreadIds?: ReadonlySet<string>;
     contextInspectorItem?: React.ComponentProps<
       typeof RightPanel
     >["contextInspectorItem"];
@@ -1372,6 +1373,7 @@ function renderRightPanel(
       }
       onSelectContextInspectorSection={() => {}}
       webRuntime={options?.webRuntime ?? false}
+      cloudThreadIds={options?.cloudThreadIds}
     />,
   );
 }
@@ -7402,6 +7404,11 @@ test("thread analysis scopes the task list to the selected thread, with root-onl
   assert.equal(jsxPropExpression(list[0]!, "cwd")?.getText(), "projectTaskCwd");
   assert.equal(jsxPropExpression(list[0]!, "threadId")?.getText(), "projectTaskThreadId");
   assert.equal(jsxPropExpression(list[0]!, "isRootThread")?.getText(), "projectTaskIsRootThread");
+  assert.equal(jsxPropExpression(list[0]!, "cloud")?.getText(), "projectTaskIsCloud");
+  // The cloud flag is derived from the app's cloud thread set and forwarded to
+  // the analysis panel, so a cloud thread reads its board from the control
+  // service instead of the local IPC store.
+  assert.equal(jsxPropExpression(analysisPanels[0]!, "projectTaskIsCloud")?.getText(), "threadIsCloud");
 });
 
 test("web runtime offers only Thread analysis and Init Context in the right panel rail", () => {
@@ -7444,9 +7451,11 @@ test("web runtime hides the local project task list and command monitor links", 
   // The project task list needs local project task storage (web bridge returns
   // an empty snapshot), so the web analysis hides the task scope.
   const taskCwd = variableInitializer(rightPanel, "threadProjectTaskCwd");
+  // Local threads keep the local board only outside the web runtime; cloud
+  // threads resolve their scope from the instance path in both runtimes.
   assert.ok(
-    compactText(taskCwd).includes("!webRuntime&&thread&&!isChatCompatCwd(thread.cwd)"),
-    "web runtime hides the local task list scope",
+    compactText(taskCwd).includes("threadIsCloud||(!webRuntime&&!isChatCompatCwd(thread.cwd))"),
+    "web runtime hides the local task list scope but keeps cloud scopes",
   );
   // Command monitors can only jump to the local terminal, which the web client
   // has no bridge for; they render as plain facts instead of clickable rows.
@@ -7481,4 +7490,17 @@ test("web runtime restores the right panel, its resizer and its grid column", ()
     jsxPropExpression(rightPanel, "webRuntime")?.getText(),
     "webRuntime",
   );
+});
+
+test("cloud threads scope their task board from the instance path in both runtimes", () => {
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const cloudFlag = variableInitializer(rightPanel, "threadIsCloud");
+  assert.ok(
+    compactText(cloudFlag).includes("cloudThreadIds?.has(thread.id)"),
+    "cloud flag reads the app's cloud thread set",
+  );
+  const taskCwd = variableInitializer(rightPanel, "threadProjectTaskCwd");
+  // Cloud threads keep their scope even in the web runtime; the cloud branch
+  // must not pass the (empty) cwd as a fallback project path.
+  assert.ok(compactText(taskCwd).includes("threadIsCloud?null:thread.cwd"));
 });

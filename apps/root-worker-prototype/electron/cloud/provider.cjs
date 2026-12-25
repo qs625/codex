@@ -592,6 +592,69 @@ function createCloudAgentApi(options = {}) {
         content: [],
       };
     },
+    // Cloud task board: the control service owns the per-project board and
+    // filters the snapshot to the calling instance's thread (own tasks plus,
+    // for the project root thread, pre-scope history). The renderer gets the
+    // exact `{ok, version, projectPath, tasks}` snapshot shape it already uses
+    // for the local board.
+    projectTasksSnapshot: async (threadId) => {
+      const required = requireTrimmedId(
+        threadId,
+        "invalid_thread_id",
+        "A thread id is required.",
+      );
+      if (!required.ok) {
+        return required;
+      }
+      const { id } = required;
+      const response = await call(
+        `/api/instances/${encodeURIComponent(id)}/project-tasks`,
+      );
+      if (!response.ok) {
+        return response;
+      }
+      const data = response.data ?? {};
+      if (data.ok === false) {
+        return typedError(
+          trimmed(data.code) || "project_tasks_failed",
+          trimmed(data.message) || "could not read the project task board",
+        );
+      }
+      return { ok: true, structured: data, content: [] };
+    },
+    projectTasksCreate: async (threadId, payload) => {
+      const required = requireTrimmedId(
+        threadId,
+        "invalid_thread_id",
+        "A thread id is required.",
+      );
+      if (!required.ok) {
+        return required;
+      }
+      const { id } = required;
+      const response = await call(
+        `/api/instances/${encodeURIComponent(id)}/project-tasks`,
+        {
+          method: "POST",
+          body: {
+            title: trimmed(payload?.title),
+            description: trimmed(payload?.description),
+            idempotencyKey: trimmed(payload?.idempotencyKey),
+          },
+        },
+      );
+      if (!response.ok) {
+        return response;
+      }
+      const data = response.data ?? {};
+      if (data.ok === false) {
+        return typedError(
+          trimmed(data.code) || "project_tasks_failed",
+          trimmed(data.message) || "could not create the task",
+        );
+      }
+      return { ok: true, structured: data, content: [] };
+    },
   };
 }
 

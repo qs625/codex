@@ -239,6 +239,7 @@ export function RightPanel({
   onSelectContextInspectorSection,
   onUpdateContextInspectorMode,
   webRuntime = false,
+  cloudThreadIds,
 }: {
   activeView: RightPanelView;
   browserNativeOverlayActive?: boolean;
@@ -322,6 +323,10 @@ export function RightPanel({
   /// preview bridge), so its rail only offers the cloud-backed Thread analysis
   /// and Init Context views.
   webRuntime?: boolean;
+  /// Cloud thread ids (owned by App's cloud agent snapshot). A cloud thread's
+  /// task board lives on the control service and is scoped by its instance
+  /// path (`/qs_bot`), not by a local cwd (which is empty in the web client).
+  cloudThreadIds?: ReadonlySet<string>;
 }) {
   const { t } = useI18n("workspace");
   const gitController = useGitSnapshotController({ cwd: thread?.cwd ?? null });
@@ -355,13 +360,20 @@ export function RightPanel({
   const { contextUsage } = threadAnalysis;
   // The task board and the task list share one scope: the agent path wins so a
   // sub-agent shows its parent project's tasks, and a chat thread has none.
+  // Cloud threads keep their board on the control service and address it by
+  // the instance path (`/qs_bot`), which is also their agentPath; their cwd is
+  // empty in the web client. Local threads keep the local IPC board and are
+  // hidden in the web runtime.
+  const threadIsCloud = Boolean(
+    thread?.id && cloudThreadIds?.has(thread.id),
+  );
   const threadProjectTaskCwd =
-    !webRuntime && thread && !isChatCompatCwd(thread.cwd)
+    thread && (threadIsCloud || (!webRuntime && !isChatCompatCwd(thread.cwd)))
       ? resolveProjectTaskScope(
           // `agentPath` is the client-owned identity attached by the main
           // process (server no longer sends it).
           thread.agentPath,
-          thread.cwd,
+          threadIsCloud ? null : thread.cwd,
         )
       : null;
   // Tasks are per creating thread: a sub-agent shares its project id with the
@@ -527,6 +539,7 @@ export function RightPanel({
                 projectTaskCwd={threadProjectTaskCwd}
                 projectTaskThreadId={thread?.id ?? null}
                 projectTaskIsRootThread={threadProjectTaskIsRoot}
+                projectTaskIsCloud={threadIsCloud}
                 onSendProjectTaskMessage={onSendProjectTaskMessage}
                 webRuntime={webRuntime}
               />
@@ -728,6 +741,7 @@ function ThreadAnalysisPanel({
   projectTaskCwd,
   projectTaskThreadId,
   projectTaskIsRootThread,
+  projectTaskIsCloud = false,
   onSendProjectTaskMessage,
   webRuntime = false,
 }: {
@@ -742,6 +756,8 @@ function ThreadAnalysisPanel({
   projectTaskCwd: string | null;
   projectTaskThreadId: string | null;
   projectTaskIsRootThread: boolean;
+  /// Cloud threads read their task board from the control service.
+  projectTaskIsCloud?: boolean;
   onSendProjectTaskMessage?: (text: string) => Promise<void>;
   /// The web client cannot open the local terminal or read local project task
   /// storage; the analysis keeps its read-only cloud facts instead.
@@ -789,6 +805,7 @@ function ThreadAnalysisPanel({
           cwd={projectTaskCwd}
           threadId={projectTaskThreadId}
           isRootThread={projectTaskIsRootThread}
+          cloud={projectTaskIsCloud}
           active
           onSendTaskMessage={onSendProjectTaskMessage}
         />

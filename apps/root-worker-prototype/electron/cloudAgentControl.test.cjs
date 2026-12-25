@@ -944,3 +944,92 @@ test("a config file added after startup is picked up by spawn and uses the defau
   assert.ok(delays.includes(20_000), `expected default 20s timeout, saw ${delays}`);
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test("projectTasksSnapshot reads GET /api/instances/{id}/project-tasks with the session cookie", async () => {
+  const payload = {
+    ok: true,
+    version: 3,
+    projectPath: "/qs_bot",
+    tasks: [{ id: "t1", title: "Ship it", status: "doing", progress: [] }],
+  };
+  const { requests, fetchImpl } = recordingFetch(jsonResponse(payload));
+  const result = await apiWithSession(fetchImpl).projectTasksSnapshot("thread/1");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, payload);
+  assert.deepEqual(result.content, []);
+  assert.equal(
+    requests[0].url,
+    "https://control.example/morpheus/api/instances/thread%2F1/project-tasks",
+  );
+  assert.equal(requests[0].init.method, "GET");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+  assert.equal("body" in requests[0].init, false);
+});
+
+test("projectTasksSnapshot surfaces typed failures and rejects an empty id", async () => {
+  const missing = await apiWithSession(async () =>
+    jsonResponse({ ok: false, code: "not_found", message: "Unknown instance: x" }, { status: 404 }),
+  ).projectTasksSnapshot("missing");
+  assert.equal(missing.ok, false);
+  assert.equal(missing.code, "not_found");
+  assert.equal(missing.status, 404);
+
+  const bodyFailure = await apiWithSession(async () =>
+    jsonResponse({ ok: false, code: "project_unavailable", message: "no project board" }),
+  ).projectTasksSnapshot("thread-1");
+  assert.equal(bodyFailure.ok, false);
+  assert.equal(bodyFailure.code, "project_unavailable");
+
+  let calls = 0;
+  const empty = await apiWithSession(async () => {
+    calls += 1;
+    return jsonResponse({});
+  }).projectTasksSnapshot("  ");
+  assert.equal(empty.ok, false);
+  assert.equal(empty.code, "invalid_thread_id");
+  assert.equal(calls, 0);
+});
+
+test("projectTasksCreate posts title/description/idempotencyKey to the instance route", async () => {
+  const payload = {
+    ok: true,
+    version: 4,
+    task: { id: "t2", title: "New task", status: "todo", progress: [] },
+  };
+  const { requests, fetchImpl } = recordingFetch(jsonResponse(payload, { status: 201 }));
+  const result = await apiWithSession(fetchImpl).projectTasksCreate("thread-1", {
+    title: "  New task  ",
+    description: "  details  ",
+    idempotencyKey: " key-1 ",
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, payload);
+  assert.equal(
+    requests[0].url,
+    "https://control.example/morpheus/api/instances/thread-1/project-tasks",
+  );
+  assert.equal(requests[0].init.method, "POST");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+  assert.deepEqual(JSON.parse(requests[0].init.body), {
+    title: "New task",
+    description: "details",
+    idempotencyKey: "key-1",
+  });
+});
+
+test("projectTasksCreate maps 401 to login_required and rejects an empty id", async () => {
+  const unauthorized = await apiWithSession(async () =>
+    jsonResponse({ ok: false, code: "unauthorized", message: "no session" }, { status: 401 }),
+  ).projectTasksCreate("thread-1", { title: "t", description: "", idempotencyKey: "k" });
+  assert.equal(unauthorized.ok, false);
+  assert.equal(unauthorized.code, "login_required");
+
+  let calls = 0;
+  const empty = await apiWithSession(async () => {
+    calls += 1;
+    return jsonResponse({});
+  }).projectTasksCreate("", { title: "t" });
+  assert.equal(empty.ok, false);
+  assert.equal(empty.code, "invalid_thread_id");
+  assert.equal(calls, 0);
+});

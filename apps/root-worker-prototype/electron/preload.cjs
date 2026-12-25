@@ -108,6 +108,8 @@ const invokeChannels = {
       pollCloudAgentBotSetup:botSetupPoll
       deleteCloudAgentInstance:delete
       resumeCloudAgentInstance:resume
+      projectTasksSnapshot:projectTasksSnapshot
+      projectTasksCreate:projectTasksCreate
     `,
   ),
   ...invokeChannelGroup(

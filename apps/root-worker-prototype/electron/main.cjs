@@ -2030,6 +2030,12 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   registerIpcHandler("codex:cloudAgent:resume", (threadId) =>
     cloudAgentApi.resumeInstance(threadId),
   );
+  registerIpcHandler("codex:cloudAgent:projectTasksSnapshot", (threadId) =>
+    cloudAgentApi.projectTasksSnapshot(threadId),
+  );
+  registerIpcHandler("codex:cloudAgent:projectTasksCreate", (threadId, payload) =>
+    cloudAgentApi.projectTasksCreate(threadId, payload),
+  );
 }
 
 // Cloud transport: sign in once, then connect one remote app-server per cloud

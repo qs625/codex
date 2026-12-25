@@ -6270,6 +6270,7 @@ function App() {
             onSelectContextInspectorSection={selectInjectedContextSection}
             onUpdateContextInspectorMode={updateInitContextMode}
             webRuntime={webRuntime}
+            cloudThreadIds={cloudThreadIds}
           />
         </Suspense>
         {isToolInspectorOpen && selectedToolInspectorItem ? (
