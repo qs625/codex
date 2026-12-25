@@ -3286,8 +3286,13 @@ function terminalPanelForEvent(event) {
 
 function terminalPanelBucketsForWindow(window) {
   const existing = terminalPanelsByWindowId.get(window.id);
-  if (existing?.buckets instanceof Map) {
-    return existing.buckets;
+  if (
+    existing &&
+    typeof existing.get === "function" &&
+    typeof existing.forTab === "function" &&
+    typeof existing.values === "function"
+  ) {
+    return existing;
   }
   const buckets = createTerminalPanelBuckets({
     sessionKey: terminalSessionKey,
