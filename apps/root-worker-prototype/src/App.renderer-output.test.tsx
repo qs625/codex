@@ -61,7 +61,7 @@ test("App notification cases prove append, dropped update and snapshot invalidat
     if (kind === "repeat-start") fn("item/started", { ...id, item: { ...item, text: "duplicate" } });
     if (kind === "snapshot") {
       const replaceCall = between("      outputSummary?.invalidate(threadId);", "      if (measurement)");
-      runInNewContext(replaceCall, { outputSummary, threadId: id.threadId, threadReadEpochRetryStateByThreadIdRef: { current: new Map() } });
+      runInNewContext(replaceCall, { outputSummary, threadId: id.threadId });
       thread = acceptAuthoritativeThreadSnapshot(thread, structuredClone(thread), new Map());
     }
     if (kind === "append") observe(3);

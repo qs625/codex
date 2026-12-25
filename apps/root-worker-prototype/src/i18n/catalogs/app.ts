@@ -4,7 +4,6 @@ export const en = {
   resizeSidebar: "Resize sidebar", workspace: "Workspace", workspaceTabs: "Workspace object tabs",
   addTab: "Add workspace tab", closeTab: "Close {{title}}", resizeRight: "Resize right panel", chat: "Chat",
   openFile: "Open file…", openFileDescription: "Open any file on disk",
-  refreshConflict: "Could not refresh the thread while live updates were arriving. Reactivate the tab to try again.",
   workspaceRequired: "A thread needs a workspace path.",
   turnChanged: "The running turn changed. Refreshed the thread status.",
   historicalContext: "This historical Init Context is no longer current. Open the current context from the right panel.",
@@ -25,7 +24,6 @@ export const zhCN = {
   resizeSidebar: "调整侧栏大小", workspace: "工作区", workspaceTabs: "工作区对象标签页",
   addTab: "添加工作区标签页", closeTab: "关闭 {{title}}", resizeRight: "调整右侧面板大小", chat: "对话",
   openFile: "打开文件…", openFileDescription: "打开磁盘上任意位置的文件",
-  refreshConflict: "实时更新到达时无法刷新 Thread。请重新激活标签页以重试。",
   workspaceRequired: "Thread 需要工作区路径。",
   turnChanged: "运行中的 turn 已更改。已刷新 Thread 状态。",
   historicalContext: "此历史 Init 上下文已不是当前上下文。请从右侧面板打开当前上下文。",
@@ -46,7 +44,7 @@ declare module "../index" { interface MessageNamespaces { app: typeof en } }
 registerCatalog("app", en, zhCN);
 export const appText = () => getTranslator("app");
 export type AppProductError =
-  | { messageKey: "refreshConflict" | "workspaceRequired" | "turnChanged" | "historicalContext"
+  | { messageKey: "workspaceRequired" | "turnChanged" | "historicalContext"
       | "rootDelete" | "chatDelete" | "deleteUnavailable" | "archiveUnavailable"
       | "browserUnavailable" }
   | { messageKey: "eventError"; error: string };

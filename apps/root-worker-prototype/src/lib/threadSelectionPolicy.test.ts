@@ -15,16 +15,12 @@ import {
 } from "../test/tsxSource";
 
 import {
-  MAX_THREAD_READ_EPOCH_RETRIES,
   compactCompletionConvergenceAction,
   decideThreadSelectionAction,
-  hasExhaustedThreadReadEpochRetries,
   isSelectedThreadLoading,
   nextThreadReadRequestId,
   resolveThreadReadSnapshotDecision,
   shouldFinalizeThreadReadRequest,
-  shouldRetryThreadReadAfterConversationChange,
-  shouldStartScheduledThreadReadRetry,
 } from "./threadSelectionPolicy";
 
 const appFile = parseSourceFile(new URL("../App.tsx", import.meta.url));
@@ -233,7 +229,7 @@ test("compact convergence marks nonselected threads stale without hydrating", ()
   );
 });
 
-test("compact convergence reuses an in-flight epoch-aware read instead of starting another", () => {
+test("compact convergence reuses an in-flight read instead of starting another", () => {
   const converge = functionBody(appFile, "convergeSelectedThreadAfterCompaction");
   const text = compactText(converge);
   assert.ok(text.includes("staleThreadHydrationIdsRef.current.add(threadId)"));
@@ -247,7 +243,10 @@ test("compact convergence reuses an in-flight epoch-aware read instead of starti
   assert.equal(namedCalls(converge, "loadThread").length, 1);
 });
 
-test("item completion and deltas advance the conversation epoch during initial hydration", () => {
+test("conversation updates no longer gate authoritative thread reads on an epoch", () => {
+  // Live conversation updates keep applying through the initialized path, and
+  // the read path no longer bumps or compares a conversation epoch: the
+  // snapshot merges monotonically instead of retrying and failing.
   for (const label of [
     "item/started",
     "item/agentMessage/delta",
@@ -259,20 +258,26 @@ test("item completion and deltas advance the conversation epoch during initial h
       `${label} updates the initialized thread`,
     );
   }
-});
-
-test("read snapshot epochs track conversation updates instead of metadata updates", () => {
-  // Metadata updates must not bump the conversation epoch; conversation
-  // updates must. Authoritative reads replace through acceptAuthoritative.
-  assert.equal(namedCalls(functionBody(appFile, "updateThreadLocally"), "bumpThreadConversationEpoch").length, 0);
-  assert.ok(namedCalls(functionBody(appFile, "updateInitializedThreadLocally"), "bumpThreadConversationEpoch").length >= 1);
   const replace = functionBody(appFile, "replaceThreadWithPending");
   assert.equal(namedCalls(replace, "upsertThread").length, 0, "no legacy upsertThread");
   const accept = namedCalls(replace, "acceptAuthoritativeThreadSnapshot")[0];
   assert.ok(accept, "replaces through acceptAuthoritativeThreadSnapshot");
   assert.ok(compactText(accept!).includes("pendingThreadUpdatesRef.current"));
   assert.ok(namedCalls(replace, "find").length >= 1, "finds the existing thread");
-  assert.equal(namedCalls(functionBody(appFile, "markThreadLive"), "bumpThreadConversationEpoch").length, 0);
+  assertIdentifiersAbsent(appFile, [
+    "bumpThreadConversationEpoch",
+    "conversationEpochsByThreadIdRef",
+    "threadReadEpochRetryStateByThreadIdRef",
+    "hasExhaustedThreadReadEpochRetries",
+    "shouldRetryThreadReadAfterConversationChange",
+    "shouldStartScheduledThreadReadRetry",
+    "THREAD_READ_EPOCH_RETRY_DELAY_MS",
+  ]);
+  assert.equal(
+    compactText(appFile).includes("refreshConflict"),
+    false,
+    "no refreshConflict error path",
+  );
 });
 
 test("thread read snapshots replace the display baseline and discard covered pending updates", () => {
@@ -545,10 +550,8 @@ test("thread read snapshots apply only to the current latest request", () => {
       latestRequestId: 2,
       selectionGeneration: 3,
       currentSelectionGeneration: 3,
-      conversationEpochAtRequestStart: 0,
-      currentConversationEpoch: 1,
     }),
-    "conversationChanged",
+    "apply",
   );
 
   assert.equal(
@@ -559,8 +562,6 @@ test("thread read snapshots apply only to the current latest request", () => {
       latestRequestId: 2,
       selectionGeneration: 3,
       currentSelectionGeneration: 3,
-      conversationEpochAtRequestStart: 0,
-      currentConversationEpoch: 0,
     }),
     "staleSelection",
   );
@@ -573,40 +574,27 @@ test("thread read snapshots apply only to the current latest request", () => {
       latestRequestId: 2,
       selectionGeneration: 3,
       currentSelectionGeneration: 3,
-      conversationEpochAtRequestStart: 0,
-      currentConversationEpoch: 0,
     }),
     "superseded",
   );
-
-  assert.equal(
-    resolveThreadReadSnapshotDecision({
-      threadId: "thread-a",
-      selectedThreadId: "thread-a",
-      requestId: 2,
-      latestRequestId: 2,
-      selectionGeneration: 3,
-      currentSelectionGeneration: 3,
-      conversationEpochAtRequestStart: 4,
-      currentConversationEpoch: 4,
-    }),
-    "apply",
-  );
 });
 
-test("thread read snapshots never overwrite newer live facts", () => {
+test("thread read snapshots apply while live updates keep arriving", () => {
+  // A running thread receives live notifications while `thread/read` is in
+  // flight. The read must still apply (merging monotonically with the newer
+  // live state) rather than being rejected and retried into a refresh conflict.
+  const loadThread = functionBody(appFile, "loadThread");
+  const decisionCall = namedCalls(loadThread, "resolveThreadReadSnapshotDecision")[0];
+  assert.ok(decisionCall, "loadThread resolves the snapshot decision");
+  assert.ok(
+    !compactText(decisionCall!).includes("conversationEpoch"),
+    "the decision does not depend on a conversation epoch",
+  );
+  assert.equal(namedCalls(loadThread, "setTimeout").length, 0, "no epoch retry timer");
   assert.equal(
-    resolveThreadReadSnapshotDecision({
-      threadId: "thread-a",
-      selectedThreadId: "thread-a",
-      requestId: 2,
-      latestRequestId: 2,
-      selectionGeneration: 3,
-      currentSelectionGeneration: 3,
-      conversationEpochAtRequestStart: 4,
-      currentConversationEpoch: 5,
-    }),
-    "conversationChanged",
+    compactText(loadThread).includes("refreshConflict"),
+    false,
+    "no refresh conflict error",
   );
 });
 
@@ -634,8 +622,6 @@ test("thread read request ids are scoped per thread for switch away and back", (
       latestRequestId: requestIdsByThreadId.get("thread-a") ?? null,
       selectionGeneration: 3,
       currentSelectionGeneration: 3,
-      conversationEpochAtRequestStart: 0,
-      currentConversationEpoch: 0,
     }),
     "apply",
   );
@@ -650,8 +636,6 @@ test("thread read snapshots reject stale A/B/A selection generations", () => {
       latestRequestId: 1,
       selectionGeneration: 1,
       currentSelectionGeneration: 3,
-      conversationEpochAtRequestStart: 0,
-      currentConversationEpoch: 0,
     }),
     "staleSelection",
   );
@@ -681,8 +665,6 @@ test("A/B/A replacement reads own finalization independently", () => {
       latestRequestId: activeRequestIdsByThreadId.get("thread-a") ?? null,
       selectionGeneration: 1,
       currentSelectionGeneration: 3,
-      conversationEpochAtRequestStart: 4,
-      currentConversationEpoch: 4,
     }),
     "staleSelection",
   );
@@ -716,129 +698,6 @@ test("A/B/A replacement reads own finalization independently", () => {
     shouldFinalizeThreadReadRequest({
       requestId: firstARequestId,
       latestRequestId: activeRequestIdsByThreadId.get("thread-a") ?? null,
-    }),
-    false,
-  );
-});
-
-test("initial hydration epoch rejection retries within a bounded budget", () => {
-  const decision = resolveThreadReadSnapshotDecision({
-    threadId: "thread-a",
-    selectedThreadId: "thread-a",
-    requestId: 2,
-    latestRequestId: 2,
-    selectionGeneration: 3,
-    currentSelectionGeneration: 3,
-    conversationEpochAtRequestStart: 0,
-    currentConversationEpoch: 1,
-  });
-
-  assert.equal(decision, "conversationChanged");
-  assert.equal(
-    shouldRetryThreadReadAfterConversationChange({
-      decision,
-      retryCount: 0,
-      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
-    }),
-    true,
-  );
-  assert.equal(
-    shouldRetryThreadReadAfterConversationChange({
-      decision,
-      retryCount: MAX_THREAD_READ_EPOCH_RETRIES - 1,
-      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
-    }),
-    true,
-  );
-  assert.equal(
-    shouldRetryThreadReadAfterConversationChange({
-      decision,
-      retryCount: MAX_THREAD_READ_EPOCH_RETRIES,
-      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
-    }),
-    false,
-  );
-  assert.equal(
-    shouldRetryThreadReadAfterConversationChange({
-      decision: "staleSelection",
-      retryCount: 0,
-      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
-    }),
-    false,
-  );
-});
-
-test("epoch retry exhaustion is scoped to one selection generation", () => {
-  const retryState = {
-    selectionGeneration: 3,
-    retryCount: MAX_THREAD_READ_EPOCH_RETRIES,
-  };
-
-  assert.equal(
-    hasExhaustedThreadReadEpochRetries({
-      retryState,
-      selectionGeneration: 3,
-      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
-    }),
-    true,
-  );
-  assert.equal(
-    hasExhaustedThreadReadEpochRetries({
-      retryState,
-      selectionGeneration: 4,
-      maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
-    }),
-    false,
-  );
-});
-
-test("scheduled epoch retry remains bound to its request and retry state", () => {
-  const baseInput = {
-    isMounted: true,
-    threadId: "thread-a",
-    selectedThreadId: "thread-a",
-    requestId: 4,
-    latestRequestId: 4,
-    selectionGeneration: 3,
-    currentSelectionGeneration: 3,
-    scheduledRetryState: {
-      selectionGeneration: 3,
-      retryCount: 2,
-    },
-    currentRetryState: {
-      selectionGeneration: 3,
-      retryCount: 2,
-    },
-    isHydrationStale: true,
-  };
-
-  assert.equal(shouldStartScheduledThreadReadRetry(baseInput), true);
-  assert.equal(
-    shouldStartScheduledThreadReadRetry({
-      ...baseInput,
-      latestRequestId: 5,
-    }),
-    false,
-  );
-  assert.equal(
-    shouldStartScheduledThreadReadRetry({
-      ...baseInput,
-      currentRetryState: undefined,
-      isHydrationStale: false,
-    }),
-    false,
-  );
-  assert.equal(
-    shouldStartScheduledThreadReadRetry({
-      ...baseInput,
-      selectedThreadId: "thread-b",
-    }),
-    false,
-  );
-  assert.equal(
-    shouldStartScheduledThreadReadRetry({
-      ...baseInput,
-      isMounted: false,
     }),
     false,
   );

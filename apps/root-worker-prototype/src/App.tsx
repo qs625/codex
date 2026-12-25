@@ -199,17 +199,12 @@ import { maybeNotifyProjectThreadCompleted } from "./lib/systemNotification";
 import { isChatCompatCwd } from "./lib/chatCompat";
 import type { TerminalCommandFocusRequest } from "./lib/terminalCommandFocus";
 import {
-  MAX_THREAD_READ_EPOCH_RETRIES,
   compactCompletionConvergenceAction,
   decideThreadSelectionAction,
-  hasExhaustedThreadReadEpochRetries,
   isSelectedThreadLoading,
   nextThreadReadRequestId,
   resolveThreadReadSnapshotDecision,
   shouldFinalizeThreadReadRequest,
-  shouldRetryThreadReadAfterConversationChange,
-  shouldStartScheduledThreadReadRetry,
-  type ThreadReadEpochRetryState,
 } from "./lib/threadSelectionPolicy";
 import { createThreadSubscriptionCoordinator } from "./lib/threadHydrationGate";
 import {
@@ -326,7 +321,6 @@ import type {
 
 const RIGHT_PANEL_COLLAPSED_WIDTH = 46;
 const THREAD_SUBSCRIPTION_IDLE_UNSUBSCRIBE_MS = 10 * 60 * 1000;
-const THREAD_READ_EPOCH_RETRY_DELAY_MS = 50;
 const SELECTED_THREAD_STORAGE_KEY = "morpheus.rootWorker.selectedThreadId";
 const EMPTY_GIT_DIFF_PREVIEW: GitDiffPreviewState = {
   loading: false,
@@ -1044,9 +1038,6 @@ function App() {
   const isAppMountedRef = useRef(true);
   const selectedThreadIdRef = useRef<string | null>(null);
   const liveThreadIdsRef = useRef<Set<string>>(new Set());
-  const conversationEpochsByThreadIdRef = useRef<Map<string, number>>(
-    new Map(),
-  );
   const loadedThreadIdsRef = useRef<Set<string>>(new Set());
   const staleThreadHydrationIdsRef = useRef<Set<string>>(new Set());
   const hydratedCompactionIdsByThreadIdRef = useRef<
@@ -1093,9 +1084,6 @@ function App() {
   const threadReadRequestCountersByThreadIdRef = useRef<Map<string, number>>(
     new Map(),
   );
-  const threadReadEpochRetryStateByThreadIdRef = useRef<
-    Map<string, ThreadReadEpochRetryState>
-  >(new Map());
   const selectedThreadGenerationRef = useRef(0);
   const pendingThreadUpdatesRef = useRef(new Map<string, ThreadUpdate[]>());
   const projectCompletionNotifiedThreadIdsRef = useRef<Set<string>>(new Set());
@@ -1475,22 +1463,6 @@ function App() {
       selectionReadGenerationRef.current = selectionGeneration;
     }
     if (action === "readAndSubscribe") {
-      if (
-        hasExhaustedThreadReadEpochRetries({
-          retryState:
-            threadReadEpochRetryStateByThreadIdRef.current.get(
-              selectedThreadId,
-            ),
-          selectionGeneration,
-          maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
-        })
-      ) {
-        // No read will run for this selection, so drop any pending-hydration
-        // marker to keep `ensureThreadSubscribed` from waiting on it forever.
-        threadSubscriptionRef.current.dropHydration(selectedThreadId);
-        syncSelectedThreadLoading();
-        return;
-      }
       void loadThread(selectedThreadId, selectionGeneration);
       return;
     }
@@ -2175,7 +2147,6 @@ function App() {
     threadId: string,
     update: (thread: Thread) => Thread,
   ) {
-    bumpThreadConversationEpoch(threadId);
     setThreads((current) =>
       applyOrQueueInitializedThreadUpdate(
         current,
@@ -2277,13 +2248,6 @@ function App() {
 
   function markThreadLive(threadId: string) {
     liveThreadIdsRef.current.add(threadId);
-  }
-
-  function bumpThreadConversationEpoch(threadId: string) {
-    conversationEpochsByThreadIdRef.current.set(
-      threadId,
-      (conversationEpochsByThreadIdRef.current.get(threadId) ?? 0) + 1,
-    );
   }
 
   function applyQueuedThreadUpdates(thread: Thread) {
@@ -2447,12 +2411,10 @@ function App() {
       hydratedCompactionIdsByThreadIdRef.current.delete(threadId);
       subscribedThreadIdsRef.current.delete(threadId);
       liveThreadIdsRef.current.delete(threadId);
-      conversationEpochsByThreadIdRef.current.delete(threadId);
       clearThreadUnsubscribeTimer(threadId);
       loadingThreadIdsRef.current.delete(threadId);
       loadThreadRequestIdsByThreadIdRef.current.delete(threadId);
       threadReadRequestCountersByThreadIdRef.current.delete(threadId);
-      threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
       removeRunConfigThreads([threadId]);
       projectCompletionNotifiedThreadIdsRef.current.delete(threadId);
       conversationScrollMemoryRef.current.delete(threadId);
@@ -2551,8 +2513,6 @@ function App() {
     threadId: string,
     selectionGeneration = selectedThreadGenerationRef.current,
   ) {
-    const conversationEpochAtRequestStart =
-      conversationEpochsByThreadIdRef.current.get(threadId) ?? 0;
     const requestId = nextThreadReadRequestId(
       threadReadRequestCountersByThreadIdRef.current,
       threadId,
@@ -2563,7 +2523,6 @@ function App() {
     loadingThreadIdsRef.current.add(threadId);
     syncSelectedThreadLoading();
     setError(null);
-    let scheduledEpochRetryState: ThreadReadEpochRetryState | null = null;
     // Start the operation before the RPC so `readRpcMs` can capture the
     // round-trip (including backend work). The RPC phase is closed below on
     // every exit path, re-anchoring `started` so the remaining fields still
@@ -2591,48 +2550,24 @@ function App() {
         requestId,
         latestRequestId:
           loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null,
-        conversationEpochAtRequestStart,
-        currentConversationEpoch:
-          conversationEpochsByThreadIdRef.current.get(threadId) ?? 0,
         selectionGeneration,
         currentSelectionGeneration: selectedThreadGenerationRef.current,
       });
       if (snapshotDecision !== "apply") {
         finishClientOperation(measurement, "skipped");
-        const retryState =
-          threadReadEpochRetryStateByThreadIdRef.current.get(threadId);
-        const retryCount =
-          retryState?.selectionGeneration === selectionGeneration
-            ? retryState.retryCount
-            : 0;
-        if (
-          shouldRetryThreadReadAfterConversationChange({
-            decision: snapshotDecision,
-            retryCount,
-            maxRetries: MAX_THREAD_READ_EPOCH_RETRIES,
-          })
-        ) {
-          scheduledEpochRetryState = {
-            selectionGeneration,
-            retryCount: retryCount + 1,
-          };
-          threadReadEpochRetryStateByThreadIdRef.current.set(
-            threadId,
-            scheduledEpochRetryState,
-          );
-        } else if (snapshotDecision === "conversationChanged") {
-          setError({ messageKey: "refreshConflict" });
-        }
         return;
       }
       markThreadLoaded(threadId);
       outputSummary?.invalidate(threadId);
-      threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
       if (measurement) {
         finishClientOperation(clientOperationRef.current, "superseded");
         clientOperationRef.current = measurement;
         clientProjectedThreadRef.current = null;
       }
+      // Live updates that arrived while the read was in flight are merged
+      // monotonically (`acceptAuthoritativeThreadSnapshot` -> mergeThreadSnapshot
+      // keeps newer live items, turn statuses and compact lineage), so an
+      // active thread always converges instead of retrying and failing.
       setThreads((current) =>
         replaceThreadWithPending(current, payload.thread, measurement),
       );
@@ -2662,29 +2597,6 @@ function App() {
       setError(message);
     } finally {
       threadSubscriptionRef.current.finishHydration(threadId);
-      if (scheduledEpochRetryState) {
-        await new Promise<void>((resolve) => {
-          window.setTimeout(resolve, THREAD_READ_EPOCH_RETRY_DELAY_MS);
-        });
-        if (
-          shouldStartScheduledThreadReadRetry({
-            isMounted: isAppMountedRef.current,
-            threadId,
-            selectedThreadId: selectedThreadIdRef.current,
-            requestId,
-            latestRequestId:
-              loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null,
-            selectionGeneration,
-            currentSelectionGeneration: selectedThreadGenerationRef.current,
-            scheduledRetryState: scheduledEpochRetryState,
-            currentRetryState:
-              threadReadEpochRetryStateByThreadIdRef.current.get(threadId),
-            isHydrationStale: staleThreadHydrationIdsRef.current.has(threadId),
-          })
-        ) {
-          void loadThread(threadId, selectionGeneration);
-        }
-      }
       const latestRequestId =
         loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null;
       if (
@@ -3409,7 +3321,6 @@ function App() {
     if (selectedThreadIdRef.current !== threadId) {
       selectedThreadGenerationRef.current += 1;
       threadSubscriptionRef.current.dropOtherHydrations(threadId);
-      threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
       setIsSelectedThreadHydrationStale(false);
       setIsLoadingThread(false);
       setThreadSelectionActivation((current) => current + 1);
@@ -3735,7 +3646,6 @@ function App() {
     // thread; release them so waiting subscriptions do not block on a read
     // whose snapshot will be discarded.
     threadSubscriptionRef.current.dropOtherHydrations(threadId);
-    threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
     const requiresHydration =
       cloudThreadHydrationAllowed(threadId) &&
       decideThreadSelectionAction({
