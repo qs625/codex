@@ -61,7 +61,6 @@ import {
   isProjectTaskRootThread,
   resolveProjectTaskScope,
 } from "../lib/projectTaskBoard";
-import { getContextUsageCategoryColor } from "../lib/contextUsage";
 import { buildGitPanelViewModel, isGitGraphCommit } from "../lib/gitPanelView";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
 import { MarkdownContent, type OpenUserLink } from "../lib/markdown";
@@ -325,8 +324,6 @@ export function RightPanel({
 }) {
   const { t } = useI18n("workspace");
   const gitController = useGitSnapshotController({ cwd: thread?.cwd ?? null });
-  const gitChangeCount = buildGitPanelViewModel(gitController.snapshot).changeCount;
-  const todoStats = useMemo(() => buildTodoStats(todoItems), [todoItems]);
   // Live Commands only lists running commands older than the exec_command wait
   // window, so the panel ticks a clock while a young command is still running
   // in the Thread analysis view. Without one the analysis keeps using its own
@@ -606,53 +603,36 @@ export function RightPanel({
                 view: "skills",
                 label: t("analysis"),
                 icon: <GearIcon />,
-                badge:
-                  todoStats.openCount > 0
-                    ? String(todoStats.openCount)
-                    : threadAnalysis.monitors.totalCount > 0
-                      ? String(threadAnalysis.monitors.totalCount)
-                      : contextUsage.loadedSkills > 0
-                        ? String(contextUsage.loadedSkills)
-                        : "",
               },
               {
                 view: "context-inspector",
                 label: t("init"),
                 icon: <InitContextIcon />,
-                badge: contextInspectorItem ? "1" : "",
               },
               {
                 view: "preview",
                 label: t("preview"),
                 icon: <DocumentIcon />,
-                badge: preview ? "1" : "",
               },
               {
                 view: "git",
                 label: t("gitChanges"),
                 icon: <BranchIcon />,
-                badge:
-                  gitChangeCount !== null && gitChangeCount > 0
-                    ? String(gitChangeCount)
-                    : "",
               },
               {
                 view: "browser",
                 label: t("browser"),
                 icon: <BrowserIcon />,
-                badge: "",
               },
               {
                 view: "terminal",
                 label: t("terminal"),
                 icon: <TerminalIcon />,
-                badge: "",
               },
             ] satisfies Array<{
               view: RightPanelView;
               label: string;
               icon: ReactNode;
-              badge: string;
             }>
           )
             .filter((item) =>
@@ -704,9 +684,6 @@ export function RightPanel({
               <span className="panel-rail-icon">{item.icon}</span>
               {item.view === "context-inspector" && contextTooltipVisible ? (
                 <span role="tooltip" className="init-context-tooltip">{t("init")}</span>
-              ) : null}
-              {item.badge ? (
-                <span className="panel-rail-badge">{item.badge}</span>
               ) : null}
             </button>
           ))}
@@ -793,10 +770,9 @@ function ThreadAnalysisPanel({
           onSendTaskMessage={onSendProjectTaskMessage}
         />
 
-        <section className="context-budget-card">
+        <section className="context-budget-card" aria-label={t("context")}>
           <div className="context-budget-header">
             <div>
-              <h3 className="analysis-section-title">{t("context")}</h3>
               <strong>
                 {contextUsage.hasBudgetData
                   ? `${contextUsage.budgetUsedPercent}%`
@@ -814,26 +790,6 @@ function ThreadAnalysisPanel({
               {t("compactAt", { tokens: formatTokenCount(contextUsage.compactTriggerTokens) })}
             </p>
           ) : null}
-          <div className="context-category-row">
-            {contextUsage.categories.map((category) => (
-              <div key={category.id} className="context-category-pill"
-                title={category.unknown ? t("reasoningEstimateUnknown") : t("categoryAllocationEstimate")}
-                aria-label={`${category.label}: ${category.unknown ? t("unknown") : `${category.sharePercent}%`}. ${category.unknown ? t("reasoningEstimateUnknown") : t("categoryAllocationEstimate")}`}>
-                <span
-                  className="context-category-dot"
-                  style={{
-                    backgroundColor: getContextUsageCategoryColor(category.id),
-                  }}
-                />
-                <span className="context-category-pill-label">
-                  {category.label}
-                </span>
-                <span className="context-category-pill-value">
-                  {category.unknown ? t("unknown") : `${category.sharePercent}%`}
-                </span>
-              </div>
-            ))}
-          </div>
         </section>
 
         <section className="context-section-card">
@@ -983,7 +939,7 @@ export function ContextInspector({
       ? null
       : (item.sections[selectedSectionIndex] ?? null);
   const selectedPresentation = selectedSection
-    ? buildContextSectionPresentation(selectedSection.structured)
+    ? buildContextSectionPresentation(selectedSection.structured, selectedSection.text, selectedSection.kind)
     : null;
   const dismissedSelection = useRef(false);
   useEffect(() => {
@@ -1009,7 +965,7 @@ export function ContextInspector({
   }, [item.id, selectedSectionIndex]);
 
   const presentations = item.sections.map((section) =>
-    buildContextSectionPresentation(section.structured),
+    buildContextSectionPresentation(section.structured, section.text, section.kind),
   );
   const baseLabels = item.sections.map((section, index) =>
     contextSectionLabel(section, index, presentations[index].structured),
@@ -1293,8 +1249,9 @@ function ContextInspectorSection({
               </button>
             </div>
           ) : null}
-          {mode === "structured" && collapseAll ? (
-            <div className="context-inspector-header-actions">
+          <div className="context-inspector-header-actions">
+            <ContextCopyButton label={t("copyExact")} text={text} />
+            {mode === "structured" && collapseAll ? (
               <button
                 type="button"
                 className="context-inspector-collapse context-inspector-icon-button"
@@ -1304,8 +1261,8 @@ function ContextInspectorSection({
               >
                 <CollapseIcon />
               </button>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
         {mode === "structured" && presentation.structured ? (
           <StructuredContextFacts
@@ -1322,11 +1279,6 @@ function ContextInspectorSection({
       </section>
 
       <section className="context-inspector-exact" hidden={mode !== "exact"}>
-        <div className="context-section-header">
-          <div className="context-inspector-header-actions">
-            <ContextCopyButton label={t("copyExact")} text={text} />
-          </div>
-        </div>
         <pre tabIndex={0} aria-label={t("exactText")}>{text}</pre>
       </section>
     </>
@@ -1592,6 +1544,26 @@ function StructuredContextFacts({
             [t("activeSubscriptions"), structured.activeSubscriptionCount],
           ]} />
         </div>
+      );
+    case "mcpServers":
+      return (
+        <CollectionRenderer
+          emptyCopy={t("noMcpServers")}
+          items={structured.servers.map((server, itemIndex) => ({
+            key: `${itemIndex}`,
+            title: server.name,
+            summary: server.instructions,
+            detail: (
+              <ContextFactList
+                facts={[[t("instructions"), server.instructions, true]]}
+              />
+            ),
+          }))}
+          sectionKey={sectionKey}
+          rendererKind="mcpServers"
+          expandedKeys={expandedKeys}
+          onToggle={onToggle}
+        />
       );
     case "tools":
       return (
@@ -4029,36 +4001,6 @@ function formatSkillKind(kind: ThreadSkill["kind"]) {
     default:
       return kind;
   }
-}
-
-function buildTodoStats(todoItems: TodoCardItem[]) {
-  let todo = 0;
-  let doing = 0;
-  let blocked = 0;
-  let done = 0;
-  for (const item of todoItems) {
-    switch (item.status) {
-      case "todo":
-        todo += 1;
-        break;
-      case "doing":
-        doing += 1;
-        break;
-      case "blocked":
-        blocked += 1;
-        break;
-      case "done":
-        done += 1;
-        break;
-    }
-  }
-  return {
-    todo,
-    doing,
-    blocked,
-    done,
-    openCount: todo + doing + blocked,
-  };
 }
 
 function previewLspState(preview: FilePreview) {

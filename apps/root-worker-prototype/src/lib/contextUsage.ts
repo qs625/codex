@@ -174,12 +174,6 @@ function toolBreakdownOrder(): Array<{
   },
 ]; }
 
-export function getContextUsageCategoryColor(
-  categoryId: ContextUsageCategoryId,
-) {
-  return CATEGORY_COLORS[categoryId];
-}
-
 export function buildContextUsageAnalysis(
   thread: Thread | null,
   totalSkillMetadataCount: number,

@@ -313,3 +313,42 @@ test("allocates a new cell only when a commandNotification entry is dropped", ()
   assert.ok(!Object.is(filtered[1], mixed), "filtered cell is a new object");
   assert.deepEqual(filtered[1].entries.map((e) => e.id), ["m1"]);
 });
+
+test("hides command output/completed input facts but keeps other command notifications", () => {
+  const commandFact = (
+    id: string,
+    title: string,
+    status: "completed" | "failed" | "received",
+  ): ConversationEntry => ({
+    ...eventEntry(id, title),
+    inputFact: {
+      kind: "command",
+      title,
+      detail: null,
+      status,
+      inspectItemId: "cmd-1",
+    },
+  });
+  const cells = [
+    {
+      id: "command",
+      kind: "event",
+      entries: [
+        commandFact("output", "Command output available", "received"),
+        commandFact("completed", "Command completed", "completed"),
+        commandFact("failed", "Command failed", "failed"),
+        commandFact("exit", "Command exit received", "received"),
+        commandFact("updated", "Command updated", "received"),
+        commandFact("zh-output", "命令输出已就绪", "received"),
+        commandFact("zh-completed", "命令已完成", "completed"),
+      ],
+    },
+  ] satisfies ConversationCell[];
+
+  assert.deepEqual(
+    filterConversationCellsForDisplay(cells).flatMap((cell) =>
+      cell.entries.map((displayEntry) => displayEntry.id),
+    ),
+    ["failed", "exit", "updated"],
+  );
+});

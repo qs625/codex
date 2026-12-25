@@ -476,6 +476,8 @@ test("init context exposes stable copy labels and accessible copy status", async
   assert.doesNotMatch(markup, /aria-label="Copy section"/);
   assert.doesNotMatch(markup, /aria-label="Copy structured values"/);
   assert.match(markup, /aria-label="Copy exact text"/);
+  assert.match(markup, /context-section-header[\s\S]*aria-label="Copy exact text"/);
+  assert.equal(markup.match(/aria-label="Copy exact text"/g)?.length, 1);
   assert.equal(markup.match(/aria-live="polite"/g)?.length, 1);
   assert.equal(
     await copyContextText("exact skill text", async (value) => {
@@ -1126,11 +1128,7 @@ test("right panel caches only time-independent prop projections", () => {
   const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
 
   const memoCalls = namedCalls(rightPanel, "useMemo");
-  const todoStats = memoCalls.find((call) =>
-    call.arguments[0]?.getText().replace(/\s+/g, "") === "()=>buildTodoStats(todoItems)",
-  );
-  assert.ok(todoStats, "todoStats memoizes buildTodoStats(todoItems)");
-  assert.equal(todoStats!.arguments[1]?.getText().replace(/\s+/g, ""), "[todoItems]");
+  assert.equal(hasIdentifier(rightPanel, "buildTodoStats"), false);
 
   const analysisMemo = memoCalls.find((call) =>
     call.arguments[0]?.getText().includes("buildThreadAnalysis("),
@@ -1146,16 +1144,6 @@ test("right panel caches only time-independent prop projections", () => {
   // Workflows are retired: the panel no longer builds a workflow view model.
   assert.equal(hasIdentifier(rightPanel, "buildWorkflowPanelViewModel"), false);
 
-  // buildTodoStats walks the items once with a single loop and no intermediate
-  // array passes.
-  const todoBuilder = functionBody(rightPanel, "buildTodoStats");
-  const loopStatements = findNodes(todoBuilder, ts.isForStatement).length +
-    findNodes(todoBuilder, ts.isForOfStatement).length +
-    findNodes(todoBuilder, ts.isForInStatement).length;
-  assert.equal(loopStatements, 1, "one loop in buildTodoStats");
-  for (const method of ["filter", "forEach", "map", "reduce"]) {
-    assert.equal(namedCalls(todoBuilder, method).length, 0, `no .${method}() in buildTodoStats`);
-  }
 });
 
 function cssBlock(
@@ -2003,7 +1991,8 @@ test("renders thread analysis title and monitor empty states", () => {
   const markup = renderRightPanel(null);
 
   assert.match(markup, /Thread Analysis/);
-  assert.match(markup, /<h3 class="analysis-section-title">Context<\/h3>/);
+  assert.doesNotMatch(markup, /<h3 class="analysis-section-title">Context<\/h3>/);
+  assert.match(markup, /context-budget-card/);
   assert.match(
     markup,
     /<div class="monitor-section-title"><span class="monitor-kind-dot command"><\/span><span>Live Commands<\/span><\/div><div class="monitor-empty">No live commands\.<\/div>/,
@@ -3872,9 +3861,13 @@ test("keeps live commands visible without output while rendering schedules", () 
   assert.match(markup, /Every 6 hours/);
   assert.doesNotMatch(markup, /every 21600000 ms/);
   assert.match(markup, /2 items · 0 events/);
-  const sectionPositions = ["Goal", "Context", "Monitors", "Skills"]
+  const sectionPositions = ["Goal", "Monitors", "Skills"]
     .map((name) => markup.indexOf(`class="analysis-section-title">${name}</h3>`));
   assert.ok(sectionPositions.every((position, i) => position >= 0 && (i === 0 || position > sectionPositions[i - 1]!)));
+  assert.ok(
+    markup.indexOf('class="context-budget-card"') > sectionPositions[0]!,
+    "the compact context budget sits after the Goal section",
+  );
   assert.equal(
     markup.indexOf('class="analysis-section-title">Plan</h3>'),
     -1,
@@ -3945,10 +3938,7 @@ test("thread analysis active view rerenders live command section and badge from 
   assert.match(updatedMarkup, /Live Commands/);
   assert.match(updatedMarkup, /pnpm package:root-worker-prototype:mac/);
   assert.doesNotMatch(updatedMarkup, /No live commands\./);
-  assert.match(
-    updatedMarkup,
-    /aria-label="Thread Analysis"[\s\S]*<span class="panel-rail-badge">1<\/span>/,
-  );
+  assert.doesNotMatch(updatedMarkup, /panel-rail-badge/);
 });
 
 test("thread analysis live commands only lists running commands past the exec wait window", () => {
@@ -4882,11 +4872,14 @@ test("targeted terminal focus waits for the selected tab to become active", () =
   );
 });
 
-test("renders backend tool I/O buckets as top-level context categories", () => {
+test("renders compact context budget without category pills", () => {
   const thread = makeThread([]);
   thread.contextUsage = {
     totalBytes: 4000,
+    budgetTokens: 800,
+    budgetContextWindow: 40_000,
     budgetUsedPercent: 2,
+    compactTriggerTokens: 32_000,
     categories: {
       compact: 0,
       skillsMetadata: 0,
@@ -4916,12 +4909,9 @@ test("renders backend tool I/O buckets as top-level context categories", () => {
 
   assert.doesNotMatch(markup, /Tool I\/O Detail/);
   assert.doesNotMatch(markup, /estimated/);
-  assert.match(markup, /File Writes/);
-  assert.match(markup, /File Reads/);
-  assert.match(markup, /Commands/);
-  assert.match(markup, /Inter-Agent/);
-  assert.match(markup, /Search &amp; Media/);
-  assert.match(markup, /Other Tools/);
+  assert.match(markup, /context-budget-card/);
+  assert.match(markup, /2%/);
+  assert.doesNotMatch(markup, /context-category-pill|context-category-row/);
   assert.doesNotMatch(markup, /Tool Inputs &amp; Results/);
   assert.doesNotMatch(markup, /in 1\.2 KB \/ out 300 B/);
 });
@@ -5079,7 +5069,7 @@ test("Git rail does not present conversation changes as a repository count befor
     /Resize Git graph and changes panes/,
   ]);
   assertDoesNotMatchAny(markup, [
-    /panel-rail-badge">2/,
+    /panel-rail-badge/,
     /Focus current Git ref/,
     /Fetch Git refs/,
     /Pull Git refs/,

@@ -136,6 +136,22 @@ test("uses only known structured discriminants for semantic presentation", () =>
   assert.equal(skills.summaryLabel, "Skill context UI summary");
   assert.equal(skills.structured?.type, "skills");
 
+  const mcp = buildContextSectionPresentation(
+    undefined,
+    "<mcp_servers_instructions>\n## MCP Servers\nThe following instructions were provided by MCP servers during initialization.\n### alpha\nAlpha instructions.\n### beta\nBeta instructions.\n</mcp_servers_instructions>",
+    "mcpServers",
+  );
+  assert.equal(mcp.kind, "mcpServers");
+  assert.equal(mcp.availability, "structured");
+  assert.equal(mcp.summaryLabel, "MCP server instructions");
+  assert.deepEqual(mcp.structured, {
+    type: "mcpServers",
+    servers: [
+      { name: "alpha", instructions: "Alpha instructions." },
+      { name: "beta", instructions: "Beta instructions." },
+    ],
+  });
+
   assert.deepEqual(buildContextSectionPresentation(undefined), {
     kind: "exact",
     eyebrow: "Context",
@@ -297,4 +313,3 @@ test("agentRole structured facts accept legacy source and optional name/descript
   } as never);
   assert.equal(malformed.availability, "malformed");
 });
-
