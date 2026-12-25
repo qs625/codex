@@ -22,6 +22,7 @@ pub struct ModelServiceDeps {
     pub model_provider_factory: SharedModelProviderFactory,
     pub default_provider: Option<ModelProviderInfo>,
     pub providers_by_id: std::collections::HashMap<String, ModelProviderInfo>,
+    pub model_context_window: Option<i64>,
     pub model_metadata_overrides: Vec<ModelMetadataOverride>,
     pub model_supports_reasoning_summaries: Option<bool>,
     pub attestation_provider: Option<Arc<dyn AttestationProvider>>,
@@ -39,6 +40,7 @@ pub struct ModelServiceRuntimeDeps {
     pub default_provider_id: Option<String>,
     pub default_provider: Option<ModelProviderInfo>,
     pub providers_by_id: std::collections::HashMap<String, ModelProviderInfo>,
+    pub model_context_window: Option<i64>,
     pub model_metadata_overrides: Vec<ModelMetadataOverride>,
     pub model_supports_reasoning_summaries: Option<bool>,
     pub attestation_provider: Option<Arc<dyn AttestationProvider>>,
@@ -63,6 +65,7 @@ impl fmt::Debug for ModelServiceDeps {
                 "providers_by_id",
                 &self.providers_by_id.keys().collect::<Vec<_>>(),
             )
+            .field("model_context_window", &self.model_context_window)
             .field("model_metadata_overrides", &self.model_metadata_overrides)
             .field(
                 "model_supports_reasoning_summaries",
@@ -172,6 +175,7 @@ impl ModelService {
                 model_provider_factory: deps.model_provider_factory,
                 default_provider: deps.default_provider,
                 providers_by_id: deps.providers_by_id,
+                model_context_window: deps.model_context_window,
                 model_metadata_overrides: deps.model_metadata_overrides,
                 model_supports_reasoning_summaries: deps.model_supports_reasoning_summaries,
                 attestation_provider: deps.attestation_provider,
@@ -184,6 +188,7 @@ impl ModelService {
         models_manager_config_from(
             self.deps.model_metadata_overrides.clone(),
             self.deps.model_supports_reasoning_summaries,
+            self.deps.model_context_window,
             Some(self.deps.model_catalog_provider_id.clone()),
         )
     }
@@ -253,9 +258,11 @@ impl ModelService {
 fn models_manager_config_from(
     model_metadata_overrides: Vec<ModelMetadataOverride>,
     model_supports_reasoning_summaries: Option<bool>,
+    model_context_window: Option<i64>,
     model_provider_id: Option<String>,
 ) -> ModelsManagerConfig {
     ModelsManagerConfig {
+        model_context_window,
         model_metadata_overrides,
         model_supports_reasoning_summaries,
         model_provider_id,
@@ -349,9 +356,11 @@ mod tests {
 
     #[test]
     fn models_manager_config_keeps_reasoning_summary_override() {
-        let config = models_manager_config_from(Vec::new(), Some(true), Some("mock".into()));
+        let config =
+            models_manager_config_from(Vec::new(), Some(true), Some(500_000), Some("mock".into()));
 
         assert_eq!(config.model_supports_reasoning_summaries, Some(true));
+        assert_eq!(config.model_context_window, Some(500_000));
         assert_eq!(config.model_provider_id.as_deref(), Some("mock"));
     }
 }

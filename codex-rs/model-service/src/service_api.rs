@@ -198,6 +198,7 @@ impl ModelServiceApi for ModelService {
                 descriptor,
                 client,
                 models_manager: this.deps.models_manager.clone(),
+                model_context_window: this.deps.model_context_window,
                 model_metadata_overrides: this.deps.model_metadata_overrides.clone(),
                 session_telemetry,
             }) as SharedModelClientApi)

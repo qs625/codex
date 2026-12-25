@@ -745,6 +745,7 @@ impl Codex {
                 default_provider_id: Some(config.model_provider_id.clone()),
                 default_provider: Some(config.model_provider.clone()),
                 providers_by_id: config.model_providers.clone(),
+                model_context_window: config.model_context_window,
                 model_metadata_overrides: config
                     .to_models_manager_config()
                     .model_metadata_overrides,

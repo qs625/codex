@@ -2306,6 +2306,18 @@ fn model_service_with_overrides_for_tests(
     models_manager: OpenAiModelsManager,
     model_metadata_overrides: Vec<model_service_api::ModelMetadataOverride>,
 ) -> crate::ModelService {
+    model_service_with_overrides_and_context_window_for_tests(
+        models_manager,
+        model_metadata_overrides,
+        /*model_context_window*/ None,
+    )
+}
+
+fn model_service_with_overrides_and_context_window_for_tests(
+    models_manager: OpenAiModelsManager,
+    model_metadata_overrides: Vec<model_service_api::ModelMetadataOverride>,
+    model_context_window: Option<i64>,
+) -> crate::ModelService {
     let provider = provider_info_for_tests();
     crate::ModelService::new(crate::deps::ModelServiceDeps {
         models_manager: Arc::new(models_manager),
@@ -2315,10 +2327,58 @@ fn model_service_with_overrides_for_tests(
         model_provider_factory: Arc::new(crate::DefaultModelProviderFactory),
         default_provider: Some(provider.clone()),
         providers_by_id: std::collections::HashMap::from([(provider.name.clone(), provider)]),
+        model_context_window,
         model_metadata_overrides,
         model_supports_reasoning_summaries: None,
         attestation_provider: None,
     })
+}
+
+/// The global `model_context_window` config override must reach the runtime
+/// catalog path: a catalog model with a smaller advertised window resolves to
+/// the configured value, and an over-limit value still clamps to the catalog
+/// `max_context_window`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn get_model_info_applies_global_model_context_window_override() {
+    use model_service_api::ModelServiceApi;
+
+    let codex_home = tempdir().expect("temp dir");
+    let mut catalog = remote_model("shared-model", "Shared", /*priority*/ 0);
+    catalog.context_window = Some(200_000);
+    catalog.max_context_window = Some(1_000_000);
+    let manager = openai_manager_for_tests(
+        codex_home.path().to_path_buf(),
+        TestModelsEndpoint::new(vec![vec![catalog]]),
+    );
+    manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("catalog refresh succeeds");
+
+    let service = model_service_with_overrides_and_context_window_for_tests(
+        manager.clone(),
+        Vec::new(),
+        Some(500_000),
+    );
+    let model_info = service
+        .get_model_info("shared-model")
+        .await
+        .expect("global override must resolve");
+    assert_eq!(model_info.context_window, Some(500_000));
+    assert_eq!(model_info.max_context_window, Some(1_000_000));
+    assert_eq!(model_info.resolved_context_window(), Some(500_000));
+
+    let over_limit = model_service_with_overrides_and_context_window_for_tests(
+        manager,
+        Vec::new(),
+        Some(2_000_000),
+    );
+    let clamped = over_limit
+        .get_model_info("shared-model")
+        .await
+        .expect("global override above the limit clamps instead of failing");
+    assert_eq!(clamped.context_window, Some(1_000_000));
+    assert_eq!(clamped.resolved_context_window(), Some(1_000_000));
 }
 
 /// The runtime path must scope the configured window by provider: the same slug
