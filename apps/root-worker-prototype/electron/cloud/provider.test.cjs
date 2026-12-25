@@ -1,0 +1,115 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+const { createCloudProvider } = require("./provider.cjs");
+
+function tempHome(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "morpheus-cloud-provider-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function configFor(home) {
+  fs.writeFileSync(
+    path.join(home, "cloud-control.json"),
+    JSON.stringify({ url: "https://control.example/morpheus" }),
+  );
+  return { MORPHEUS_HOME: home };
+}
+
+test("createCloudProvider assembles auth, catalog API and connect ticket", async (t) => {
+  const home = tempHome(t);
+  const env = configFor(home);
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith("/api/instances")) {
+      return jsonResponse({ instances: [{ thread_id: "t1", status: "running" }] });
+    }
+    if (url.endsWith("/api/instances/t1/connect")) {
+      return jsonResponse({
+        ok: true,
+        threadId: "t1",
+        wsUrl: "wss://sandbox.example/ws?jwt_token=secret",
+        ticket: "ticket-1",
+        expiresAt: "2026-12-26T00:00:00Z",
+        identity: { username: "alice" },
+      });
+    }
+    return jsonResponse({ ok: false }, 404);
+  };
+
+  // Signed-out provider: connectTicket refuses before touching the network.
+  const signedOut = createCloudProvider({ env, fetchImpl });
+  assert.equal(signedOut.auth.session().code, "not_logged_in");
+  const refused = await signedOut.connectTicket("t1");
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, "login_required");
+  assert.equal(calls.length, 0);
+  const listedWhileSignedOut = await signedOut.agentApi.listInstances();
+  assert.equal(listedWhileSignedOut.ok, false);
+  assert.equal(listedWhileSignedOut.code, "login_required");
+  assert.equal(calls.length, 0);
+
+  // Signed-in provider (login file in the temp home): both surfaces send the
+  // console session cookie and keep the ticket/wsUrl inside main.
+  fs.writeFileSync(
+    path.join(home, "cloud-login.json"),
+    JSON.stringify({ url: "https://control.example/morpheus", username: "alice", session: "session-cookie" }),
+  );
+  const provider = createCloudProvider({ env, fetchImpl });
+  assert.equal(provider.auth.session().ok, true);
+
+  const listed = await provider.agentApi.listInstances();
+  assert.equal(listed.ok, true);
+  assert.equal(calls.at(-1).url, "https://control.example/morpheus/api/instances");
+  assert.equal(calls.at(-1).init.headers.Cookie, "morpheus_session=session-cookie");
+
+  const ticket = await provider.connectTicket("t1");
+  assert.equal(ticket.ok, true);
+  assert.equal(ticket.threadId, "t1");
+  assert.equal(ticket.wsUrl, "wss://sandbox.example/ws?jwt_token=secret");
+  assert.equal(ticket.ticket, "ticket-1");
+  assert.equal(calls.at(-1).url, "https://control.example/morpheus/api/instances/t1/connect");
+  assert.equal(calls.at(-1).init.method, "POST");
+  assert.equal(calls.at(-1).init.headers.Cookie, "morpheus_session=session-cookie");
+
+  assert.equal(provider.resolveControlConfig().url, "https://control.example/morpheus/mcp");
+});
+
+test("createCloudProvider resolves the control endpoint from the environment first", (t) => {
+  const home = tempHome(t);
+  const provider = createCloudProvider({
+    env: {
+      MORPHEUS_HOME: home,
+      MORPHEUS_CONTROL_URL: "https://env-control.example/morpheus",
+    },
+  });
+  const config = provider.resolveControlConfig();
+  assert.equal(config.ok, true);
+  assert.equal(config.url, "https://env-control.example/morpheus/mcp");
+});
+
+test("createCloudProvider accepts injected auth/api/connectTicket pieces", async () => {
+  const auth = { session: () => ({ ok: true, session: "s", username: "u" }), login: async () => ({ ok: true }), logout: async () => ({ ok: true }) };
+  const agentApi = { listInstances: async () => ({ ok: true, structured: { instances: [] } }) };
+  const provider = createCloudProvider({
+    auth,
+    agentApi,
+    connectTicket: async (threadId) => ({ ok: true, threadId }),
+  });
+  assert.equal(provider.auth, auth);
+  assert.equal(provider.agentApi, agentApi);
+  assert.deepEqual(await provider.connectTicket("t9"), { ok: true, threadId: "t9" });
+  assert.equal(provider.session().session, "s");
+});
