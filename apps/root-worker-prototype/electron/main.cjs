@@ -73,7 +73,7 @@ const {
   findPackagedComputerUseHelper,
   materializeCurrentComputerUseHelperApp,
 } = require("./appServerClient.cjs");
-const { createCloudAuth, requestConnectTicket } = require("./cloudAuth.cjs");
+const { createCloudProvider } = require("./cloud/provider.cjs");
 const { RemoteAppServerClient } = require("./remoteAppServerClient.cjs");
 const { createRemoteThreadRegistry } = require("./remoteThreadRegistry.cjs");
 const { createThreadTransportRouter } = require("./threadTransport.cjs");
@@ -432,23 +432,13 @@ const appServerClient = new AppServerClient({
 // WebSocket each. The control service mints a short-lived ticket per connect;
 // this process owns the session cookie and the per-thread connections. The
 // local stdio client above stays the transport for every other thread.
-const cloudAuth = createCloudAuth({
+const cloudProvider = createCloudProvider({
   openExternal: (url) => shell.openExternal(url),
 });
+const cloudAuth = cloudProvider.auth;
 const remoteThreadRegistry = createRemoteThreadRegistry({
   connectTicket: async (threadId) => {
-    const session = cloudAuth.session();
-    if (!session.ok) {
-      return {
-        ok: false,
-        code: "login_required",
-        message: "Sign in to the cloud service first.",
-      };
-    }
-    const ticket = await requestConnectTicket({
-      threadId,
-      session: session.session,
-    });
+    const ticket = await cloudProvider.connectTicket(threadId);
     if (!ticket.ok) {
       return ticket;
     }
@@ -2007,13 +1997,7 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
 // the MCP client and the control-service credentials. Failures resolve as
 // typed results so the UI can distinguish "not shipped yet" from "offline".
 {
-  const { createCloudAgentApi } = require("./cloudAgentControl.cjs");
-  const cloudAgentApi = createCloudAgentApi({
-    getSession: () => {
-      const session = cloudAuth.session();
-      return session.ok ? session.session : "";
-    },
-  });
+  const cloudAgentApi = cloudProvider.agentApi;
   registerIpcHandler("codex:cloudAgent:instances", async () => {
     const result = await cloudAgentApi.listInstances();
     // Every instance row names a cloud thread (or its pending placeholder id).
