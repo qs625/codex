@@ -85,7 +85,6 @@ pub struct ThreadHistoryBuilder {
     pending_typed_user_legacy_alias_turn_id: Option<String>,
     latest_compaction_index: Option<usize>,
     pending_checkpoint_compaction: Option<PendingCheckpointCompaction>,
-    pending_compact_summary_echo: Option<ResponseItem>,
     command_activities: HashMap<String, CommandExecutionActivity>,
     rolled_back_turn_ids: HashSet<String>,
     committed_compaction_boundary: Option<CommittedCompactionBoundary>,
@@ -117,7 +116,6 @@ impl ThreadHistoryBuilder {
             pending_typed_user_legacy_alias_turn_id: None,
             latest_compaction_index: None,
             pending_checkpoint_compaction: None,
-            pending_compact_summary_echo: None,
             command_activities: HashMap::new(),
             rolled_back_turn_ids: HashSet::new(),
             committed_compaction_boundary: None,
@@ -261,23 +259,14 @@ impl ThreadHistoryBuilder {
         self.current_rollout_index = self.next_rollout_index;
         self.next_rollout_index += 1;
         match item {
-            RolloutItem::EventMsg(event) => {
-                self.pending_compact_summary_echo = None;
-                self.handle_event(event);
-            }
+            RolloutItem::EventMsg(event) => self.handle_event(event),
             RolloutItem::Compacted(payload) => {
                 self.latest_compaction_index = Some(self.current_rollout_index);
                 self.handle_compacted(payload);
             }
             RolloutItem::ResponseItem(payload) => self.handle_response_item(payload),
-            RolloutItem::TurnContext(payload) => {
-                self.pending_compact_summary_echo = None;
-                self.handle_turn_context(payload);
-            }
-            RolloutItem::SessionMeta(payload) => {
-                self.pending_compact_summary_echo = None;
-                self.handle_session_meta(payload);
-            }
+            RolloutItem::TurnContext(payload) => self.handle_turn_context(payload),
+            RolloutItem::SessionMeta(payload) => self.handle_session_meta(payload),
         }
     }
 

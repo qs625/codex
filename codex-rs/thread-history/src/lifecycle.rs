@@ -18,20 +18,19 @@ use protocol::protocol::TurnStartedEvent;
 
 impl ThreadHistoryBuilder {
     pub(super) fn handle_response_item(&mut self, payload: &ResponseItem) {
-        if self
-            .pending_compact_summary_echo
-            .as_ref()
-            .is_some_and(|summary| summary == payload)
-        {
-            self.pending_compact_summary_echo = None;
-            return;
-        }
-        self.pending_compact_summary_echo = None;
-
+        // A compacted summary echoed back as a plain assistant `Message` is
+        // ignored below like any other plain message, so there is no dedicated
+        // echo branch to maintain.
         if let ResponseItem::McpInput { id, input } = payload {
-            let id = id
-                .clone()
-                .unwrap_or_else(|| format!("mcp-input-{}", uuid::Uuid::new_v4()));
+            // `McpInput.id` is display-only and skipped on the wire, so older
+            // rollouts replay without one. Derive a deterministic id from the
+            // builder's item counter so repeated replays of the same rollout
+            // produce identical ids (upsert/frontend keys stay stable).
+            let id = id.clone().unwrap_or_else(|| {
+                let id = format!("mcp-input-{}", self.next_item_index);
+                self.next_item_index += 1;
+                id
+            });
             self.upsert_item_in_current_turn(ThreadItem::McpInput {
                 id,
                 server_name: input.server_name.clone(),
@@ -95,7 +94,6 @@ impl ThreadHistoryBuilder {
 
     pub(super) fn handle_compacted(&mut self, payload: &CompactedItem) {
         self.pending_checkpoint_compaction = None;
-        self.pending_compact_summary_echo = compact_summary_response_item(payload);
         let summary = compact_summary(payload);
         self.commit_compaction(summary, /*saw_context_compacted_event*/ false);
     }
@@ -163,6 +161,24 @@ impl ThreadHistoryBuilder {
                 turn.completed_at = payload.completed_at;
                 turn.duration_ms = payload.duration_ms;
                 interrupt_builtin_calls(&mut turn.items);
+                return;
+            }
+
+            // A turn-id-qualified abort for a turn we no longer track must not
+            // interrupt a different turn that is explicitly in progress (live
+            // builders reset finished turns, so late events for them arrive
+            // after the next turn starts). Unqualified aborts and aborts with
+            // no explicit active turn still fall through to the fallback.
+            if self.current_turn.as_ref().is_some_and(|turn| {
+                turn.opened_explicitly
+                    && turn.turn_id_bound
+                    && matches!(turn.status, TurnStatus::InProgress)
+                    && turn.id != turn_id
+            }) {
+                tracing::debug!(
+                    turn_id,
+                    "ignoring late TurnAborted for a forgotten turn while another turn is active"
+                );
                 return;
             }
         }
@@ -275,6 +291,22 @@ impl ThreadHistoryBuilder {
             }
             turn.completed_at = payload.completed_at;
             turn.duration_ms = payload.duration_ms;
+            return;
+        }
+
+        // A late TurnComplete for a forgotten turn must not close a different
+        // turn that is explicitly in progress. TurnComplete always carries a
+        // turn id, so there is no unqualified fallback to preserve.
+        if self.current_turn.as_ref().is_some_and(|turn| {
+            turn.opened_explicitly
+                && turn.turn_id_bound
+                && matches!(turn.status, TurnStatus::InProgress)
+                && turn.id != payload.turn_id
+        }) {
+            tracing::debug!(
+                turn_id = %payload.turn_id,
+                "ignoring late TurnComplete for a forgotten turn while another turn is active"
+            );
             return;
         }
 
@@ -472,8 +504,8 @@ impl ThreadHistoryBuilder {
             .extend(self.turns[keep_len..].iter().map(|turn| turn.id.clone()));
         self.turns.truncate(keep_len);
 
-        let item_count: usize = self.turns.iter().map(|t| t.items.len()).sum();
-        self.next_item_index = i64::try_from(item_count.saturating_add(1)).unwrap_or(i64::MAX);
+        // Keep `next_item_index` monotonic: recomputing it from the surviving
+        // item count would reissue ids that belonged to the rolled-back turn.
     }
 }
 
@@ -684,11 +716,6 @@ fn prefer_compaction_summary(incoming: Option<String>, existing: Option<String>)
             }
         }
     }
-}
-
-fn compact_summary_response_item(compacted: &CompactedItem) -> Option<ResponseItem> {
-    compact_summary(compacted)?;
-    Some(compacted.clone().into())
 }
 
 fn compact_summary(compacted: &CompactedItem) -> Option<String> {
