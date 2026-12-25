@@ -2467,3 +2467,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 327（19a1a89f66，T68-31 batch2）succeeded 352s。
 - T68-34（owner_control_web，/tmp/t68-34-report.md，P1=0 P2=3 P3=12）：P2-1 recorder.rs write_pending_items_once 两处提前返回跳过 drain（prepare_segment_for_compaction ? 与 writer None return Err）→ 恢复重试重复写前缀；P2-2 rollout-trace normalize.rs summarize_json String::truncate(240) 非 char 边界 panic（中文/emoji JSON）；P2-3 thread-service handlers.rs record_ended 恒 Completed（Failed/Aborted 无生产者）。任务 done；建 T68-39（owner_control_web，fix/t68-39-rollout-p2 @ 最新 main，worktree source_workspace-audit-rollout）。
 - 在途：T68-37（owner_dev_2）、T68-38（owner_dev_3）、T68-39（owner_control_web）、T68-32（owner_dev_4）、T68-35（owner_dev）、T68-36（owner_dev_5）。TLB 575462 仍 pending review。
+
+## 2026-12-25 10:15 T68-38 合并 main 8ee2b28fca（app-server thread/read WARN flake 修复）
+- T68-38（owner_dev_3，fix/t68-thread-read-warn-flake @63f7134d65，1 commit +8 仅测试）：6 次 routine read 的 INFO 断言后 THREAD_READ_EVENTS.clear()，只断言强制慢读新增 1 条 WARN。分支 CI 1277779975170 succeeded 549s → merge --no-ff main 8ee2b28fca → main CI 1277663938818 触发。T68-38 done。
+- 在途：T68-37（owner_dev_2）、T68-39（owner_control_web）、T68-32（owner_dev_4）、T68-35（owner_dev）、T68-36（owner_dev_5）。TLB 575462 仍 pending review。
