@@ -461,13 +461,15 @@ mod tests {
 
     #[test]
     fn summarize_json_truncates_multibyte_text_on_a_char_boundary() {
-        // The JSON prefix plus the leading ASCII byte is 10 bytes and each CJK
-        // character is 3 bytes, so byte 240 is not a char boundary.
+        // The JSON prefix plus the leading ASCII byte is 10 bytes, then each
+        // "a中文摘要" unit is 13 bytes. After 17 units the offset is 230: "a" at
+        // 230, 中 231..234, 文 234..237, 摘 237..240, 要 240..243 — so byte 240
+        // is a char boundary and the summary keeps 240 bytes plus "...".
         let value = json!({"text": "a中文摘要".repeat(40)});
         let summary = summarize_json(&value);
         assert!(summary.ends_with("..."));
         assert!(summary.len() <= 243);
-        assert_eq!(summary.len(), 241);
+        assert_eq!(summary.len(), 243);
         assert!(summary.starts_with("{\"text\":\"a中文"));
     }
 
