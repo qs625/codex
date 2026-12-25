@@ -214,6 +214,8 @@ where
 enum LogDbCommand {
     Entry(Box<LogEntry>),
     Flush(oneshot::Sender<()>),
+    #[cfg(test)]
+    Barrier(oneshot::Sender<()>),
 }
 
 #[derive(Debug)]
@@ -364,13 +366,14 @@ async fn run_inserter(
             maybe_command = receiver.recv() => {
                 match maybe_command {
                     Some(LogDbCommand::Entry(entry)) => {
-                        buffer.push(*entry);
-                        if buffer.len() >= config.batch_size {
-                            flush(state_db.as_ref(), &mut buffer).await;
-                        }
+                        push_entry(state_db.as_ref(), &mut buffer, config, *entry).await;
                     }
                     Some(LogDbCommand::Flush(reply)) => {
                         flush(state_db.as_ref(), &mut buffer).await;
+                        let _ = reply.send(());
+                    }
+                    #[cfg(test)]
+                    Some(LogDbCommand::Barrier(reply)) => {
                         let _ = reply.send(());
                     }
                     None => {
@@ -386,7 +389,28 @@ async fn run_inserter(
     }
 }
 
-async fn flush(state_db: &dyn state_api::StateDbRuntime, buffer: &mut Vec<LogEntry>) {
+/// Buffer one entry and flush as soon as the configured batch size is reached.
+///
+/// Kept separate from the background loop so the batch trigger can be tested
+/// deterministically without timers or a running runtime.
+async fn push_entry<D>(
+    state_db: &D,
+    buffer: &mut Vec<LogEntry>,
+    config: LogSinkQueueConfig,
+    entry: LogEntry,
+) where
+    D: state_api::LogStateRuntime + ?Sized,
+{
+    buffer.push(entry);
+    if buffer.len() >= config.batch_size {
+        flush(state_db, buffer).await;
+    }
+}
+
+async fn flush<D>(state_db: &D, buffer: &mut Vec<LogEntry>)
+where
+    D: state_api::LogStateRuntime + ?Sized,
+{
     if buffer.is_empty() {
         return;
     }
@@ -463,6 +487,62 @@ mod tests {
         assert!(log_insert_warn_due(1_060));
     }
 
+    #[derive(Default)]
+    struct RecordingLogRuntime {
+        inserted: Mutex<Vec<Vec<String>>>,
+    }
+
+    impl state_api::LogStateRuntime for RecordingLogRuntime {
+        fn insert_logs<'a>(&'a self, entries: &'a [LogEntry]) -> state_api::StateApiFuture<'a, ()> {
+            let batch = entries
+                .iter()
+                .map(|entry| entry.message.clone().unwrap_or_default())
+                .collect::<Vec<_>>();
+            self.inserted
+                .lock()
+                .expect("recording mutex poisoned")
+                .push(batch);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn batch_size_triggers_flush_without_timers() {
+        let runtime = RecordingLogRuntime::default();
+        let config = LogSinkQueueConfig {
+            queue_capacity: 8,
+            batch_size: 2,
+            flush_interval: std::time::Duration::from_secs(60),
+        };
+        let mut buffer = Vec::with_capacity(config.batch_size);
+
+        push_entry(&runtime, &mut buffer, config, test_entry("first-batch-log")).await;
+        assert_eq!(buffer.len(), 1);
+        assert!(
+            runtime
+                .inserted
+                .lock()
+                .expect("recording mutex poisoned")
+                .is_empty()
+        );
+
+        push_entry(
+            &runtime,
+            &mut buffer,
+            config,
+            test_entry("second-batch-log"),
+        )
+        .await;
+        assert!(buffer.is_empty());
+        assert_eq!(
+            *runtime.inserted.lock().expect("recording mutex poisoned"),
+            vec![vec![
+                "first-batch-log".to_string(),
+                "second-batch-log".to_string()
+            ]]
+        );
+    }
+
     #[test]
     fn visitors_only_format_unrecorded_supported_fields() {
         struct Probe(std::cell::Cell<usize>);
@@ -529,7 +609,9 @@ mod tests {
     }
 
     async fn wait_for_log_count(runtime: &StateRuntime, expected: usize) -> Vec<crate::LogRow> {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        // Generous upper bound only to fail fast on a real hang; progress is
+        // observed by polling, so this is not a timing assumption.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
             let rows = runtime
                 .query_logs(&crate::LogQuery::default())
@@ -560,6 +642,24 @@ mod tests {
             module_path: Some("module".to_string()),
             file: Some("file.rs".to_string()),
             line: Some(7),
+        }
+    }
+
+    /// Wait until the background inserter has processed every command queued
+    /// before this call, including any batch flush those entries triggered.
+    async fn wait_until_idle(layer: &LogDbLayer) {
+        let (tx, rx) = oneshot::channel();
+        let sent = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            layer.sender.send(LogDbCommand::Barrier(tx)),
+        )
+        .await
+        .expect("timed out queueing inserter barrier");
+        if sent.is_ok() {
+            tokio::time::timeout(std::time::Duration::from_secs(30), rx)
+                .await
+                .expect("timed out waiting for inserter barrier")
+                .ok();
         }
     }
 
@@ -716,7 +816,7 @@ mod tests {
             .set_default();
 
         tracing::info!("first-batch-log");
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        wait_until_idle(&layer).await;
         assert_eq!(
             runtime
                 .query_logs(&crate::LogQuery::default())
@@ -727,9 +827,14 @@ mod tests {
         );
 
         tracing::info!("second-batch-log");
-        let after_batch = wait_for_log_count(&runtime, /*expected*/ 2).await;
+        wait_until_idle(&layer).await;
+        let after_batch = runtime
+            .query_logs(&crate::LogQuery::default())
+            .await
+            .expect("query logs after batch fills");
         drop(guard);
 
+        assert_eq!(after_batch.len(), 2);
         assert_eq!(
             after_batch
                 .iter()
@@ -789,7 +894,9 @@ mod tests {
             LogDbCommand::Entry(entry) => {
                 assert_eq!(entry.message.as_deref(), Some("first-queued-log"));
             }
-            LogDbCommand::Flush(_) => panic!("expected queued entry"),
+            LogDbCommand::Flush(_) | LogDbCommand::Barrier(_) => {
+                panic!("expected queued entry")
+            }
         }
         assert!(receiver.try_recv().is_err());
     }
@@ -817,7 +924,9 @@ mod tests {
             LogDbCommand::Entry(entry) => {
                 assert_eq!(entry.message.as_deref(), Some("queued-before-flush"));
             }
-            LogDbCommand::Flush(_) => panic!("expected queued entry"),
+            LogDbCommand::Flush(_) | LogDbCommand::Barrier(_) => {
+                panic!("expected queued entry")
+            }
         }
 
         match receiver.recv().await.expect("flush command") {
@@ -825,7 +934,9 @@ mod tests {
                 assert!(!flush_task.is_finished());
                 let _ = reply.send(());
             }
-            LogDbCommand::Entry(_) => panic!("expected flush command"),
+            LogDbCommand::Entry(_) | LogDbCommand::Barrier(_) => {
+                panic!("expected flush command")
+            }
         }
 
         tokio::time::timeout(std::time::Duration::from_secs(1), &mut flush_task)
