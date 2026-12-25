@@ -338,3 +338,82 @@ test("getInstance degrades to a typed failure when the bridge is missing and kee
     assert.equal(notFound.code, "not_found");
   }
 });
+
+
+test("listServers normalizes the control-plane host directory", async () => {
+  const api = createCloudAgentBridgeApi({
+    listCloudAgentServers: async () => ({
+      ok: true,
+      structured: {
+        ok: true,
+        servers: [
+          {
+            serverId: "default",
+            endpoint: "https://center.example/morpheus",
+            region: null,
+            capacity: null,
+            capabilities: ["sandbox"],
+            status: "online",
+          },
+          {
+            server_id: "host-b",
+            endpoint: "https://host-b.example",
+            region: "cn-east",
+            capacity: 4,
+            capabilities: ["sandbox", "terminal", 7],
+            status: "draining",
+          },
+          { endpoint: "https://broken.example" },
+        ],
+      },
+    }),
+  });
+  const result = await api.listServers();
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.deepEqual(result.data, [
+      {
+        serverId: "default",
+        endpoint: "https://center.example/morpheus",
+        region: null,
+        capacity: null,
+        capabilities: ["sandbox"],
+        status: "online",
+      },
+      {
+        serverId: "host-b",
+        endpoint: "https://host-b.example",
+        region: "cn-east",
+        capacity: 4,
+        capabilities: ["sandbox", "terminal"],
+        status: "draining",
+      },
+    ]);
+  }
+});
+
+test("listServers degrades to the single-server default host", async () => {
+  const missing = await createCloudAgentBridgeApi({}).listServers();
+  assert.equal(missing.ok, true);
+  if (missing.ok) {
+    assert.equal(missing.data.length, 1);
+    assert.equal(missing.data[0].serverId, "default");
+    assert.equal(missing.data[0].status, "online");
+  }
+
+  const failed = await createCloudAgentBridgeApi({
+    listCloudAgentServers: async () => ({ ok: false, code: "unreachable", message: "down" }),
+  }).listServers();
+  assert.equal(failed.ok, true);
+  if (failed.ok) {
+    assert.deepEqual(failed.data.map((server) => server.serverId), ["default"]);
+  }
+
+  const empty = await createCloudAgentBridgeApi({
+    listCloudAgentServers: async () => ({ ok: true, structured: { servers: [] } }),
+  }).listServers();
+  assert.equal(empty.ok, true);
+  if (empty.ok) {
+    assert.deepEqual(empty.data.map((server) => server.serverId), ["default"]);
+  }
+});

@@ -101,6 +101,7 @@ const invokeChannels = {
     "codex:cloudAgent:",
     `
       listCloudAgentInstances:instances
+      listCloudAgentServers:servers
       listCloudAgentBuiltinModels:builtinModels
       spawnCloudAgentInstance:spawn
       getCloudAgentInstance:get

@@ -241,6 +241,7 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
   const bridge = {
     // ---------------------------------------------------------------- cloud API
     listCloudAgentInstances: () => apiFetch("api/instances"),
+    listCloudAgentServers: () => apiFetch("api/servers"),
     projectTasksSnapshot,
     projectTasksCreate,
     listCloudAgentBuiltinModels: () => apiFetch("api/model-proxy/v1/models"),

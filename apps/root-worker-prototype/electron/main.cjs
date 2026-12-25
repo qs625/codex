@@ -2013,6 +2013,7 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
     }
     return result;
   });
+  registerIpcHandler("codex:cloudAgent:servers", () => cloudAgentApi.listServers());
   registerIpcHandler("codex:cloudAgent:builtinModels", () =>
     cloudAgentApi.listBuiltinModels(),
   );

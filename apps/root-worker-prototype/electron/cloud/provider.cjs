@@ -215,6 +215,17 @@ const CONTROL_CONFIG_FILE = "cloud-control.json";
 /// Production control service used when neither the environment nor
 /// `$MORPHEUS_HOME/cloud-control.json` supplies a URL.
 const DEFAULT_CONTROL_URL = "https://sia-workflow.byted.org/morpheus";
+/// The single-server host every deployment has (matches the control plane's
+/// `DEFAULT_SERVER_ID`). Returned by `listServers` when the registry has no
+/// rows or the request fails.
+const DEFAULT_SERVER_DESCRIPTOR = {
+  serverId: "default",
+  endpoint: "",
+  region: null,
+  capacity: null,
+  capabilities: [],
+  status: "online",
+};
 
 function readSecret(env, name) {
   const fileVar = `${name}_FILE`;
@@ -415,6 +426,23 @@ function createCloudAgentApi(options = {}) {
         return response;
       }
       return { ok: true, structured: response.data, content: [] };
+    },
+    // Agent host directory (GET /api/servers, T69-32 step 5). A single-server
+    // deployment gets one synthesized `default` row from the center; a failed
+    // request degrades to the same fallback so the renderer never sees an empty
+    // host list.
+    listServers: async () => {
+      const response = await call("/api/servers");
+      if (!response.ok) {
+        return { ok: true, structured: { servers: [DEFAULT_SERVER_DESCRIPTOR] }, content: [] };
+      }
+      const data = response.data ?? {};
+      const servers = Array.isArray(data.servers) ? data.servers : [];
+      return {
+        ok: true,
+        structured: { servers: servers.length > 0 ? servers : [DEFAULT_SERVER_DESCRIPTOR] },
+        content: [],
+      };
     },
     spawnInstance: async (input) => {
       const botSetupId = trimmed(input?.botSetupId);

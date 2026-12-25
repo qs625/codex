@@ -99,6 +99,18 @@ test("listCloudAgentInstances calls the control-plane instances route with the s
   assert.equal(calls[0].init?.method, "GET");
 });
 
+test("listCloudAgentServers calls the control-plane servers route with the same-origin cookie", async () => {
+  const { bridge, calls } = setup(() =>
+    jsonResponse({ ok: true, servers: [{ serverId: "default", status: "online" }] }),
+  );
+  const result = await bridge.listCloudAgentServers();
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "/morpheus/api/servers");
+  assert.equal(calls[0].init?.credentials, "same-origin");
+  assert.equal(calls[0].init?.method, "GET");
+});
+
 test("a 401 maps to login_required instead of a generic failure", async () => {
   const { bridge } = setup(() => jsonResponse({ ok: false, code: "unauthorized" }, 401));
   const result = await bridge.listCloudAgentInstances();

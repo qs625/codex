@@ -13,7 +13,12 @@ import {
   type CloudAgentFailure,
   type CloudAgentResult,
 } from "./cloudAgent";
-import type { CloudAgentIpcBridge } from "./cloud/contracts";
+import type {
+  CloudAgentIpcBridge,
+  CloudServer,
+  CloudServerStatus,
+} from "./cloud/contracts";
+import { DEFAULT_CLOUD_SERVER_ID } from "./cloud/endpointResolver";
 import { toErrorMessage } from "./shared";
 
 type Bridge = CloudAgentIpcBridge;
@@ -168,6 +173,71 @@ function normalizeBuiltinModelList(structured: unknown): CloudAgentBuiltinModel[
   return models;
 }
 
+function serverString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function serverNullableString(value: unknown): string | null {
+  return serverString(value) || null;
+}
+
+function serverNullableNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function serverStatus(value: unknown): CloudServerStatus {
+  const raw = serverString(value).toLowerCase();
+  return raw === "online" || raw === "offline" || raw === "draining" ? raw : "offline";
+}
+
+/// Projects the control plane's `GET /api/servers` payload. Accepts `{servers:
+/// [...]}` or a bare array; rows without a `serverId` are dropped. `serverId`
+/// is the center's camelCase field (snake_case accepted for older payloads).
+function normalizeServerList(structured: unknown): CloudServer[] {
+  const value = (structured ?? {}) as Record<string, unknown>;
+  const raw = Array.isArray(structured)
+    ? structured
+    : Array.isArray(value.servers)
+      ? value.servers
+      : [];
+  const servers: CloudServer[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const entry = item as Record<string, unknown>;
+    const serverId = serverString(entry.serverId ?? entry.server_id);
+    if (!serverId) {
+      continue;
+    }
+    const capabilities = Array.isArray(entry.capabilities)
+      ? entry.capabilities.filter((cap): cap is string => typeof cap === "string")
+      : [];
+    servers.push({
+      serverId,
+      endpoint: serverString(entry.endpoint),
+      region: serverNullableString(entry.region),
+      capacity: serverNullableNumber(entry.capacity),
+      capabilities,
+      status: serverStatus(entry.status),
+    });
+  }
+  return servers;
+}
+
+/// Fallback host list for a single-server deployment (or a failed
+/// `GET /api/servers`): the center always has at least `default`.
+const DEFAULT_CLOUD_SERVERS: CloudServer[] = [
+  {
+    serverId: DEFAULT_CLOUD_SERVER_ID,
+    endpoint: "",
+    region: null,
+    capacity: null,
+    capabilities: [],
+    status: "online",
+  },
+];
+
 export function createCloudAgentBridgeApi(
   bridge: Bridge | undefined = typeof window === "undefined"
     ? undefined
@@ -179,6 +249,16 @@ export function createCloudAgentBridgeApi(
         await invoke(bridge?.listCloudAgentInstances?.bind(bridge)),
         normalizeInstanceList,
       ),
+    listServers: async () => {
+      // A failed or missing bridge degrades to the single-server `default` host
+      // instead of surfacing an empty host list to the UI.
+      const raw = await invoke(bridge?.listCloudAgentServers?.bind(bridge));
+      if (!raw.ok) {
+        return { ok: true, data: DEFAULT_CLOUD_SERVERS };
+      }
+      const servers = normalizeServerList(structuredOf(raw));
+      return { ok: true, data: servers.length > 0 ? servers : DEFAULT_CLOUD_SERVERS };
+    },
     listBuiltinModels: async () =>
       projectRequired(
         await invoke(bridge?.listCloudAgentBuiltinModels?.bind(bridge)),
