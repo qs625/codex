@@ -65,7 +65,10 @@ import { getContextUsageCategoryColor } from "../lib/contextUsage";
 import { buildGitPanelViewModel, isGitGraphCommit } from "../lib/gitPanelView";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
 import { MarkdownContent, type OpenUserLink } from "../lib/markdown";
-import { resolveRightPanelTabClick } from "../lib/rightPanelView";
+import {
+  isRightPanelViewAvailable,
+  resolveRightPanelTabClick,
+} from "../lib/rightPanelView";
 import { ProjectTaskListSection } from "./ProjectTaskBoardPanel";
 import { useLiveCommandNowMs } from "./useLiveCommandNowMs";
 import { hasYoungRunningCommandExecution } from "../lib/activeCommands";
@@ -235,6 +238,7 @@ export function RightPanel({
   onRetryContextInspector,
   onSelectContextInspectorSection,
   onUpdateContextInspectorMode,
+  webRuntime = false,
 }: {
   activeView: RightPanelView;
   browserNativeOverlayActive?: boolean;
@@ -314,6 +318,10 @@ export function RightPanel({
     sectionKey: string,
     mode: ContextInspectorMode,
   ) => void;
+  /// The browser client has no local workspace (no git/browser/terminal/file
+  /// preview bridge), so its rail only offers the cloud-backed Thread analysis
+  /// and Init Context views.
+  webRuntime?: boolean;
 }) {
   const { t } = useI18n("workspace");
   const gitController = useGitSnapshotController({ cwd: thread?.cwd ?? null });
@@ -348,7 +356,7 @@ export function RightPanel({
   // The task board and the task list share one scope: the agent path wins so a
   // sub-agent shows its parent project's tasks, and a chat thread has none.
   const threadProjectTaskCwd =
-    thread && !isChatCompatCwd(thread.cwd)
+    !webRuntime && thread && !isChatCompatCwd(thread.cwd)
       ? resolveProjectTaskScope(
           // `agentPath` is the client-owned identity attached by the main
           // process (server no longer sends it).
@@ -520,6 +528,7 @@ export function RightPanel({
                 projectTaskThreadId={thread?.id ?? null}
                 projectTaskIsRootThread={threadProjectTaskIsRoot}
                 onSendProjectTaskMessage={onSendProjectTaskMessage}
+                webRuntime={webRuntime}
               />
             ) : activeView === "git" ? (
               <GitPanel
@@ -645,7 +654,11 @@ export function RightPanel({
               icon: ReactNode;
               badge: string;
             }>
-          ).map((item) => (
+          )
+            .filter((item) =>
+              isRightPanelViewAvailable(item.view, webRuntime),
+            )
+            .map((item) => (
             <button
               key={item.view}
               type="button"
@@ -716,6 +729,7 @@ function ThreadAnalysisPanel({
   projectTaskThreadId,
   projectTaskIsRootThread,
   onSendProjectTaskMessage,
+  webRuntime = false,
 }: {
   analysis: ThreadAnalysis;
   goal: ThreadGoal | null;
@@ -729,6 +743,9 @@ function ThreadAnalysisPanel({
   projectTaskThreadId: string | null;
   projectTaskIsRootThread: boolean;
   onSendProjectTaskMessage?: (text: string) => Promise<void>;
+  /// The web client cannot open the local terminal or read local project task
+  /// storage; the analysis keeps its read-only cloud facts instead.
+  webRuntime?: boolean;
 }) {
   const t = workspaceText();
   const { contextUsage, monitors, runtime } = analysis;
@@ -837,7 +854,7 @@ function ThreadAnalysisPanel({
                 {section.monitors.length > 0 ? (
                   <div className="monitor-list">
                     {section.monitors.map((monitor) =>
-                      monitor.kind === "command" ? (
+                      monitor.kind === "command" && !webRuntime ? (
                         <button
                           key={monitor.id}
                           type="button"

@@ -45,7 +45,9 @@ This runs `vite build --mode web`, which:
 
 - defines `__MORPHEUS_WEB__ = true` (so `isWebRuntime()` in
   `src/lib/runtimeMode.ts` switches the shell to cloud-only: no local tabs,
-  no local tree, no right panel, no local config workspace);
+  no local tree, no local config workspace; the right panel is rendered, but
+  its rail only offers the cloud-backed Thread analysis and Init Context
+  views — file preview, git, browser and terminal need the Electron bridge);
 - swaps the `index.html` entry from `src/main.tsx` to `src/web-main.tsx`, which
   installs the browser `window.codexDesktop` bridge (`src/lib/webBridge.ts`)
   before rendering the same `App`;
