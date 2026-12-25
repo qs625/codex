@@ -156,6 +156,12 @@ mod tests {
         )
         .expect("archived directory session");
         let archived_container = archived_base.parent().expect("container").to_path_buf();
+        let archived_role = archived_container.join("role.md");
+        std::fs::write(
+            &archived_role,
+            "---\ndescription: Archived directory role\n---\nArchived directory role body.\n",
+        )
+        .expect("write archived role file");
 
         let thread = store
             .unarchive_thread(ArchiveThreadParams { thread_id })
@@ -163,6 +169,7 @@ mod tests {
             .expect("unarchive thread");
 
         assert!(!archived_container.exists());
+        assert!(!archived_role.exists());
         let restored_container = home
             .path()
             .join("sessions")
@@ -170,6 +177,12 @@ mod tests {
         assert!(restored_container.join("rollout.jsonl").exists());
         assert!(restored_container.join("compact-000001.jsonl").exists());
         assert!(restored_container.join("segments.json").exists());
+        let restored_role = restored_container.join("role.md");
+        assert!(restored_role.exists());
+        assert_eq!(
+            std::fs::read_to_string(&restored_role).expect("read restored role"),
+            "---\ndescription: Archived directory role\n---\nArchived directory role body.\n"
+        );
         assert_eq!(thread.thread_id, thread_id);
         assert_eq!(
             thread.rollout_path,

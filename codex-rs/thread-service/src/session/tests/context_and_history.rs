@@ -1305,10 +1305,9 @@ async fn role_file_survives_compact_and_resume_metadata() {
 }
 
 #[tokio::test]
-async fn compact_clears_stale_durable_role_and_restores_clean_base() {
+async fn compact_falls_back_to_durable_role_when_role_file_is_empty() {
     let (mut session, _turn_context) = make_session_and_context().await;
     let rollout_path = attach_thread_persistence(&mut session).await;
-    let clean_base = session.base_instructions_for_turn().await;
     {
         let mut state = session.state.lock().await;
         state.session_configuration.agent_role_description = Some("Legacy role.".to_string());
@@ -1358,7 +1357,10 @@ async fn compact_clears_stale_durable_role_and_restores_clean_base() {
         )
         .await
         .expect("compact without role succeeds");
-    assert_eq!(session.base_instructions_for_turn().await, clean_base);
+    assert_eq!(
+        session.base_instructions_for_turn().await,
+        "Temporary role instructions."
+    );
     let stored = session
         .services
         .thread_store
@@ -1369,8 +1371,14 @@ async fn compact_clears_stale_durable_role_and_restores_clean_base() {
         })
         .await
         .expect("read compacted thread");
-    assert_eq!(stored.agent_role_description, None);
-    assert_eq!(stored.agent_role_instructions, None);
+    assert_eq!(
+        stored.agent_role_description.as_deref(),
+        Some("Temporary role.")
+    );
+    assert_eq!(
+        stored.agent_role_instructions.as_deref(),
+        Some("Temporary role instructions.")
+    );
 }
 
 #[tokio::test]

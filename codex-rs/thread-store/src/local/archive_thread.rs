@@ -144,6 +144,12 @@ mod tests {
         )
         .expect("directory session");
         let active_container = active_base.parent().expect("container").to_path_buf();
+        let active_role = active_container.join("role.md");
+        std::fs::write(
+            &active_role,
+            "---\ndescription: Directory role\n---\nDirectory role body.\n",
+        )
+        .expect("write role file");
 
         store
             .archive_thread(ArchiveThreadParams { thread_id })
@@ -151,6 +157,7 @@ mod tests {
             .expect("archive thread");
 
         assert!(!active_container.exists());
+        assert!(!active_role.exists());
         let archived_container = home
             .path()
             .join(ARCHIVED_SESSIONS_SUBDIR)
@@ -158,6 +165,12 @@ mod tests {
         assert!(archived_container.join("rollout.jsonl").exists());
         assert!(archived_container.join("compact-000001.jsonl").exists());
         assert!(archived_container.join("segments.json").exists());
+        let archived_role = archived_container.join("role.md");
+        assert!(archived_role.exists());
+        assert_eq!(
+            std::fs::read_to_string(&archived_role).expect("read archived role"),
+            "---\ndescription: Directory role\n---\nDirectory role body.\n"
+        );
 
         let archived = store
             .list_threads(ListThreadsParams {
