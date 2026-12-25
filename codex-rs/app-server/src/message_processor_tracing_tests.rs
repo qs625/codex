@@ -2524,6 +2524,14 @@ fn repeated_thread_reads_stop_emitting_routine_info_but_keep_warnings() -> Resul
                 "budgeted INFO must still identify the thread"
             );
 
+            // Drop the routine events before forcing the slow read. A cold first
+            // `thread/read` can spend more than the 200ms WARN threshold (e.g.
+            // the initial resume_config_load) and emit a legitimate WARN, which
+            // is unrelated to the slow-path assertion below. Scoping the
+            // buffer here keeps the assertion on the one WARN the forced slow
+            // read must add.
+            THREAD_READ_EVENTS.lock().unwrap().clear();
+
             // A slow read must still reach the log even though the routine INFO
             // budget is spent. `queue_wait` participates in the same total the
             // summary uses, so a large value forces the WARN path.
