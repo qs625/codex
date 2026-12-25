@@ -2430,3 +2430,12 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-28（owner_dev_5，fix/t68-state-p3 @d98dee8bae，5 文件 +59/-7，分支 CI run 2 succeeded 527s）：state query_logs 无 limit 硬上限 10000、record_initial_history_timed flush 失败 warn、turn.rs prepend_pending_input 失败 warn、turn_state clear_early_approval_decisions + 单测。合并 main 02c5b896eb → main CI 321 触发。
 - 派发（全员并行）：T68-24（owner_dev_4，fix/t68-model-p2，T68-15 P2×3）、T68-25（owner_dev_3，fix/t68-frontend-p3，T68-10 P3×17）、T68-26（owner_dev_2，fix/t68-mcp-p3，T68-11 P3×13）、T68-27（owner_dev，fix/t68-model-p3，T68-15 P3×11）。
 - TLB 工单 575462 仍 pending review（reviewer egbert.liu；我已给用户飞书回复说明阻塞 + 工单号）。
+
+## 2026-12-25 08:45 T68-24/25/26/27/28/30 合并；控制面 1.0.0.118 上线；Capsule 94 已安装生效（7ab09ba257）
+- T68-24（owner_dev_4，fix/t68-model-p2 @5c04f1ba92，9 文件 +369/-26，分支 CI run 2 succeeded 712s）：WS 握手日志 redacted_url_for_log + 不打 headers；phase_trace redacted_event_payload 256 字符截断+redact；provider_auth_support Weak 缓存复用 AuthManager；chat_completions_client 工具输出 ContentItems→Parts 含 image_url；7 新单测。合并 main 7ab09ba257 → main CI 323 succeeded 566s → Capsule 94 succeeded 607s → 安装生效：releaseId sha256:6b6586df632b9b…，rev 550353，directChild pid 14261。
+- T68-25（owner_dev_3，fix/t68-frontend-p3 @4ce535bd84，18 文件 +222/-104，分支 CI run 2 succeeded 667s）：T68-10 P3 清理。合并 main 53a3403c35（后接 T68-26）。
+- T68-26（owner_dev_2，fix/t68-mcp-p3 @794987ae72，16 文件 +294/-91，分支 CI run 1 succeeded 535s）：T68-11 P3 清理。合并 main 1a0df25e5e → main CI 322 触发（后接 T68-24）。
+- T68-28（owner_dev_5，fix/t68-state-p3 @d98dee8bae）：合并 main 02c5b896eb（见上段）。
+- T68-30（owner_control_web，fix/t68-control-p3 @0df2d73b52，3 文件 +262/-22，控制面分支 CI run 2 succeeded 145s）：reconcile_one settled 分支重读 durable row；lark_bind_profile 列宽校验；README stateless logout/列表未分页说明。合并控制面 main 3af1778 → 控制面 main CI 73 succeeded 147s → SCM 1.0.0.118 build_ok → TCE 440802465 finished 00:38:29Z（2 pod Running dp-a39ecf76ae-7b5688566b-bf8hh/vrt2v）；线上 /morpheus/app/ 302 → /morpheus/login?next=%2Fmorpheus%2Fapp%2F 验证。
+- T68-27（owner_dev，fix/t68-model-p3 @f4e8231c31，19 文件 +404/-81，分支 CI run 1 succeeded 554s）：try_parse_retry_after panic、SSE idle 分支、prewarm EOF、WsStream 有界 64、解码错误 512B 截断、logical_request poison、共享 reqwest client、telemetry 取消清理、Bedrock OnceCell、models_cache 原子写。合并 main 8673555ec0（无冲突）→ main CI 324 触发。
+- 在途：T68-29（owner_dev_5，fix/t68-appserver-p3 @0a2cf9ea47，分支 CI run 1 running）。TLB 工单 575462 仍 pending review（reviewer egbert.liu）。
