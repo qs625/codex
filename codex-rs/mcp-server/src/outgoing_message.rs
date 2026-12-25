@@ -147,8 +147,11 @@ impl OutgoingMessageSender {
             }
         };
 
+        let log_id = id.clone();
         let outgoing_message = OutgoingMessage::Response(OutgoingResponse { id, result });
-        let _ = self.sender.send(outgoing_message);
+        if self.sender.send(outgoing_message).is_err() {
+            warn!("failed to enqueue outgoing response {log_id:?}: outgoing channel closed");
+        }
     }
 
     /// This is used with the MCP server, but not the more general JSON-RPC app
@@ -158,8 +161,10 @@ impl OutgoingMessageSender {
         event: &Event,
         meta: Option<OutgoingNotificationMeta>,
     ) {
-        #[expect(clippy::expect_used)]
-        let event_json = serde_json::to_value(event).expect("Event must serialize");
+        let Ok(event_json) = serde_json::to_value(event) else {
+            warn!("Failed to serialize event as JSON for outgoing notification");
+            return;
+        };
 
         let params = if let Ok(params) = serde_json::to_value(OutgoingNotificationParams {
             meta,
@@ -179,13 +184,19 @@ impl OutgoingMessageSender {
     }
 
     pub(crate) async fn send_notification(&self, notification: OutgoingNotification) {
+        let method = notification.method.clone();
         let outgoing_message = OutgoingMessage::Notification(notification);
-        let _ = self.sender.send(outgoing_message);
+        if self.sender.send(outgoing_message).is_err() {
+            warn!("failed to enqueue outgoing notification '{method}': outgoing channel closed");
+        }
     }
 
     pub(crate) async fn send_error(&self, id: RequestId, error: ErrorData) {
+        let log_id = id.clone();
         let outgoing_message = OutgoingMessage::Error(OutgoingError { id, error });
-        let _ = self.sender.send(outgoing_message);
+        if self.sender.send(outgoing_message).is_err() {
+            warn!("failed to enqueue outgoing error for {log_id:?}: outgoing channel closed");
+        }
     }
 }
 

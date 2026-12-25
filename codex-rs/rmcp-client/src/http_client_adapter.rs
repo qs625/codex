@@ -34,6 +34,7 @@ use rmcp::transport::streamable_http_client::StreamableHttpError;
 use rmcp::transport::streamable_http_client::StreamableHttpPostResponse;
 use sse_stream::Sse;
 use sse_stream::SseStream;
+use tracing::warn;
 
 const EVENT_STREAM_MIME_TYPE: &str = "text/event-stream";
 const JSON_MIME_TYPE: &str = "application/json";
@@ -400,9 +401,16 @@ fn protocol_headers(headers: &HeaderMap) -> Vec<HttpHeader> {
     headers
         .iter()
         .filter_map(|(name, value)| {
+            let Some(value) = value.to_str().ok() else {
+                warn!(
+                    "Dropping non-UTF-8 HTTP header '{}' from protocol header list",
+                    name.as_str()
+                );
+                return None;
+            };
             Some(HttpHeader {
                 name: name.as_str().to_string(),
-                value: value.to_str().ok()?.to_string(),
+                value: value.to_string(),
             })
         })
         .collect()
@@ -512,6 +520,24 @@ mod tests {
     }
 
     struct EmptyBody;
+
+    #[test]
+    fn protocol_headers_drops_non_utf8_values() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            HeaderName::from_static("x-good"),
+            reqwest::header::HeaderValue::from_static("value"),
+        );
+        headers.insert(
+            HeaderName::from_static("x-bad"),
+            reqwest::header::HeaderValue::from_bytes(b"\xff\xfe").expect("opaque header value"),
+        );
+
+        let protocol = protocol_headers(&headers);
+        assert_eq!(protocol.len(), 1);
+        assert_eq!(protocol[0].name, "x-good");
+        assert_eq!(protocol[0].value, "value");
+    }
 
     impl HttpResponseBody for EmptyBody {
         fn recv(&mut self) -> BoxFuture<'_, ExecRuntimeResult<Option<Vec<u8>>>> {

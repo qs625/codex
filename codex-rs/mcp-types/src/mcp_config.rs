@@ -74,10 +74,7 @@ pub fn effective_mcp_servers_from_configured(
     let host_computer_use = host_computer_use_http_server();
     let mut servers = configured_servers
         .into_iter()
-        .map(|(name, server)| {
-            let server = augment_configured_mcp_server(&name, server);
-            (name, EffectiveMcpServer::configured(server))
-        })
+        .map(|(name, server)| (name, EffectiveMcpServer::configured(server)))
         .collect::<HashMap<_, _>>();
     if computer_use_disabled() {
         servers.remove(COMPUTER_USE_MCP_SERVER_NAME);
@@ -143,11 +140,6 @@ fn host_browser_http_server(endpoint: Option<String>) -> Option<McpServerConfig>
 
 fn computer_use_disabled() -> bool {
     env::var(COMPUTER_USE_DISABLED_ENV_VAR).as_deref() == Ok("1")
-}
-
-fn augment_configured_mcp_server(name: &str, server: McpServerConfig) -> McpServerConfig {
-    let _ = name;
-    server
 }
 
 fn host_computer_use_http_server() -> Option<McpServerConfig> {

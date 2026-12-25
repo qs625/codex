@@ -39,7 +39,6 @@ thread-service-api = { workspace = true }
 utils-string = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
-regex-lite = { workspace = true }
 rmcp = { workspace = true, default-features = false, features = ["base64", "macros", "schemars", "server"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

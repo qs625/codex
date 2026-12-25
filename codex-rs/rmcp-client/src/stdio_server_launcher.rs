@@ -351,7 +351,7 @@ impl LocalProcessTerminator {
 
     #[cfg(windows)]
     fn terminate(&self) {
-        let _ = std::process::Command::new("taskkill")
+        match std::process::Command::new("taskkill")
             .arg("/PID")
             .arg(self.pid.to_string())
             .arg("/T")
@@ -359,7 +359,18 @@ impl LocalProcessTerminator {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status();
+            .status()
+        {
+            Ok(status) if status.success() => {}
+            Ok(status) => warn!(
+                "taskkill for MCP server pid {} exited with {status}",
+                self.pid
+            ),
+            Err(error) => warn!(
+                "failed to run taskkill for MCP server pid {}: {error}",
+                self.pid
+            ),
+        }
     }
 
     #[cfg(not(any(unix, windows)))]

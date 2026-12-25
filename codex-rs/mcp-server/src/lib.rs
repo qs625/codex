@@ -212,7 +212,25 @@ pub async fn run_main(
     // Wait for all tasks to finish.  The typical exit path is the stdin reader
     // hitting EOF which, once it drops `incoming_tx`, propagates shutdown to
     // the processor and then to the stdout task.
-    let _ = tokio::join!(stdin_reader_handle, processor_handle, stdout_writer_handle);
+    let results = tokio::join!(stdin_reader_handle, processor_handle, stdout_writer_handle);
+    let mut panic_error: Option<std::io::Error> = None;
+    for (name, result) in [
+        ("stdin reader", results.0),
+        ("message processor", results.1),
+        ("stdout writer", results.2),
+    ] {
+        if let Err(error) = result {
+            error!("mcp-server {name} task failed: {error}");
+            if panic_error.is_none() {
+                panic_error = Some(std::io::Error::other(format!(
+                    "mcp-server {name} task panicked: {error}"
+                )));
+            }
+        }
+    }
+    if let Some(error) = panic_error {
+        return Err(error);
+    }
 
     Ok(())
 }
