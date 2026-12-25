@@ -1320,8 +1320,8 @@ async fn compact_falls_back_to_durable_role_when_role_file_is_empty() {
         },
     )
     .await;
-    let session = Arc::get_mut(&mut session).expect("session should be uniquely owned");
-    let rollout_path = attach_thread_persistence(session).await;
+    let mut session = Arc::into_inner(session).expect("session should be uniquely owned");
+    let rollout_path = attach_thread_persistence(&mut session).await;
     {
         let mut state = session.state.lock().await;
         state.session_configuration.agent_role_description = Some("Legacy role.".to_string());
