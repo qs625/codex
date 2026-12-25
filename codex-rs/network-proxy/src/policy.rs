@@ -87,17 +87,31 @@ fn is_non_public_ipv6(ip: Ipv6Addr) -> bool {
     if let Some(v4) = ip.to_ipv4() {
         return is_non_public_ipv4(v4) || ip.is_loopback();
     }
-    // Treat anything that isn't globally routable as "local" for SSRF prevention. In particular:
-    //  - `::1` loopback
-    //  - `fc00::/7` unique-local (RFC 4193)
-    //  - `fe80::/10` link-local
-    //  - `::` unspecified
-    //  - multicast ranges
+    // Treat anything that isn't globally routable as "local" for SSRF prevention.
+    // Beyond stdlib helpers (loopback/unspecified/multicast/unique-local/link-local),
+    // cover the special-purpose ranges from RFC 6890 that are not public unicast.
     ip.is_loopback()
         || ip.is_unspecified()
         || ip.is_multicast()
         || ip.is_unique_local()
         || ip.is_unicast_link_local()
+        || ipv6_in_cidr(ip, [0x0064, 0xff9b, 0, 0, 0, 0, 0, 0], /*prefix*/ 96) // NAT64 (RFC 6052)
+        || ipv6_in_cidr(ip, [0x2001, 0x0000, 0, 0, 0, 0, 0, 0], /*prefix*/ 32) // Teredo (RFC 4380)
+        || ipv6_in_cidr(ip, [0x2001, 0x0db8, 0, 0, 0, 0, 0, 0], /*prefix*/ 32) // Documentation (RFC 3849)
+        || ipv6_in_cidr(ip, [0x2002, 0, 0, 0, 0, 0, 0, 0], /*prefix*/ 16) // 6to4 (RFC 3056)
+        || ipv6_in_cidr(ip, [0x0100, 0, 0, 0, 0, 0, 0, 0], /*prefix*/ 64) // Discard-only (RFC 6666)
+        || ipv6_in_cidr(ip, [0xfec0, 0, 0, 0, 0, 0, 0, 0], /*prefix*/ 10) // Deprecated site-local (RFC 3879)
+}
+
+fn ipv6_in_cidr(ip: Ipv6Addr, base: [u16; 8], prefix: u8) -> bool {
+    let ip = u128::from(ip);
+    let base = u128::from(Ipv6Addr::from(base));
+    let mask = if prefix == 0 {
+        0
+    } else {
+        u128::MAX << (128 - prefix)
+    };
+    (ip & mask) == (base & mask)
 }
 
 pub(crate) fn unscoped_ip_literal(host: &str) -> Option<&str> {
@@ -261,6 +275,13 @@ mod tests {
         assert!(is_non_public_ip("::1".parse().unwrap()));
         assert!(is_non_public_ip("fe80::1".parse().unwrap()));
         assert!(is_non_public_ip("fc00::1".parse().unwrap()));
+        assert!(is_non_public_ip("64:ff9b::a00:1".parse().unwrap()));
+        assert!(is_non_public_ip("2001::1".parse().unwrap()));
+        assert!(is_non_public_ip("2001:db8::1".parse().unwrap()));
+        assert!(is_non_public_ip("2002::1".parse().unwrap()));
+        assert!(is_non_public_ip("100::1".parse().unwrap()));
+        assert!(is_non_public_ip("fec0::1".parse().unwrap()));
+        assert!(!is_non_public_ip("2606:4700:4700::1111".parse().unwrap()));
     }
 
     #[test]

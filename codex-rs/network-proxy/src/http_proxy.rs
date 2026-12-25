@@ -365,7 +365,7 @@ async fn http_connect_proxy(upgraded: Upgraded) -> Result<(), Infallible> {
     };
 
     let proxy = if allow_upstream_proxy {
-        proxy_for_connect()
+        proxy_for_connect(&target.host.to_string(), target.port)
     } else {
         None
     };

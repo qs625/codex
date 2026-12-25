@@ -435,6 +435,12 @@ impl NetworkProxy {
     }
 
     fn runtime_settings(&self) -> NetworkProxyRuntimeSettings {
+        // Prefer the live state so config reloads (`reload_if_needed`) are reflected in the
+        // synchronous accessors too. Fall back to the cached snapshot if the state lock is busy
+        // or a reload is required (sync accessors cannot `.await`).
+        if let Some(cfg) = self.state.try_current_cfg() {
+            return NetworkProxyRuntimeSettings::from_config(&cfg);
+        }
         self.runtime_settings
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -568,11 +574,15 @@ impl Drop for NetworkProxyHandle {
         if self.completed {
             return;
         }
-        let http_task = self.http_task.take();
-        let socks_task = self.socks_task.take();
-        tokio::spawn(async move {
-            abort_tasks(http_task, socks_task).await;
-        });
+        // `JoinHandle::abort` is synchronous and does not require a tokio runtime, so we can
+        // cancel the listener tasks directly here. Spawning a task from `Drop` would panic when
+        // the handle is dropped outside a runtime (and would be fire-and-forget anyway).
+        if let Some(task) = self.http_task.take() {
+            task.abort();
+        }
+        if let Some(task) = self.socks_task.take() {
+            task.abort();
+        }
     }
 }
 

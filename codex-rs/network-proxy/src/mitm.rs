@@ -279,16 +279,34 @@ async fn mitm_blocking_response(
         }
     }
 
-    // CONNECT already handled allowlist/denylist + decider policy. Re-check local/private
-    // resolution here to defend against DNS rebinding between CONNECT and inner HTTPS requests.
-    if matches!(
-        policy
-            .app_state
-            .host_blocked(&policy.target_host, policy.target_port)
-            .await?,
-        HostBlockDecision::Blocked(HostBlockReason::NotAllowedLocal)
-    ) {
-        let reason = HostBlockReason::NotAllowedLocal.as_str();
+    // CONNECT already handled allowlist/denylist + decider policy. Re-check the target here so
+    // runtime policy changes (e.g. hot reload adding a deny rule) and DNS rebinding between CONNECT
+    // and inner HTTPS requests are still enforced on the already-open tunnel.
+    //
+    // `NotAllowed` (allowlist miss) is deliberately not re-checked: CONNECT may have been allowed
+    // through the interactive approval decider, which is not consulted here, so treating an
+    // allowlist miss as a block would break approved tunnels.
+    let host_decision = match policy
+        .app_state
+        .host_blocked(&policy.target_host, policy.target_port)
+        .await
+    {
+        Ok(decision) => decision,
+        Err(err) => {
+            warn!(
+                "MITM failed to evaluate host policy (host={}, port={}): {err}",
+                policy.target_host, policy.target_port
+            );
+            return Ok(Some(text_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "error",
+            )));
+        }
+    };
+    if let HostBlockDecision::Blocked(reason) = host_decision
+        && reason != HostBlockReason::NotAllowed
+    {
+        let reason = reason.as_str();
         let _ = policy
             .app_state
             .record_blocked(BlockedRequest::new(BlockedRequestArgs {
@@ -304,8 +322,8 @@ async fn mitm_blocking_response(
             }))
             .await;
         warn!(
-            "MITM blocked local/private target after CONNECT (host={}, port={}, method={method}, path={log_path})",
-            policy.target_host, policy.target_port
+            "MITM blocked target after CONNECT (host={}, port={}, method={method}, path={log_path}, reason={reason})",
+            policy.target_host, policy.target_port,
         );
         return Ok(Some(blocked_text_response(reason)));
     }

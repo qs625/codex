@@ -124,6 +124,9 @@ pub fn blocked_text_response(reason: &str) -> Response {
         .unwrap_or_else(|_| Response::new(Body::from("blocked")))
 }
 pub fn blocked_message_with_policy(reason: &str, details: &PolicyDecisionDetails<'_>) -> String {
+    // `details` is intentionally not interpolated into the user-facing body: the block response
+    // must not echo the target host (it can be attacker-controlled). The parameter is kept so
+    // callers pass the same policy details that are recorded in telemetry/audit events.
     let _ = (details.reason, details.host);
     blocked_message(reason).to_string()
 }
