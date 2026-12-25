@@ -596,6 +596,7 @@ fn serialize_client_response() -> Result<()> {
                     "threadSource": null,
                     "agentNickname": null,
                     "agentRole": null,
+                    "roleDescription": null,
                     "gitInfo": null,
                     "name": null,
                     "skills": [],

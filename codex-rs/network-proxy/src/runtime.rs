@@ -1137,16 +1137,19 @@ mod tests {
     async fn host_blocked_global_wildcard_allowlist_allows_public_hosts_except_denylist() {
         let state = network_proxy_state_for_policy(network_settings(&["*"], &["evil.example"]));
 
+        // Use public IP literals instead of hostnames: hostnames require ambient DNS
+        // resolution, and CI runners resolve or fail them in ways that trigger the
+        // local/private-IP defense (`not_allowed_local`) for otherwise public hosts.
         assert_eq!(
             state
-                .host_blocked("example.com", /*port*/ 80)
+                .host_blocked("1.1.1.1", /*port*/ 80)
                 .await
                 .unwrap(),
             HostBlockDecision::Allowed
         );
         assert_eq!(
             state
-                .host_blocked("api.openai.com", /*port*/ 443)
+                .host_blocked("8.8.8.8", /*port*/ 443)
                 .await
                 .unwrap(),
             HostBlockDecision::Allowed

@@ -2448,16 +2448,22 @@ impl Session {
         let live_thread = self
             .live_thread_for_persistence("update thread run config")
             .map_err(|err| ProtocolErr::Fatal(err.to_string()))?;
+        let rollout_item = RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+            ThreadRunConfigUpdatedEvent {
+                run_config: run_config.clone(),
+            },
+        ));
         live_thread
-            .append_items(&[RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
-                ThreadRunConfigUpdatedEvent {
-                    run_config: run_config.clone(),
-                },
-            ))])
+            .append_items(std::slice::from_ref(&rollout_item))
             .await
             .map_err(|err| {
                 ProtocolErr::Fatal(format!("failed to persist thread run config: {err}"))
             })?;
+        // Keep the live display mirror in step with the durable rollout fact,
+        // matching the other session event writers (send_event_raw / tasks /
+        // cache checkpoints).
+        self.append_display_rollout_items(std::slice::from_ref(&rollout_item))
+            .await;
 
         let notify_config_contributors = !self.services.extensions.config_contributors().is_empty();
         let (previous_config, new_config) = {

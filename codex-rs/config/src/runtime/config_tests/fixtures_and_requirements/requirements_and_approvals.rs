@@ -405,14 +405,19 @@ plugins=true
         }))
         .build()
         .await?;
+    // `plugins` is a removed feature key (see `features::REMOVED_FEATURE_KEYS`):
+    // legacy config and managed requirements must keep loading, and the removed
+    // toggle must not pin or resolve any live feature. Removed keys are
+    // deliberately silent (no unknown-feature warning).
     assert!(
-        config
+        !config
             .startup_warnings
             .iter()
             .any(|warning| warning.contains("Ignoring unknown `features` requirement `plugins`")),
-        "{:?}",
+        "removed feature keys must not be reported as unknown: {:?}",
         config.startup_warnings
     );
+    assert_eq!(&*config.features, &features::Features::with_defaults());
     Ok(())
 }
 
