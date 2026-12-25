@@ -476,9 +476,9 @@ test("web snapshot/create route cloud threads to /api/instances/{id}/project-tas
     idempotencyKey: "k1",
   });
   assert.deepEqual(created, { ok: true, version: 2, task: wireTask });
-  assert.equal(calls[1].url, "/morpheus/api/instances/thread%2F1/project-tasks");
-  assert.equal(calls[1].init?.method, "POST");
-  assert.deepEqual(JSON.parse(String(calls[1].init?.body)), {
+  assert.equal(calls[2].url, "/morpheus/api/instances/thread%2F1/project-tasks");
+  assert.equal(calls[2].init?.method, "POST");
+  assert.deepEqual(JSON.parse(String(calls[2].init?.body)), {
     title: "Ship",
     description: "details",
     idempotencyKey: "k1",
@@ -490,7 +490,7 @@ test("web snapshot/create route cloud threads to /api/instances/{id}/project-tas
     idempotencyKey: "k2",
   });
   assert.equal(directCreate.ok, true);
-  assert.equal(calls[2].url, "/morpheus/api/instances/thread%2F1/project-tasks");
+  assert.equal(calls[3].url, "/morpheus/api/instances/thread%2F1/project-tasks");
 });
 
 test("web snapshot without a thread id keeps the empty local board shape", async () => {
