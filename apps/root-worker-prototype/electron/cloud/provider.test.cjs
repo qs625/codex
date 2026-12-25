@@ -113,3 +113,62 @@ test("createCloudProvider accepts injected auth/api/connectTicket pieces", async
   assert.deepEqual(await provider.connectTicket("t9"), { ok: true, threadId: "t9" });
   assert.equal(provider.session().session, "s");
 });
+
+test("createCloudProvider listServers reads the registry and degrades to the default host", async (t) => {
+  const home = tempHome(t);
+  const env = configFor(home);
+  const calls = [];
+  let respond = () => jsonResponse({
+    servers: [
+      { serverId: "host-b", endpoint: "https://host-b.example", region: "us-east", capacity: 4, capabilities: ["sandbox"], status: "online" },
+    ],
+  });
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    return respond(url, init);
+  };
+
+  fs.writeFileSync(
+    path.join(home, "cloud-login.json"),
+    JSON.stringify({ url: "https://control.example/morpheus", username: "alice", session: "session-cookie" }),
+  );
+  const provider = createCloudProvider({ env, fetchImpl });
+
+  const listed = await provider.agentApi.listServers();
+  assert.equal(listed.ok, true);
+  assert.equal(calls.at(-1).url, "https://control.example/morpheus/api/servers");
+  assert.equal(calls.at(-1).init.method, "GET");
+  assert.equal(calls.at(-1).init.headers.Cookie, "morpheus_session=session-cookie");
+  assert.deepEqual(listed.structured.servers.map((server) => server.serverId), ["host-b"]);
+  assert.deepEqual(listed.content, []);
+
+  const defaultFallback = {
+    serverId: "default",
+    endpoint: "",
+    region: null,
+    capacity: null,
+    capabilities: [],
+    status: "online",
+  };
+
+  // Empty registry still surfaces the single-server default row.
+  respond = () => jsonResponse({ servers: [] });
+  const empty = await provider.agentApi.listServers();
+  assert.equal(empty.ok, true);
+  assert.deepEqual(empty.structured.servers, [defaultFallback]);
+
+  // HTTP failures degrade to the same default row instead of an empty host list.
+  respond = () => jsonResponse({ error: "boom" }, 500);
+  const failed = await provider.agentApi.listServers();
+  assert.equal(failed.ok, true);
+  assert.deepEqual(failed.structured.servers, [defaultFallback]);
+
+  // A signed-out provider cannot read the registry and keeps the default row.
+  fs.rmSync(path.join(home, "cloud-login.json"));
+  const signedOut = createCloudProvider({ env, fetchImpl });
+  const before = calls.length;
+  const offline = await signedOut.agentApi.listServers();
+  assert.equal(offline.ok, true);
+  assert.deepEqual(offline.structured.servers, [defaultFallback]);
+  assert.equal(calls.length, before);
+});

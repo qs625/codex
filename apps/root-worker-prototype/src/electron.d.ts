@@ -136,6 +136,7 @@ declare global {
       }>;
       setUiLocale: (locale: "en" | "zh-CN") => Promise<{ locale: "en" | "zh-CN" }>;
       listCloudAgentInstances: () => Promise<unknown>;
+      listCloudAgentServers: () => Promise<unknown>;
       listCloudAgentBuiltinModels: () => Promise<unknown>;
       spawnCloudAgentInstance: (input: {
         name: string;

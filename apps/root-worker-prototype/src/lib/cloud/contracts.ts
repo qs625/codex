@@ -130,6 +130,10 @@ export type CloudAgentBuiltinModel = {
 /// typed control-plane failure is a value, never an exception.
 export type CloudAgentApi = {
   listInstances: () => Promise<CloudAgentResult<CloudAgentRow[]>>;
+  /// Registered agent hosts (GET /api/servers). A single-server deployment
+  /// answers one synthesized `default` row; a failed request degrades to that
+  /// same fallback so callers never see an empty host list.
+  listServers: () => Promise<CloudAgentResult<CloudServer[]>>;
   /// TRAE builtin model catalog (GET /api/model-proxy/v1/models).
   listBuiltinModels: () => Promise<CloudAgentResult<CloudAgentBuiltinModel[]>>;
   spawnInstance: (input: CloudAgentSpawnInput) => Promise<CloudAgentResult<CloudAgentCreateResult>>;
@@ -149,6 +153,7 @@ export type CloudAgentApi = {
 /// browser bridge (which lacks a few local-only entries) type-compatible.
 export type CloudAgentIpcBridge = {
   listCloudAgentInstances?: () => Promise<unknown>;
+  listCloudAgentServers?: () => Promise<unknown>;
   listCloudAgentBuiltinModels?: () => Promise<unknown>;
   spawnCloudAgentInstance?: (input: CloudAgentSpawnInput) => Promise<unknown>;
   getCloudAgentInstance?: (threadId: string) => Promise<unknown>;
