@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const test = require("node:test");
+const vm = require("node:vm");
 
 const { createTerminalPanelBuckets } = require("./terminalPanelBuckets.cjs");
 const {
@@ -10,6 +11,7 @@ const {
   createTerminalPanelState,
   selectTerminalTab,
   terminalPanelSnapshot,
+  terminalSessionKey,
 } = require("./terminalPanel.cjs");
 
 function bucketsFixture() {
@@ -136,6 +138,86 @@ test("dispose tears down every thread bucket scheduler", () => {
     [1, 1, 1],
   );
   assert.deepEqual(buckets.values(), []);
+});
+
+test("a window reuses its terminal buckets across create and write RPCs", () => {
+  const source = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  const bucketsStart = source.indexOf("function disposeWindowTerminalPanels(");
+  const bucketsEnd = source.indexOf("function terminalPanelState(", bucketsStart);
+  const requireStart = source.indexOf("function requireTerminalTab(");
+  const requireEnd = source.indexOf("function terminalControlThreadId(", requireStart);
+  assert.ok(bucketsStart >= 0 && bucketsEnd > bucketsStart);
+  assert.ok(requireStart >= 0 && requireEnd > requireStart);
+
+  const window = { id: 42, isDestroyed: () => false };
+  const context = vm.createContext({
+    terminalPanelsByWindowId: new Map(),
+    windows: new Set([window]),
+    applicationWindowForEvent: (candidateWindows, event) =>
+      candidateWindows.has(event.sender) ? event.sender : null,
+    createTerminalPanelBuckets,
+    terminalSessionKey,
+    createTerminalPanelState,
+    commandOutputCache: new Map(),
+    createTerminalRefreshScheduler: () => ({
+      request() {},
+      cancel() {},
+      dispose() {},
+    }),
+    refreshTerminalPanelSessions: async () => true,
+    window,
+    event: { sender: window },
+  });
+  vm.runInContext(
+    `${source.slice(bucketsStart, bucketsEnd)}\n${source.slice(requireStart, requireEnd)}`,
+    context,
+    { filename: join(__dirname, "main.cjs") },
+  );
+
+  const createPanel = vm.runInContext(
+    "terminalPanelForThread(terminalPanelForEvent(event), 'thread-a')",
+    context,
+  );
+  const tab = addUserTerminal(createPanel.state, {
+    sessionId: "user:tab-1",
+    generation: "tab-1",
+    origin: "user",
+    threadId: "thread-a",
+    commandItemId: null,
+    processId: "tab-1",
+    title: "",
+    cwd: "/repo",
+    canResize: true,
+    canWrite: true,
+    canTerminate: true,
+  });
+  context.tabId = tab.id;
+
+  const writePanel = vm.runInContext(
+    "terminalPanelForTab(terminalPanelForEvent(event), 'thread-a', tabId)",
+    context,
+  );
+  context.writePanel = writePanel;
+  assert.equal(writePanel, createPanel);
+  assert.equal(
+    vm.runInContext("requireTerminalTab(writePanel, tabId)", context),
+    tab,
+  );
+
+  const otherThreadPanel = vm.runInContext(
+    "terminalPanelForTab(terminalPanelForEvent(event), 'thread-b', tabId)",
+    context,
+  );
+  context.otherThreadPanel = otherThreadPanel;
+  assert.notEqual(otherThreadPanel, createPanel);
+  assert.throws(
+    () =>
+      vm.runInContext(
+        "requireTerminalTab(otherThreadPanel, tabId)",
+        context,
+      ),
+    /Terminal tab not found/,
+  );
 });
 
 test("main.cjs routes every terminal RPC through a per-thread bucket", () => {
