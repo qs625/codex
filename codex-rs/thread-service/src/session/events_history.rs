@@ -1354,7 +1354,7 @@ fn agent_role_display_text(role: &AgentRoleDeveloperInstructions) -> String {
         text.push_str("## Maintaining This Role\n\n");
         text.push_str(&format!("Role file: {}\n\n", path.display()));
         text.push_str(
-            "Keep this role file current when your standing duties change. Use YAML frontmatter with a `description:` field for a one-line summary of what you are for, followed by the standing instructions that define how you should work. Put lasting responsibilities and working expectations here; keep task-specific notes and one-off requests in the conversation or project memory instead.",
+            "Keep this role file current when your standing duties change. Edit it directly with the file tools (read, rg, apply_patch). Use YAML frontmatter with a `description:` field for a one-line summary of what you are for, followed by the standing instructions that define how you should work. Put lasting responsibilities and working expectations here; keep task-specific notes and one-off requests in the conversation or project memory instead. Edits are pending and take effect on the next successful compact.",
         );
     }
     text
@@ -2154,13 +2154,13 @@ impl Session {
                 (None, None)
             }
         };
-        let role_file_path = role_file.as_ref().and_then(|_| role_file_path.clone());
         let (description, instructions) = match role_file {
             Some(role) => (role.description, role.instructions),
             None => (metadata_description, metadata_instructions),
         };
         let instructions = instructions.as_deref().map(str::trim).unwrap_or_default();
-        if instructions.is_empty() && description.is_none() {
+        let has_role = description.is_some() || !instructions.is_empty();
+        if !has_role && role_file_path.is_none() {
             return None;
         }
         Some(AgentRoleDeveloperInstructions {
@@ -3029,20 +3029,29 @@ impl Session {
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let mut state = self.state.lock().await;
         let previous_base_instructions = state.session_configuration.base_instructions.clone();
-        if let Some(pending) = pending_agent_role
+        let pending_role_instructions = pending_agent_role
             .as_ref()
             .map(|role| role.instructions.trim())
             .filter(|pending| !pending.is_empty())
-            .map(str::to_string)
-            && state.session_configuration.base_instructions.trim() != pending
-        {
-            state.session_configuration.base_instructions = pending;
+            .map(str::to_string);
+        let role_has_instructions = pending_role_instructions.is_some();
+        let effective_base_instructions = pending_role_instructions.unwrap_or_else(|| {
+            state
+                .session_configuration
+                .base_instructions_without_agent_role
+                .clone()
+        });
+        if state.session_configuration.base_instructions.trim() != effective_base_instructions.trim() {
+            state.session_configuration.base_instructions = effective_base_instructions;
         }
         if let Some(role) = pending_agent_role.as_ref() {
             state.session_configuration.agent_role_description = role.description.clone();
             state.session_configuration.agent_role_instructions =
                 (!role.instructions.is_empty()).then(|| role.instructions.clone());
             state.session_configuration.agent_role_file_path = role.role_file_path.clone();
+        } else {
+            state.session_configuration.agent_role_description = None;
+            state.session_configuration.agent_role_instructions = None;
         }
         state.session_configuration.user_instructions = UserInstructionsAssembly::restored(
             user_instructions,
@@ -3059,7 +3068,7 @@ impl Session {
         let applied_role = pending_agent_role.as_ref().map(|role| {
             (
                 role.description.clone(),
-                (!role.instructions.is_empty()).then(|| role.instructions.clone()),
+                role_has_instructions.then(|| role.instructions.clone()),
             )
         });
         // `user_instructions` feeds the per-turn context, so a turn built

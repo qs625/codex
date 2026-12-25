@@ -892,6 +892,10 @@ async fn set_rate_limits_retains_previous_credits() {
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
         compact_prompt: config.compact_prompt.clone(),
         approval_policy: config.permissions.approval_policy.clone(),
         approval_policy_is_session_override: false,
@@ -1004,6 +1008,10 @@ async fn set_rate_limits_updates_plan_type_when_present() {
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
@@ -1536,6 +1544,10 @@ pub(crate) async fn make_session_configuration_for_tests() -> SessionConfigurati
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
@@ -2101,6 +2113,10 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
@@ -3045,6 +3061,10 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
         compact_prompt: config.compact_prompt.clone(),
         approval_policy: config.permissions.approval_policy.clone(),
         approval_policy_is_session_override: false,
@@ -3418,6 +3438,10 @@ async fn make_session_with_config_home_and_agent_control_inner(
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
         compact_prompt: config.compact_prompt.clone(),
         approval_policy: config.permissions.approval_policy.clone(),
         approval_policy_is_session_override: false,
@@ -3615,6 +3639,10 @@ async fn make_session_with_history_source_agent_control_and_timings(
         service_tier: None,
         personality: config.personality,
         base_instructions: config
+            .base_instructions
+            .clone()
+            .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),
+        base_instructions_without_agent_role: config
             .base_instructions
             .clone()
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality)),

@@ -199,6 +199,10 @@ pub(crate) struct SessionConfiguration {
     /// Base instructions for the session.
     pub(super) base_instructions: String,
 
+    /// Base instructions without a compacted agent role. Used as the fallback
+    /// when a later compact removes the role or only changes its description.
+    pub(super) base_instructions_without_agent_role: String,
+
     /// Compact prompt override.
     pub(super) compact_prompt: Option<String>,
 
