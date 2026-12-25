@@ -157,6 +157,7 @@ export function webWorkspaceError(error: unknown): Error & { workspaceRemote?: b
 /// writes).
 export function workspaceConfigThreadId(payload: {
   threadId?: unknown;
+  scope?: unknown;
   context?: { threadId?: unknown };
 } | null | undefined): string {
   const raw =
