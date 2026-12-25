@@ -236,6 +236,11 @@ a,
   margin-left: 2px;
   border-radius: 5px;
   color: #a8a29e;
+  /* Hidden until the tab is active, hovered or holds keyboard focus. The
+     button keeps its box so the tab label never shifts when it appears. */
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
   -webkit-app-region: no-drag;
 }
 
@@ -243,6 +248,13 @@ a,
 .workspace-tab-close:focus-visible {
   background: rgba(16, 24, 40, 0.08);
   color: #44403c;
+}
+
+.workspace-tab.active .workspace-tab-close,
+.workspace-tab:hover .workspace-tab-close,
+.workspace-tab:focus-within .workspace-tab-close {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .workspace-tab-close svg {
