@@ -791,7 +791,7 @@ test("the list row is title + assignee only, even for a described task", () => {
 });
 
 
-test("the analysis list section exposes a create entry and a refresh control", () => {
+test("the analysis list section exposes a create entry without a refresh control", () => {
   // The section owns the snapshot hook, so it cannot be rendered without a live
   // bridge; pin the create/refresh contract at the source instead. A regression
   // that drops the create entry (the whole point of moving it here) fails this.
@@ -806,9 +806,9 @@ test("the analysis list section exposes a create entry and a refresh control", (
   assert.ok(namedCalls(section, "createProjectTask").length >= 1);
   assert.equal(jsxElements(section, "CreateTaskForm").length, 1);
 
-  // Refresh control next to it, always enabled, calling the snapshot refresh.
-  assert.ok(namedCalls(section, "refresh").length >= 1);
-  assert.ok(text.includes('projectTasksText()("syncRetry")'));
+  // Refresh stays internal to the snapshot/create flow, not a header button.
+  assert.ok(text.includes("refresh") && compactText(section).includes("useProjectTaskSnapshot"));
+  assert.equal(text.includes('projectTasksText()("syncRetry")'), false);
 
   // Both live in the header actions passed to the pure view.
   const listView = jsxElements(section, "ProjectTaskListView")[0];

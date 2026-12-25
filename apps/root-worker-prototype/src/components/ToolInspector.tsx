@@ -13,7 +13,7 @@ import {
 import { TerminalOutputView } from "./TerminalOutputView";
 import { ZoomableImage } from "./ZoomableImage";
 import { shouldDismissOnOutsidePointer } from "../lib/outsidePointerDismiss";
-import { CheckIcon, CopyIcon, ExpandIcon } from "./icons";
+import { CheckIcon, CopyIcon } from "./icons";
 import {
   inspectorCode, inspectorCapturedPatch, inspectorContentParts,
   inspectorJavaScriptTokens, type InspectorPart,
@@ -29,9 +29,6 @@ export function ToolInspectorPanel({
   const { t, locale } = useI18n("inspect");
   const panelRef = useRef<HTMLElement | null>(null);
   const model = useMemo(() => buildToolInspectorViewModel(item), [item, locale]);
-  const titleRef = useRef<HTMLHeadingElement | null>(null);
-  const [nameOverflow, setNameOverflow] = useState(false);
-  const [fullNameOpen, setFullNameOpen] = useState(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const code = inspectorCode(item, model.parameters);
@@ -43,17 +40,6 @@ export function ToolInspectorPanel({
     : model.result.kind === "error"
       ? t("copyError")
       : t("copyFull");
-  useEffect(() => {
-    setFullNameOpen(false);
-    const title = titleRef.current;
-    if (!title) return;
-    const update = () => setNameOverflow(title.scrollWidth > title.clientWidth);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(title);
-    return () => observer.disconnect();
-  }, [model.id, model.name]);
-
   useEffect(() => {
     const scroll = panelRef.current?.querySelector<HTMLElement>(
       ".tool-inspector-scroll",
@@ -68,10 +54,7 @@ export function ToolInspectorPanel({
       if (event.key !== "Escape" || event.defaultPrevented) {
         return;
       }
-      if (
-        panelRef.current?.querySelector(".tool-inspector-full-view") != null ||
-        document.querySelector(".image-lightbox") != null
-      ) {
+      if (document.querySelector(".image-lightbox") != null) {
         return;
       }
       event.preventDefault();
@@ -89,7 +72,6 @@ export function ToolInspectorPanel({
       const panelContainsTarget =
         targetIsNode && panelRef.current?.contains(target) === true;
       const blocked =
-        document.querySelector(".tool-inspector-full-view") != null ||
         document.querySelector(".image-lightbox") != null ||
         (target instanceof Element &&
           target.closest(
@@ -119,31 +101,12 @@ export function ToolInspectorPanel({
       className="tool-inspector-view"
       aria-labelledby="tool-inspector-title"
     >
-      <button
-        type="button"
-        className="tool-inspector-close"
-        aria-label={t("close")}
-        onClick={onClose}
-      >
-        ×
-      </button>
       <header className="panel-content-header tool-inspector-header">
         <div className="panel-content-copy">
           <div className="tool-inspector-title-row">
-            <h2 ref={titleRef} id="tool-inspector-title" tabIndex={-1}>
+            <h2 id="tool-inspector-title" tabIndex={-1}>
               {model.name}
             </h2>
-            {nameOverflow ? (
-              <button
-                type="button"
-                className="tool-inspector-icon-button"
-                aria-label={t("fullName")}
-                title={t("fullName")}
-                onClick={() => setFullNameOpen(true)}
-              >
-                <ExpandIcon />
-              </button>
-            ) : null}
             <span className={`tool-inspector-status ${statusTone(model.status)}`}>
               {statusLabel(model.status)}
             </span>
@@ -156,22 +119,21 @@ export function ToolInspectorPanel({
       <div className="tool-inspector-scroll">
         {commandParameters ? <section className="tool-inspector-section" aria-label={t("command")}>
           <div className="tool-inspector-section-header"><h3>{t("commandShell")}</h3><CopyButton value={commandParameters.command} label={t("copyCommand")} /></div>
-          <BoundedValue text={commandParameters.command} fullLabel={t("fullCommand")} />
+          <BoundedValue text={commandParameters.command} />
           <dl><dt>{t("workingDirectory")}</dt><dd>{commandParameters.cwd ?? t("notRecorded")}</dd></dl>
         </section> : code !== null ? (
           <section className="tool-inspector-section" aria-label={t("input")}>
             <div className="tool-inspector-section-header"><h3>{t("inputJavaScript")}</h3><CopyButton value={code} label={t("copyCode")} /></div>
-            <BoundedValue key={`${model.id}:code`} text={code} fullLabel={t("fullCode")} javascript />
+            <BoundedValue key={`${model.id}:code`} text={code} javascript />
           </section>
         ) : patch !== null ? <section className="tool-inspector-section" aria-label={t("input")}>
           <div className="tool-inspector-section-header"><h3>{t("capturedPatch")}</h3><CopyButton value={patch} label={t("copyCaptured")} /></div>
-          <BoundedValue key={`${model.id}:patch`} text={patch} fullLabel={t("openCaptured")} />
+          <BoundedValue key={`${model.id}:patch`} text={patch} />
         </section> : <InspectorValueSection
           key={`${model.id}:parameters`}
           title={t("input")}
           value={model.parameters}
           emptyCopy={t("noParameters")}
-          fullLabel={t("fullParameters")}
         />}
         <section className="tool-inspector-section" aria-labelledby="tool-result-title">
           <div className="tool-inspector-section-header">
@@ -188,19 +150,16 @@ export function ToolInspectorPanel({
           )}
         </section>
       </div>
-      {fullNameOpen ? <FullValueDialog text={model.name} label={t("fullName")} onClose={() => setFullNameOpen(false)} /> : null}
     </aside>
   );
 }
 
 function InspectorValueSection({
   emptyCopy,
-  fullLabel,
   title,
   value,
 }: {
   emptyCopy: string;
-  fullLabel: string;
   title: string;
   value: unknown;
 }) {
@@ -219,7 +178,7 @@ function InspectorValueSection({
       {isEmptyObject ? (
         <p className="tool-inspector-empty-hint">{emptyCopy}</p>
       ) : null}
-      <BoundedValue text={formatted} fullLabel={fullLabel} />
+      <BoundedValue text={formatted} />
     </section>
   );
 }
@@ -264,7 +223,7 @@ function OrdinaryResult({ item, result, recordedResult }: {
         {details ? (
           <details>
             <summary>{t("technicalDetails")}</summary>
-            <BoundedValue text={details} fullLabel={t("fullError")} />
+            <BoundedValue text={details} />
           </details>
         ) : null}
       </div>
@@ -289,10 +248,10 @@ function ProjectedResult({ item, value, unknown = false }: {
       {parts?.length === 0 ? <p className="tool-inspector-empty-hint">{t("emptyCapturedArray")}</p> : null}
       {parts !== null ? parts.map((part, index) => part.type === "image"
         ? <InspectorImage key={`${index}:${part.src}`} part={part} />
-        : <div key={index}>{part.text === "" ? <p className="tool-inspector-empty-hint">{t("emptyCapturedText")}</p> : null}<BoundedValue text={part.text} fullLabel={t("fullText")} /></div>)
+        : <div key={index}>{part.text === "" ? <p className="tool-inspector-empty-hint">{t("emptyCapturedText")}</p> : null}<BoundedValue text={part.text} /></div>)
       : <>
       {item.type === "builtinToolCall" && /(?:^|\.)view_image$/.test(item.tool) ? <p className="tool-inspector-empty-hint">{t("noSupportedImage")}</p> : null}
-      <BoundedValue text={formatted} fullLabel={t("fullResult")} />
+      <BoundedValue text={formatted} />
       </>}
     </>
   );
@@ -400,68 +359,19 @@ function CommandResult({
 }
 
 function BoundedValue({
-  fullLabel,
   text,
   javascript = false,
 }: {
-  fullLabel: string;
   text: string;
   javascript?: boolean;
 }) {
-  const [fullOpen, setFullOpen] = useState(false);
   const display = useMemo(() => boundedInspectorText(text), [text]);
   const tokens = useMemo(() => javascript && !display.truncated ? inspectorJavaScriptTokens(display.preview) : null, [javascript, display.preview, display.truncated]);
   return (
-    <>
-      <div className="tool-inspector-value-wrap">
-        <pre className="tool-inspector-value" tabIndex={0}>
-          {tokens ? tokens.map((token, index) => <span key={index} className={`tool-js-${token.kind}`}>{token.text}</span>) : display.preview}
-        </pre>
-        <button
-          type="button"
-          className="tool-inspector-icon-button tool-inspector-value-expand"
-          aria-label={fullLabel}
-          title={fullLabel}
-          onClick={() => setFullOpen(true)}
-        >
-          <ExpandIcon />
-        </button>
-      </div>
-      {fullOpen ? (
-        <FullValueDialog text={text} label={fullLabel.replace(/^Open /, "")} onClose={() => setFullOpen(false)} />
-      ) : null}
-    </>
+    <pre className="tool-inspector-value" tabIndex={0}>
+      {tokens ? tokens.map((token, index) => <span key={index} className={`tool-js-${token.kind}`}>{token.text}</span>) : display.preview}
+    </pre>
   );
-}
-
-function FullValueDialog({ text, label, onClose }: { text: string; label: string; onClose: () => void }) {
-  const { t } = useI18n("inspect");
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    const trigger = document.activeElement;
-    dialogRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented) {
-        if (event.key === "Tab" && dialogRef.current) containModalTab(event, dialogRef.current);
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      event.stopImmediatePropagation();
-      onCloseRef.current();
-    }
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown, true);
-      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
-    };
-  }, []);
-  return <div ref={dialogRef} className="tool-inspector-full-view" role="dialog" aria-modal="true" aria-label={label}>
-    <header><strong>{label}</strong><button type="button" aria-label={t("closeFull")} onClick={onClose}>×</button></header>
-    <pre tabIndex={0}>{text}</pre>
-  </div>;
 }
 
 function containModalTab(event: KeyboardEvent, root: HTMLElement) {

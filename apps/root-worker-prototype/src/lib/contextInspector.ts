@@ -1,5 +1,6 @@
 import type {
   InitContextStructured,
+  InitContextMcpServersFact,
   Thread,
   ThreadItem,
 } from "../types";
@@ -138,8 +139,11 @@ export function storeInitContextPreferences(
 
 export function buildContextSectionPresentation(
   structured: InitContextStructured | undefined,
+  exactText?: string,
+  sectionKind?: string,
 ): ContextSectionPresentation {
-  const result = validateStructuredContext(structured);
+  const parsedMcp = parseMcpServersExactText(exactText, sectionKind);
+  const result = validateStructuredContext(structured ?? parsedMcp ?? undefined);
   if (result.availability !== "structured") {
     return {
       kind: "exact",
@@ -156,6 +160,65 @@ export function buildContextSectionPresentation(
     structured: result.structured,
     availability: "structured",
   };
+}
+
+const MCP_SERVERS_HEADING = "## MCP Servers";
+const MCP_SERVERS_DESCRIPTION =
+  "The following instructions were provided by MCP servers during initialization.";
+const MCP_SERVERS_OPEN_TAG = "<mcp_servers_instructions>";
+const MCP_SERVERS_CLOSE_TAG = "</mcp_servers_instructions>";
+
+/// Older rollouts emit the MCP Servers section as exact model-visible text with
+/// no structured payload. Parse that canonical render on the client so the
+/// structured presentation works without changing the app-server protocol.
+export function parseMcpServersExactText(
+  text: string | undefined,
+  sectionKind?: string,
+): InitContextMcpServersFact | null {
+  if (sectionKind !== "mcpServers" || !isString(text)) {
+    return null;
+  }
+  let body = text.replace(/\r\n?/g, "\n").trim();
+  if (body.startsWith(MCP_SERVERS_OPEN_TAG)) {
+    body = body.slice(MCP_SERVERS_OPEN_TAG.length);
+  }
+  if (body.endsWith(MCP_SERVERS_CLOSE_TAG)) {
+    body = body.slice(0, -MCP_SERVERS_CLOSE_TAG.length);
+  }
+  const lines = body.trim().split("\n");
+  if (lines[0]?.trim() !== MCP_SERVERS_HEADING) {
+    return null;
+  }
+  const descriptionIndex =
+    lines[1]?.trim() === MCP_SERVERS_DESCRIPTION ? 1 : 0;
+  if (
+    descriptionIndex === 0 &&
+    lines[1]?.trim() &&
+    !lines[1]!.startsWith("### ")
+  ) {
+    return null;
+  }
+  const servers: InitContextMcpServersFact["servers"] = [];
+  let current: InitContextMcpServersFact["servers"][number] | null = null;
+  for (const line of lines.slice(descriptionIndex + 1)) {
+    if (line.startsWith("### ")) {
+      const name = line.slice(4).trim();
+      if (!name) return null;
+      current = { name, instructions: "" };
+      servers.push(current);
+    } else if (current) {
+      current.instructions = current.instructions
+        ? `${current.instructions}\n${line}`
+        : line;
+    } else if (line.trim()) {
+      return null;
+    }
+  }
+  for (const server of servers) {
+    server.instructions = server.instructions.trim();
+    if (!server.instructions) return null;
+  }
+  return servers.length > 0 ? { type: "mcpServers", servers } : null;
 }
 
 /// Sections the server no longer emits but old rollouts may still carry. The
@@ -285,6 +348,11 @@ function validateStructuredContext(
         isFiniteNumber(structured.activeSubscriptionCount) &&
         isFiniteNumber(structured.pendingPollEventSourceCount) &&
         isFiniteNumber(structured.pendingPollEventItemCount)
+      );
+    case "mcpServers":
+      return (
+        isArrayOf(structured.servers, isMcpServerFact) &&
+        structured.servers.every((server) => server.instructions.trim().length > 0)
       );
     default:
       return null;
@@ -453,6 +521,15 @@ function isRunningCommandFact(value: unknown): boolean {
   );
 }
 
+function isMcpServerFact(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isString(value.name) &&
+    value.name.trim().length > 0 &&
+    isString(value.instructions)
+  );
+}
+
 function isToolFact(value: unknown): boolean {
   if (
     !isRecord(value) ||
@@ -530,6 +607,8 @@ function presentationCopy(
       return { eyebrow: t("environment"), summaryLabel: t("environmentSummary") };
     case "runtimeActivity":
       return { eyebrow: t("runtimeEyebrow"), summaryLabel: t("runtimeSummary") };
+    case "mcpServers":
+      return { eyebrow: t("mcpServers"), summaryLabel: t("mcpServersSummary") };
     default:
       // Client no longer renders multi-agent context (identity is client-owned
       // and shown in the tree). Any unhandled/removed variant falls back to a

@@ -75,6 +75,7 @@ function makeItem(itemId: string): ContextItem {
         activeSubscriptionCount: 0, pendingPollEventSourceCount: 0, pendingPollEventItemCount: 0,
       } },
       { id: "instructions", label: "Custom Instructions", text: "\uFEFF  exact\r\nmixed\rlines\n  " },
+      { id: "mcp", kind: "mcpServers", label: "MCP Servers", text: "<mcp_servers_instructions>\n## MCP Servers\nThe following instructions were provided by MCP servers during initialization.\n### alpha\nAlpha instructions.\n### beta\nBeta instructions.\n</mcp_servers_instructions>" },
       { id: "future", label: "Future captured section", text: "", structured: { type: "future" } as unknown as InitContextStructured },
       {
         id: "tools",

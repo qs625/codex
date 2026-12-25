@@ -79,7 +79,7 @@ export function AnnotationInputInspector({
     >
       <button
         type="button"
-        className="tool-inspector-close"
+        className="annotation-inspector-close"
         aria-label={tConversation("closeAnnotationInspector")}
         onClick={onClose}
       >

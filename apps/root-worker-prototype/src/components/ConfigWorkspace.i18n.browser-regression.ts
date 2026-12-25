@@ -91,7 +91,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     assert.equal(await page.locator(".config-workspace-header").count(), 0);
     assert.equal(await page.getByRole("tab", { name: "Current thread context", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Open thread config", exact: true }).click();
-    await page.getByRole("button", { name: "Show thread", exact: true }).waitFor();
+    await page.getByText("Alpha thread", { exact: true }).waitFor();
     // A thread's own config only shows its project-layer tabs: Account,
     // Application and Providers are User-layer sections.
     assert.deepEqual(
@@ -102,12 +102,13 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     assert.equal(await page.getByRole("tab", { name: "Providers", exact: true }).count(), 0);
     assert.equal(await page.getByRole("tab", { name: "Application", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
-    await page.getByRole("button", { name: "查看 Thread", exact: true }).waitFor();
+    await page.getByText("Alpha thread", { exact: true }).waitFor();
     assert.match(await page.locator(".config-workspace-header").innerText(), /\/work\/A/);
+    assert.doesNotMatch(await page.locator(".config-workspace-header").innerText(), /Thread：A/);
     assert.equal(await page.getByRole("tab", { name: "账号", exact: true }).count(), 0);
     assert.equal(await page.getByRole("tab", { name: "Provider", exact: true }).count(), 0);
     assert.equal(await page.getByRole("tab", { name: "应用", exact: true }).count(), 0);
-    await page.getByRole("button", { name: "返回本地配置", exact: true }).click();
+    await page.getByRole("button", { name: "Open local config", exact: true }).click();
     await page.locator(".config-workspace-header").waitFor({ state: "detached" });
     // Back on the local config every User-layer tab is present again.
     assert.equal(await page.getByRole("tab", { name: "账号", exact: true }).count(), 1);

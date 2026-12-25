@@ -1276,6 +1276,22 @@ test("sidebar project lists avoid internal separators while preserving panel res
   );
 });
 
+test("conversation and composer share one max content width", () => {
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  assertCssDeclarations(css, ".conversation-panel", {
+    "--conversation-content-max-width": "880px",
+    "--conversation-content-gutter": "16px",
+  });
+  for (const selector of [".conversation-scroll", ".composer-shell"]) {
+    assertCssDeclarations(css, selector, {
+      "box-sizing": "border-box",
+    });
+  }
+  const markup = renderConversationPanel();
+  assert.match(markup, /class="conversation-scroll"/);
+  assert.match(markup, /class="composer-shell"/);
+});
+
 test("workspace keeps 4px resizers outside sidebar project-list polish", () => {
   const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
 

@@ -16,10 +16,10 @@ registerHooks({
 });
 const { ConfigWorkspace } = await import("./ConfigWorkspace");
 
-function render(pendingThreadConfig?: { threadId: string } | null, cloudThreadIds?: ReadonlySet<string>) {
+function render(pendingThreadConfig?: { threadId: string } | null, cloudThreadIds?: ReadonlySet<string>, threadTitles?: ReadonlyMap<string, string>) {
   return renderToStaticMarkup(
     <ConfigWorkspace selectedThreadId="A" isActive onCloseApproved={() => {}} onOpenFile={() => {}}
-      onShowThread={() => {}} pendingThreadConfig={pendingThreadConfig} cloudThreadIds={cloudThreadIds} />,
+      threadTitles={threadTitles} pendingThreadConfig={pendingThreadConfig} cloudThreadIds={cloudThreadIds} />,
   );
 }
 
@@ -32,12 +32,17 @@ test("a pinned thread's config only renders its own sections as tabs", () => {
   const previous = localeStore.getSnapshot().preference;
   localeStore.setPreference("en");
   try {
-    const markup = render({ threadId: "A" });
+    const markup = render({ threadId: "A" }, undefined, new Map([["A", "Design thread"]]));
     assert.deepEqual(tabs(markup), ["config", "instructions", "compact", "skills"]);
     for (const hidden of ["account", "providers", "application"]) {
       assert.doesNotMatch(markup, new RegExp(`data-section="${hidden}"`));
     }
     assert.match(markup, /class="config-workspace-header"/);
+    assert.match(markup, /Design thread/);
+    assert.doesNotMatch(markup, /Thread: A|Thread：A/);
+    assert.doesNotMatch(markup, /Show thread|Back to local config/);
+    assert.doesNotMatch(markup, /Shared file|共享文件/);
+    assert.doesNotMatch(markup, /Open source file|打开源文件/);
   } finally {
     localeStore.setPreference(previous);
   }

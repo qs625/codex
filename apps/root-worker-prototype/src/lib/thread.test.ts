@@ -2872,7 +2872,7 @@ test("command start notifications create new active command identity for live pr
   ]);
 });
 
-test("conversation display keeps exec command item and typed notification summaries", () => {
+test("conversation display keeps exec command item and hides completed notifications", () => {
   const commandStart = makeCommandExecution({
     command: "git rev-parse --short HEAD",
     cwd: "/repo",
@@ -2925,22 +2925,12 @@ test("conversation display keeps exec command item and typed notification summar
         toolDetails:
           "Command\ngit rev-parse --short HEAD\n\nCwd\n/repo\n\nStatus\ncompleted\n\nNotify On\nexit\n\nDuration\n12 ms\n\nExit Code\n0",
       },
-      {
-        id: "cmd-1:notification:exit",
-        kind: "event",
-        inputFact: {
-          kind: "command", title: "Command completed", detail: null,
-          status: "completed", inspectItemId: "cmd-1",
-        },
-        toolCategory: undefined,
-        toolName: undefined,
-        toolStatus: undefined,
-        text: "Command completed",
-        toolDetails: undefined,
-      },
     ],
   );
-  assert.equal(entries.find(entry => entry.id === entries[1]?.inputFact?.inspectItemId)?.kind, "tool");
+  assert.equal(
+    entries.some((entry) => entry.id === "cmd-1:notification:exit"),
+    false,
+  );
   assert.equal(
     JSON.stringify(
       entries.map((entry) => ({

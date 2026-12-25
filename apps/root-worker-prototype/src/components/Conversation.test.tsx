@@ -58,6 +58,7 @@ import {
 import {
   buildConversationState,
 } from "../lib/conversation";
+import { filterConversationCellsForDisplay } from "../lib/conversationPresentation";
 import { planConversationContentChangeScroll } from "../lib/conversationScroll";
 import { normalizeThreadSnapshot } from "../lib/thread";
 import { buildConversationCells } from "../lib/conversationCompact";
@@ -1376,6 +1377,29 @@ test("message rows expose role classes for chat alignment", () => {
   assert.match(agentMarkup, /class="message-row message-row-agent"/);
   assert.match(agentMarkup, /class="message-avatar agent"/);
   assert.match(agentMarkup, /data-conversation-role="agent"/);
+  // Only user-message timestamps are reveal-on-hover/focus; agent rows keep
+  // their ordinary timestamp class.
+  assert.match(userMarkup, /class="message-time message-user-time"/);
+  assert.doesNotMatch(agentMarkup, /message-user-time/);
+  assert.match(agentMarkup, /class="message-time"/);
+});
+
+test("user and inter-agent timestamps stay hidden until hover or focus", () => {
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  assertCssDeclarations(css, ".message-row-user .message-user-time", {
+    opacity: "0",
+  });
+  assertCssDeclarations(css, ".inter-agent-message .inter-agent-time", {
+    opacity: "0",
+  });
+  for (const selector of [
+    ".message-row-user:hover .message-user-time",
+    ".message-row-user:focus-within .message-user-time",
+    ".inter-agent-message:hover .inter-agent-time",
+    ".inter-agent-message:focus-within .inter-agent-time",
+  ]) {
+    assertCssDeclarations(css, selector, { opacity: "1" });
+  }
 });
 
 test("accepted annotation renders selection then comment then light source", () => {
@@ -2741,7 +2765,7 @@ test("terminal output preview resets through the xterm write queue", () => {
   assert.equal(namedCalls(component, "clear").length, 0, "no terminal.clear()");
 });
 
-test("command activity stays left while completed input facts render separately", () => {
+test("command activity stays left while failed input facts render separately", () => {
   const state = buildConversationState({
     id: "thread-1",
     updatedAt: 1,
@@ -2790,41 +2814,28 @@ test("command activity stays left while completed input facts render separately"
     ],
   } as Thread);
 
+  const displayCells = filterConversationCellsForDisplay(state.cells);
   assert.deepEqual(
-    state.cells.map((cell) => [
+    displayCells.map((cell) => [
       cell.kind,
       cell.entries.map((entry) => entry.id),
     ]),
     [
       ["tool", ["cmd-1"]],
-      ["event", ["cmd-1:notification:output"]],
       ["event", ["cmd-1:notification:exit"]],
     ],
   );
 
   const listMarkup = renderToStaticMarkup(
-    <ToolRow entries={state.cells[0]?.entries ?? []} isOpen />,
+    <ToolRow entries={displayCells[0]?.entries ?? []} isOpen />,
   );
   assert.match(listMarkup, /npm test/);
   assert.doesNotMatch(listMarkup, /stdout line/);
   assert.doesNotMatch(listMarkup, /stderr line/);
 
-  const outputFactMarkup = renderToStaticMarkup(
-    <EventRow
-      entry={state.cells[1]!.entries[0]!}
-      inspectableEntryIds={new Set(["cmd-1"])}
-      onInspectEntry={() => {}}
-    />,
-  );
-  assert.match(outputFactMarkup, /input-fact-row/);
-  assert.match(outputFactMarkup, /data-tool-transaction-id="cmd-1"/);
-  assert.match(outputFactMarkup, /Command output available/);
-  assert.match(outputFactMarkup, /Inspect/);
-  assert.doesNotMatch(outputFactMarkup, /npm test|stdout line/);
-
   const exitFactMarkup = renderToStaticMarkup(
     <EventRow
-      entry={state.cells[2]!.entries[0]!}
+      entry={displayCells[1]!.entries[0]!}
       inspectableEntryIds={new Set(["cmd-1"])}
       selectedEntryId="cmd-1"
       isInspectorOpen

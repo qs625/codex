@@ -733,23 +733,14 @@ export function ProjectTaskListSection({
   }
 
   const headerActions = (
-    <>
-      <button
-        type="button"
-        className="project-task-link"
-        onClick={() => void refresh()}
-      >
-        {projectTasksText()("syncRetry")}
-      </button>
-      <button
-        type="button"
-        className="project-task-action project-task-list-new-task"
-        aria-label={projectTasksText()("newTask")}
-        onClick={() => setCreateOpen((open) => !open)}
-      >
-        {projectTasksText()("newTask")}
-      </button>
-    </>
+    <button
+      type="button"
+      className="project-task-action project-task-list-new-task"
+      aria-label={projectTasksText()("newTask")}
+      onClick={() => setCreateOpen((open) => !open)}
+    >
+      {projectTasksText()("newTask")}
+    </button>
   );
 
   if (state.status === "loading") {

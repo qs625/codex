@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-test("Inspector language switch keeps exact code, full-view state, selection and clipboard bytes", { timeout: 30_000 }, async () => {
+test("Inspector language switch keeps exact code, panel state and clipboard bytes", { timeout: 30_000 }, async () => {
   const server = await createServer({ root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
@@ -19,23 +19,12 @@ test("Inspector language switch keeps exact code, full-view state, selection and
     await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/toolInspectorHarness.html`);
     const code = await page.locator(".tool-inspector-value").first().textContent();
     const panel = await page.locator("#tool-inspector-panel").elementHandle();
-    await page.getByRole("button", { name: "Open full code", exact: true }).click();
-    const dialog = await page.getByRole("dialog", { name: "full code" }).elementHandle();
-    await page.getByRole("dialog").locator("pre").evaluate((node) => {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      window.getSelection()?.removeAllRanges();
-      window.getSelection()?.addRange(range);
-    });
+    assert.equal(await page.getByRole("button", { name: "Open full code", exact: true }).count(), 0);
+    assert.equal(await page.locator(".tool-inspector-close").count(), 0);
     await page.evaluate(() => window.inspectHarness.setLocale("zh-CN"));
-    await page.getByRole("dialog", { name: "查看完整代码" }).waitFor();
-    assert.equal(await dialog!.evaluate((node) => node.isConnected), true);
+    await page.getByRole("button", { name: "复制代码", exact: true }).waitFor();
     assert.equal(await panel!.evaluate((node) => node.isConnected), true);
-    assert.equal(await page.getByRole("dialog").locator("pre").textContent(), code);
-    assert.equal(await page.evaluate(() => window.getSelection()?.toString()), code);
-    await page.keyboard.press("Escape");
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-    assert.equal(await page.getByRole("button", { name: "查看完整代码" }).evaluate((node) => node === document.activeElement), true);
+    assert.equal(await page.locator(".tool-inspector-value").first().textContent(), code);
     await page.evaluate(`(() => {
       window.copiedInspectorValue = null;
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
@@ -47,6 +36,8 @@ test("Inspector language switch keeps exact code, full-view state, selection and
     assert.equal(await page.evaluate(() => (window as any).copiedInspectorValue), code);
     await page.evaluate(() => window.inspectHarness.setLocale("en"));
     await page.getByText("Copy code copied", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#tool-inspector-panel").waitFor({ state: "detached" });
     await page.evaluate(() => window.inspectHarness.setScenario("error"));
     await page.getByText("Recorded fixture failure", { exact: true }).waitFor();
     await page.evaluate(() => window.inspectHarness.setLocale("zh-CN"));

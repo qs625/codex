@@ -2738,6 +2738,20 @@ body.macos-window-chrome
   background-image: none;
 }
 
+.conversation-panel {
+  --conversation-content-max-width: 880px;
+  --conversation-content-gutter: 16px;
+}
+
+.conversation-scroll,
+.composer-shell {
+  box-sizing: border-box;
+  padding-inline: max(
+    var(--conversation-content-gutter),
+    calc((100% - var(--conversation-content-max-width)) / 2)
+  );
+}
+
 .conversation-virtual-list {
   position: relative;
   width: 100%;
@@ -2982,6 +2996,19 @@ button.input-fact-content {
 .event-pill time {
   color: #78716c;
   font-size: 13px;
+}
+
+.message-row-user .message-user-time,
+.inter-agent-message .inter-agent-time {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.message-row-user:hover .message-user-time,
+.message-row-user:focus-within .message-user-time,
+.inter-agent-message:hover .inter-agent-time,
+.inter-agent-message:focus-within .inter-agent-time {
+  opacity: 1;
 }
 
 .message-bubble {
@@ -4799,22 +4826,8 @@ button.input-fact-content {
   }
 }
 
-.tool-inspector-close {
-  position: absolute;
-  z-index: 3;
-  top: 12px;
-  right: 12px;
-  width: 28px;
-  height: 28px;
-  border: 1px solid rgba(16, 24, 40, 0.08);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.92);
-  color: #475467;
-  cursor: pointer;
-}
-
 .tool-inspector-header {
-  padding-right: 52px;
+  padding-right: 14px;
   border-bottom: 1px solid rgba(120, 113, 108, 0.14);
 }
 
@@ -4989,7 +5002,7 @@ button.input-fact-content {
 }
 
 .tool-inspector-copy,
-.tool-inspector-full-view button {
+.annotation-inspector-close {
   border: 0;
   background: transparent;
   color: #0f766e;
@@ -5037,17 +5050,6 @@ button.input-fact-content {
     "Liberation Mono",
     monospace;
   white-space: pre;
-}
-
-.tool-inspector-value-wrap {
-  position: relative;
-}
-
-.tool-inspector-value-expand {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  background: rgba(251, 250, 248, 0.86);
 }
 
 .tool-inspector-empty-hint {
@@ -5175,41 +5177,6 @@ button.input-fact-content {
   color: #57534e;
 }
 
-.tool-inspector-full-view {
-  position: absolute;
-  z-index: 4;
-  inset: 8px;
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  border: 1px solid rgba(120, 113, 108, 0.2);
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 18px 44px rgba(28, 25, 23, 0.18);
-}
-
-.tool-inspector-full-view header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 42px;
-  padding: 0 12px;
-  border-bottom: 1px solid rgba(120, 113, 108, 0.14);
-}
-
-.tool-inspector-full-view pre {
-  overflow: auto;
-  min-height: 0;
-  margin: 0;
-  padding: 14px;
-  font:
-    11px/1.55 "SFMono-Regular",
-    Consolas,
-    "Liberation Mono",
-    monospace;
-  white-space: pre;
-}
 
 .right-panel-body {
   display: grid;
@@ -5282,20 +5249,6 @@ button.input-fact-content {
 .panel-rail-icon svg {
   width: 17px;
   height: 17px;
-}
-
-.panel-rail-badge {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  min-width: 14px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: rgba(28, 25, 23, 0.9);
-  color: #fafaf9;
-  font-size: 9px;
-  line-height: 14px;
-  text-align: center;
 }
 
 .panel-content-header {
@@ -5399,38 +5352,6 @@ button.input-fact-content {
   color: #57534e;
   font-size: 11px;
   white-space: nowrap;
-}
-
-.context-category-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  margin-top: 10px;
-}
-
-.context-category-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: #44403c;
-  font-size: 10px;
-}
-
-.context-category-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  flex: none;
-}
-
-.context-category-pill-label {
-  color: #78716c;
-}
-
-.context-category-pill-value {
-  font-weight: 600;
-  color: #171717;
 }
 
 .context-section-card {
@@ -6631,7 +6552,6 @@ button.input-fact-content {
 .context-usage-panel .context-section-header,
 .context-usage-panel .context-budget-header { flex-wrap: wrap; gap: 6px 12px; }
 .context-usage-panel .context-budget-header strong { margin-top: 2px; }
-.context-usage-panel .context-category-pill { font-size: 11px; }
 .context-usage-panel .monitor-section { border-top: 0; padding-top: 0; }
 .context-usage-panel .monitor-section + .monitor-section { margin-top: 14px; }
 .context-usage-panel .monitor-row-main strong,
@@ -8751,11 +8671,7 @@ button.input-fact-content {
   gap: 8px;
 }
 
-.context-inspector-panel .context-inspector-exact .context-section-header {
-  align-items: center;
-  justify-content: flex-end;
-  min-height: 24px;
-}
+.context-inspector-panel .context-inspector-exact pre { margin-top: 0; }
 
 .context-inspector-unavailable {
   display: flex;
@@ -9140,12 +9056,23 @@ button.input-fact-content {
 .tool-js-keyword { color: #7052a3; }
 .tool-js-number { color: #176c80; }
 .tool-inspector-value { white-space: pre-wrap; overflow-wrap: anywhere; }
-.tool-inspector-full-view pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-inspector-value:focus-visible,
-.tool-inspector-full-view pre:focus-visible,
 .tool-inspector-header button:focus-visible {
   outline: 2px solid #b45309;
   outline-offset: 2px;
+}
+.annotation-inspector-close {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(16, 24, 40, 0.08);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #475467;
+  cursor: pointer;
 }
 
 /* Project tasks inside Thread analysis. The status colour tokens live on the

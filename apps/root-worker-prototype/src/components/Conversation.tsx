@@ -798,7 +798,13 @@ export const MessageRow = memo(function MessageRow({
           ) : firstEntry.author ? (
             <strong>{firstEntry.author}</strong>
           ) : null}
-          <span>{entries.at(-1)?.timestamp ?? firstEntry.timestamp}</span>
+          <span
+            className={
+              firstEntry.role === "user" ? "message-time message-user-time" : "message-time"
+            }
+          >
+            {entries.at(-1)?.timestamp ?? firstEntry.timestamp}
+          </span>
         </div>
         <div className="message-stack">
           {shouldUseSingleBubble ? (
@@ -1426,7 +1432,9 @@ function InterAgentMessageRow({
         {incoming || neutral ? (
           <div className="inter-agent-byline">
             {renderMentionButton()}
-            {!lifecycle ? <time>{entry.timestamp}</time> : null}
+            {!lifecycle ? (
+              <time className="inter-agent-time">{entry.timestamp}</time>
+            ) : null}
           </div>
         ) : null}
         <div className="message-stack">
@@ -1453,7 +1461,7 @@ function InterAgentMessageRow({
               <div className="inter-agent-lifecycle-status" role="status">
                 <span aria-hidden="true">●</span>
                 <strong>{presentation.status}</strong>
-                <time>{entry.timestamp}</time>
+                <time className="inter-agent-time">{entry.timestamp}</time>
               </div>
             ) : null}
             <div

@@ -12,12 +12,23 @@ export type InitContextAgentRoleFact = {
   source?: string | null;
 };
 
+export type InitContextMcpServerFact = {
+  name: string;
+  instructions: string;
+};
+
+export type InitContextMcpServersFact = {
+  type: "mcpServers";
+  servers: InitContextMcpServerFact[];
+};
+
 /// Client view of the Init Context structured facts. The `agents` (Agent
 /// types) variant is removed; legacy rollouts that still carry it are filtered
 /// out by `withVisibleInitContextSections` and never reach this union.
 export type InitContextStructured =
   | Exclude<GeneratedInitContextStructured, { type: "agentRole" } | { type: "agents" }>
-  | InitContextAgentRoleFact;
+  | InitContextAgentRoleFact
+  | InitContextMcpServersFact;
 
 type ConversationAnnotationUserInput = Extract<
   UserInput,

@@ -111,18 +111,17 @@ test("tool inspector Escape handlers yield to an already-consumed top overlay", 
     const text = statement.expression.getText().replace(/\s+/g, "");
     return text === 'event.key!=="Escape"||event.defaultPrevented';
   });
-  assert.equal(escapeGuards.length, 2, "two Escape guards");
+  assert.equal(escapeGuards.length, 1, "one Escape guard");
   const stops = namedCalls(inspector, "stopImmediatePropagation");
-  assert.equal(stops.length, 2, "both handlers stop propagation");
-  // The full-view / lightbox listener defers to the top overlay first.
-  const fullViewGuard = findNodes(inspector, ts.isIfStatement).find((statement) => {
+  assert.equal(stops.length, 1, "the Escape handler stops propagation");
+  // The Escape listener defers to the image lightbox first.
+  const lightboxGuard = findNodes(inspector, ts.isIfStatement).find((statement) => {
     const text = statement.expression.getText();
-    return text.includes('querySelector(".tool-inspector-full-view")') &&
-      text.includes('querySelector(".image-lightbox")');
+    return text.includes('querySelector(".image-lightbox")');
   });
-  assert.ok(fullViewGuard, "top-overlay guard");
+  assert.ok(lightboxGuard, "lightbox guard");
   assert.ok(
-    findNodes(fullViewGuard!.thenStatement, ts.isReturnStatement).length >= 1,
+    findNodes(lightboxGuard!.thenStatement, ts.isReturnStatement).length >= 1,
     "guard returns without closing",
   );
 });
@@ -145,7 +144,6 @@ test("ordinary inspector has one-row header and only Input and Result sections",
   );
   assert.match(markup, />Input</);
   assert.match(markup, />Result</);
-  assert.match(markup, /Open full result/);
   assert.match(markup, /Copy full/);
   assert.doesNotMatch(markup, />Overview</);
   assert.doesNotMatch(markup, /tool-inspector-audit|Raw audit|Source metadata|Recorded result/);
@@ -303,14 +301,10 @@ test("inspector actions are icon buttons with accessible names and no captured-v
   );
   const iconButton = (label: string) =>
     new RegExp(`<button[^>]*aria-label="${label}"[^>]*title="${label}"[^>]*><svg`);
-  for (const label of [
-    "Open full parameters",
-    "Open full result",
-    "Copy full",
-    "Copy",
-  ]) {
+  for (const label of ["Copy full", "Copy"]) {
     assert.match(markup, iconButton(label), label);
   }
+  assert.doesNotMatch(markup, /Open full parameters|Open full result/);
   assert.doesNotMatch(markup, /Open full recorded result|Open full source metadata/);
   assert.doesNotMatch(markup, />Open full [^<]+</);
   assert.doesNotMatch(markup, />Copy[^<]*</);
@@ -362,8 +356,10 @@ test("tool and annotation inspectors dismiss on outside pointerdown while preser
   // The tool inspector's focus-restore fallbacks key off these data attributes.
   assert.ok(hasStringContaining(inspector, "data-tool-transaction-id"));
   assert.ok(hasStringContaining(inspector, "data-tool-group-entry-ids"));
-  assert.ok(hasStringContaining(inspector, "tool-inspector-full-view"));
   assert.ok(hasStringContaining(inspector, "image-lightbox"));
+  assert.equal(hasStringContaining(inspector, "tool-inspector-full-view"), false);
+  assert.equal(hasStringContaining(inspector, "tool-inspector-value-expand"), false);
+  assert.equal(hasStringContaining(inspector, "tool-inspector-close"), false);
 });
 
 test("copy button falls back to execCommand when the async clipboard rejects", () => {
@@ -465,7 +461,7 @@ test("one result renders one continuous text block with one copy button and no f
     />,
   );
   assert.equal([...markup.matchAll(/class="tool-inspector-value"/g)].length, 2);
-  assert.equal([...markup.matchAll(/tool-inspector-value-expand/g)].length, 2);
+  assert.equal([...markup.matchAll(/tool-inspector-value-expand/g)].length, 0);
   assert.match(markup, /Script completed\nWall time 0.1 seconds\nOutput:\nhello\nworld/);
   assert.doesNotMatch(markup, /tool-inspector-value-footer/);
   assert.doesNotMatch(markup, /tool-inspector-section-actions/);
