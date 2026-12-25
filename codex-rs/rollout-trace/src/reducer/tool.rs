@@ -57,13 +57,16 @@ impl TraceReducer {
         if self.rollout.tool_calls.contains_key(&tool_call_id) {
             bail!("duplicate tool call start for {tool_call_id}");
         }
+        let thread_id = self.tool_thread_id(thread_id, codex_turn_id.as_deref())?;
+        self.validate_tool_turn(&thread_id, codex_turn_id.as_deref())?;
+        // Model-visible call ids are only unique inside one thread (a fork can
+        // replay the parent's call ids), so duplicate detection is scoped to
+        // the same thread as `model_visible_tool_item_ids`.
         self.ensure_unique_model_visible_tool_call(
+            &thread_id,
             started.model_visible_call_id.as_deref(),
             &tool_call_id,
         )?;
-
-        let thread_id = self.tool_thread_id(thread_id, codex_turn_id.as_deref())?;
-        self.validate_tool_turn(&thread_id, codex_turn_id.as_deref())?;
 
         let model_visible_call_id = started.model_visible_call_id.clone();
         let requester = self.reduce_tool_call_requester(&thread_id, started.requester.clone())?;
@@ -349,7 +352,17 @@ impl TraceReducer {
         };
         match kind {
             ConversationItemKind::FunctionCall | ConversationItemKind::CustomToolCall => {
-                if let Some(tool_call_id) = self.single_tool_for_model_visible_call(call_id)? {
+                let thread_id = self
+                    .rollout
+                    .conversation_items
+                    .get(item_id)
+                    .map(|item| item.thread_id.clone())
+                    .with_context(|| {
+                        format!("conversation item {item_id} disappeared during tool linking")
+                    })?;
+                if let Some(tool_call_id) =
+                    self.single_tool_for_model_visible_call(&thread_id, call_id)?
+                {
                     self.add_tool_call_item(&tool_call_id, item_id)?;
                     self.link_tool_to_inference_response(&tool_call_id);
                     self.sync_terminal_model_observation(&tool_call_id)?;
@@ -357,7 +370,17 @@ impl TraceReducer {
             }
             ConversationItemKind::FunctionCallOutput
             | ConversationItemKind::CustomToolCallOutput => {
-                if let Some(tool_call_id) = self.single_tool_for_model_visible_call(call_id)? {
+                let thread_id = self
+                    .rollout
+                    .conversation_items
+                    .get(item_id)
+                    .map(|item| item.thread_id.clone())
+                    .with_context(|| {
+                        format!("conversation item {item_id} disappeared during tool linking")
+                    })?;
+                if let Some(tool_call_id) =
+                    self.single_tool_for_model_visible_call(&thread_id, call_id)?
+                {
                     self.add_tool_output_item(&tool_call_id, item_id)?;
                     self.sync_terminal_model_observation(&tool_call_id)?;
                 }
@@ -410,33 +433,43 @@ impl TraceReducer {
 
     fn ensure_unique_model_visible_tool_call(
         &self,
+        thread_id: &str,
         model_visible_call_id: Option<&str>,
         tool_call_id: &str,
     ) -> Result<()> {
         let Some(model_visible_call_id) = model_visible_call_id else {
             return Ok(());
         };
-        if let Some(existing) = self.single_tool_for_model_visible_call(model_visible_call_id)?
+        if let Some(existing) =
+            self.single_tool_for_model_visible_call(thread_id, model_visible_call_id)?
             && existing != tool_call_id
         {
-            bail!("duplicate tool call for model-visible call id {model_visible_call_id}");
+            bail!(
+                "duplicate tool call for model-visible call id {model_visible_call_id} in thread {thread_id}"
+            );
         }
         Ok(())
     }
 
     fn single_tool_for_model_visible_call(
         &self,
+        thread_id: &str,
         model_visible_call_id: &str,
     ) -> Result<Option<ToolCallId>> {
         let mut matching = self
             .rollout
             .tool_calls
             .values()
-            .filter(|tool| tool.model_visible_call_id.as_deref() == Some(model_visible_call_id))
+            .filter(|tool| {
+                tool.thread_id.as_str() == thread_id
+                    && tool.model_visible_call_id.as_deref() == Some(model_visible_call_id)
+            })
             .map(|tool| tool.tool_call_id.clone());
         let first = matching.next();
         if matching.next().is_some() {
-            bail!("multiple tool calls matched model-visible call id {model_visible_call_id}");
+            bail!(
+                "multiple tool calls matched model-visible call id {model_visible_call_id} in thread {thread_id}"
+            );
         }
         Ok(first)
     }
@@ -515,3 +548,7 @@ pub(super) fn push_unique(items: &mut Vec<String>, item_id: &str) {
         items.push(item_id.to_string());
     }
 }
+
+#[cfg(test)]
+#[path = "tool_tests.rs"]
+mod tests;

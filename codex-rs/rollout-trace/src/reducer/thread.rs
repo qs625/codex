@@ -112,14 +112,15 @@ impl TraceReducer {
         status: RolloutStatus,
     ) -> Result<()> {
         let thread = self.thread_mut(&thread_id)?;
+        if thread.execution.status != ExecutionStatus::Running {
+            bail!(
+                "duplicate thread end for {thread_id}: thread is already {:?}",
+                thread.execution.status
+            );
+        }
         thread.execution.ended_at_unix_ms = Some(wall_time_unix_ms);
         thread.execution.ended_seq = Some(seq);
-        thread.execution.status = match status {
-            RolloutStatus::Running => ExecutionStatus::Running,
-            RolloutStatus::Completed => ExecutionStatus::Completed,
-            RolloutStatus::Failed => ExecutionStatus::Failed,
-            RolloutStatus::Aborted => ExecutionStatus::Aborted,
-        };
+        thread.execution.status = execution_status_for_rollout_status(&status);
         Ok(())
     }
 
@@ -178,6 +179,12 @@ impl TraceReducer {
         let Some(turn) = self.rollout.codex_turns.get_mut(&codex_turn_id) else {
             bail!("codex turn end referenced unknown turn {codex_turn_id}");
         };
+        if turn.execution.status != ExecutionStatus::Running {
+            bail!(
+                "duplicate codex turn end for {codex_turn_id}: turn is already {:?}",
+                turn.execution.status
+            );
+        }
         turn.execution.ended_at_unix_ms = Some(wall_time_unix_ms);
         turn.execution.ended_seq = Some(seq);
         turn.execution.status = status.clone();
@@ -193,6 +200,58 @@ impl TraceReducer {
             &codex_turn_id,
             &status,
         );
+        Ok(())
+    }
+
+    /// Converges a terminal rollout end onto any thread, turn, inference call,
+    /// or code cell that is still `Running`.
+    ///
+    /// A trace can stop before a child thread or an in-flight turn records its
+    /// own end event. Leaving those objects `Running` would make a finished
+    /// rollout look live forever, so the rollout-level terminal status is the
+    /// last authoritative close for whatever is still open.
+    pub(super) fn finish_rollout(
+        &mut self,
+        seq: RawEventSeq,
+        wall_time_unix_ms: i64,
+        status: RolloutStatus,
+    ) -> Result<()> {
+        self.rollout.status = status.clone();
+        self.rollout.ended_at_unix_ms = Some(wall_time_unix_ms);
+        if status == RolloutStatus::Running {
+            return Ok(());
+        }
+        let execution_status = execution_status_for_rollout_status(&status);
+
+        let running_turns: Vec<TurnId> = self
+            .rollout
+            .codex_turns
+            .iter()
+            .filter(|(_, turn)| turn.execution.status == ExecutionStatus::Running)
+            .map(|(turn_id, _)| turn_id.clone())
+            .collect();
+        for codex_turn_id in running_turns {
+            let thread_id = self
+                .rollout
+                .codex_turns
+                .get(&codex_turn_id)
+                .map(|turn| turn.thread_id.clone());
+            self.end_codex_turn(
+                seq,
+                wall_time_unix_ms,
+                thread_id.as_deref(),
+                codex_turn_id,
+                execution_status.clone(),
+            )?;
+        }
+
+        for thread in self.rollout.threads.values_mut() {
+            if thread.execution.status == ExecutionStatus::Running {
+                thread.execution.ended_at_unix_ms = Some(wall_time_unix_ms);
+                thread.execution.ended_seq = Some(seq);
+                thread.execution.status = execution_status.clone();
+            }
+        }
         Ok(())
     }
 
@@ -261,6 +320,15 @@ struct ThreadSpawnMetadata {
     agent_role: Option<String>,
 }
 
+fn execution_status_for_rollout_status(status: &RolloutStatus) -> ExecutionStatus {
+    match status {
+        RolloutStatus::Running => ExecutionStatus::Running,
+        RolloutStatus::Completed => ExecutionStatus::Completed,
+        RolloutStatus::Failed => ExecutionStatus::Failed,
+        RolloutStatus::Aborted => ExecutionStatus::Aborted,
+    }
+}
+
 fn task_name_from_agent_path(agent_path: &str) -> String {
     agent_path
         .rsplit('/')
@@ -268,3 +336,7 @@ fn task_name_from_agent_path(agent_path: &str) -> String {
         .unwrap_or(agent_path)
         .to_string()
 }
+
+#[cfg(test)]
+#[path = "thread_tests.rs"]
+mod tests;

@@ -1,6 +1,7 @@
 //! Deterministic replay from raw trace events to `RolloutTrace`.
 
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufRead;
 use std::io::BufReader;
@@ -15,10 +16,12 @@ use serde_json::Value;
 use crate::bundle::MANIFEST_FILE_NAME;
 use crate::bundle::RAW_EVENT_LOG_FILE_NAME;
 use crate::bundle::REDUCED_TRACE_SCHEMA_VERSION;
+use crate::bundle::TRACE_MANIFEST_SCHEMA_VERSION;
 use crate::bundle::TraceBundleManifest;
 use crate::model::ExecutionStatus;
 use crate::model::RolloutTrace;
 use crate::payload::RawPayloadRef;
+use crate::raw_event::RAW_TRACE_EVENT_SCHEMA_VERSION;
 use crate::raw_event::RawTraceEvent;
 use crate::raw_event::RawTraceEventPayload;
 
@@ -46,6 +49,14 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
     let manifest: TraceBundleManifest =
         serde_json::from_reader(File::open(bundle_dir.join(MANIFEST_FILE_NAME))?)
             .with_context(|| format!("read {}", bundle_dir.join(MANIFEST_FILE_NAME).display()))?;
+    if manifest.schema_version != TRACE_MANIFEST_SCHEMA_VERSION {
+        bail!(
+            "unsupported trace manifest schema_version {} in {} (expected {})",
+            manifest.schema_version,
+            bundle_dir.join(MANIFEST_FILE_NAME).display(),
+            TRACE_MANIFEST_SCHEMA_VERSION
+        );
+    }
     let mut reducer = TraceReducer {
         rollout: RolloutTrace::new(
             REDUCED_TRACE_SCHEMA_VERSION,
@@ -63,6 +74,7 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
         pending_code_cell_starts: BTreeMap::new(),
         pending_code_cell_lifecycle_events: BTreeMap::new(),
         pending_agent_interaction_edges: Vec::new(),
+        call_id_items: HashMap::new(),
     };
 
     let event_log_path = bundle_dir.join(RAW_EVENT_LOG_FILE_NAME);
@@ -75,6 +87,14 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
         }
         let event: RawTraceEvent = serde_json::from_str(&line)
             .with_context(|| format!("parse trace event line {}", line_index + 1))?;
+        if event.schema_version != RAW_TRACE_EVENT_SCHEMA_VERSION {
+            bail!(
+                "unsupported trace event schema_version {} on trace event line {} (expected {})",
+                event.schema_version,
+                line_index + 1,
+                RAW_TRACE_EVENT_SCHEMA_VERSION
+            );
+        }
         reducer.apply_event(event)?;
     }
     // Spawn edges prefer the child task message as their target, but a child can
@@ -133,6 +153,13 @@ struct TraceReducer {
     /// as a `ConversationItem`, so the reducer keeps the delivery edge pending until it can point
     /// at the exact model-visible item instead of a coarse thread.
     pending_agent_interaction_edges: Vec<PendingAgentInteractionEdge>,
+    /// Conversation item ids indexed by `(thread_id, call_id)`.
+    ///
+    /// Model-visible call ids are only unique per thread, and `call_id` never
+    /// changes after an item is created, so a per-thread index lets
+    /// call-id consistency checks and call-id lookups avoid scanning every
+    /// conversation item on each reduced item.
+    call_id_items: HashMap<(String, String), Vec<String>>,
 }
 
 impl TraceReducer {
@@ -163,8 +190,7 @@ impl TraceReducer {
                 self.rollout.root_thread_id = root_thread_id;
             }
             RawTraceEventPayload::RolloutEnded { status } => {
-                self.rollout.status = status;
-                self.rollout.ended_at_unix_ms = Some(event.wall_time_unix_ms);
+                self.finish_rollout(event.seq, event.wall_time_unix_ms, status)?;
             }
             RawTraceEventPayload::ThreadStarted {
                 thread_id,
@@ -485,3 +511,7 @@ impl TraceReducer {
             .insert(payload.raw_payload_id.clone(), payload.clone());
     }
 }
+
+#[cfg(test)]
+#[path = "reducer_tests.rs"]
+mod tests;

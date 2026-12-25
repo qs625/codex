@@ -5,6 +5,8 @@
 //! observations, such as local tool output, stay outside the transcript until a
 //! later model-facing payload carries their content.
 
+use std::collections::HashSet;
+
 use anyhow::Context;
 use anyhow::Ok;
 use anyhow::Result;
@@ -205,8 +207,12 @@ impl TraceReducer {
             <[_]>::to_vec,
         );
         let mut item_ids = Vec::with_capacity(items.len());
+        let mut used_item_ids: HashSet<String> = HashSet::new();
 
         for (offset, item) in items.into_iter().enumerate() {
+            // The set mirrors `item_ids` for the matching step: it lets
+            // `find_matching_snapshot_item` skip ids already used in this
+            // snapshot without scanning a Vec for every candidate.
             let index = context.start_index + offset;
             let tool_link_item = item.clone();
             self.ensure_call_id_consistency(context.thread_id, &item)?;
@@ -214,7 +220,7 @@ impl TraceReducer {
                 if self.item_matches(previous_item_id, &item) {
                     previous_item_id.clone()
                 } else if matches!(context.mode, ReconcileMode::FullSnapshot) {
-                    self.find_matching_snapshot_item(&previous_snapshot, &item_ids, &item)
+                    self.find_matching_snapshot_item(&previous_snapshot, &used_item_ids, &item)
                         .unwrap_or_else(|| {
                             self.create_conversation_item(
                                 context.thread_id,
@@ -234,7 +240,7 @@ impl TraceReducer {
                     );
                 }
             } else if matches!(context.mode, ReconcileMode::FullSnapshot) {
-                self.find_matching_snapshot_item(&previous_snapshot, &item_ids, &item)
+                self.find_matching_snapshot_item(&previous_snapshot, &used_item_ids, &item)
                     .unwrap_or_else(|| {
                         self.create_conversation_item(
                             context.thread_id,
@@ -269,6 +275,7 @@ impl TraceReducer {
                 &tool_link_item.kind,
             )?;
             self.resolve_pending_agent_edges_for_item(&item_id)?;
+            used_item_ids.insert(item_id.clone());
             item_ids.push(item_id);
         }
 
@@ -362,12 +369,13 @@ impl TraceReducer {
         context: DetachedReconcileItems<'_>,
     ) -> Result<Vec<String>> {
         let mut item_ids = Vec::with_capacity(items.len());
+        let mut used_item_ids: HashSet<String> = HashSet::new();
 
         for item in items {
             let tool_link_item = item.clone();
             self.ensure_call_id_consistency(context.thread_id, &item)?;
             let item_id = self
-                .find_matching_snapshot_item(&context.candidates, &item_ids, &item)
+                .find_matching_snapshot_item(&context.candidates, &used_item_ids, &item)
                 .unwrap_or_else(|| {
                     self.create_conversation_item(
                         context.thread_id,
@@ -393,6 +401,7 @@ impl TraceReducer {
                 &tool_link_item.kind,
             )?;
             self.resolve_pending_agent_edges_for_item(&item_id)?;
+            used_item_ids.insert(item_id.clone());
             item_ids.push(item_id);
         }
 
@@ -409,6 +418,12 @@ impl TraceReducer {
         produced_by: Vec<ProducerRef>,
     ) -> String {
         let item_id = self.next_conversation_item_id();
+        if let Some(call_id) = item.call_id.clone() {
+            self.call_id_items
+                .entry((thread_id.to_string(), call_id))
+                .or_default()
+                .push(item_id.clone());
+        }
         self.rollout.conversation_items.insert(
             item_id.clone(),
             ConversationItem {
@@ -454,8 +469,9 @@ impl TraceReducer {
         item_ids: &[String],
     ) -> Result<()> {
         let thread = self.thread_mut(thread_id)?;
+        let mut seen: HashSet<String> = thread.conversation_item_ids.iter().cloned().collect();
         for item_id in item_ids {
-            if !thread.conversation_item_ids.contains(item_id) {
+            if seen.insert(item_id.clone()) {
                 thread.conversation_item_ids.push(item_id.clone());
             }
         }
@@ -465,7 +481,7 @@ impl TraceReducer {
     fn find_matching_snapshot_item(
         &self,
         previous_snapshot: &[String],
-        used_item_ids: &[String],
+        used_item_ids: &HashSet<String>,
         normalized: &NormalizedConversationItem,
     ) -> Option<String> {
         previous_snapshot
@@ -484,12 +500,15 @@ impl TraceReducer {
         let Some(call_id) = normalized.call_id.as_deref() else {
             return Ok(());
         };
-        for item in self.rollout.conversation_items.values() {
-            if item.thread_id == thread_id
-                && item.call_id.as_deref() == Some(call_id)
-                && item.kind == normalized.kind
-                && !conversation_item_matches(item, normalized)
-            {
+        let key = (thread_id.to_string(), call_id.to_string());
+        let Some(item_ids) = self.call_id_items.get(&key) else {
+            return Ok(());
+        };
+        for item_id in item_ids {
+            let Some(item) = self.rollout.conversation_items.get(item_id) else {
+                continue;
+            };
+            if item.kind == normalized.kind && !conversation_item_matches(item, normalized) {
                 bail!("model-visible call id {call_id} was reused with different content");
             }
         }

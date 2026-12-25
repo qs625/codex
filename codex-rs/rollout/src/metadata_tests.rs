@@ -243,6 +243,57 @@ async fn backfill_sessions_resumes_from_watermark_and_marks_complete() {
 }
 
 #[tokio::test]
+async fn backfill_sessions_does_not_advance_watermark_past_failed_rollout() {
+    let dir = tempdir().expect("tempdir");
+    let codex_home = dir.path().to_path_buf();
+    let good_uuid = Uuid::new_v4();
+    let bad_uuid = Uuid::new_v4();
+    let good_path = write_rollout_in_sessions(
+        codex_home.as_path(),
+        "2026-01-27T12-34-56",
+        "2026-01-27T12:34:56Z",
+        good_uuid,
+        /*git*/ None,
+    );
+    let bad_path = write_rollout_in_sessions(
+        codex_home.as_path(),
+        "2026-01-27T12-35-56",
+        "2026-01-27T12:35:56Z",
+        bad_uuid,
+        /*git*/ None,
+    );
+    // Corrupt the second rollout so extraction fails after the first succeeds.
+    std::fs::write(&bad_path, "not json
+").expect("corrupt rollout");
+
+    let runtime = state::StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+        .await
+        .expect("initialize runtime");
+    backfill_sessions(runtime.as_ref(), codex_home.as_path(), "test-provider").await;
+
+    let good_id = ThreadId::from_string(&good_uuid.to_string()).expect("good thread id");
+    assert!(
+        runtime
+            .get_thread(good_id)
+            .await
+            .expect("get good thread")
+            .is_some(),
+        "the good rollout is still backfilled"
+    );
+    let state = runtime
+        .get_backfill_state()
+        .await
+        .expect("get backfill state");
+    assert_eq!(state.status, BackfillStatus::Running);
+    assert_eq!(
+        state.last_watermark,
+        None,
+        "watermark must not move past the failed rollout"
+    );
+    let _ = good_path;
+}
+
+#[tokio::test]
 async fn backfill_sessions_preserves_existing_git_branch_and_fills_missing_git_fields() {
     let dir = tempdir().expect("tempdir");
     let codex_home = dir.path().to_path_buf();
