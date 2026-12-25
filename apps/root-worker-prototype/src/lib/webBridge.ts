@@ -20,6 +20,7 @@ import {
   createWebCloudThreadClient,
   normalizeThreadReadResponse,
   type WebCloudThreadEvent,
+  type WebSocketProvider,
 } from "./webCloudThreadClient";
 import { normalizeThreadGoal, normalizeThread } from "./webNormalize";
 import { buildWebThreadInputRequest } from "./webTurnInput";
@@ -40,7 +41,7 @@ export type WebBridgeOptions = {
   /// omitted.
   controlBase?: string;
   fetchImpl?: FetchLike;
-  webSocketFactory?: (url: string) => WebSocket;
+  webSocketFactory?: WebSocketProvider;
   /// Where to send the browser after a sign-in is required.
   loginUrl?: string;
 };
@@ -96,9 +97,7 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
       const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
       return `${scheme}//${window.location.host}${url}`;
     },
-    webSocketFactory: options.webSocketFactory as unknown as
-      | ((url: string, protocols?: string | string[]) => any)
-      | undefined,
+    webSocketFactory: options.webSocketFactory,
     onEvent: (event: WebCloudThreadEvent) => {
       broadcast(event);
     },

@@ -71,11 +71,21 @@ export type WebSocketFactory = (
   protocols?: string | string[],
 ) => WebSocketLike;
 
+/// The browser's `WebSocket` constructor. Unlike a factory function it must be
+/// invoked with `new` (calling it as a plain function throws a `TypeError`).
+export type WebSocketConstructor = new (
+  url: string,
+  protocols?: string | string[],
+) => WebSocketLike;
+
+/// Either a browser-like constructor (called with `new`) or a factory function.
+export type WebSocketProvider = WebSocketFactory | WebSocketConstructor;
+
 export type WebCloudThreadClientOptions = {
   /// Resolves the same-origin proxy URL for one thread.
   wsUrlFor: (threadId: string) => string;
-  /// WebSocket constructor; defaults to the global `WebSocket`.
-  webSocketFactory?: WebSocketFactory;
+  /// WebSocket constructor or factory; defaults to the global `WebSocket`.
+  webSocketFactory?: WebSocketProvider;
   /// Called for every notification/request envelope the renderer consumes.
   onEvent: (event: WebCloudThreadEvent) => void;
   /// Called whenever one thread's connection state changes.
@@ -140,15 +150,24 @@ export function createWebCloudThreadClient(
   const connecting = new Map<string, Promise<any>>();
   const pendingServerRequests = new Map<string, PendingServerRequest>();
 
-  function factory(): WebSocketFactory {
+  function factory(): WebSocketProvider {
     if (options.webSocketFactory) return options.webSocketFactory;
-    const global = (globalThis as { WebSocket?: unknown }).WebSocket as
-      | WebSocketFactory
-      | undefined;
-    if (!global) {
+    const ctor = (globalThis as { WebSocket?: WebSocketConstructor }).WebSocket;
+    if (!ctor) {
       throw typedError("websocket_unavailable", "This browser has no WebSocket implementation");
     }
-    return global;
+    return ctor;
+  }
+
+  function createSocket(provider: WebSocketProvider, url: string): WebSocketLike {
+    // The browser `WebSocket` is a constructor and must be invoked with `new`
+    // (calling it as a plain function throws a `TypeError`). Custom factory
+    // functions (e.g. arrow functions in tests) have no `prototype`, so keep
+    // calling those as plain functions.
+    if (typeof provider === "function" && "prototype" in provider) {
+      return new (provider as unknown as WebSocketConstructor)(url);
+    }
+    return (provider as unknown as WebSocketFactory)(url);
   }
 
   function emitStatus(threadId: string, connected: boolean, reason?: string | null) {
@@ -315,7 +334,7 @@ export function createWebCloudThreadClient(
   function connectOnce(threadId: string): Promise<any> {
     let socket: WebSocketLike;
     try {
-      socket = factory()(options.wsUrlFor(threadId));
+      socket = createSocket(factory(), options.wsUrlFor(threadId));
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error));
       return Promise.resolve({

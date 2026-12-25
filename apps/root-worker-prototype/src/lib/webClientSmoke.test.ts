@@ -23,6 +23,9 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 type Call = { url: string; init?: RequestInit };
 
+const BROWSER_WEBSOCKET_TYPE_ERROR =
+  "Failed to construct 'WebSocket': Please use the 'new' operator, this DOM object constructor cannot be called as a function.";
+
 class FakeSocket {
   readyState = 0;
   sent: string[] = [];
@@ -59,6 +62,18 @@ class FakeSocket {
   receive(message: unknown) {
     this.emit("message", { data: JSON.stringify(message) });
   }
+}
+
+/// Browser-like `WebSocket` constructor: it must be invoked with `new`; calling
+/// it as a plain function throws the same `TypeError` the DOM constructor does.
+function browserLikeWebSocket(sockets: FakeSocket[]) {
+  const Ctor = function (url: string) {
+    if (!new.target) throw new TypeError(BROWSER_WEBSOCKET_TYPE_ERROR);
+    const socket = new FakeSocket(url);
+    sockets.push(socket);
+    return socket;
+  };
+  return Ctor as unknown as new (url: string) => FakeSocket;
 }
 
 function installFakeWindow(codexDesktop?: unknown) {
@@ -104,11 +119,7 @@ function setup(handler: (call: Call) => Promise<Response> | Response) {
       calls.push(call);
       return handler(call);
     },
-    webSocketFactory: ((url: string) => {
-      const socket = new FakeSocket(url);
-      sockets.push(socket);
-      return socket;
-    }) as any,
+    webSocketFactory: browserLikeWebSocket(sockets),
   });
   bridge.subscribe((payload: any) => events.push(payload));
   return { bridge: bridge as any, threadClient, calls, sockets, events };

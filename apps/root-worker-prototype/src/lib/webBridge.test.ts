@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 
 import { createWebBridge } from "./webBridge";
 
+const BROWSER_WEBSOCKET_TYPE_ERROR =
+  "Failed to construct 'WebSocket': Please use the 'new' operator, this DOM object constructor cannot be called as a function.";
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -37,6 +40,40 @@ function installFakeWindowLocation(location: { pathname: string; search?: string
 
 type Call = { url: string; init?: RequestInit };
 
+class FakeSocket {
+  readyState = 0;
+  sent: string[] = [];
+  onopen: undefined | ((event: any) => void);
+  onmessage: undefined | ((event: any) => void);
+
+  constructor(public url: string) {}
+
+  send(data: string) {
+    this.sent.push(data);
+  }
+
+  close() {
+    this.readyState = 3;
+  }
+
+  addEventListener(type: string, listener: (event: any) => void) {
+    if (type === "open") this.onopen = listener;
+    if (type === "message") this.onmessage = listener;
+  }
+}
+
+/// Browser-like `WebSocket` constructor: it must be invoked with `new`; calling
+/// it as a plain function throws the same `TypeError` the DOM constructor does.
+function browserLikeWebSocket(sockets: FakeSocket[]) {
+  const Ctor = function (url: string) {
+    if (!new.target) throw new TypeError(BROWSER_WEBSOCKET_TYPE_ERROR);
+    const socket = new FakeSocket(url);
+    sockets.push(socket);
+    return socket;
+  };
+  return Ctor as unknown as new (url: string) => FakeSocket;
+}
+
 function setup(handler: (call: Call) => Promise<Response> | Response) {
   const calls: Call[] = [];
   const { bridge } = createWebBridge({
@@ -47,9 +84,7 @@ function setup(handler: (call: Call) => Promise<Response> | Response) {
       calls.push(call);
       return handler(call);
     },
-    webSocketFactory: (() => {
-      throw new Error("not used");
-    }) as any,
+    webSocketFactory: browserLikeWebSocket([]),
   });
   return { bridge: bridge as any, calls };
 }
@@ -172,43 +207,25 @@ test("local-only capabilities degrade to empty or typed-unavailable results", as
 });
 
 test("readThread normalizes the cloud thread payload and sendMessage builds thread/input", async () => {
-  const sockets: any[] = [];
-  const sent: string[] = [];
-  const fakeSocket = {
-    readyState: 0,
-    send(data: string) {
-      sent.push(data);
-    },
-    close() {
-      this.readyState = 3;
-    },
-    addEventListener(type: string, listener: (event: any) => void) {
-      if (type === "open") this.onopen = listener;
-      if (type === "message") this.onmessage = listener;
-    },
-    onopen: undefined as undefined | ((event: any) => void),
-    onmessage: undefined as undefined | ((event: any) => void),
-  };
+  const sockets: FakeSocket[] = [];
   const { bridge } = createWebBridge({
     controlBase: "/",
     fetchImpl: async () => jsonResponse({ ok: true }),
-    webSocketFactory: ((url: string) => {
-      sockets.push(url);
-      return fakeSocket;
-    }) as any,
+    webSocketFactory: browserLikeWebSocket(sockets),
   });
 
   const connecting = (bridge as any).connectCloudThread("thread-1");
-  assert.equal(sockets[0], "/api/instances/thread-1/ws");
+  const fakeSocket = sockets[0];
+  assert.equal(fakeSocket.url, "/api/instances/thread-1/ws");
   fakeSocket.readyState = 1;
   fakeSocket.onopen?.({});
-  const initialize = JSON.parse(sent[0]);
+  const initialize = JSON.parse(fakeSocket.sent[0]);
   fakeSocket.onmessage?.({ data: JSON.stringify({ id: initialize.id, result: {} }) });
   await connecting;
-  assert.equal(JSON.parse(sent[1]).method, "initialized");
+  assert.equal(JSON.parse(fakeSocket.sent[1]).method, "initialized");
 
   const readPromise = (bridge as any).readThread("thread-1", true);
-  const readSent = JSON.parse(sent[sent.length - 1]);
+  const readSent = JSON.parse(fakeSocket.sent[fakeSocket.sent.length - 1]);
   assert.equal(readSent.method, "thread/read");
   fakeSocket.onmessage?.({ data: JSON.stringify({ id: readSent.id, result: { thread: { id: "thread-1", turns: [] } } }) });
   const read = await readPromise;
@@ -216,7 +233,7 @@ test("readThread normalizes the cloud thread payload and sendMessage builds thre
   assert.deepEqual(read.thread.turns, []);
 
   const sendPromise = (bridge as any).sendMessage({ threadId: "thread-1", text: "hi" });
-  const sendSent = JSON.parse(sent[sent.length - 1]);
+  const sendSent = JSON.parse(fakeSocket.sent[fakeSocket.sent.length - 1]);
   assert.equal(sendSent.method, "thread/input");
   assert.deepEqual(sendSent.params.input, [{ type: "text", text: "hi", text_elements: [] }]);
   fakeSocket.onmessage?.({ data: JSON.stringify({ id: sendSent.id, result: { turn: null } }) });
@@ -232,9 +249,7 @@ test("loginUrl carries ?next=<pathname+search> when the web client is open at /a
     const { bridge, loginUrl } = createWebBridge({
       controlBase: "/morpheus/",
       fetchImpl: async () => jsonResponse({ ok: true }),
-      webSocketFactory: (() => {
-        throw new Error("not used");
-      }) as any,
+      webSocketFactory: browserLikeWebSocket([]),
     });
     assert.equal(
       loginUrl,
@@ -254,9 +269,7 @@ test("loginUrl stays bare off the web client route or when next would be unsafe"
     const { loginUrl } = createWebBridge({
       controlBase: "/morpheus/",
       fetchImpl: async () => jsonResponse({ ok: true }),
-      webSocketFactory: (() => {
-        throw new Error("not used");
-      }) as any,
+      webSocketFactory: browserLikeWebSocket([]),
     });
     assert.equal(loginUrl, "/morpheus/login");
   } finally {
@@ -271,9 +284,7 @@ test("loginUrl stays bare off the web client route or when next would be unsafe"
     const { loginUrl } = createWebBridge({
       controlBase: "/morpheus/",
       fetchImpl: async () => jsonResponse({ ok: true }),
-      webSocketFactory: (() => {
-        throw new Error("not used");
-      }) as any,
+      webSocketFactory: browserLikeWebSocket([]),
     });
     assert.equal(loginUrl, "/morpheus/login");
   } finally {
