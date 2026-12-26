@@ -412,6 +412,45 @@ impl SpawnPhases {
     }
 }
 
+/// Enqueue one submission with a bounded wait. `async_channel::Sender::send` is
+/// cancel-safe: dropping the future on timeout does not enqueue the submission.
+pub(crate) async fn send_submission_bounded(
+    tx: &Sender<QueuedSubmission>,
+    queued: QueuedSubmission,
+    op_kind: &'static str,
+    timeout: Duration,
+) -> ProtocolResult<()> {
+    let started = std::time::Instant::now();
+    match tokio::time::timeout(timeout, tx.send(queued)).await {
+        Ok(Ok(())) => {
+            let waited = started.elapsed();
+            if waited >= SUBMISSION_SEND_SLOW_WARN {
+                tracing::warn!(
+                    target: "app_server.performance",
+                    event = "submission_send_slow",
+                    op = op_kind,
+                    wait_ms = waited.as_secs_f64() * 1000.0,
+                    "waited for the session submission queue"
+                );
+            }
+            Ok(())
+        }
+        Ok(Err(_)) => Err(ProtocolErr::InternalAgentDied),
+        Err(_) => {
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "submission_send_timeout",
+                op = op_kind,
+                timeout_ms = timeout.as_secs_f64() * 1000.0,
+                "timed out waiting for the session submission queue"
+            );
+            Err(ProtocolErr::InvalidRequest(format!(
+                "timed out after {timeout:?} waiting for the session submission queue ({op_kind}); the session loop is busy and the op was not enqueued"
+            )))
+        }
+    }
+}
+
 impl Drop for SubmissionReceiver {
     fn drop(&mut self) {
         self.0.close();
@@ -527,6 +566,14 @@ pub(crate) struct SpawnArgs {
 
 pub(crate) const INITIAL_SUBMIT_ID: &str = "";
 pub(crate) const SUBMISSION_CHANNEL_CAPACITY: usize = 512;
+/// T69-61: a submission that cannot even be enqueued (the session loop is
+/// stuck inside one op, e.g. a pending-input route waiting on a long-held
+/// turn lock) used to await the bounded channel forever. That hung
+/// `thread/input` and with it the caller's whole MCP connection. Bound it.
+pub(crate) const SUBMISSION_SEND_TIMEOUT: Duration = Duration::from_secs(30);
+/// A submission that waited at least this long to enqueue is logged as WARN so
+/// a stalled session loop is visible before it turns into a timeout.
+pub(crate) const SUBMISSION_SEND_SLOW_WARN: Duration = Duration::from_secs(2);
 pub(crate) const CYBER_VERIFY_URL: &str = "https://chatgpt.com/cyber";
 pub(crate) const CYBER_SAFETY_URL: &str =
     "https://developers.openai.com/codex/concepts/cyber-safety";
@@ -1085,11 +1132,9 @@ impl Codex {
         if sub.trace.is_none() {
             sub.trace = current_span_w3c_trace_context();
         }
-        self.tx_sub
-            .send(QueuedSubmission::new(sub, &self.session))
-            .await
-            .map_err(|_| ProtocolErr::InternalAgentDied)?;
-        Ok(())
+        let op_kind = sub.op.kind();
+        let queued = QueuedSubmission::new(sub, &self.session);
+        send_submission_bounded(&self.tx_sub, queued, op_kind, SUBMISSION_SEND_TIMEOUT).await
     }
 
     /// Persist a thread-level memory mode update for the active session.
@@ -1500,5 +1545,62 @@ mod spawn_phase_tests {
         assert!(enabled.turn_make_context.is_none());
         assert!(enabled.turn_prepare_provider.is_none());
         assert!(enabled.turn_tools_config.is_none());
+    }
+}
+
+#[cfg(test)]
+mod submission_send_tests {
+    use super::*;
+
+    fn queued(op: Op) -> QueuedSubmission {
+        QueuedSubmission {
+            submission: Submission {
+                id: "test-submission".to_string(),
+                op,
+                trace: None,
+            },
+            admission: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn send_submission_bounded_times_out_without_enqueuing_when_the_channel_is_full() {
+        let (tx, rx) = async_channel::bounded(/*capacity*/ 1);
+        tx.send(queued(Op::Interrupt))
+            .await
+            .expect("first submission should fit");
+
+        let error = send_submission_bounded(
+            &tx,
+            queued(Op::Compact),
+            "compact",
+            Duration::from_millis(/*millis*/ 20),
+        )
+        .await
+        .expect_err("a full submission channel must time out");
+        assert!(
+            matches!(&error, ProtocolErr::InvalidRequest(message) if message.contains("waiting for the session submission queue (compact)")),
+            "unexpected error: {error}"
+        );
+        assert_eq!(rx.len(), 1, "the timed-out submission must not be enqueued");
+    }
+
+    #[tokio::test]
+    async fn send_submission_bounded_reports_a_closed_channel() {
+        let (tx, rx) = async_channel::bounded(/*capacity*/ 1);
+        drop(rx);
+
+        let error = send_submission_bounded(
+            &tx,
+            queued(Op::Interrupt),
+            "interrupt",
+            Duration::from_millis(/*millis*/ 20),
+        )
+        .await
+        .expect_err("a closed channel must fail");
+        assert!(
+            matches!(error, ProtocolErr::InternalAgentDied),
+            "unexpected error: {error}"
+        );
     }
 }

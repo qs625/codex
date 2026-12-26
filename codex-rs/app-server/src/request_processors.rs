@@ -647,14 +647,17 @@ mod config_errors;
 mod request_errors;
 mod thread_goal_processor;
 mod thread_lifecycle;
+mod thread_resume_lock;
 mod thread_resume_projection;
 mod thread_resume_redaction;
 mod thread_summary;
 
 use self::config_errors::*;
 use self::request_errors::*;
+pub(crate) use self::request_errors::serialization_queue_timeout_error;
 use self::thread_goal_processor::api_thread_goal_from_state;
 use self::thread_lifecycle::*;
+use self::thread_resume_lock::*;
 use self::thread_resume_projection::*;
 use self::thread_resume_redaction::*;
 use self::thread_summary::*;

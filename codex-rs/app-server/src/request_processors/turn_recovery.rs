@@ -98,7 +98,10 @@ impl TurnRequestProcessor {
             .thread_state_manager
             .startup_resume_lock(thread_id)
             .await;
-        let _resume = lock.lock().await;
+        // T69-61: bounded like `turn/start`; a stuck resume holder must not
+        // wedge `thread/input` forever.
+        let _resume = acquire_thread_resume_lock(&lock, &thread_id.to_string(), "thread/input")
+            .await?;
         // A concurrent delivery (or a racing turn/start) may have loaded the
         // thread while we waited on the lock.
         if self

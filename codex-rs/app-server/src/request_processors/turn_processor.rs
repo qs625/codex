@@ -438,7 +438,73 @@ impl TurnRequestProcessor {
             .map(|response| Some(response.into()))
     }
 
+    /// T69-61: `thread/input` is the entry point the Electron client-owned
+    /// tools (`followup_task` etc.) await. Log its start/end and any slow
+    /// handler at WARN so a wedge can be attributed to the handler instead of
+    /// looking like a silent MCP client timeout.
     pub(crate) async fn thread_input(
+        &self,
+        request_id: ConnectionRequestId,
+        params: ThreadInputParams,
+        app_server_client_name: Option<String>,
+        app_server_client_version: Option<String>,
+        turn_path: &mut &'static str,
+        observation: &mut TurnStartObservation,
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
+        let started = std::time::Instant::now();
+        let thread_id = params.thread_id.clone();
+        let has_inter_agent = params
+            .input
+            .iter()
+            .any(|item| matches!(item, app_server_protocol::UserInput::InterAgent { .. }));
+        let queue_for_next_turn = params.queue_for_next_turn;
+        let has_expected_turn_id = !params.expected_turn_id.is_empty();
+        tracing::debug!(
+            target: "app_server.performance",
+            event = "thread_input_started",
+            thread_id = %thread_id,
+            has_inter_agent,
+            queue_for_next_turn,
+            has_expected_turn_id,
+            "thread input handler started"
+        );
+        let result = self
+            .thread_input_inner(
+                request_id,
+                params,
+                app_server_client_name,
+                app_server_client_version,
+                turn_path,
+                observation,
+            )
+            .await;
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let failed = result.is_err();
+        if failed || elapsed_ms >= 2000.0 {
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "thread_input_slow",
+                thread_id = %thread_id,
+                elapsed_ms,
+                failed,
+                has_inter_agent,
+                queue_for_next_turn,
+                "slow thread input handler"
+            );
+        } else {
+            tracing::debug!(
+                target: "app_server.performance",
+                event = "thread_input_finished",
+                thread_id = %thread_id,
+                elapsed_ms,
+                failed,
+                "thread input handler finished"
+            );
+        }
+        result
+    }
+
+    async fn thread_input_inner(
         &self,
         request_id: ConnectionRequestId,
         mut params: ThreadInputParams,
@@ -835,12 +901,33 @@ impl TurnRequestProcessor {
             .await;
         let (mut resume_guard, waited) = match resume_lock.try_lock() {
             Ok(guard) => (guard, false),
-            Err(_) => (
-                tokio::time::timeout(std::time::Duration::from_secs(10), resume_lock.lock())
+            Err(_) => {
+                let wait_started = std::time::Instant::now();
+                let guard = tokio::time::timeout(THREAD_RESUME_LOCK_TIMEOUT, resume_lock.lock())
                     .await
-                    .map_err(|_| invalid_request("timed out waiting for thread resume"))?,
-                true,
-            ),
+                    .map_err(|_| {
+                        tracing::warn!(
+                            target: "app_server.performance",
+                            event = "thread_resume_lock_timeout",
+                            thread_id = %thread_id,
+                            phase = "turn/start",
+                            timeout_ms = THREAD_RESUME_LOCK_TIMEOUT.as_secs_f64() * 1000.0,
+                            "timed out waiting for thread resume lock"
+                        );
+                        invalid_request("timed out waiting for thread resume")
+                    })?;
+                if wait_started.elapsed() >= THREAD_RESUME_LOCK_SLOW_WARN {
+                    tracing::warn!(
+                        target: "app_server.performance",
+                        event = "thread_resume_lock_slow",
+                        thread_id = %thread_id,
+                        phase = "turn/start",
+                        wait_ms = wait_started.elapsed().as_secs_f64() * 1000.0,
+                        "waited for thread resume lock"
+                    );
+                }
+                (guard, true)
+            }
         };
         if waited {
             let has_started_turn = match self
