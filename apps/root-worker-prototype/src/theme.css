@@ -414,11 +414,16 @@
 [data-resolved-theme="dark"] .run-config-actions button.primary,
 [data-resolved-theme="dark"] .self-command-primary,
 [data-resolved-theme="dark"] .cloud-agent-primary,
-[data-resolved-theme="dark"] .config-account-primary,
 [data-resolved-theme="dark"] .cloud-thread-status-button.primary {
   border-color: var(--accent-strong);
   background: var(--accent-strong);
   color: var(--text-on-accent);
+}
+
+[data-resolved-theme="dark"] .config-account-primary {
+  border-color: var(--accent-strong) !important;
+  background: var(--accent-strong) !important;
+  color: var(--text-on-accent) !important;
 }
 
 [data-resolved-theme="dark"] .run-config-actions {
@@ -854,9 +859,12 @@
 }
 
 [data-resolved-theme="dark"] .approval-request-main p,
-[data-resolved-theme="dark"] .approval-request-reason,
 [data-resolved-theme="dark"] .approval-request-metadata dt {
   color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .approval-request-reason {
+  color: var(--text-secondary) !important;
 }
 
 [data-resolved-theme="dark"] .approval-request-error {
@@ -1289,7 +1297,7 @@
 }
 
 [data-resolved-theme="dark"] .composer-context-fill.is-unclassified {
-  background: repeating-linear-gradient(135deg, #6b6f78 0 3px, #3a3d44 3px 6px);
+  background: #4a4e57;
 }
 
 [data-resolved-theme="dark"] .composer-usage-popover {
@@ -1344,13 +1352,13 @@
 }
 
 [data-resolved-theme="dark"] .send-button {
-  background: linear-gradient(180deg, #5f6570 0%, #4a505a 100%);
+  background: #4a505a;
   box-shadow: 0 10px 20px rgba(0, 0, 0, 0.28);
   color: #ffffff;
 }
 
 [data-resolved-theme="dark"] .send-button.is-stop-button {
-  background: linear-gradient(180deg, #4b4f57 0%, #303339 100%);
+  background: #303339;
   box-shadow: 0 10px 20px rgba(0, 0, 0, 0.32);
 }
 
@@ -2559,4 +2567,1335 @@
 
 [data-resolved-theme="dark"] .settings-state {
   background: var(--bg-raised-2);
+}
+
+/* 08. Remaining styles.css coverage */
+[data-resolved-theme="dark"] .panel-rail-badge {
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+[data-resolved-theme="dark"] .icon-button {
+  border-color: var(--border-default);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  box-shadow: none;
+}
+
+[data-resolved-theme="dark"] .icon-button:hover,
+[data-resolved-theme="dark"] .icon-button:focus-visible {
+  background: var(--bg-raised-2);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .icon-button.subtle {
+  background: transparent;
+}
+
+[data-resolved-theme="dark"] .conversation-search-controls {
+  border-color: var(--border-default);
+  background: var(--bg-raised);
+  box-shadow: none;
+}
+
+[data-resolved-theme="dark"] .conversation-search-controls svg,
+[data-resolved-theme="dark"] .conversation-search-count {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .conversation-search-controls input {
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .conversation-search-controls input::placeholder {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .conversation-search-notice {
+  color: var(--status-warning);
+}
+
+[data-resolved-theme="dark"] .conversation-search-step,
+[data-resolved-theme="dark"] .conversation-search-clear {
+  border-color: var(--border-default);
+  background: var(--bg-raised-2);
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .conversation-search-step:hover:not(:disabled),
+[data-resolved-theme="dark"] .conversation-search-clear:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .chat-list-row-shell {
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .chat-create-button:disabled {
+  background: var(--bg-raised-2);
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .tree-node::before {
+  background: var(--border-default);
+}
+
+[data-resolved-theme="dark"] .tree-node-button.selected {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .workspace-tab-dot.blocked,
+[data-resolved-theme="dark"] .sidebar .tree-inline-status.blocked {
+  background: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .markdown-content a:hover {
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .inter-agent-delivery-blocked {
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .inter-agent-image-placeholder {
+  border-color: var(--border-strong);
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .composer-usage-readings > button {
+  background: transparent;
+}
+
+[data-resolved-theme="dark"] .context-icon {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .context-card {
+  border-color: rgba(111, 168, 255, 0.2);
+  background: rgba(111, 168, 255, 0.08);
+}
+
+[data-resolved-theme="dark"] .context-card:hover,
+[data-resolved-theme="dark"] .context-row.selected .context-card {
+  border-color: rgba(111, 168, 255, 0.42);
+  background: rgba(111, 168, 255, 0.14);
+}
+
+[data-resolved-theme="dark"] .context-card-copy > strong {
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .context-card-copy > span,
+[data-resolved-theme="dark"] .context-card-meta,
+[data-resolved-theme="dark"] .context-inspector-collection footer {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .context-card-labels button:hover,
+[data-resolved-theme="dark"] .context-card-labels button:focus-visible {
+  background: rgba(111, 168, 255, 0.24);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .context-inspector-route {
+  background: var(--bg-panel);
+}
+
+[data-resolved-theme="dark"] .context-inspector-tab {
+  background: var(--bg-raised-2);
+}
+
+[data-resolved-theme="dark"] .context-inspector-tab:hover {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .context-inspector-tab-size {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .context-section-kind {
+  background: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .context-section-kind.skills,
+[data-resolved-theme="dark"] .context-section-kind.workflows {
+  background: var(--accent);
+}
+
+[data-resolved-theme="dark"] .context-section-kind.apps {
+  background: #a78bfa;
+}
+
+[data-resolved-theme="dark"] .context-section-kind.agents,
+[data-resolved-theme="dark"] .context-section-kind.agentRole {
+  background: var(--status-running);
+}
+
+[data-resolved-theme="dark"] .context-section-kind.permissions {
+  background: var(--status-warning);
+}
+
+[data-resolved-theme="dark"] .context-inspector-panel .context-inspector-semantic,
+[data-resolved-theme="dark"] .context-inspector-panel .context-inspector-exact,
+[data-resolved-theme="dark"] .context-inspector-panel .context-inspector-semantic-group,
+[data-resolved-theme="dark"] .context-inspector-panel .context-inspector-disclosure,
+[data-resolved-theme="dark"] .context-inspector-panel .context-inspector-disclosure.expanded,
+[data-resolved-theme="dark"] .context-inspector-panel .context-status-badge,
+[data-resolved-theme="dark"] .context-inspector-panel .context-inspector-exact pre {
+  background: transparent;
+}
+
+[data-resolved-theme="dark"] .context-inspector-nested-disclosure {
+  border-top-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .context-inspector-nested-disclosure > button span {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .context-inspector-typed-empty {
+  background: var(--bg-raised-2);
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .mcp-input-source {
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .mcp-input-time {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .mcp-input-bubble {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+[data-resolved-theme="dark"] .mcp-input-row[data-mcp-input-kind="client"] .mcp-input-bubble {
+  background: rgba(111, 168, 255, 0.1);
+}
+
+[data-resolved-theme="dark"] .fold-head {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .fold-head:hover .fold-title {
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .fold-chevron,
+[data-resolved-theme="dark"] .fold-time {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .reply-card {
+  border-color: var(--border-subtle);
+  background: var(--bg-raised);
+}
+
+[data-resolved-theme="dark"] .reply-card-tool,
+[data-resolved-theme="dark"] .reply-card-reason {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .reply-card-done .reply-card-head strong {
+  color: var(--status-success);
+}
+
+[data-resolved-theme="dark"] .reply-card-warning .reply-card-head strong {
+  color: var(--status-warning);
+}
+
+[data-resolved-theme="dark"] .reply-card-blocked .reply-card-head strong {
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .reply-card-source,
+[data-resolved-theme="dark"] .reply-card-quote {
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .reply-card-head time {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .reply-card-quote,
+[data-resolved-theme="dark"] .lark-quoted {
+  border-left-color: var(--border-strong);
+}
+
+[data-resolved-theme="dark"] .lark-quoted {
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .lark-quoted-meta time {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .lark-quoted-toggle {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .lark-quoted-toggle:hover {
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .patch-plus {
+  color: var(--status-success);
+}
+
+[data-resolved-theme="dark"] .patch-minus {
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .patch-view-table thead tr,
+[data-resolved-theme="dark"] .patch-gap,
+[data-resolved-theme="dark"] .patch-line-meta {
+  background: var(--bg-raised-2);
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .patch-hunk {
+  background: var(--status-info-bg);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .patch-line-context {
+  background: var(--bg-main);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .patch-line-add {
+  background: rgba(92, 201, 139, 0.12);
+  color: #a5d6a7;
+}
+
+[data-resolved-theme="dark"] .patch-line-remove {
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+}
+
+[data-resolved-theme="dark"] .patch-row[aria-disabled="true"]:hover {
+  background: transparent;
+}
+
+[data-resolved-theme="dark"] .retry-inline,
+[data-resolved-theme="dark"] .retry-inline__time,
+[data-resolved-theme="dark"] .retry-inline__count.is-neutral {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .retry-inline__count.is-backoff {
+  color: #e8c58a;
+}
+
+[data-resolved-theme="dark"] .retry-inline__count.is-retryAfter {
+  color: var(--status-success);
+}
+
+[data-resolved-theme="dark"] .retry-inline__count.is-cancelFailed {
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .retry-inline__count.is-terminal {
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .app-error-boundary {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .app-error-boundary-panel {
+  border-color: var(--border-default);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-popover);
+}
+
+[data-resolved-theme="dark"] .app-error-boundary-eyebrow {
+  color: var(--status-warning);
+}
+
+[data-resolved-theme="dark"] .app-error-boundary-panel p {
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .app-error-boundary-panel button {
+  background: var(--accent-strong);
+  color: var(--text-on-accent);
+}
+
+[data-resolved-theme="dark"] .app-annotation-outline {
+  border-color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .app-annotation-outline.prospective {
+  background: rgba(111, 168, 255, 0.06);
+}
+
+[data-resolved-theme="dark"] .app-annotation-outline.committed {
+  background: rgba(111, 168, 255, 0.12);
+}
+
+[data-resolved-theme="dark"] .schedule-agenda-header .schedule-agenda-chevron {
+  border-top-color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .schedule-agenda-chevron {
+  border-top-color: var(--status-warning);
+}
+
+[data-resolved-theme="dark"] .schedule-agenda-header:focus-visible {
+  outline-color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .monitor-kind-dot.filesystem {
+  background: var(--status-running);
+}
+
+[data-resolved-theme="dark"] .monitor-kind-dot.command,
+[data-resolved-theme="dark"] .monitor-kind-dot.process {
+  background: #818cf8;
+}
+
+[data-resolved-theme="dark"] .monitor-kind-dot.schedule {
+  background: var(--status-warning);
+}
+
+[data-resolved-theme="dark"] .thread-analysis-metadata {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .analysis-section-title {
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .context-usage-panel .context-section-card,
+[data-resolved-theme="dark"] .context-usage-panel .context-budget-card,
+[data-resolved-theme="dark"] .context-usage-panel .schedule-agenda {
+  background: transparent;
+}
+
+[data-resolved-theme="dark"] .context-usage-panel .schedule-agenda-header {
+  background: var(--bg-hover);
+}
+
+[data-resolved-theme="dark"] .terminal-tab-shell.lost {
+  border-color: rgba(248, 113, 113, 0.3);
+}
+
+[data-resolved-theme="dark"] .terminal-tab-dot.activity {
+  box-shadow: 0 0 0 3px rgba(92, 201, 139, 0.18);
+}
+
+[data-resolved-theme="dark"] .terminal-tab-dot.lost,
+[data-resolved-theme="dark"] .terminal-status-dot.lost {
+  background: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .project-task-card-avatar.unassigned {
+  background: var(--status-idle-bg);
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .project-task-card-actor-name.project-task-agent-unassigned {
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .preview-image-pad {
+  background: var(--bg-panel);
+  background-image: none;
+}
+
+[data-resolved-theme="dark"] .preview-image-pad .image-zoom-trigger {
+  border-color: var(--border-default);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-popover);
+}
+
+[data-resolved-theme="dark"] .preview-editor-pad > div:last-child {
+  background: var(--bg-main);
+}
+
+[data-resolved-theme="dark"] .preview-pdf-frame {
+  background: var(--bg-main);
+}
+
+[data-resolved-theme="dark"] .preview-symbol-link {
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .preview-lsp-button.indexing,
+[data-resolved-theme="dark"] .preview-lsp-button.starting {
+  border-color: rgba(111, 168, 255, 0.28);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .preview-lsp-button.plain {
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .preview-signal.indexing,
+[data-resolved-theme="dark"] .preview-signal.starting {
+  background: var(--status-info);
+}
+
+[data-resolved-theme="dark"] .preview-signal.plain {
+  background: var(--status-idle);
+}
+
+[data-resolved-theme="dark"] .preview-utility-separator {
+  color: var(--border-strong);
+}
+
+[data-resolved-theme="dark"] .empty-card,
+[data-resolved-theme="dark"] .conversation-empty {
+  border-color: var(--border-default);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .thinking-bubble {
+  border-color: var(--border-subtle);
+  background: var(--bg-raised);
+  box-shadow: none;
+}
+
+[data-resolved-theme="dark"] .thinking-dot {
+  background: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .thinking-label {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .image-lightbox {
+  background: rgba(8, 9, 11, 0.8);
+}
+
+[data-resolved-theme="dark"] .image-lightbox-image {
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+[data-resolved-theme="dark"] .image-lightbox-toolbar,
+[data-resolved-theme="dark"] .image-lightbox-caption {
+  background: rgba(20, 22, 28, 0.88);
+  color: #f5f5f4;
+}
+
+[data-resolved-theme="dark"] .image-lightbox-tool {
+  background: transparent;
+}
+
+[data-resolved-theme="dark"] .image-lightbox-tool:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+[data-resolved-theme="dark"] .image-lightbox-tool:active:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+[data-resolved-theme="dark"] .image-lightbox-scale {
+  color: #d6d3d1;
+}
+
+[data-resolved-theme="dark"] .image-lightbox-separator {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+[data-resolved-theme="dark"] .image-lightbox-copy.is-copied {
+  background: rgba(92, 201, 139, 0.22);
+  color: #bbf7d0;
+}
+
+[data-resolved-theme="dark"] .image-lightbox-copy.is-error {
+  background: rgba(248, 113, 113, 0.22);
+  color: #fecaca;
+}
+
+[data-resolved-theme="dark"] .image-lightbox-close {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+[data-resolved-theme="dark"] .image-lightbox-close:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+[data-resolved-theme="dark"] .attachment-image-loading {
+  background: var(--bg-raised-2);
+  background-image: none;
+}
+
+[data-resolved-theme="dark"] .tool-js-comment {
+  color: var(--code-comment);
+}
+
+[data-resolved-theme="dark"] .tool-js-string {
+  color: var(--code-string);
+}
+
+[data-resolved-theme="dark"] .tool-js-keyword {
+  color: var(--code-keyword);
+}
+
+[data-resolved-theme="dark"] .tool-js-number {
+  color: var(--code-number);
+}
+
+[data-resolved-theme="dark"] .git-pane-splitter::before {
+  background: var(--border-strong);
+}
+
+[data-resolved-theme="dark"] .git-pane-splitter:hover::before,
+[data-resolved-theme="dark"] .git-pane-splitter:focus-visible::before {
+  background: var(--accent);
+}
+
+[data-resolved-theme="dark"] .git-graph-dot {
+  stroke: var(--git-surface);
+}
+
+[data-resolved-theme="dark"] .git-graph-dot.main {
+  fill: var(--git-surface);
+  stroke: currentColor;
+}
+
+[data-resolved-theme="dark"] .git-graph-dot.branch {
+  stroke: var(--git-surface);
+}
+
+[data-resolved-theme="dark"] .git-graph-dot.selected {
+  fill: var(--git-surface-raised);
+  stroke: var(--accent);
+}
+
+[data-resolved-theme="dark"] .git-graph-path.lane-0,
+[data-resolved-theme="dark"] .git-graph-dot.lane-0 {
+  color: #60a5fa;
+}
+
+[data-resolved-theme="dark"] .git-graph-path.lane-1,
+[data-resolved-theme="dark"] .git-graph-dot.lane-1 {
+  color: var(--status-warning);
+}
+
+[data-resolved-theme="dark"] .git-graph-path.lane-2,
+[data-resolved-theme="dark"] .git-graph-dot.lane-2 {
+  color: #f472b6;
+}
+
+[data-resolved-theme="dark"] .git-graph-path.lane-3,
+[data-resolved-theme="dark"] .git-graph-dot.lane-3 {
+  color: #5eead4;
+}
+
+[data-resolved-theme="dark"] .git-graph-path.lane-4,
+[data-resolved-theme="dark"] .git-graph-dot.lane-4 {
+  color: #c4b5fd;
+}
+
+[data-resolved-theme="dark"] .git-graph-path.lane-5,
+[data-resolved-theme="dark"] .git-graph-dot.lane-5 {
+  color: var(--status-running);
+}
+
+[data-resolved-theme="dark"] .git-file-kind,
+[data-resolved-theme="dark"] .git-commit-file-status {
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .git-file-kind {
+  background: var(--bg-raised-2);
+}
+
+[data-resolved-theme="dark"] .git-commit-file-copy strong {
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .git-commit-file-copy span {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .git-status-letter {
+  color: var(--accent);
+}
+
+/* 09. Config workspace */
+[data-resolved-theme="dark"] .config-workspace-shell {
+  background: var(--bg-main);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .config-workspace button {
+  border-color: var(--border-default);
+  background: var(--bg-raised-2);
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .config-workspace button:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .config-workspace :focus-visible {
+  outline-color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .config-workspace .config-link,
+[data-resolved-theme="dark"] .config-workspace-provider button,
+[data-resolved-theme="dark"] .config-workspace-heading button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .config-workspace .config-link:hover,
+[data-resolved-theme="dark"] .config-workspace-provider button:hover,
+[data-resolved-theme="dark"] .config-workspace-heading button:hover {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .config-workspace-nav {
+  border-right-color: var(--border-subtle);
+  background: var(--bg-sidebar);
+}
+
+[data-resolved-theme="dark"] .config-workspace-nav [role="tab"] {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .config-workspace-nav [role="tab"]:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .config-workspace-nav [aria-selected="true"] {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .config-workspace small,
+[data-resolved-theme="dark"] .config-workspace-path,
+[data-resolved-theme="dark"] .config-workspace-target,
+[data-resolved-theme="dark"] .config-provider-source,
+[data-resolved-theme="dark"] .config-provider-auth .settings-auth-status small {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .config-workspace input,
+[data-resolved-theme="dark"] .config-workspace select {
+  border-color: var(--border-default);
+  background: var(--bg-input);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .config-workspace [aria-invalid="true"] {
+  border-color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .config-workspace-provider-editor,
+[data-resolved-theme="dark"] .config-workspace-heading,
+[data-resolved-theme="dark"] .config-section-heading {
+  border-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .config-workspace-provider {
+  border-bottom-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .config-provider-selector {
+  border-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .config-provider-add {
+  border-top-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .config-provider-list .config-link[aria-pressed="true"],
+[data-resolved-theme="dark"] .config-provider-list .config-workspace-provider.config-provider-selected {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .config-provider-list .config-workspace-provider > .config-provider-delete-button {
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .config-provider-list .config-workspace-provider > .config-provider-delete-button:hover,
+[data-resolved-theme="dark"] .config-provider-list .config-workspace-provider > .config-provider-delete-button:focus-visible {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .config-provider-source {
+  border-bottom-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .config-provider-facts dt,
+[data-resolved-theme="dark"] .config-provider-facts dd {
+  border-bottom-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .config-provider-models button.config-open-file {
+  border-color: var(--border-default);
+  background: var(--bg-raised-2);
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .config-provider-model-row {
+  border-bottom-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .config-provider-model-max {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .config-provider-model-readonly {
+  border-color: var(--border-default);
+  background: var(--bg-raised-2);
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .config-provider-models-more > summary {
+  color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .config-provider-auth .settings-auth-status,
+[data-resolved-theme="dark"] .config-provider-auth .settings-auth-pending {
+  border-color: var(--border-subtle);
+  background: var(--bg-raised-2);
+}
+
+[data-resolved-theme="dark"] .config-provider-auth .settings-auth-status.authenticated {
+  border-color: rgba(92, 201, 139, 0.28);
+  background: var(--status-success-bg);
+}
+
+[data-resolved-theme="dark"] .config-provider-auth .settings-auth-status.authenticated span {
+  color: var(--status-success);
+}
+
+[data-resolved-theme="dark"] .config-provider-auth .settings-auth-status.required {
+  border-color: rgba(242, 179, 92, 0.28);
+  background: var(--status-warning-bg);
+}
+
+[data-resolved-theme="dark"] .config-provider-auth .settings-auth-status.required span {
+  color: #e8c58a;
+}
+
+[data-resolved-theme="dark"] .config-provider-auth .settings-auth-status.expired {
+  border-color: rgba(248, 113, 113, 0.28);
+  background: var(--status-danger-bg);
+}
+
+[data-resolved-theme="dark"] .config-provider-auth .settings-auth-pending {
+  border-color: rgba(111, 168, 255, 0.24);
+  background: var(--status-info-bg);
+}
+
+[data-resolved-theme="dark"] .config-execution {
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .config-workspace-error,
+[data-resolved-theme="dark"] .config-workspace-conflict {
+  border-color: rgba(242, 179, 92, 0.28);
+  background: var(--status-warning-bg);
+  color: #e8c58a;
+}
+
+[data-resolved-theme="dark"] .config-workspace-error {
+  border-color: rgba(248, 113, 113, 0.28);
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .config-workspace-error .config-link {
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .config-workspace-notice {
+  color: var(--status-success);
+}
+
+[data-resolved-theme="dark"] .config-account-card {
+  border-color: var(--border-subtle);
+  background: var(--bg-raised);
+}
+
+[data-resolved-theme="dark"] .config-account-avatar {
+  background: var(--bg-raised-2);
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .config-account-avatar.signed-in {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .config-account-hint {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .config-account-hint.error {
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .config-account-text-button {
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+}
+
+[data-resolved-theme="dark"] .config-account-text-button:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+}
+
+[data-resolved-theme="dark"] .config-workspace-resource pre {
+  border-top-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .config-workspace button.config-open-file:hover:not(:disabled) {
+  background: var(--bg-active);
+}
+
+[data-resolved-theme="dark"] .config-resource-columns {
+  border-top-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] button.config-resource-select[aria-pressed="true"] {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+[data-resolved-theme="dark"] .config-resource-detail {
+  border-left-color: var(--border-subtle);
+}
+
+@container configPane (max-width: 640px) {
+  [data-resolved-theme="dark"] .config-provider-detail {
+    border-top-color: var(--border-subtle);
+  }
+
+  [data-resolved-theme="dark"] .config-workspace-nav {
+    border-bottom-color: var(--border-subtle);
+  }
+}
+
+@container configPane (max-width: 460px) {
+  [data-resolved-theme="dark"] .config-resource-detail {
+    border-top-color: var(--border-subtle);
+  }
+}
+
+/* 10. Cloud agent console */
+[data-resolved-theme="dark"] .cloud-agent-console {
+  background: var(--bg-main);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-wizard {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-create-dialog-root .cloud-agent-wizard {
+  box-shadow: var(--shadow-popover);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-secondary {
+  border-color: var(--border-default);
+  background: var(--bg-raised-2);
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-secondary:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-text-button {
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-text-button:hover {
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-identity {
+  border-color: var(--border-default);
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-identity.bot {
+  background: var(--bg-raised-2);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-identity.authorized {
+  border-color: rgba(111, 168, 255, 0.3);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-identity.expired {
+  border-color: rgba(248, 113, 113, 0.3);
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-list::before,
+[data-resolved-theme="dark"] .cloud-agent-sidebar-node::before,
+[data-resolved-theme="dark"] .cloud-agent-sidebar-children::before {
+  background: var(--border-default);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-row {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-row:hover {
+  background: var(--bg-hover);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-row.selected {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-row.selected::before {
+  background: var(--accent);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-chevron,
+[data-resolved-theme="dark"] .cloud-agent-sidebar-chevron-spacer {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-config,
+[data-resolved-theme="dark"] .cloud-agent-sidebar-delete {
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-config:hover,
+[data-resolved-theme="dark"] .cloud-agent-sidebar-config:focus-visible {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-delete:hover,
+[data-resolved-theme="dark"] .cloud-agent-sidebar-delete:focus-visible {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-status {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-error {
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-sidebar-retry {
+  background: transparent;
+  color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-step + .cloud-agent-step::before {
+  background: var(--border-default);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-step-button {
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-step.current .cloud-agent-step-button {
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-step.done .cloud-agent-step-button {
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-step-index {
+  border-color: var(--border-strong);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-step.current .cloud-agent-step-index {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--text-on-accent);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-step.done .cloud-agent-step-index {
+  border-color: var(--status-success);
+  color: var(--status-success);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-panel {
+  border-color: var(--border-subtle);
+  background: var(--bg-raised);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-panel-sub,
+[data-resolved-theme="dark"] .cloud-agent-field em,
+[data-resolved-theme="dark"] .cloud-agent-field small,
+[data-resolved-theme="dark"] .cloud-agent-confirm-list dt,
+[data-resolved-theme="dark"] .cloud-agent-start-card p,
+[data-resolved-theme="dark"] .cloud-agent-radio-card p,
+[data-resolved-theme="dark"] .cloud-agent-wizard-footer,
+[data-resolved-theme="dark"] .cloud-agent-optional {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-field input,
+[data-resolved-theme="dark"] .cloud-agent-field select,
+[data-resolved-theme="dark"] .cloud-agent-field textarea {
+  border-color: var(--border-default);
+  background: var(--bg-input);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-field-error {
+  color: var(--status-danger) !important;
+}
+
+[data-resolved-theme="dark"] .cloud-agent-radio-card {
+  border-color: var(--border-subtle);
+  background: var(--bg-raised-2);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-radio-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(111, 168, 255, 0.24);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-new-bot {
+  background: var(--bg-raised-2);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-saved-bot {
+  color: var(--status-success) !important;
+}
+
+[data-resolved-theme="dark"] .cloud-agent-wizard-footer {
+  border-top-color: var(--border-subtle);
+  background: var(--bg-raised);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-auth-error {
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-auth-waiting {
+  background: var(--bg-raised-2);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-qr {
+  background: #ffffff;
+  border-color: var(--border-default);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-qr-placeholder {
+  background: var(--bg-raised-2);
+  background-image: none;
+}
+
+[data-resolved-theme="dark"] .cloud-agent-auth-code {
+  border-color: var(--border-default);
+  background: var(--bg-input);
+}
+
+[data-resolved-theme="dark"] .cloud-agent-auth-link {
+  color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .cloud-thread-status {
+  border-bottom-color: var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .cloud-thread-status[role="alert"] {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .cloud-thread-status-dot {
+  background: var(--status-idle);
+}
+
+[data-resolved-theme="dark"] .cloud-thread-status-dot.disconnected,
+[data-resolved-theme="dark"] .cloud-thread-status-dot.failed {
+  background: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .cloud-thread-status-button {
+  border-color: var(--border-default);
+  background: var(--bg-raised-2);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .cloud-thread-status-button:hover {
+  background: var(--bg-active);
+}
+
+[data-resolved-theme="dark"] .cloud-thread-status-button.primary:hover {
+  background: var(--accent-text);
+  color: var(--text-on-accent);
+}
+
+[data-resolved-theme="dark"] .composer-blocked-reason {
+  color: var(--text-tertiary);
+}
+
+/* 11. Final coverage: foreground colors, borders, focus rings and shadows */
+[data-resolved-theme="dark"] .workspace-tab-dot.waiting-approval,
+[data-resolved-theme="dark"] .workspace-tab-dot.waiting-subagent,
+[data-resolved-theme="dark"] .workspace-tab-dot.waiting-eventtool,
+[data-resolved-theme="dark"] .workspace-tab-dot.waiting-subscription,
+[data-resolved-theme="dark"] .sidebar .tree-inline-status.waiting-approval,
+[data-resolved-theme="dark"] .sidebar .tree-inline-status.waiting-subagent,
+[data-resolved-theme="dark"] .sidebar .tree-inline-status.waiting-eventtool,
+[data-resolved-theme="dark"] .sidebar .tree-inline-status.waiting-subscription {
+  color: inherit;
+}
+
+[data-resolved-theme="dark"] .run-config-efforts button,
+[data-resolved-theme="dark"] .run-config-speed-tiers button,
+[data-resolved-theme="dark"] .run-config-actions button,
+[data-resolved-theme="dark"] .run-config-error button {
+  border-color: var(--border-default);
+  background: var(--bg-raised-2);
+}
+
+[data-resolved-theme="dark"] .android-connect-payload-row code {
+  border-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .settings-auth-pending span {
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .tool-inspector-status.unknown {
+  background: var(--bg-raised-2);
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .browser-status-dot,
+[data-resolved-theme="dark"] .terminal-status-dot,
+[data-resolved-theme="dark"] .terminal-tab-dot.exited {
+  background: var(--status-idle);
+}
+
+[data-resolved-theme="dark"] .preview-signal.unavailable,
+[data-resolved-theme="dark"] .preview-signal.error {
+  background: var(--status-warning);
+}
+
+[data-resolved-theme="dark"] .preview-lsp-button.unavailable,
+[data-resolved-theme="dark"] .preview-lsp-button.error {
+  border-color: rgba(242, 179, 92, 0.3);
+  color: #e8c58a;
+}
+
+[data-resolved-theme="dark"] .context-inspector-tab.selected {
+  border-color: rgba(111, 168, 255, 0.32);
+}
+
+[data-resolved-theme="dark"] .context-inspector-semantic-group {
+  border-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .tool-inspector-section-header,
+[data-resolved-theme="dark"] .tool-inspector-view .tool-inspector-section,
+[data-resolved-theme="dark"] .context-inspector-panel .context-inspector-disclosure,
+[data-resolved-theme="dark"] .context-inspector-panel .context-inspector-disclosure.expanded {
+  border-bottom-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .browser-status-row,
+[data-resolved-theme="dark"] .terminal-status-row,
+[data-resolved-theme="dark"] .project-task-form {
+  border-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .context-usage-panel .context-section-card,
+[data-resolved-theme="dark"] .context-usage-panel .context-budget-card,
+[data-resolved-theme="dark"] .context-usage-panel .schedule-agenda,
+[data-resolved-theme="dark"] .context-usage-panel .context-skill-row {
+  border-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .tool-inspector-error {
+  border-left-color: var(--status-danger);
+}
+
+[data-resolved-theme="dark"] .conversation-annotation-audit blockquote::before,
+[data-resolved-theme="dark"] .conversation-annotation-audit blockquote::after {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .terminal-viewport-shell {
+  border-color: var(--border-subtle);
+  box-shadow: none;
+}
+
+[data-resolved-theme="dark"] .tool-inspector-section {
+  box-shadow: none;
+}
+
+[data-resolved-theme="dark"] .image-lightbox-toolbar {
+  box-shadow: var(--shadow-popover);
+}
+
+[data-resolved-theme="dark"] .app-annotation-editor {
+  box-shadow: var(--shadow-popover);
+}
+
+[data-resolved-theme="dark"] .self-command-input:focus {
+  border-color: var(--accent);
+  outline-color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .image-zoom-trigger:focus-visible,
+[data-resolved-theme="dark"] .schedule-agenda-header:focus-visible,
+[data-resolved-theme="dark"] .git-change-row.clickable:focus-visible {
+  outline-color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .app-annotation-editor textarea:focus-visible,
+[data-resolved-theme="dark"] .inter-agent-message-content:focus-visible,
+[data-resolved-theme="dark"] .inter-agent-mention:focus-visible,
+[data-resolved-theme="dark"] .inter-agent-inspect:focus-visible,
+[data-resolved-theme="dark"] .inter-agent-expand:focus-visible,
+[data-resolved-theme="dark"] .tool-v3-header:focus-visible,
+[data-resolved-theme="dark"] .tool-v3-row:focus-visible,
+[data-resolved-theme="dark"] .context-inspector-exact pre:focus-visible,
+[data-resolved-theme="dark"] .context-inspector-tab:focus-visible,
+[data-resolved-theme="dark"] .tool-inspector-value:focus-visible,
+[data-resolved-theme="dark"] .tool-inspector-header button:focus-visible,
+[data-resolved-theme="dark"] .sidebar-tab:focus-visible,
+[data-resolved-theme="dark"] .sidebar-root-toggle:focus-visible,
+[data-resolved-theme="dark"] .sidebar-root-add:focus-visible,
+[data-resolved-theme="dark"] .sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible,
+[data-resolved-theme="dark"] .chat-list-row:focus-visible,
+[data-resolved-theme="dark"] .sidebar-cloud-account-link:focus-visible {
+  outline-color: var(--accent);
 }
