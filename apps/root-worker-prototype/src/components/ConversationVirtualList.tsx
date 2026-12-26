@@ -1082,8 +1082,6 @@ function renderConversationCell(
         inProgress={fold.inProgress}
         isOpen={isFoldOpen}
         onToggleOpen={onFoldToggleOpen ?? (() => {})}
-        isToolOpen={isToolOpen}
-        onToolToggleOpen={onToggleOpen}
         selectedToolEntryId={selectedToolEntryId}
         inspectableToolTransactionIds={inspectableToolTransactionIds}
         isToolInspectorOpen={isToolInspectorOpen}
