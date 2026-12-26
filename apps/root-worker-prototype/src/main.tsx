@@ -10,6 +10,7 @@ import {
 } from "./components/AppErrorBoundary";
 import "./theme.css";
 import "./styles.css";
+import "./ui-primitives.css";
 import "./lib/themePreference";
 
 const rootElement = document.getElementById("root");
