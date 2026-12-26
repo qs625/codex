@@ -17,6 +17,9 @@ pub(crate) struct LegacyModelClientAdapter {
     pub(crate) client: ModelClient,
     pub(crate) models_manager: SharedModelsManager,
     pub(crate) model_context_window: Option<i64>,
+    pub(crate) tool_output_token_limit: Option<usize>,
+    pub(crate) base_instructions: Option<String>,
+    pub(crate) personality_enabled: bool,
     pub(crate) model_metadata_overrides: Vec<ModelMetadataOverride>,
     pub(crate) session_telemetry: SharedSessionTelemetry,
 }
@@ -80,6 +83,9 @@ impl ModelClientApi for LegacyModelClientAdapter {
         let models_manager = self.models_manager.clone();
         let config = ModelsManagerConfig {
             model_context_window: self.model_context_window,
+            tool_output_token_limit: self.tool_output_token_limit,
+            base_instructions: self.base_instructions.clone(),
+            personality_enabled: self.personality_enabled,
             model_metadata_overrides: self.model_metadata_overrides.clone(),
             // Scope the override lookup to this client's provider: the same slug
             // can be configured under several providers with different windows.

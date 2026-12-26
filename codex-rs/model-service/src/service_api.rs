@@ -199,6 +199,9 @@ impl ModelServiceApi for ModelService {
                 client,
                 models_manager: this.deps.models_manager.clone(),
                 model_context_window: this.deps.model_context_window,
+                tool_output_token_limit: this.deps.tool_output_token_limit,
+                base_instructions: this.deps.base_instructions.clone(),
+                personality_enabled: this.deps.personality_enabled,
                 model_metadata_overrides: this.deps.model_metadata_overrides.clone(),
                 session_telemetry,
             }) as SharedModelClientApi)

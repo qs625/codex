@@ -2726,6 +2726,7 @@ pub(crate) fn build_test_model_service_with_transport_state(
         default_provider_id.clone(),
         session_configuration.provider.clone(),
     );
+    let models_manager_config = config.to_models_manager_config();
     Arc::new(ModelService::from_runtime_deps_with_transport_state(
         ModelServiceRuntimeDeps {
             codex_home: config.codex_home.to_path_buf(),
@@ -2736,9 +2737,13 @@ pub(crate) fn build_test_model_service_with_transport_state(
             default_provider_id: Some(default_provider_id),
             default_provider: Some(session_configuration.provider.clone()),
             providers_by_id,
-            model_context_window: config.model_context_window,
-            model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
-            model_supports_reasoning_summaries: config.model_supports_reasoning_summaries,
+            model_context_window: models_manager_config.model_context_window,
+            tool_output_token_limit: models_manager_config.tool_output_token_limit,
+            base_instructions: models_manager_config.base_instructions,
+            personality_enabled: models_manager_config.personality_enabled,
+            model_metadata_overrides: models_manager_config.model_metadata_overrides,
+            model_supports_reasoning_summaries: models_manager_config
+                .model_supports_reasoning_summaries,
             attestation_provider: None,
         },
         model_transport_state,
@@ -2755,6 +2760,7 @@ pub(crate) fn build_test_model_service_for_config(
         config.model_provider_id.clone(),
         config.model_provider.clone(),
     );
+    let models_manager_config = config.to_models_manager_config();
     Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
         codex_home: config.codex_home.to_path_buf(),
         config_model_catalog: config.model_catalog.clone(),
@@ -2764,9 +2770,13 @@ pub(crate) fn build_test_model_service_for_config(
         default_provider_id: Some(config.model_provider_id.clone()),
         default_provider: Some(config.model_provider.clone()),
         providers_by_id,
-        model_context_window: config.model_context_window,
-        model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
-        model_supports_reasoning_summaries: config.model_supports_reasoning_summaries,
+        model_context_window: models_manager_config.model_context_window,
+        tool_output_token_limit: models_manager_config.tool_output_token_limit,
+        base_instructions: models_manager_config.base_instructions,
+        personality_enabled: models_manager_config.personality_enabled,
+        model_metadata_overrides: models_manager_config.model_metadata_overrides,
+        model_supports_reasoning_summaries: models_manager_config
+            .model_supports_reasoning_summaries,
         attestation_provider: None,
     }))
 }

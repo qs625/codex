@@ -8,6 +8,27 @@ pub(crate) async fn root_mode_for_startup_test(
 ) -> Option<protocol::protocol::RootThreadMode> {
     session.state.lock().await.session_configuration.root_thread_mode
 }
+
+pub(crate) async fn clean_base_instructions_for_test(session: &Session) -> String {
+    session
+        .state
+        .lock()
+        .await
+        .session_configuration
+        .base_instructions_without_agent_role
+        .clone()
+}
+
+pub(crate) async fn durable_agent_role_for_test(
+    session: &Session,
+) -> (Option<String>, Option<String>) {
+    session
+        .state
+        .lock()
+        .await
+        .session_configuration
+        .durable_agent_role()
+}
 use crate::config::CONFIG_TOML_FILE;
 use crate::config::ConfigBuilder;
 use crate::config::test_config;

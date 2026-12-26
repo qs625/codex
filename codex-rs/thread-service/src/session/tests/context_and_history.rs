@@ -3285,9 +3285,34 @@ async fn persisted_resume_metadata_clears_stale_role_when_file_and_metadata_are_
     assert_eq!(root_metadata.agent_role_instructions, None);
 }
 
+async fn make_role_base_resume_test_session() -> (
+    tempfile::TempDir,
+    Session,
+    Arc<TurnContext>,
+) {
+    let codex_home = tempfile::tempdir().expect("create temp dir");
+    let (session, turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
+        AuthMethod::from_api_key("test-api-key"),
+        Vec::new(),
+        codex_home.path(),
+        None,
+        |config| {
+            config.model_catalog =
+                Some(bundled_models_response().expect("bundled model catalog"));
+            config
+                .features
+                .enable(Feature::Goals)
+                .expect("state db should be enableable in tests");
+        },
+    )
+    .await;
+    let session = Arc::into_inner(session).expect("session should be uniquely owned");
+    (codex_home, session, turn_context)
+}
+
 #[tokio::test]
 async fn resume_clears_role_base_after_role_file_removed_then_compact_returns_to_clean_base() {
-    let (mut session, turn_context) = make_session_and_context().await;
+    let (_codex_home, mut session, turn_context) = make_role_base_resume_test_session().await;
     let model_base = {
         let state = session.state.lock().await;
         state
@@ -3431,7 +3456,7 @@ async fn resume_clears_role_base_after_role_file_removed_then_compact_returns_to
 
 #[tokio::test]
 async fn resume_keeps_custom_base_when_only_stale_agent_role_name_remains() {
-    let (mut session, turn_context) = make_session_and_context().await;
+    let (_codex_home, mut session, turn_context) = make_role_base_resume_test_session().await;
     attach_thread_persistence(&mut session).await;
     let custom_base = "Custom base instructions that are not a role.";
     {

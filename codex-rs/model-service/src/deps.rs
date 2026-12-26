@@ -23,6 +23,9 @@ pub struct ModelServiceDeps {
     pub default_provider: Option<ModelProviderInfo>,
     pub providers_by_id: std::collections::HashMap<String, ModelProviderInfo>,
     pub model_context_window: Option<i64>,
+    pub tool_output_token_limit: Option<usize>,
+    pub base_instructions: Option<String>,
+    pub personality_enabled: bool,
     pub model_metadata_overrides: Vec<ModelMetadataOverride>,
     pub model_supports_reasoning_summaries: Option<bool>,
     pub attestation_provider: Option<Arc<dyn AttestationProvider>>,
@@ -41,6 +44,9 @@ pub struct ModelServiceRuntimeDeps {
     pub default_provider: Option<ModelProviderInfo>,
     pub providers_by_id: std::collections::HashMap<String, ModelProviderInfo>,
     pub model_context_window: Option<i64>,
+    pub tool_output_token_limit: Option<usize>,
+    pub base_instructions: Option<String>,
+    pub personality_enabled: bool,
     pub model_metadata_overrides: Vec<ModelMetadataOverride>,
     pub model_supports_reasoning_summaries: Option<bool>,
     pub attestation_provider: Option<Arc<dyn AttestationProvider>>,
@@ -66,6 +72,12 @@ impl fmt::Debug for ModelServiceDeps {
                 &self.providers_by_id.keys().collect::<Vec<_>>(),
             )
             .field("model_context_window", &self.model_context_window)
+            .field("tool_output_token_limit", &self.tool_output_token_limit)
+            .field(
+                "base_instructions_len",
+                &self.base_instructions.as_ref().map(String::len),
+            )
+            .field("personality_enabled", &self.personality_enabled)
             .field("model_metadata_overrides", &self.model_metadata_overrides)
             .field(
                 "model_supports_reasoning_summaries",
@@ -176,6 +188,9 @@ impl ModelService {
                 default_provider: deps.default_provider,
                 providers_by_id: deps.providers_by_id,
                 model_context_window: deps.model_context_window,
+                tool_output_token_limit: deps.tool_output_token_limit,
+                base_instructions: deps.base_instructions,
+                personality_enabled: deps.personality_enabled,
                 model_metadata_overrides: deps.model_metadata_overrides,
                 model_supports_reasoning_summaries: deps.model_supports_reasoning_summaries,
                 attestation_provider: deps.attestation_provider,
@@ -189,6 +204,9 @@ impl ModelService {
             self.deps.model_metadata_overrides.clone(),
             self.deps.model_supports_reasoning_summaries,
             self.deps.model_context_window,
+            self.deps.tool_output_token_limit,
+            self.deps.base_instructions.clone(),
+            self.deps.personality_enabled,
             Some(self.deps.model_catalog_provider_id.clone()),
         )
     }
@@ -259,10 +277,16 @@ fn models_manager_config_from(
     model_metadata_overrides: Vec<ModelMetadataOverride>,
     model_supports_reasoning_summaries: Option<bool>,
     model_context_window: Option<i64>,
+    tool_output_token_limit: Option<usize>,
+    base_instructions: Option<String>,
+    personality_enabled: bool,
     model_provider_id: Option<String>,
 ) -> ModelsManagerConfig {
     ModelsManagerConfig {
         model_context_window,
+        tool_output_token_limit,
+        base_instructions,
+        personality_enabled,
         model_metadata_overrides,
         model_supports_reasoning_summaries,
         model_provider_id,
@@ -356,11 +380,21 @@ mod tests {
 
     #[test]
     fn models_manager_config_keeps_reasoning_summary_override() {
-        let config =
-            models_manager_config_from(Vec::new(), Some(true), Some(500_000), Some("mock".into()));
+        let config = models_manager_config_from(
+            Vec::new(),
+            Some(true),
+            Some(500_000),
+            Some(10_000),
+            Some("custom base".to_string()),
+            true,
+            Some("mock".into()),
+        );
 
         assert_eq!(config.model_supports_reasoning_summaries, Some(true));
         assert_eq!(config.model_context_window, Some(500_000));
+        assert_eq!(config.tool_output_token_limit, Some(10_000));
+        assert_eq!(config.base_instructions.as_deref(), Some("custom base"));
+        assert!(config.personality_enabled);
         assert_eq!(config.model_provider_id.as_deref(), Some("mock"));
     }
 }

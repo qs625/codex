@@ -13,6 +13,7 @@ use core_test_support::responses::mount_models_once;
 use model_service_api::ModelCatalogRefresh;
 use pretty_assertions::assert_eq;
 use protocol::AgentPath;
+use protocol::models::BaseInstructions;
 use protocol::models::ContentItem;
 use protocol::models::ReasoningItemReasoningSummary;
 use protocol::models::ResponseItem;
@@ -22,6 +23,8 @@ use protocol::protocol::InitialHistory;
 use protocol::protocol::InternalSessionSource;
 use protocol::protocol::ResumedHistory;
 use protocol::protocol::RolloutItem;
+use protocol::protocol::SessionMeta;
+use protocol::protocol::SessionMetaLine;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TurnAbortReason;
@@ -1363,6 +1366,105 @@ async fn resume_and_fork_do_not_register_root_agent_path() {
         None
     );
     assert_eq!(manager.list_thread_ids().await, vec![source.thread_id]);
+}
+
+#[tokio::test]
+async fn fork_from_history_keeps_clean_base_when_source_base_is_agent_role() -> anyhow::Result<()> {
+    let temp_dir = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = temp_dir.path().join("project").abs();
+    std::fs::create_dir_all(&config.codex_home)?;
+    std::fs::create_dir_all(&config.cwd)?;
+
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
+        thread_store_from_config(&config, /*state_db*/ None),
+        /*state_db*/ None,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let source = manager.start_thread(config.clone()).await?;
+    let model_base =
+        crate::session::tests::clean_base_instructions_for_test(&source.thread.codex.session)
+            .await;
+    source.thread.shutdown_and_wait().await?;
+    manager
+        .remove_thread(&source.thread_id)
+        .await
+        .expect("remove source thread");
+
+    let role_base = "Role base instructions that must stay applied after fork.";
+    let source_thread_id = ThreadId::new();
+    let source_history = InitialHistory::Resumed(ResumedHistory {
+        conversation_id: source_thread_id,
+        history: vec![RolloutItem::SessionMeta(SessionMetaLine {
+            meta: SessionMeta {
+                id: source_thread_id,
+                cwd: config.cwd.to_path_buf(),
+                base_instructions: Some(BaseInstructions {
+                    text: role_base.to_string(),
+                }),
+                ..Default::default()
+            },
+            git: None,
+        })],
+        rollout_path: None,
+    });
+    let source_agent_metadata = AgentMetadata {
+        agent_role: Some("forked-role".to_string()),
+        agent_role_description: Some("Forked role.".to_string()),
+        agent_role_instructions: Some(role_base.to_string()),
+        applied_base_instructions: Some(role_base.to_string()),
+        ..Default::default()
+    };
+
+    let mut fork_config = config.clone();
+    fork_config.base_instructions = None;
+    fork_config.cwd = temp_dir.path().join("fork-project").abs();
+    std::fs::create_dir_all(&fork_config.cwd)?;
+    let forked = manager
+        .fork_thread_from_history(
+            ForkSnapshot::Interrupted,
+            fork_config,
+            source_history,
+            Some(source_agent_metadata),
+            /*root_thread_mode*/ None,
+            /*thread_source*/ None,
+            /*persist_extended_history*/ false,
+            /*parent_trace*/ None,
+        )
+        .await?;
+
+    assert_eq!(
+        forked.thread.codex.session.base_instructions_for_turn().await,
+        role_base,
+        "fork must keep the source role base applied"
+    );
+    let fork_clean_base =
+        crate::session::tests::clean_base_instructions_for_test(&forked.thread.codex.session)
+            .await;
+    let fork_durable_role =
+        crate::session::tests::durable_agent_role_for_test(&forked.thread.codex.session).await;
+    assert_eq!(
+        fork_clean_base,
+        model_base,
+        "fork must recompute the clean base instead of treating the source role base as clean"
+    );
+    assert_eq!(
+        fork_durable_role,
+        (
+            Some("Forked role.".to_string()),
+            Some(role_base.to_string())
+        )
+    );
+
+    forked.thread.shutdown_and_wait().await?;
+    manager
+        .remove_thread(&forked.thread_id)
+        .await
+        .expect("remove fork thread");
+    Ok(())
 }
 
 #[tokio::test]

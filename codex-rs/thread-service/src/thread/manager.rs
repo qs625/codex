@@ -596,6 +596,7 @@ impl ThreadService {
             provider_auth_manager,
         } = auth_runtimes;
         let model_transport_state = Arc::new(ModelTransportStateRegistry::default());
+        let models_manager_config = config.to_models_manager_config();
         let model_service: SharedModelServiceApi =
             Arc::new(ModelService::from_runtime_deps_with_transport_state(
                 ModelServiceRuntimeDeps {
@@ -607,11 +608,12 @@ impl ThreadService {
                     default_provider_id: Some(config.model_provider_id.clone()),
                     default_provider: Some(config.model_provider.clone()),
                     providers_by_id: config.model_providers.clone(),
-                    model_context_window: config.model_context_window,
-                    model_metadata_overrides: config
-                        .to_models_manager_config()
-                        .model_metadata_overrides,
-                    model_supports_reasoning_summaries: config
+                    model_context_window: models_manager_config.model_context_window,
+                    tool_output_token_limit: models_manager_config.tool_output_token_limit,
+                    base_instructions: models_manager_config.base_instructions,
+                    personality_enabled: models_manager_config.personality_enabled,
+                    model_metadata_overrides: models_manager_config.model_metadata_overrides,
+                    model_supports_reasoning_summaries: models_manager_config
                         .model_supports_reasoning_summaries,
                     attestation_provider: attestation_provider.clone(),
                 },
@@ -760,6 +762,9 @@ impl ThreadService {
                     default_provider: Some(provider),
                     providers_by_id: std::collections::HashMap::new(),
                     model_context_window: None,
+                    tool_output_token_limit: None,
+                    base_instructions: None,
+                    personality_enabled: false,
                     model_metadata_overrides: Vec::new(),
                     model_supports_reasoning_summaries: None,
                     attestation_provider: None,
@@ -898,6 +903,7 @@ impl ThreadService {
         let mut config = config.clone();
         config.model_provider = provider_info;
         config.model_catalog = model_catalog;
+        let models_manager_config = config.to_models_manager_config();
         let model_service = ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
             codex_home: config.codex_home.to_path_buf(),
             config_model_catalog: config.model_catalog.clone(),
@@ -907,9 +913,13 @@ impl ThreadService {
             default_provider_id: Some(provider_id.to_string()),
             default_provider: Some(config.model_provider.clone()),
             providers_by_id: config.model_providers.clone(),
-            model_context_window: config.model_context_window,
-            model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
-            model_supports_reasoning_summaries: config.model_supports_reasoning_summaries,
+            model_context_window: models_manager_config.model_context_window,
+            tool_output_token_limit: models_manager_config.tool_output_token_limit,
+            base_instructions: models_manager_config.base_instructions,
+            personality_enabled: models_manager_config.personality_enabled,
+            model_metadata_overrides: models_manager_config.model_metadata_overrides,
+            model_supports_reasoning_summaries: models_manager_config
+                .model_supports_reasoning_summaries,
             attestation_provider: self.state.attestation_provider.clone(),
         });
         model_service
