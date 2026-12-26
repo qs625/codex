@@ -7,6 +7,70 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { GenerationUsageSnapshot } from "../types";
 
+test("composer input aligns with the conversation content width", { timeout: 60_000 }, async () => {
+  const server = await createServer({
+    root: fileURLToPath(new URL("../..", import.meta.url)),
+    logLevel: "silent",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address !== "string");
+    browser = await chromium.launch({
+      executablePath: process.env.CHROME_EXECUTABLE_PATH
+        || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      headless: true,
+    });
+    const page = await browser.newPage({ viewport: { width: 1500, height: 900 } });
+    await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/composerUsageHarness.html`);
+    await page.locator(".conversation-virtual-list").waitFor();
+    await page.locator(".composer-input-shell").waitFor();
+
+    const measure = async () => page.evaluate(() => {
+      const transcript = document.querySelector(".conversation-virtual-list")!.getBoundingClientRect();
+      const composer = document.querySelector(".composer-input-shell")!.getBoundingClientRect();
+      const panel = document.querySelector(".conversation-panel")!.getBoundingClientRect();
+      return {
+        panelWidth: panel.width,
+        transcriptLeft: transcript.left,
+        transcriptRight: transcript.right,
+        transcriptWidth: transcript.width,
+        composerLeft: composer.left,
+        composerRight: composer.right,
+        composerWidth: composer.width,
+      };
+    });
+
+    await page.evaluate(() => window.composerUsageHarness.setPaneWidth(1416));
+    await page.waitForTimeout(60);
+    const wide = await measure();
+    assert.equal(wide.panelWidth, 1416);
+    assert.equal(wide.transcriptWidth, 880);
+    assert.equal(wide.composerWidth, 880);
+    assert.ok(Math.abs(wide.composerLeft - wide.transcriptLeft) <= 1,
+      `wide composer left aligns with transcript: ${JSON.stringify(wide)}`);
+    assert.ok(Math.abs(wide.composerRight - wide.transcriptRight) <= 1,
+      `wide composer right aligns with transcript: ${JSON.stringify(wide)}`);
+
+    await page.setViewportSize({ width: 680, height: 900 });
+    await page.evaluate(() => window.composerUsageHarness.setPaneWidth(680));
+    await page.waitForTimeout(60);
+    const narrow = await measure();
+    assert.equal(narrow.panelWidth, 680);
+    assert.equal(narrow.transcriptWidth, 648);
+    assert.equal(narrow.composerWidth, 648);
+    assert.ok(Math.abs(narrow.composerLeft - narrow.transcriptLeft) <= 1,
+      `narrow composer left aligns with transcript: ${JSON.stringify(narrow)}`);
+    assert.ok(Math.abs(narrow.composerRight - narrow.transcriptRight) <= 1,
+      `narrow composer right aligns with transcript: ${JSON.stringify(narrow)}`);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test("usage popups open on hover and keep only values", { timeout: 60_000 }, async () => {
   const server = await createServer({
     root: fileURLToPath(new URL("../..", import.meta.url)),

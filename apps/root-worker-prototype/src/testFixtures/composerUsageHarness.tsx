@@ -5,7 +5,13 @@ import { ComposerUsageFooter } from "../components/ComposerUsageFooter";
 import { RunConfigPicker } from "../components/RunConfigPicker";
 import { TerminalOutputView } from "../components/TerminalOutputView";
 import { localeStore } from "../i18n";
-import type { CacheUsageSnapshot, RunModel, Thread } from "../types";
+import type {
+  CacheUsageSnapshot,
+  ConversationCell,
+  ConversationEntry,
+  RunModel,
+  Thread,
+} from "../types";
 import type { ComposerDraft } from "../lib/composerDraft";
 import "../styles.css";
 
@@ -24,6 +30,20 @@ const models: RunModel[] = ["provider-a", "provider-b"].flatMap((modelProvider) 
   })),
 );
 const tokenBreakdown = { totalTokens: 220800, inputTokens: 200000, cachedInputTokens: 0, outputTokens: 20800, reasoningOutputTokens: 0 };
+const conversationEntry: ConversationEntry = {
+  id: "width-check-message",
+  kind: "message",
+  author: "Morpheus",
+  role: "agent",
+  text: "Composer and transcript should share the same centered content width.",
+  timestamp: "11:14",
+  attachments: [],
+};
+const conversationCells: ConversationCell[] = [{
+  id: conversationEntry.id,
+  kind: "message",
+  entries: [conversationEntry],
+}];
 const initial: Thread = {
   id: "thread-a", sessionId: "session", forkedFromId: null, preview: "", ephemeral: false,
   modelProvider: "provider-a", model: "model-0", reasoningEffort: "medium",
@@ -108,7 +128,7 @@ function Harness() {
       <ConversationPanel
         availableSkills={[]} approvalRequests={[]}
       userInputRequests={[]}
-        conversationCells={[]} conversationScrollRef={scrollRef} composerDraft={draft}
+        conversationCells={conversationCells} conversationScrollRef={scrollRef} composerDraft={draft}
         pendingComposerSnapshot={null} focusedConversationItem={null} imageInputRef={imageRef}
         isHydrationStale={false} isLoadingThread={false} isApplyingRunConfig={false}
         isSending={false} isStoppingTurn={false} runModels={models}

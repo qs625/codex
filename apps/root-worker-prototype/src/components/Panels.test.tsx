@@ -1287,6 +1287,22 @@ test("conversation and composer share one max content width", () => {
       "box-sizing": "border-box",
     });
   }
+  for (const selector of [".conversation-scroll", ".composer-shell"]) {
+    assert.equal(
+      cascadedCssValue(css, selector, "padding-inline"),
+      "max( var(--conversation-content-gutter), calc((100% - var(--conversation-content-max-width)) / 2) )",
+      `${selector} keeps the shared centered content gutter`,
+    );
+  }
+  assert.equal(
+    cascadedCssValue(css, ".composer-shell", "padding"),
+    undefined,
+    ".composer-shell must not reset padding-inline with a shorthand",
+  );
+  assertCssDeclarations(css, ".composer-shell", {
+    "padding-top": "10px",
+    "padding-bottom": "14px",
+  });
   const markup = renderConversationPanel();
   assert.match(markup, /class="conversation-scroll"/);
   assert.match(markup, /class="composer-shell"/);
