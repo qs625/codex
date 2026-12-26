@@ -4,7 +4,9 @@ import { AppPreferences } from "../components/AppPreferences";
 import { ApplicationSettings } from "../components/ApplicationSettings";
 import { LocaleProvider } from "../i18n/react";
 import { localeStore } from "../i18n";
+import "../theme.css";
 import "../styles.css";
+import "../ui-primitives.css";
 
 let mounts = 0;
 function StatefulApp() {

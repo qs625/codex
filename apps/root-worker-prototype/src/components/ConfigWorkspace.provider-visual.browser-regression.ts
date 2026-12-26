@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "playwright";
 import { createServer } from "vite";
+import { selectUiOption } from "../test/playwrightSelect";
 
 test("Provider visual evidence binds actual section, selection and viewport to each fixture capture", { timeout: 60_000 }, async () => {
   const server = await createServer({ root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
@@ -18,7 +19,7 @@ test("Provider visual evidence binds actual section, selection and viewport to e
   async function facts(page: Page) {
     return page.evaluate(() => ({
       section: document.querySelector('[data-section][aria-selected="true"]')?.getAttribute("data-section"),
-      selection: document.querySelector<HTMLSelectElement>("#config-provider-select")?.value,
+      selection: document.querySelector<HTMLElement>("#config-provider-select")?.dataset.value,
       viewport: { width: innerWidth, height: innerHeight, zoom: getComputedStyle(document.body).zoom },
       pane: document.querySelector(".config-workspace-shell")?.getBoundingClientRect().toJSON(),
       authInDetail: Boolean(document.querySelector(".config-provider-detail .config-connections")),
@@ -87,7 +88,7 @@ test("Provider visual evidence binds actual section, selection and viewport to e
       await page.setViewportSize({ width, height: 993 });
       await page.goto(`${url}&pane=${width}`);
       await page.getByRole("tab", { name: "Providers", exact: true }).click();
-      if (width <= 410) await page.locator("#config-provider-select").selectOption("provider:custom");
+      if (width <= 410) await selectUiOption(page.locator("#config-provider-select"), "provider:custom");
       else await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
       await capture(page, `pane-${width}`);
       if (width === 410) {
@@ -96,7 +97,7 @@ test("Provider visual evidence binds actual section, selection and viewport to e
           document.body.style.zoom = "2";
           document.querySelector<HTMLElement>(".workspace-tab-panel")!.style.top = "18px";
         });
-        await page.locator("#config-provider-select").selectOption("provider:custom");
+        await selectUiOption(page.locator("#config-provider-select"), "provider:custom");
         await capture(page, "pane-410-zoom200");
         await page.locator("#provider-name").fill("Zoom fixture");
         const model = page.getByLabel("Model entry name", { exact: true });

@@ -25,6 +25,8 @@ test("successful provider model saves refresh an already open project popup with
     await page.getByRole("button", { name: "Open project creation", exact: true }).click();
     assert.equal(await page.locator('section[aria-label="Project creation fixture"]').count(), 1);
     const popup = page.getByRole("region", { name: "Project creation fixture" });
+    // The project creation fixture remains on native selects; only the Config
+    // workspace controls were migrated to .ui-select.
     const modelControls = popup.locator(".sidebar-create-disabled-grid").first().locator("select");
     const provider = modelControls.nth(0);
     const model = modelControls.nth(1);

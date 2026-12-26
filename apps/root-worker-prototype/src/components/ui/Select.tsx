@@ -4,6 +4,7 @@ import {
   useId,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
   type KeyboardEvent,
 } from "react";
 
@@ -13,7 +14,21 @@ export type SelectOption<T extends string = string> = {
   disabled?: boolean;
 };
 
-export type SelectProps<T extends string = string> = {
+type SelectControlAttributes = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  | "children"
+  | "className"
+  | "disabled"
+  | "id"
+  | "onChange"
+  | "onClick"
+  | "onKeyDown"
+  | "ref"
+  | "type"
+  | "value"
+>;
+
+export type SelectProps<T extends string = string> = SelectControlAttributes & {
   options: readonly SelectOption<T>[];
   value: T | null | undefined;
   onChange: (value: T) => void;
@@ -63,6 +78,7 @@ function SelectComponent<T extends string = string>(
     placeholder,
     disabled = false,
     className,
+    ...triggerProps
   }: SelectProps<T>,
   ref: React.ForwardedRef<HTMLButtonElement>,
 ) {
@@ -258,6 +274,7 @@ function SelectComponent<T extends string = string>(
   return (
     <div ref={rootRef} className={classes}>
       <button
+        {...triggerProps}
         ref={setTriggerRef}
         id={triggerId}
         type="button"
@@ -268,6 +285,7 @@ function SelectComponent<T extends string = string>(
         aria-activedescendant={activeId}
         aria-label={ariaLabel}
         disabled={disabled}
+        data-value={selected?.value ?? value ?? ""}
         onClick={() => (open ? close(false) : openMenu())}
         onKeyDown={handleKeyDown}
       >
@@ -297,6 +315,7 @@ function SelectComponent<T extends string = string>(
                 role="option"
                 aria-selected={isSelected}
                 aria-disabled={option.disabled ? true : undefined}
+                data-value={option.value}
                 data-active={index === activeIndex ? "true" : undefined}
                 className="ui-select__option"
                 onMouseEnter={() => {

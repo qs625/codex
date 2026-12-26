@@ -40,6 +40,6 @@ export function ConfigWorkspaceSectionTabs({
     (event.currentTarget.querySelector(`[data-section="${next}"]`) as HTMLButtonElement | null)?.focus();
     onNavigate(next);
   }}>
-    {sections.map((item) => <button key={item} id={`config-section-${item}`} aria-controls="config-section-panel" data-section={item} type="button" role="tab" aria-selected={section === item} tabIndex={section === item ? 0 : -1} disabled={item !== "account" && (busy || conflict)} onClick={() => onNavigate(item)}>{labels[item]}</button>)}
+    {sections.map((item) => <button key={item} id={`config-section-${item}`} aria-controls="config-section-panel" data-section={item} type="button" role="tab" className={`ui-tab${section === item ? " ui-tab--selected" : ""}`} aria-selected={section === item} tabIndex={section === item ? 0 : -1} disabled={item !== "account" && (busy || conflict)} onClick={() => onNavigate(item)}>{labels[item]}</button>)}
   </div>;
 }

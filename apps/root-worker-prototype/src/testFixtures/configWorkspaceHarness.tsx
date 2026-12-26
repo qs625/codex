@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import "../theme.css";
 import "../styles.css";
+import "../ui-primitives.css";
 import { ConfigWorkspace, type ConfigWorkspaceHandle } from "../components/ConfigWorkspace";
 import { RunConfigPicker } from "../components/RunConfigPicker";
 import { NewThreadPopover } from "../components/Panels";
