@@ -806,20 +806,28 @@ impl Codex {
                     .and_then(|metadata| metadata.applied_base_instructions.clone())
             })
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality));
-        let history_has_agent_role_base = conversation_history
-            .get_base_instructions()
-            .is_some_and(|base| {
-                root_agent_metadata.as_ref().is_some_and(|metadata| {
-                    metadata
-                        .applied_base_instructions
-                        .as_deref()
-                        .is_some_and(|applied| applied == base.text)
-                        || metadata
-                            .agent_role_instructions
+        // History carries only the rendered instruction text, not the role
+        // metadata that produced it. Compare against the durable role body,
+        // and only fall back to the applied base for legacy role threads that
+        // still carry explicit role identity metadata. Ordinary custom bases
+        // can also be written to `applied_base_instructions`, so equality with
+        // the applied base alone is not enough to classify a role base.
+        let history_base = conversation_history.get_base_instructions();
+        let history_has_agent_role_base = history_base.as_ref().is_some_and(|base| {
+            let base_text = base.text.trim();
+            root_agent_metadata.as_ref().is_some_and(|metadata| {
+                metadata
+                    .agent_role_instructions
+                    .as_deref()
+                    .is_some_and(|instructions| instructions.trim() == base_text)
+                    || (metadata.agent_role.is_some()
+                        || metadata.agent_role_description.is_some())
+                        && metadata
+                            .applied_base_instructions
                             .as_deref()
-                            .is_some_and(|instructions| instructions.trim() == base.text.trim())
-                })
-            });
+                            .is_some_and(|applied| applied.trim() == base_text)
+            })
+        });
         let base_instructions_without_agent_role = config
             .base_instructions
             .clone()

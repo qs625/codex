@@ -2024,14 +2024,69 @@ impl Session {
             Some(role) => (role.description, role.instructions),
             None => (root_agent_role_description, root_agent_role_instructions),
         };
+        let caller_overrode_base_instructions = resume_config.base_instructions.is_some();
+        let (current_base_instructions, current_clean_base, current_model) = {
+            let state = self.state.lock().await;
+            (
+                state.session_configuration.base_instructions.clone(),
+                state
+                    .session_configuration
+                    .base_instructions_without_agent_role
+                    .clone(),
+                state
+                    .session_configuration
+                    .collaboration_mode
+                    .model()
+                    .to_string(),
+            )
+        };
+        let current_base_is_role = root_agent_role_instructions
+            .as_deref()
+            .is_some_and(|instructions| {
+                !instructions.trim().is_empty()
+                    && instructions.trim() == current_base_instructions.trim()
+            })
+            || applied_base_instructions
+                .as_deref()
+                .is_some_and(|applied| {
+                    (root_agent_role.is_some()
+                        || root_agent_role_description.is_some()
+                        || root_agent_role_instructions.is_some()
+                        || role_file_path.is_some())
+                        && !applied.trim().is_empty()
+                        && applied.trim() == current_base_instructions.trim()
+                });
+        let clean_base_instructions = if caller_overrode_base_instructions {
+            resume_config
+                .base_instructions
+                .clone()
+                .unwrap_or_default()
+        } else if !current_base_is_role {
+            // A caller-supplied custom base is persisted as the thread's applied
+            // base, so resume cannot distinguish it from the model default by
+            // inspecting `applied_base_instructions` alone. Keeping the current
+            // base as the clean base preserves ordinary custom bases.
+            current_base_instructions.clone()
+        } else {
+            let model = resume_config.model.clone().unwrap_or(current_model);
+            self.services
+                .model_service
+                .get_model_info(model.as_str())
+                .await
+                .map(|model_info| model_info.get_model_instructions(resume_config.personality))
+                .unwrap_or_else(|err| {
+                    tracing::warn!(
+                        thread_id = %self.conversation_id,
+                        model = %model,
+                        error = %err,
+                        "failed to resolve clean base instructions during resume; keeping the current clean base"
+                    );
+                    current_clean_base
+                })
+        };
         let settings_lock_started = Instant::now();
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let settings_lock_wait = settings_lock_started.elapsed();
-        let resume_role_present = root_agent_role.is_some()
-            || root_agent_role_description.is_some()
-            || root_agent_role_instructions.is_some()
-            || role_file_path.is_some();
-        let caller_overrode_base_instructions = resume_config.base_instructions.is_some();
         let instr_started = Instant::now();
         let resume_user_instructions = AgentsMdManager::new(&resume_config)
             .user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
@@ -2071,6 +2126,10 @@ impl Session {
                         || metadata.agent_role_instructions.is_some()
                         || metadata.applied_base_instructions.is_some()
                 });
+            let resume_role_present = root_agent_role.is_some()
+                || root_agent_role_description.is_some()
+                || root_agent_role_instructions.is_some()
+                || role_file_path.is_some();
             let update_root_agent_metadata = resume_role_present
                 || applied_base_instructions.is_some()
                 || current_root_agent_metadata_present;
@@ -2100,11 +2159,20 @@ impl Session {
             next_configuration.agent_role_instructions =
                 root_agent_role_instructions.clone();
             next_configuration.agent_role_file_path = role_file_path.clone();
-            if !caller_overrode_base_instructions
-                && let Some(applied_base_instructions) = applied_base_instructions.as_ref()
-            {
-                next_configuration.base_instructions = applied_base_instructions.clone();
-            }
+            let resume_base_instructions = if caller_overrode_base_instructions {
+                clean_base_instructions.clone()
+            } else if let Some(applied_base_instructions) = applied_base_instructions.as_ref() {
+                applied_base_instructions.clone()
+            } else if resume_role_present {
+                // Preserve the existing effective base when durable role metadata
+                // exists without a recorded applied base; otherwise a role-less
+                // resume would unexpectedly drop the current instructions.
+                next_configuration.base_instructions.clone()
+            } else {
+                clean_base_instructions.clone()
+            };
+            next_configuration.base_instructions = resume_base_instructions;
+            next_configuration.base_instructions_without_agent_role = clean_base_instructions;
             let effective_base_instructions = next_configuration.base_instructions.clone();
             next_configuration.user_instructions = resume_user_instructions;
             next_configuration.compact_prompt = resume_config.compact_prompt.clone();
