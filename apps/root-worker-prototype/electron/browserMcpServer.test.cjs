@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
 const { createBrowserMcpTools, pageOperation, supportedUrl, pressKey } = require("./browserMcpTools.cjs");
+const { createMcpThreadTokenStore } = require("./mcpThreadTokens.cjs");
 const { ProjectTaskStore } = require("./projectTaskStore.cjs");
 const { InterAgentStore } = require("./interAgentStore.cjs");
 const { readFileSync } = require("node:fs");
@@ -815,6 +816,220 @@ test("initialize without a thread id does not advertise a session", async () => 
     assert.equal(res.headers.get("mcp-session-id"), null);
   } finally {
     await server.stop();
+  }
+});
+
+test("admin endpoint issues ACP thread tokens and thread tokens cannot access admin", async () => {
+  const tokenStore = createMcpThreadTokenStore();
+  const { tools, store } = makeProjectTaskTools();
+  const server = createBrowserMcpServer(tools, { tokenStore });
+  const endpoint = await server.start();
+  const admin = server.getAdminEnvironment();
+  assert.ok(admin);
+  const adminUrl = admin.MORPHEUS_BROWSER_MCP_INTERNAL_URL;
+  const adminToken = admin.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN;
+  assert.match(adminUrl, /^http:\/\/127\.0\.0\.1:\d+\/internal\/mcp-thread-token$/);
+  try {
+    const denied = await fetch(adminUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer wrong" },
+      body: JSON.stringify({ threadId: "acp-thread", kind: "acp" }),
+    });
+    assert.equal(denied.status, 401);
+    assert.equal((await denied.json()).error.code, "unauthorized");
+
+    const issuedRes = await fetch(adminUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ threadId: "acp-thread", kind: "acp" }),
+    });
+    assert.equal(issuedRes.status, 200);
+    const issued = await issuedRes.json();
+    assert.equal(issued.threadId, "acp-thread");
+    assert.equal(issued.kind, "acp");
+    assert.match(issued.token, /^[0-9a-f]{64}$/);
+
+    // A thread bearer token is not an admin credential.
+    const threadAsAdmin = await fetch(adminUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${issued.token}` },
+      body: JSON.stringify({ threadId: "other", kind: "native" }),
+    });
+    assert.equal(threadAsAdmin.status, 401);
+
+    // Origin-bearing requests never reach admin handling.
+    const originDenied = await fetch(adminUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://example.com",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ threadId: "acp-thread", kind: "acp" }),
+    });
+    assert.equal(originDenied.status, 403);
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("ACP bearer token identifies the thread, binds a session, and scopes tools", async () => {
+  const tokenStore = createMcpThreadTokenStore();
+  const { tools, store } = makeProjectTaskTools();
+  const server = createBrowserMcpServer(tools, { tokenStore });
+  const endpoint = await server.start();
+  const admin = server.getAdminEnvironment();
+  try {
+    const issued = await (await fetch(admin.MORPHEUS_BROWSER_MCP_INTERNAL_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${admin.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN}`,
+      },
+      body: JSON.stringify({ threadId: "acp-1", kind: "acp" }),
+    })).json();
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${issued.token}`,
+    };
+    const initRes = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2025-06-18" },
+      }),
+    });
+    assert.equal(initRes.status, 200);
+    const init = await initRes.json();
+    assert.match(init.result.instructions, /ordinary assistant text is the reply channel for ACP threads/);
+    assert.doesNotMatch(init.result.instructions, /schedule_subscribe/);
+    assert.doesNotMatch(init.result.instructions, /`reply` tool is the only channel/);
+    const sessionId = initRes.headers.get("mcp-session-id");
+    assert.ok(sessionId);
+
+    const sessionHeaders = { ...headers, "Mcp-Session-Id": sessionId };
+    const listed = await (await fetch(endpoint, {
+      method: "POST",
+      headers: sessionHeaders,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    })).json();
+    assert.deepEqual(listed.result.tools.map((tool) => tool.name), [
+      "browser",
+      "manage_project_tasks",
+      "publish_artifact",
+      "reply",
+      "request_user_input",
+    ]);
+
+    // tools/call needs no `_meta.threadId`: the bearer token supplies it.
+    const called = await (await fetch(endpoint, {
+      method: "POST",
+      headers: sessionHeaders,
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 3, method: "tools/call",
+        params: { name: "manage_project_tasks", arguments: { action: "list", cwd: "/proj" } },
+      }),
+    })).json();
+    assert.equal(called.result.isError, false);
+    assert.equal(called.result.structuredContent.ok, true);
+
+    // Hidden tools are refused even if an ACP client guesses their names.
+    const hidden = await (await fetch(endpoint, {
+      method: "POST",
+      headers: sessionHeaders,
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 4, method: "tools/call",
+        params: { name: "schedule_list", arguments: {} },
+      }),
+    })).json();
+    assert.equal(hidden.result.isError, true);
+    assert.equal(hidden.result.structuredContent.error.code, "unknown_tool");
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("bearer token mismatch and invalid tokens fail closed; revocation closes sessions", async () => {
+  const tokenStore = createMcpThreadTokenStore();
+  const { tools, store } = makeProjectTaskTools();
+  const server = createBrowserMcpServer(tools, { tokenStore });
+  const endpoint = await server.start();
+  const admin = server.getAdminEnvironment();
+  try {
+    const issue = async (threadId, kind = "acp") => (await (await fetch(
+      admin.MORPHEUS_BROWSER_MCP_INTERNAL_URL,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${admin.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN}`,
+        },
+        body: JSON.stringify({ threadId, kind }),
+      },
+    )).json());
+    const issued = await issue("thread-A");
+    const baseHeaders = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    };
+
+    const mismatch = await fetch(endpoint, {
+      method: "POST",
+      headers: { ...baseHeaders, Authorization: `Bearer ${issued.token}` },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "manage_project_tasks", arguments: {}, _meta: { threadId: "thread-B" } },
+      }),
+    });
+    assert.equal(mismatch.status, 403);
+    assert.equal((await mismatch.json()).error.data.code, "thread_mismatch");
+
+    const invalid = await fetch(endpoint, {
+      method: "POST",
+      headers: { ...baseHeaders, Authorization: "Bearer not-a-valid-token" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 2, method: "tools/call",
+        params: { name: "manage_project_tasks", arguments: {}, _meta: { threadId: "thread-A" } },
+      }),
+    });
+    assert.equal(invalid.status, 401);
+    assert.equal((await invalid.json()).error.data.code, "invalid_token");
+
+    const initRes = await fetch(endpoint, {
+      method: "POST",
+      headers: { ...baseHeaders, Authorization: `Bearer ${issued.token}` },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 3, method: "initialize",
+        params: { protocolVersion: "2025-06-18" },
+      }),
+    });
+    const sessionId = initRes.headers.get("mcp-session-id");
+    assert.ok(sessionId);
+
+    const deleted = await fetch(admin.MORPHEUS_BROWSER_MCP_INTERNAL_URL, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${admin.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN}`,
+        "X-Morpheus-Thread-Id": "thread-A",
+      },
+    });
+    assert.equal(deleted.status, 200);
+    assert.equal((await deleted.json()).revoked, true);
+
+    const revoked = await fetch(endpoint, {
+      method: "POST",
+      headers: { ...baseHeaders, Authorization: `Bearer ${issued.token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list" }),
+    });
+    assert.equal(revoked.status, 401);
+    assert.equal(tokenStore.resolve(issued.token), null);
+  } finally {
+    await server.stop();
+    store.close();
   }
 });
 
