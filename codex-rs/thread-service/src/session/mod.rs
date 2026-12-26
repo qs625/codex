@@ -2024,8 +2024,17 @@ impl Session {
             Some(role) => (role.description, role.instructions),
             None => (root_agent_role_description, root_agent_role_instructions),
         };
+        let resume_role_present = root_agent_role.is_some()
+            || root_agent_role_description.is_some()
+            || root_agent_role_instructions.is_some()
+            || role_file_path.is_some();
         let caller_overrode_base_instructions = resume_config.base_instructions.is_some();
-        let (current_base_instructions, current_clean_base, current_model) = {
+        let (
+            current_base_instructions,
+            current_clean_base,
+            current_model,
+            current_root_agent_metadata,
+        ) = {
             let state = self.state.lock().await;
             (
                 state.session_configuration.base_instructions.clone(),
@@ -2038,24 +2047,33 @@ impl Session {
                     .collaboration_mode
                     .model()
                     .to_string(),
+                state
+                    .session_configuration
+                    .root_agent_metadata
+                    .clone()
+                    .or_else(|| {
+                        self.services
+                            .agent_control
+                            .get_agent_metadata(self.conversation_id)
+                    }),
             )
         };
-        let current_base_is_role = root_agent_role_instructions
-            .as_deref()
-            .is_some_and(|instructions| {
-                !instructions.trim().is_empty()
-                    && instructions.trim() == current_base_instructions.trim()
-            })
-            || applied_base_instructions
+        let current_role_metadata_present = current_root_agent_metadata
+            .as_ref()
+            .is_some_and(|metadata| {
+                metadata.agent_role.is_some()
+                    || metadata.agent_role_description.is_some()
+                    || metadata.agent_role_instructions.is_some()
+            });
+        let current_base_is_role = resume_role_present
+            && applied_base_instructions
                 .as_deref()
-                .is_some_and(|applied| {
-                    (root_agent_role.is_some()
-                        || root_agent_role_description.is_some()
-                        || root_agent_role_instructions.is_some()
-                        || role_file_path.is_some())
-                        && !applied.trim().is_empty()
-                        && applied.trim() == current_base_instructions.trim()
-                });
+                .is_some_and(|applied| applied.trim() == current_base_instructions.trim())
+            || current_role_metadata_present
+                && current_root_agent_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.applied_base_instructions.as_deref())
+                    .is_some_and(|applied| applied.trim() == current_base_instructions.trim());
         let clean_base_instructions = if caller_overrode_base_instructions {
             resume_config
                 .base_instructions
@@ -2126,10 +2144,6 @@ impl Session {
                         || metadata.agent_role_instructions.is_some()
                         || metadata.applied_base_instructions.is_some()
                 });
-            let resume_role_present = root_agent_role.is_some()
-                || root_agent_role_description.is_some()
-                || root_agent_role_instructions.is_some()
-                || role_file_path.is_some();
             let update_root_agent_metadata = resume_role_present
                 || applied_base_instructions.is_some()
                 || current_root_agent_metadata_present;
@@ -2207,8 +2221,12 @@ impl Session {
                             ..Default::default()
                         });
                 metadata.agent_id = Some(self.conversation_id);
-                if let Some(agent_role) = root_agent_role {
-                    metadata.agent_role = Some(agent_role);
+                if resume_role_present {
+                    if let Some(agent_role) = root_agent_role {
+                        metadata.agent_role = Some(agent_role);
+                    }
+                } else {
+                    metadata.agent_role = None;
                 }
                 metadata.agent_role_description = root_agent_role_description.clone();
                 metadata.agent_role_instructions = root_agent_role_instructions.clone();

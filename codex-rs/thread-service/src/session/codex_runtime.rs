@@ -816,12 +816,15 @@ impl Codex {
         let history_has_agent_role_base = history_base.as_ref().is_some_and(|base| {
             let base_text = base.text.trim();
             root_agent_metadata.as_ref().is_some_and(|metadata| {
+                let role_metadata_present =
+                    metadata.agent_role.is_some()
+                        || metadata.agent_role_description.is_some()
+                        || metadata.agent_role_instructions.is_some();
                 metadata
                     .agent_role_instructions
                     .as_deref()
                     .is_some_and(|instructions| instructions.trim() == base_text)
-                    || (metadata.agent_role.is_some()
-                        || metadata.agent_role_description.is_some())
+                    || role_metadata_present
                         && metadata
                             .applied_base_instructions
                             .as_deref()
@@ -838,14 +841,11 @@ impl Codex {
                     .filter(|_| !history_has_agent_role_base)
             })
             .or_else(|| {
-                let applied_role_base = root_agent_metadata
-                    .as_ref()
-                    .and_then(|metadata| metadata.applied_base_instructions.as_ref());
-                (applied_role_base.is_some()
-                    || root_agent_metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.agent_role_instructions.as_ref())
-                        .is_some())
+                root_agent_metadata.as_ref().is_some_and(|metadata| {
+                    metadata.agent_role.is_some()
+                        || metadata.agent_role_description.is_some()
+                        || metadata.agent_role_instructions.is_some()
+                })
                     .then(|| model_info.get_model_instructions(config.personality))
             })
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality));
