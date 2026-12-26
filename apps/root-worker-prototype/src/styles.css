@@ -4024,7 +4024,8 @@ button.input-fact-content {
 .composer-shell {
   position: relative;
   flex: 0 0 auto;
-  padding: 10px 14px 14px;
+  padding-top: 10px;
+  padding-bottom: 14px;
 }
 
 .composer-input-shell {
