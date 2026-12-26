@@ -4,6 +4,7 @@ import { useI18n } from "../i18n/react";
 import type { CSSProperties } from "react";
 
 import {
+  getThreadProviderBadge,
   isRootThread,
   treeThreadLifecycleStatusClass,
   treeThreadLifecycleStatusLabelForNode,
@@ -58,10 +59,19 @@ export function AgentTreeNode({
   const displayLabel = node.isPlaceholder
     ? node.label
     : formatAgentTreeDisplayLabel(node.label);
+  const providerBadge = node.isPlaceholder
+    ? null
+    : getThreadProviderBadge(node.thread);
+  const providerBadgeLabel = providerBadge
+    ? tConversation("providerBadge", {
+        provider: providerBadge.shortName ?? tConversation("providerBadgeAcp"),
+      })
+    : null;
   // Status label and descendant counts stay in the accessible name, while the
   // visible row is the single-line VS Code-style chevron + status dot + name.
   const accessibleLabel = [
     node.label,
+    providerBadge?.shortName ?? null,
     statusLabel,
     count > 0 ? tConversation("descendants", { count }) : null,
     isDeleting ? tConversation("deleting") : null,
@@ -126,6 +136,15 @@ export function AgentTreeNode({
                 aria-hidden="true"
               />
               <strong title={node.label}>{displayLabel}</strong>
+              {providerBadge ? (
+                <span
+                  className="tree-node-provider-badge"
+                  title={providerBadgeLabel ?? undefined}
+                  aria-label={providerBadgeLabel ?? undefined}
+                >
+                  {providerBadge.shortName ?? tConversation("providerBadgeAcp")}
+                </span>
+              ) : null}
             </span>
           </span>
         </button>

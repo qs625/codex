@@ -63,10 +63,23 @@ function makeNode(
   id: string,
   lifecycleStatus: ThreadLifecycleStatus,
   children: TreeNode[] = [],
-  options?: { label?: string; role?: string },
+  options?: {
+    label?: string;
+    role?: string;
+    threadProviderId?: string | null;
+    threadProviderKind?: "native" | "acp" | null;
+  },
 ): TreeNode {
   const role = options?.role ?? "feature-owner";
-  const thread = makeThread(id, lifecycleStatus, role);
+  const thread: Thread = {
+    ...makeThread(id, lifecycleStatus, role),
+    ...(options?.threadProviderId !== undefined
+      ? { threadProviderId: options.threadProviderId }
+      : {}),
+    ...(options?.threadProviderKind !== undefined
+      ? { threadProviderKind: options.threadProviderKind }
+      : {}),
+  };
   return {
     key: id,
     label: options?.label ?? `/${id}`,
@@ -669,4 +682,48 @@ test("thread rows expose a config button routed to onOpenConfig and no context m
   assert.ok(configButton);
   (configButton.props.onClick as (event: { stopPropagation: () => void }) => void)({ stopPropagation: () => {} });
   assert.deepEqual(opened, ["root-alpha"]);
+});
+
+test("AgentTreeNode shows an ACP provider badge only for acp threads", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    localeStore.setPreference("en");
+    const acpNode = makeNode(
+      "codex-agent",
+      { type: "active", activeFlags: ["running"] },
+      [],
+      {
+        label: "/codex-agent",
+        threadProviderId: "codex-acp",
+        threadProviderKind: "acp",
+      },
+    );
+    const acpMarkup = renderNode(acpNode);
+    assert.match(
+      acpMarkup,
+      /<strong title="\/codex-agent">codex-agent<\/strong><span class="tree-node-provider-badge" title="Agent: Codex" aria-label="Agent: Codex">Codex<\/span>/,
+    );
+    assert.match(acpMarkup, /aria-label="\/codex-agent, Codex, Active"/);
+    assert.match(acpMarkup, /class="tree-node-provider-badge"/);
+
+    const nativeNode = makeNode(
+      "native-agent",
+      { type: "active", activeFlags: ["running"] },
+      [],
+      { label: "/native-agent", threadProviderId: "native", threadProviderKind: "native" },
+    );
+    const nativeMarkup = renderNode(nativeNode);
+    assert.doesNotMatch(nativeMarkup, /tree-node-provider-badge/);
+    assert.doesNotMatch(nativeMarkup, /Agent: /);
+    assert.match(nativeMarkup, /aria-label="\/native-agent, Active"/);
+    // Legacy payloads without provider metadata stay native and unbadged.
+    const legacyMarkup = renderNode(
+      makeNode("legacy-agent", { type: "active", activeFlags: ["running"] }, [], {
+        label: "/legacy-agent",
+      }),
+    );
+    assert.doesNotMatch(legacyMarkup, /tree-node-provider-badge/);
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
 });

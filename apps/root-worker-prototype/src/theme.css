@@ -981,6 +981,13 @@
   color: var(--text-primary);
 }
 
+[data-resolved-theme="dark"] .tree-node-provider-badge,
+[data-resolved-theme="dark"] .thread-chip-provider {
+  border-color: rgba(111, 168, 255, 0.32);
+  background: rgba(111, 168, 255, 0.16);
+  color: var(--accent-text);
+}
+
 [data-resolved-theme="dark"] .tree-node-leading,
 [data-resolved-theme="dark"] .tree-node-copy {
   color: var(--text-secondary);
@@ -1140,6 +1147,10 @@
 [data-resolved-theme="dark"] .sidebar-create-popover-header span,
 [data-resolved-theme="dark"] .sidebar-create-field select:disabled,
 [data-resolved-theme="dark"] .sidebar-create-actions button:disabled {
+  color: var(--text-tertiary);
+}
+
+[data-resolved-theme="dark"] .sidebar-create-provider-description {
   color: var(--text-tertiary);
 }
 

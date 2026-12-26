@@ -4,6 +4,7 @@ import type {
   ThreadLifecycleActiveFlag,
   ThreadItem,
   LocalAgentSidebar,
+  ThreadProviderKind,
   ThreadSkill,
   ThreadLifecycleStatus,
   TodoCardItem,
@@ -172,6 +173,9 @@ export function buildSidebarStructureKey(thread: Thread): string {
     thread.preview,
     thread.agentNickname ?? null,
     thread.agentRole ?? null,
+    // Provider badge in the sidebar row reads these facts.
+    thread.threadProviderId ?? null,
+    thread.threadProviderKind ?? null,
     thread.threadSource ?? null,
     thread.source ?? null,
     thread.lifecycleStatus,
@@ -247,6 +251,54 @@ export function getThreadLabel(thread: Thread) {
   const path = getThreadPath(thread);
   const last = path.split("/").filter(Boolean).at(-1);
   return thread.name ?? thread.agentNickname ?? last ?? "root";
+}
+
+/**
+ * Runtime provider kind owning a thread. Wire payloads from older
+ * app-servers omit both fields; missing always means the native runtime.
+ */
+export function getThreadProviderKind(
+  thread: Thread | null | undefined,
+): ThreadProviderKind {
+  return thread?.threadProviderKind === "acp" ? "acp" : "native";
+}
+
+/**
+ * Short user-facing provider name derived from the provider id
+ * (`codex-acp` -> `Codex`). Display names come from the provider catalog when
+ * it is available; the tree/header only carry the persisted provider id.
+ */
+export function threadProviderShortName(
+  providerId: string | null | undefined,
+): string | null {
+  const trimmed = providerId?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const withoutSuffix = trimmed.replace(/-acp$/i, "");
+  const head = withoutSuffix.split(/[-_]/)[0] || trimmed;
+  return head.charAt(0).toUpperCase() + head.slice(1);
+}
+
+export type ThreadProviderBadge = {
+  providerId: string | null;
+  /** Short display name, or null when only the kind is known. */
+  shortName: string | null;
+};
+
+/**
+ * Provider badge descriptor for non-native threads. Native threads (and
+ * payloads without provider metadata) return null so their presentation is
+ * unchanged.
+ */
+export function getThreadProviderBadge(
+  thread: Thread | null | undefined,
+): ThreadProviderBadge | null {
+  if (!thread || getThreadProviderKind(thread) !== "acp") {
+    return null;
+  }
+  const providerId = thread.threadProviderId?.trim() || null;
+  return { providerId, shortName: threadProviderShortName(providerId) };
 }
 
 function getChatThreadLabel(thread: Thread) {

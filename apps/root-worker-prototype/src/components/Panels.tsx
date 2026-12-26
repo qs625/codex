@@ -75,6 +75,7 @@ import {
 } from "./icons";
 import {
   getThreadPath,
+  getThreadProviderBadge,
   isThreadThinking,
   getInterruptibleTurn,
   trimPath,
@@ -909,10 +910,26 @@ export function NewThreadPopover({
     null;
   const providerControls = resolveNewThreadProviderControls({
     selectedThreadProvider,
+    requestedThreadProvider: threadProvider,
   });
   const effectiveThreadProvider = providerControls.effectiveThreadProvider;
   const providerModelProviders = providerControls.modelProviders;
   const canSelectModel = providerControls.canSelectModel;
+  const showModelFields = providerControls.modelSelectionMode !== "none";
+  const providerDefaultLabel =
+    providerControls.providerKind === "acp"
+      ? tComposer("providerDefaultAgent")
+      : tComposer("providerDefault");
+  // A requested non-native provider that is absent from the cwd-scoped catalog
+  // has no option to render its reason on; surface the fallback here. Options
+  // that are present but unavailable carry their own reason in the field.
+  const providerMissingMessage =
+    providerControls.available ||
+    isLoadingThreadProviders ||
+    selectedThreadProvider != null
+      ? null
+      : (providerControls.unavailableReason ??
+        tComposer("providerUnavailableFallback"));
   const modelProviders = useMemo(
     () =>
       [
@@ -1155,107 +1172,102 @@ export function NewThreadPopover({
         <input readOnly value={pathPreview} />
       </label>
 
-      <label className="sidebar-create-field">
-        <span>threadProvider</span>
-        <select
-          onChange={(event) => setThreadProvider(event.target.value)}
-          value={effectiveThreadProvider}
-        >
-          <option value="native">
-            {isLoadingThreadProviders ? tComposer("loadingProviders") : "Morpheus"}
-          </option>
-          {scopedThreadProviders
-            .filter((provider) => provider.id !== "native")
-            .map((provider) => (
-              <option key={provider.id} value={provider.id}>
-                {provider.displayName}
-              </option>
-            ))}
-        </select>
-        {threadProvidersError ? (
-          <em className="sidebar-create-error">{threadProvidersError}</em>
-        ) : null}
-      </label>
+      <NewThreadProviderField
+        error={threadProvidersError}
+        isLoading={isLoadingThreadProviders}
+        onChange={setThreadProvider}
+        providers={scopedThreadProviders}
+        selectedProviderId={effectiveThreadProvider}
+      />
+      {providerMissingMessage ? (
+        <em className="sidebar-create-error">{providerMissingMessage}</em>
+      ) : null}
 
-      <div className="sidebar-create-disabled-grid">
-        <label className="sidebar-create-field">
-          <span>modelProvider</span>
-          <select
-            disabled={!canSelectModel}
-            onChange={(event) => {
-              setModelProvider(event.target.value);
-              setModel("");
-            }}
-            value={modelProvider}
-          >
-            <option value="">
-              {!canSelectModel
-                ? tComposer("providerDefault")
-                : runModelsLoading
-                  ? tComposer("loadingProviders")
-                  : tComposer("useDefault")}
-            </option>
-            {selectableModelProviders.map((provider) => (
-              <option key={provider} value={provider}>
-                {provider}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="sidebar-create-field">
-          <span>model</span>
-          <select
-            disabled={!canSelectModel}
-            onChange={(event) => selectModel(event.target.value)}
-            value={model}
-          >
-            <option value="">
-              {!canSelectModel
-                ? tComposer("providerDefault")
-                : runModelsLoading
-                  ? tComposer("loadingModels")
-                  : tComposer("useDefault")}
-            </option>
-            {selectableModels.map((modelOption) => (
-              <option
-                key={getRunModelKey(modelOption)}
-                value={getRunModelKey(modelOption)}
+      {showModelFields ? (
+        <>
+          <div className="sidebar-create-disabled-grid">
+            <label className="sidebar-create-field">
+              <span>modelProvider</span>
+              <select
+                disabled={!canSelectModel}
+                onChange={(event) => {
+                  setModelProvider(event.target.value);
+                  setModel("");
+                }}
+                value={modelProvider}
               >
-                {getRunModelLabel(modelOption)}
-              </option>
-            ))}
-          </select>
-          {runModelsError ? (
-            <em className="sidebar-create-error">{runModelsError}</em>
-          ) : null}
-        </label>
-      </div>
+                <option value="">
+                  {!canSelectModel
+                    ? providerDefaultLabel
+                    : runModelsLoading
+                      ? tComposer("loadingProviders")
+                      : tComposer("useDefault")}
+                </option>
+                {selectableModelProviders.map((provider) => (
+                  <option key={provider} value={provider}>
+                    {provider}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="sidebar-create-field">
+              <span>model</span>
+              <select
+                disabled={!canSelectModel}
+                onChange={(event) => selectModel(event.target.value)}
+                value={model}
+              >
+                <option value="">
+                  {!canSelectModel
+                    ? providerDefaultLabel
+                    : runModelsLoading
+                      ? tComposer("loadingModels")
+                      : tComposer("useDefault")}
+                </option>
+                {selectableModels.map((modelOption) => (
+                  <option
+                    key={getRunModelKey(modelOption)}
+                    value={getRunModelKey(modelOption)}
+                  >
+                    {getRunModelLabel(modelOption)}
+                  </option>
+                ))}
+              </select>
+              {runModelsError ? (
+                <em className="sidebar-create-error">{runModelsError}</em>
+              ) : null}
+            </label>
+          </div>
 
-      <div className="sidebar-create-disabled-grid">
-        <label className="sidebar-create-field">
-          <span>reasoningEffort</span>
-          <select
-            onChange={(event) => setReasoningEffort(event.target.value)}
-            value={reasoningEffort}
-          >
-            <option value="">{tComposer("useDefault")}</option>
-            <option value="low">low</option>
-            <option value="medium">medium</option>
-            <option value="high">high</option>
-            <option value="xhigh">xhigh</option>
-          </select>
-        </label>
-        <label className="sidebar-create-field">
-          <span>serviceTier</span>
-          <select
-            onChange={(event) => setServiceTier(event.target.value)}
-            value={serviceTier}
-          >
-            <option value="">{tComposer("useDefault")}</option>
-            <option value="priority">priority</option>
-          </select>
-        </label>
-      </div>
+          <div className="sidebar-create-disabled-grid">
+            <label className="sidebar-create-field">
+              <span>reasoningEffort</span>
+              <select
+                disabled={!canSelectModel}
+                onChange={(event) => setReasoningEffort(event.target.value)}
+                value={reasoningEffort}
+              >
+                <option value="">{tComposer("useDefault")}</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+                <option value="xhigh">xhigh</option>
+              </select>
+            </label>
+            <label className="sidebar-create-field">
+              <span>serviceTier</span>
+              <select
+                disabled={!canSelectModel}
+                onChange={(event) => setServiceTier(event.target.value)}
+                value={serviceTier}
+              >
+                <option value="">{tComposer("useDefault")}</option>
+                <option value="priority">priority</option>
+              </select>
+            </label>
+          </div>
+        </>
+      ) : null}
 
       <footer className="sidebar-create-actions">
         <button type="button" onClick={onCancel}>
@@ -1266,6 +1278,122 @@ export function NewThreadPopover({
         </button>
       </footer>
     </form>
+  );
+}
+
+export type NewThreadProviderOption = {
+  id: string;
+  label: string;
+  description: string;
+  isAcp: boolean;
+  available: boolean;
+  unavailableReason: string | null;
+  disabled: boolean;
+};
+
+/**
+ * Builds the provider <option> list for the new-thread form. The native
+ * runtime is always offered first; ACP providers come from the cwd-scoped
+ * catalog and carry their availability so unavailable options render disabled
+ * with their reason instead of being silently dropped.
+ */
+export function resolveNewThreadProviderOptions({
+  providers,
+  isLoading,
+}: {
+  providers: ThreadProviderDescriptor[];
+  isLoading: boolean;
+}): NewThreadProviderOption[] {
+  const t = getTranslator("composer");
+  const nativeProvider =
+    providers.find((provider) => provider.id === "native") ?? null;
+  const options: NewThreadProviderOption[] = [
+    {
+      id: "native",
+      label: isLoading
+        ? t("loadingProviders")
+        : (nativeProvider?.displayName ?? "Morpheus"),
+      description: nativeProvider?.description ?? "",
+      isAcp: false,
+      available: true,
+      unavailableReason: null,
+      disabled: false,
+    },
+  ];
+  for (const provider of providers) {
+    if (provider.id === "native") {
+      continue;
+    }
+    const isAcp = provider.kind === "acp";
+    const available = provider.available !== false;
+    const unavailableReason = available
+      ? null
+      : (provider.unavailableReason?.trim() || t("providerUnavailable"));
+    const baseLabel = isAcp
+      ? `${provider.displayName} · ${t("providerAcp")}`
+      : provider.displayName;
+    options.push({
+      id: provider.id,
+      label: unavailableReason
+        ? `${baseLabel} — ${t("providerUnavailable")}`
+        : baseLabel,
+      description: provider.description,
+      isAcp,
+      available,
+      unavailableReason,
+      disabled: !available,
+    });
+  }
+  return options;
+}
+
+export function NewThreadProviderField({
+  error,
+  isLoading,
+  onChange,
+  providers,
+  selectedProviderId,
+}: {
+  error: string | null;
+  isLoading: boolean;
+  onChange: (providerId: string) => void;
+  providers: ThreadProviderDescriptor[];
+  selectedProviderId: string;
+}) {
+  const { t: tComposer } = useI18n("composer");
+  const options = resolveNewThreadProviderOptions({ providers, isLoading });
+  const selectedOption =
+    options.find((option) => option.id === selectedProviderId) ??
+    options[0] ??
+    null;
+  const unavailableText = selectedOption?.unavailableReason
+    ? tComposer("providerUnavailableNamed", {
+        reason: selectedOption.unavailableReason,
+      })
+    : null;
+  return (
+    <label className="sidebar-create-field">
+      <span>threadProvider</span>
+      <select
+        onChange={(event) => onChange(event.target.value)}
+        value={selectedOption?.id ?? "native"}
+      >
+        {options.map((option) => (
+          <option key={option.id} value={option.id} disabled={option.disabled}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      {selectedOption?.description ? (
+        <em className="sidebar-create-provider-description">
+          {selectedOption.description}
+        </em>
+      ) : null}
+      {unavailableText ? (
+        <em className="sidebar-create-error">{unavailableText}</em>
+      ) : null}
+      {error ? <em className="sidebar-create-error">{error}</em> : null}
+    </label>
   );
 }
 
@@ -1300,21 +1428,41 @@ export function buildNewThreadDraft(
 
 export function resolveNewThreadProviderControls({
   selectedThreadProvider,
+  requestedThreadProvider,
 }: {
   selectedThreadProvider: ThreadProviderDescriptor | null;
+  requestedThreadProvider?: string | null;
 }) {
-  const effectiveThreadProvider = selectedThreadProvider?.id ?? "native";
+  const requestedProviderId = requestedThreadProvider?.trim() || null;
+  const effectiveThreadProvider =
+    selectedThreadProvider?.id ?? requestedProviderId ?? "native";
   const isNative = effectiveThreadProvider === "native";
   const modelSelectionMode =
     selectedThreadProvider?.modelSelection?.mode ??
     (isNative ? "catalog" : "providerDefault");
+  const providerKind = selectedThreadProvider?.kind ?? "native";
+  // Older app-servers omit `available`; missing means available. A non-native
+  // provider that is absent from the cwd-scoped catalog is treated as
+  // unavailable instead of silently falling back to native.
+  const available =
+    selectedThreadProvider != null
+      ? selectedThreadProvider.available !== false
+      : isNative;
+  const unavailableReason = available
+    ? null
+    : (selectedThreadProvider?.unavailableReason ?? null);
   return {
     effectiveThreadProvider,
+    providerKind,
+    modelSelectionMode,
+    available,
+    unavailableReason,
     modelProviders:
       selectedThreadProvider?.modelSelection?.modelProviders ??
       EMPTY_MODEL_PROVIDERS,
     canSelectModel: modelSelectionMode === "catalog",
-    canStartThread: selectedThreadProvider?.capabilities.startThread ?? true,
+    canStartThread:
+      available && (selectedThreadProvider?.capabilities.startThread ?? true),
   };
 }
 
@@ -2093,6 +2241,27 @@ function ConversationPanelImpl({
         <div className="composer-input-shell">
           <div className="composer-metadata-row">
             <div className="composer-thread-meta">
+              {(() => {
+                const providerBadge = getThreadProviderBadge(selectedThread);
+                if (!providerBadge) {
+                  return null;
+                }
+                const providerLabel =
+                  providerBadge.shortName ?? tComposer("providerBadgeAcp");
+                return (
+                  <span
+                    className="thread-chip thread-chip-provider"
+                    title={tComposer("threadProviderBadge", {
+                      provider: providerLabel,
+                    })}
+                    aria-label={tComposer("threadProviderBadge", {
+                      provider: providerLabel,
+                    })}
+                  >
+                    {providerLabel}
+                  </span>
+                );
+              })()}
               {selectedThread?.cwd.trim() ? (
                 <span
                   className="thread-chip thread-chip-cwd"
@@ -2826,4 +2995,3 @@ function formatSkillKindLabel(kind: ThreadSkill["kind"]) {
       return "Skill";
   }
 }
-

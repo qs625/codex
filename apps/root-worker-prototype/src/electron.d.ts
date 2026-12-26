@@ -236,8 +236,10 @@ declare global {
         data: Array<{
           id: string;
           displayName: string;
-          kind: "native";
+          kind: "native" | "acp";
           description: string;
+          available?: boolean;
+          unavailableReason?: string | null;
           modelSelection: {
             mode: "catalog" | "providerDefault" | "none";
             modelProviders: string[];
