@@ -102,7 +102,7 @@ export function AgentTreeNode({
           aria-expanded={hasChildren ? !isCollapsed : undefined}
           aria-selected={isSelected}
           tabIndex={node.threadId === focusableThreadId ? 0 : -1}
-          className={`tree-node-button ${isSelected ? "selected" : ""} ${isDeleting ? "deleting" : ""}`}
+          className={`ui-row tree-node-button ${isSelected ? "selected" : ""} ${isDeleting ? "deleting" : ""}`}
           data-thread-id={node.threadId}
           aria-label={accessibleLabel}
           title={node.label}
@@ -153,7 +153,7 @@ export function AgentTreeNode({
             {onOpenConfig ? (
               <button
                 type="button"
-                className="tree-config-button"
+                className="ui-row__act tree-config-button"
                 aria-label={configLabel}
                 title={configLabel}
                 disabled={isDeleting}
@@ -167,7 +167,7 @@ export function AgentTreeNode({
             ) : null}
             <button
               type="button"
-              className="tree-delete-button"
+              className="ui-row__act ui-row__act--danger tree-delete-button"
               aria-label={deleteLabel}
               title={deleteLabel}
               disabled={isDeleting}

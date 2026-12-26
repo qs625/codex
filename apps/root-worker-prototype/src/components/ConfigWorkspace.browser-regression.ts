@@ -101,10 +101,10 @@ test("Config keeps the original draft through context changes, conflict and read
     assert.equal(await page.locator(".config-resource-row").count(), 2);
     assert.deepEqual(await page.locator(".config-resource-select").evaluateAll((nodes) => nodes.map((node) => {
       const style = getComputedStyle(node);
-      return [style.backgroundColor, style.borderRadius, style.borderLeftWidth, style.padding];
+      return [style.backgroundColor, style.borderRadius, style.boxShadow, style.padding];
     })), [
-      ["rgba(15, 118, 110, 0.12)", "0px", "2px", "9px 8px"],
-      ["rgba(0, 0, 0, 0)", "0px", "2px", "9px 8px"],
+      ["rgba(28, 25, 23, 0.075)", "6px", "rgb(37, 99, 235) 2px 0px 0px 0px inset", "9px 8px"],
+      ["rgba(0, 0, 0, 0)", "6px", "none", "9px 8px"],
     ]);
     assert.doesNotMatch(await page.locator(".config-resources").innerText(), /Read-only disk preview|Running thread loaded|Discovery sources & limitations|historical injection|Disk discovery/);
     assert.equal(await page.locator(".config-workspace-target").count(), 0);

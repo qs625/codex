@@ -203,7 +203,7 @@ test("AgentTreeNode renders a single-line row with a status dot per node and no 
   assert.match(markup, /class="tree-node" style="--depth:1"/);
   assert.match(markup, /class="tree-node" style="--depth:2"/);
   assert.match(markup, /class="tree-node" style="--depth:3"/);
-  assert.match(markup, /class="tree-node-button selected /);
+  assert.match(markup, /class="ui-row tree-node-button selected /);
   assert.doesNotMatch(markup, /tree-node-selected-dot/);
   assert.match(markup, /class="tree-inline-status doing" title="Active" aria-hidden="true"/);
   assert.match(markup, /class="tree-inline-status waiting-subscription" title="Waiting on subscription" aria-hidden="true"/);
@@ -374,7 +374,7 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
   });
 
   assert.match(collapsed, /tree-toggle collapsed/);
-  assert.match(collapsed, /tree-node-button [^"]*deleting/);
+  assert.match(collapsed, /ui-row tree-node-button [^"]*deleting/);
   assert.match(
     collapsed,
     /aria-label="\/owner, Waiting on subagent, 1 descendant, Deleting"/,
@@ -401,7 +401,7 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
     /class="tree-inline-status todo" title="Starting worker…" aria-hidden="true"/,
   );
   assert.doesNotMatch(placeholderMarkup, /class="tree-node-status"/);
-  assert.doesNotMatch(placeholderMarkup, /class="tree-delete-button"/);
+  assert.doesNotMatch(placeholderMarkup, /class="[^"]*tree-delete-button/);
   assert.doesNotMatch(placeholderMarkup, /class="tree-node-role"/);
 });
 
@@ -457,7 +457,7 @@ test("local root rows keep depth-one single-line layout and a delete action", ()
   assert.doesNotMatch(markup, /project-pm/);
   assert.doesNotMatch(markup, /class="tree-node-status"/);
   assert.match(markup, /aria-label="Canonical project, Active"/);
-  assert.match(markup, /class="tree-delete-button"/);
+  assert.match(markup, /class="[^"]*tree-delete-button"/);
   assert.match(markup, /aria-label="Delete thread Canonical project"/);
 });
 
@@ -500,7 +500,7 @@ test("local subagent rows expose the agent delete button routed to onArchiveThre
     return rendered.element;
   }
   const markup = renderToStaticMarkup(<Harness />);
-  assert.match(markup, /class="tree-delete-button"/);
+  assert.match(markup, /class="[^"]*tree-delete-button"/);
   assert.match(markup, /aria-label="Delete Agent"/);
   const deleteButton = findElementByClassName(rendered.element, "tree-delete-button");
   assert.ok(deleteButton);
@@ -657,9 +657,9 @@ test("thread rows expose a config button routed to onOpenConfig and no context m
   const node = makeNode("root-alpha", { type: "final", result: { type: "completed" } }, [], { label: "Alpha project" });
   const opened: string[] = [];
   const markup = renderNode(node, { onOpenConfig: (threadId) => opened.push(threadId) });
-  assert.match(markup, /class="tree-config-button"/);
+  assert.match(markup, /class="ui-row__act tree-config-button"/);
   assert.match(markup, /aria-label="Configure thread Alpha project"/);
-  assert.match(markup, /class="tree-delete-button"/);
+  assert.match(markup, /class="ui-row__act ui-row__act--danger tree-delete-button"/);
   assert.doesNotMatch(markup, /oncontextmenu/i);
   const rendered: { element: React.ReactNode } = { element: null };
   function Harness() {

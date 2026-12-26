@@ -9,6 +9,7 @@ import { chromium, type Browser } from "playwright";
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
 const themeCss = resolve(appRoot, "src/theme.css");
 const stylesCss = resolve(appRoot, "src/styles.css");
+const primitivesCss = resolve(appRoot, "src/ui-primitives.css");
 
 function browserExecutable() {
   const configured = process.env.CHROME_EXECUTABLE_PATH?.trim();
@@ -32,7 +33,7 @@ test("dark theme computed styles keep text and error surfaces readable", { timeo
     browser = await chromium.launch({ executablePath: browserExecutable(), headless: true });
     const page = await browser.newPage();
     await page.setContent(`<!doctype html><html data-theme="dark" data-resolved-theme="dark"><head></head><body>
-      <div class="chat-list-row-shell" id="shell"><button class="chat-list-row" id="row"><span class="chat-row-label" id="label">x</span></button></div>
+      <div class="ui-row chat-list-row-shell" id="shell"><button class="chat-list-row" id="row"><span class="chat-row-label" id="label">x</span></button></div>
       <div class="tool-inspector-error" id="tool-error"><strong id="tool-error-strong">Tool failed</strong><p id="tool-error-p">msg</p></div>
       <div class="preview-edit-error" id="preview-error">edit error</div>
       <section class="context-inspector-unavailable" id="unavailable"><button id="retry">Retry</button></section>
@@ -40,6 +41,7 @@ test("dark theme computed styles keep text and error surfaces readable", { timeo
     </body></html>`);
     await page.addStyleTag({ path: themeCss });
     await page.addStyleTag({ path: stylesCss });
+    await page.addStyleTag({ path: primitivesCss });
 
     await page.hover("#shell");
     const computed = await page.evaluate(() => {

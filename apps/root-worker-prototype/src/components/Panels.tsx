@@ -728,7 +728,7 @@ function ChatSection({
             return (
               <div
                 key={node.key}
-                className={`chat-list-row-shell${node.threadId === selectedThreadId ? " selected" : ""}`}
+                className={`ui-row chat-list-row-shell${node.threadId === selectedThreadId ? " selected" : ""}`}
               >
                 <button
                   type="button"
@@ -742,7 +742,7 @@ function ChatSection({
                 {onOpenThreadConfig ? (
                   <button
                     type="button"
-                    className="chat-config-button"
+                  className="ui-row__act chat-config-button"
                     aria-label={tComposer("threadConfigNamed", { name: node.label })}
                     title={tComposer("threadConfigNamed", { name: node.label })}
                     onClick={(event) => {
@@ -755,7 +755,7 @@ function ChatSection({
                 ) : null}
                 <button
                   type="button"
-                  className="chat-delete-button"
+                  className="ui-row__act ui-row__act--danger chat-delete-button"
                   aria-label={tComposer("deleteNamedChat", { name: node.label })}
                   title={tComposer("deleteNamedChat", { name: node.label })}
                   onClick={(event) => {
