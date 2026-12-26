@@ -7403,20 +7403,21 @@ test("thread analysis scopes the task list to the selected thread, with root-onl
   assert.equal(jsxPropExpression(analysisPanels[0]!, "projectTaskIsCloud")?.getText(), "threadIsCloud");
 });
 
-test("web runtime offers only Thread analysis and Init Context in the right panel rail", () => {
+test("web runtime offers Thread analysis, Init Context and the terminal in the right panel rail", () => {
   const markup = renderRightPanel(makeThread([]), "skills", {
     webRuntime: true,
   });
   // Cloud-backed views stay reachable.
   assert.match(markup, /aria-label="Thread Analysis"/);
   assert.match(markup, /aria-label="Init Context"/);
+  assert.match(markup, /aria-label="Terminal"/);
   assert.match(markup, /<h2>Thread Analysis<\/h2>/);
-  // Local-only views (preview/git/browser/terminal) are dropped from the rail.
-  for (const localOnly of ["File Preview", "Git Changes", "Browser", "Terminal"]) {
+  // Local-only views (preview/git/browser) are dropped from the rail.
+  for (const localOnly of ["File Preview", "Git Changes", "Browser"]) {
     assert.doesNotMatch(markup, new RegExp(`aria-label="${localOnly}"`));
   }
   const railButtons = markup.match(/class="panel-rail-button[^"]*"/g) ?? [];
-  assert.equal(railButtons.length, 2);
+  assert.equal(railButtons.length, 3);
 });
 
 test("web runtime keeps the Init Context view renderable", () => {

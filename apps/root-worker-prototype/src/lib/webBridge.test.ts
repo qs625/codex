@@ -526,3 +526,172 @@ test("web cloud project tasks map HTTP failures to typed errors", async () => {
     error: { code: "project_unavailable", message: "no project board" },
   });
 });
+
+// ---------------------------------------------------------------- terminal
+// The web terminal reuses the shared terminal state machine over the cloud
+// thread WebSocket: no local app-server, no silent fallback.
+
+async function connectedBridge() {
+  const sockets: FakeSocket[] = [];
+  const { bridge } = createWebBridge({
+    controlBase: "/",
+    fetchImpl: async () => jsonResponse({ ok: true }),
+    webSocketFactory: browserLikeWebSocket(sockets),
+  });
+  const connecting = (bridge as any).connectCloudThread("thread-1");
+  const socket = sockets[0];
+  socket.readyState = 1;
+  socket.onopen?.({});
+  const initialize = JSON.parse(socket.sent[0]);
+  socket.onmessage?.({ data: JSON.stringify({ id: initialize.id, result: {} }) });
+  await connecting;
+  // Opening the connection refreshes that thread's terminal sessions (mirrors
+  // Electron main's handleRemoteTerminalConnectionChange); answer it so later
+  // terminal calls are not queued behind an unanswered refresh.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  for (const raw of socket.sent) {
+    const message = JSON.parse(raw);
+    if (message.method === "terminal/session/list" && message.id != null) {
+      socket.onmessage?.({ data: JSON.stringify({ id: message.id, result: { data: [] } }) });
+    }
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return { bridge: bridge as any, socket };
+}
+
+function lastSent(socket: FakeSocket) {
+  return JSON.parse(socket.sent[socket.sent.length - 1]);
+}
+
+test("web terminal methods speak the app-server terminal RPCs over the cloud socket", async () => {
+  const { bridge, socket } = await connectedBridge();
+
+  const listing = bridge.getTerminalState("thread-1");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const listSent = lastSent(socket);
+  assert.equal(listSent.method, "terminal/session/list");
+  assert.deepEqual(listSent.params, { threadId: "thread-1", userResumeTokens: [] });
+  socket.onmessage?.({
+    data: JSON.stringify({ id: listSent.id, result: { data: [] } }),
+  });
+  const empty = await listing;
+  assert.deepEqual(empty.tabs, []);
+  assert.equal(empty.error, null);
+
+  const created = await bridge.createTerminal({
+    threadId: "thread-1",
+    cwd: "/qs_bot",
+    size: { rows: 30, cols: 100 },
+  });
+  assert.equal(created.tabs.length, 1);
+  const tab = created.tabs[0];
+  assert.equal(tab.status, "starting");
+  const execSent = lastSent(socket);
+  assert.equal(execSent.method, "command/exec");
+  assert.deepEqual(execSent.params.command, ["/bin/bash"]);
+  assert.equal(execSent.params.processId, tab.processId);
+  assert.equal(execSent.params.tty, true);
+  assert.equal(execSent.params.disableTimeout, true);
+  assert.equal(execSent.params.disableOutputCap, true);
+  assert.equal(execSent.params.cwd, "/qs_bot");
+  assert.deepEqual(execSent.params.size, { rows: 30, cols: 100 });
+
+  // command/exec/started carries no threadId in params; the connection
+  // envelope attributes it to the thread.
+  socket.onmessage?.({
+    data: JSON.stringify({
+      method: "command/exec/started",
+      params: { processId: tab.processId, generation: "gen-2", resumeToken: "tok" },
+    }),
+  });
+
+  const writePromise = bridge.writeTerminal({
+    tabId: tab.id,
+    deltaBase64: Buffer.from("ls\n").toString("base64"),
+    threadId: "thread-1",
+  });
+  const writeSent = lastSent(socket);
+  assert.equal(writeSent.method, "terminal/session/write");
+  assert.equal(writeSent.params.sessionId, tab.sessionId);
+  assert.equal(writeSent.params.generation, "gen-2");
+  assert.equal(writeSent.params.origin, "user");
+  assert.equal(writeSent.params.resumeToken, "tok");
+  assert.equal(writeSent.params.deltaBase64, Buffer.from("ls\n").toString("base64"));
+  socket.onmessage?.({ data: JSON.stringify({ id: writeSent.id, result: {} }) });
+  assert.deepEqual(await writePromise, { ok: true });
+
+  const resizePromise = bridge.resizeTerminal({
+    tabId: tab.id,
+    size: { rows: 40, cols: 120 },
+    threadId: "thread-1",
+  });
+  const resizeSent = lastSent(socket);
+  assert.equal(resizeSent.method, "terminal/session/resize");
+  assert.deepEqual(resizeSent.params.size, { rows: 40, cols: 120 });
+  socket.onmessage?.({ data: JSON.stringify({ id: resizeSent.id, result: {} }) });
+  assert.deepEqual(await resizePromise, { ok: true });
+
+  const preferredPromise = bridge.updateTerminalPreferredSize({
+    threadId: "thread-1",
+    size: { rows: 40, cols: 120 },
+  });
+  const preferredSent = lastSent(socket);
+  assert.equal(preferredSent.method, "terminal/preferredSize/update");
+  assert.deepEqual(preferredSent.params, {
+    threadId: "thread-1",
+    size: { rows: 40, cols: 120 },
+  });
+  socket.onmessage?.({ data: JSON.stringify({ id: preferredSent.id, result: {} }) });
+  assert.deepEqual(await preferredPromise, { ok: true });
+
+  const selected = await bridge.selectTerminalTab(tab.id, "thread-1");
+  assert.equal(selected.activeTabId, tab.id);
+
+  const closed = await bridge.closeTerminalTab(tab.id, "thread-1");
+  assert.deepEqual(closed.tabs, []);
+});
+
+test("web terminal emits snapshot and delta events to subscribeTerminalState", async () => {
+  const { bridge, socket } = await connectedBridge();
+  const events: any[] = [];
+  const unsubscribe = bridge.subscribeTerminalState((event: any) => events.push(event));
+  const created = await bridge.createTerminal({ threadId: "thread-1" });
+  const tab = created.tabs[0];
+  socket.onmessage?.({
+    data: JSON.stringify({
+      method: "command/exec/started",
+      params: { processId: tab.processId, generation: "gen-2", resumeToken: "tok" },
+    }),
+  });
+  socket.onmessage?.({
+    data: JSON.stringify({
+      method: "command/exec/outputDelta",
+      params: {
+        processId: tab.processId,
+        generation: "gen-2",
+        sequence: 1,
+        deltaBase64: Buffer.from("hello").toString("base64"),
+      },
+    }),
+  });
+  const delta = events.at(-1);
+  assert.equal(delta.type, "delta");
+  assert.equal(delta.threadId, "thread-1");
+  assert.equal(delta.tabId, tab.id);
+  assert.equal(delta.tab.lastSequence, 1);
+  unsubscribe();
+  socket.onmessage?.({
+    data: JSON.stringify({
+      method: "command/exec/exited",
+      params: { processId: tab.processId, generation: "gen-2", exitCode: 0 },
+    }),
+  });
+  assert.equal(events.at(-1).type, "delta");
+});
+
+test("web terminal surfaces a connection error instead of falling back locally", async () => {
+  const { bridge, socket } = await connectedBridge();
+  socket.readyState = 3;
+  const state = await bridge.getTerminalState("thread-1");
+  assert.match(state.error, /connection is closed|not open/i);
+});

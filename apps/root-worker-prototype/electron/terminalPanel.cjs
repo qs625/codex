@@ -1,4 +1,5 @@
 const terminalReplay = require("./terminalReplay.cjs");
+const { isBytes, toBase64 } = require("./terminalBytes.cjs");
 
 const {
   MAX_TERMINAL_REPLAY_BYTES,
@@ -36,7 +37,7 @@ function terminalTabSnapshot(tab) {
   const { replay, ...metadata } = tab;
   return {
     ...metadata,
-    replayBase64: materializeTerminalReplay(replay).toString("base64"),
+    replayBase64: toBase64(materializeTerminalReplay(replay)),
   };
 }
 
@@ -511,10 +512,10 @@ function commandFocusDescriptorFromLiveSession(command, session) {
     processId: session.processId || command.processId || command.commandItemId,
     title: session.title || command.commandItemId,
     cwd: session.cwd || "",
-    replayBase64: Buffer.isBuffer(session.replay)
-      ? session.replay.toString("base64")
+    replayBase64: isBytes(session.replay)
+      ? toBase64(session.replay)
       : session.replay?.chunks
-        ? materializeTerminalReplay(session.replay).toString("base64")
+        ? toBase64(materializeTerminalReplay(session.replay))
         : null,
     replayTruncated: Boolean(session.replayTruncated),
     replayThroughSequence:

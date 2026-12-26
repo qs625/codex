@@ -38,6 +38,10 @@ import type {
   CloudAgentIpcBridge,
   CloudThreadBridge,
 } from "./cloud/contracts";
+import {
+  createWebTerminalPanel,
+  type WebTerminalEvent,
+} from "./webTerminalPanel";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -90,6 +94,7 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     );
 
   const listeners = new Set<(payload: any) => void>();
+  const terminalListeners = new Set<(event: WebTerminalEvent) => void>();
   const userInputRequestListeners = new Set<(payload: any) => void>();
   const userInputResolvedListeners = new Set<(payload: any) => void>();
 
@@ -113,9 +118,17 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     },
     webSocketFactory: options.webSocketFactory,
     onEvent: (event: WebCloudThreadEvent) => {
+      if (event.type === "notification") {
+        terminalPanel.handleNotification({
+          threadId: event.threadId,
+          remote: true,
+          notification: event.notification,
+        });
+      }
       broadcast(event);
     },
     onConnectionStatus: ({ threadId, connected, reason }) => {
+      terminalPanel.connectionChange(threadId, connected);
       if (!connected && reason === "unauthorized") {
         // The proxy rejected the session (expired cookie): re-read /api/me so
         // the shell flips to signed-out and offers the sign-in action instead
@@ -131,6 +144,19 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
           params: { threadId, connected, reason: reason ?? null },
         },
       });
+    },
+  });
+
+  const terminalPanel = createWebTerminalPanel({
+    threadClient,
+    onEvent: (event) => {
+      for (const listener of [...terminalListeners]) {
+        try {
+          listener(event);
+        } catch {
+          // A listener must not break the terminal event stream.
+        }
+      }
     },
   });
 
@@ -387,6 +413,50 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     },
     disconnectCloudThread: (threadId: string) => threadClient.disconnect(threadId),
 
+    // ---------------------------------------------------------------- terminal
+    // The web client has no local app-server: a cloud thread's terminal lives
+    // on its sandbox app-server, reached over the same-origin thread WebSocket.
+    // `webTerminalPanel` reuses Electron main's terminal state machine.
+    getTerminalState: (threadId?: string | null) =>
+      terminalPanel.getState(threadId ?? null),
+    createTerminal: (payload: {
+      cwd?: string | null;
+      size?: { rows: number; cols: number };
+      threadId?: string | null;
+    } = {}) => terminalPanel.create(payload),
+    selectTerminalTab: (tabId: string, threadId?: string | null) =>
+      terminalPanel.select(tabId, threadId ?? null),
+    focusTerminalCommand: (command: {
+      threadId: string;
+      commandItemId: string;
+      processId?: string | null;
+      command?: string | null;
+      cwd?: string | null;
+      status?: string | null;
+    }) => terminalPanel.focusCommand(command),
+    closeTerminalTab: (tabId: string, threadId?: string | null) =>
+      terminalPanel.close(tabId, threadId ?? null),
+    writeTerminal: (payload: {
+      tabId: string;
+      deltaBase64: string;
+      threadId?: string | null;
+    }) => terminalPanel.write(payload),
+    resizeTerminal: (payload: {
+      tabId: string;
+      size: { rows: number; cols: number };
+      threadId?: string | null;
+    }) => terminalPanel.resize(payload),
+    updateTerminalPreferredSize: (payload: {
+      threadId: string;
+      size: { rows: number; cols: number };
+    }) => terminalPanel.updatePreferredSize(payload),
+    subscribeTerminalState: (listener: (event: WebTerminalEvent) => void) => {
+      terminalListeners.add(listener);
+      return () => {
+        terminalListeners.delete(listener);
+      };
+    },
+
     // ------------------------------------------------------------ local stubs
     bootstrap: async () => ({
       workspace: "",
@@ -405,7 +475,6 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     stopLocalDirectoryWatch: async () => ({ ok: true }),
     subscribeLocalDirectoryChanges: () => () => {},
     subscribeModelsChanged: () => () => {},
-    subscribeTerminalState: () => () => {},
     subscribeBrowserState: () => () => {},
     subscribeBrowserAnnotation: () => () => {},
     subscribeReviewImagePreview: () => () => {},
@@ -656,7 +725,6 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
       return threadClient.request(threadId, "model/list", { includeHidden: false });
     },
     createThread: async () => unavailable("createThread"),
-    closeTerminalTab: async () => unavailable("closeTerminalTab"),
     setThreadRunConfig: async (payload: any) => {
       const model = typeof payload?.model === "string" ? payload.model.trim() : "";
       const modelProvider =
