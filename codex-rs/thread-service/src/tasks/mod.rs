@@ -63,6 +63,17 @@ const GRACEFULL_INTERRUPTION_TIMEOUT_MS: u64 = 100;
 /// uses the same 100ms grace before dropping the task, so shutdown keeps that
 /// contract and then settles durability itself.
 const SHUTDOWN_SETTLE_TIMEOUT_MS: u64 = 100;
+/// Upper bound on how long shutdown waits for a cancelled turn task that is
+/// parked on an external response (approval, permission, user input,
+/// elicitation, dynamic tool).
+///
+/// Only that external party can settle such a wait, so shutdown gives it a
+/// longer grace than an ordinary cancelled task. Waiting without any bound
+/// wedges runtime teardown behind an unanswered approval/dynamic-tool request:
+/// the runtime restart then never persists the active turn as `Interrupted`.
+/// When the grace expires the task is aborted and the durable abort commit
+/// below still records the turn as interrupted.
+const SHUTDOWN_EXTERNAL_SETTLE_TIMEOUT_MS: u64 = 2_000;
 
 /// The task retains both real joins across cancellation of a shutdown waiter.
 pub(crate) enum ShutdownTaskSettlement {
@@ -812,11 +823,6 @@ impl Session {
                     // previous behaviour; a timeout drops the task and lets
                     // the durable abort commit below settle the turn.
                     //
-                    // A turn waiting on an external response (approval,
-                    // permission, user input, elicitation, dynamic tool) is
-                    // excluded: only that external party can settle it, and
-                    // aborting would drop a real outstanding effect. Those
-                    // keep the previous unbounded wait.
                     let awaiting_external = {
                         let active = self.active_turn.lock().await;
                         match active.as_ref() {
@@ -828,44 +834,44 @@ impl Session {
                             None => false,
                         }
                     };
-                    if awaiting_external {
-                        if let Err(error) = (&mut task.handle).await {
+                    // A turn waiting on an external response (approval,
+                    // permission, user input, elicitation, dynamic tool) gets
+                    // a longer grace, but never an unbounded one: an
+                    // unanswered approval must not block runtime teardown and
+                    // the durable `Interrupted` record.
+                    let settle_timeout_ms = if awaiting_external {
+                        SHUTDOWN_EXTERNAL_SETTLE_TIMEOUT_MS
+                    } else {
+                        SHUTDOWN_SETTLE_TIMEOUT_MS
+                    };
+                    match tokio::time::timeout(
+                        Duration::from_millis(settle_timeout_ms),
+                        &mut task.handle,
+                    )
+                    .await
+                    {
+                        Ok(Ok(())) => {}
+                        Ok(Err(error)) => {
                             task.shutdown_settlement = ShutdownTaskSettlement::Failed(format!(
                                 "session task failed while settling exec output: {error}"
                             ));
                             continue;
                         }
-                    } else {
-                        match tokio::time::timeout(
-                            Duration::from_millis(SHUTDOWN_SETTLE_TIMEOUT_MS),
-                            &mut task.handle,
-                        )
-                        .await
-                        {
-                            Ok(Ok(())) => {}
-                            Ok(Err(error)) => {
-                                task.shutdown_settlement = ShutdownTaskSettlement::Failed(format!(
-                                    "session task failed while settling exec output: {error}"
-                                ));
-                                continue;
-                            }
-                            Err(_) => {
-                                let sub_id = &task.turn_context.sub_id;
-                                warn!(
-                                    "task {sub_id} did not observe cancellation within {}ms during shutdown; aborting it and committing the turn abort",
-                                    SHUTDOWN_SETTLE_TIMEOUT_MS
-                                );
-                                task.handle.abort();
-                                // The abort path seals the cache turn too;
-                                // skipping it here would leave an unsealed cache
-                                // turn behind.
-                                self.seal_cache_turn(sub_id).await;
-                                // `session_task.abort(..)` (the task's own
-                                // cleanup hook) is deliberately not called here.
-                                // The unbounded path never called it either, so
-                                // this is not a regression; recording it so it
-                                // is not rediscovered as a bug.
-                            }
+                        Err(_) => {
+                            let sub_id = &task.turn_context.sub_id;
+                            warn!(
+                                "task {sub_id} did not observe cancellation within {settle_timeout_ms}ms during shutdown (awaiting_external={awaiting_external}); aborting it and committing the turn abort"
+                            );
+                            task.handle.abort();
+                            // The abort path seals the cache turn too;
+                            // skipping it here would leave an unsealed cache
+                            // turn behind.
+                            self.seal_cache_turn(sub_id).await;
+                            // `session_task.abort(..)` (the task's own
+                            // cleanup hook) is deliberately not called here.
+                            // The unbounded path never called it either, so
+                            // this is not a regression; recording it so it
+                            // is not rediscovered as a bug.
                         }
                     }
                     let session = Arc::clone(self);

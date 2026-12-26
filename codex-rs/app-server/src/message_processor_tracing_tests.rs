@@ -3017,3 +3017,48 @@ fn thread_created_lag_resync_skips_threads_with_existing_listener() -> Result<()
         },
     )
 }
+
+/// Runtime teardown must finish in bounded time even when a live thread's
+/// status-transition lock is wedged. Without the per-thread budget the
+/// teardown status pass waits on that lock forever, so `shutdown_runtime`
+/// never returns and the active turn is never durably aborted as `Interrupted`.
+#[test]
+#[serial(app_server_tracing)]
+fn shutdown_runtime_is_bounded_when_a_status_transition_lock_is_held() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "shutdown_runtime_is_bounded_when_a_status_transition_lock_is_held",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            let started = harness
+                .start_thread(/*request_id*/ 60_000, /*trace*/ None)
+                .await;
+            let thread_id = started.thread.id.clone();
+
+            // Hold the live thread's transition lock, as a wedged status
+            // publication would.
+            let watch = harness.processor.thread_processor.watch_manager_for_tests();
+            let (acquired_tx, acquired_rx) = tokio::sync::oneshot::channel();
+            let held = tokio::spawn(async move {
+                let _guard = watch.lock_status_transition(thread_id).await;
+                let _ = acquired_tx.send(());
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            });
+            acquired_rx.await?;
+
+            let shutdown = tokio::time::timeout(
+                // Generous: the status pass is bounded to 3s and the thread
+                // shutdown phase to 8s; without the fix this never returns.
+                std::time::Duration::from_secs(25),
+                harness.processor.shutdown_runtime(),
+            )
+            .await;
+            held.abort();
+            let _ = held.await;
+            shutdown
+                .expect("runtime shutdown must not wait on a held status-transition lock")
+                .map_err(anyhow::Error::msg)?;
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}

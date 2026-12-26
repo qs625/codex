@@ -1447,15 +1447,13 @@ async fn shutdown_settles_a_task_that_completes_within_the_grace_unchanged() {
     );
 }
 
-/// The bounded settle must not fire for a turn that is legitimately waiting on
-/// an external response: only that external party can settle it, and aborting
-/// would drop a real outstanding effect.
-///
-/// Without the `has_pending_external_response` guard the settle branch would
-/// abort the task after the 100ms grace and return, so "still running well past
-/// the grace" is the exact regression signal.
+/// A turn waiting on an external response gets a longer grace than the
+/// ordinary 100ms settle, but the wait is bounded: an unanswered approval or
+/// dynamic-tool request must not wedge runtime teardown forever. Past the
+/// external grace shutdown aborts the task and still commits the durable
+/// `Interrupted` record.
 #[tokio::test]
-async fn shutdown_keeps_waiting_for_a_pending_external_response() {
+async fn shutdown_bounds_its_wait_for_a_pending_external_response() {
     let (session, origin, _events, _manager) = cell_execution_fixture().await;
     session
         .spawn_task(
@@ -1492,12 +1490,16 @@ async fn shutdown_keeps_waiting_for_a_pending_external_response() {
     let mut waiter = tokio::spawn(async move {
         crate::session::handlers::shutdown(&worker, "external-pending".into()).await
     });
-    // Far past the 100ms grace the bounded branch would already have returned.
+    // Far past the 100ms ordinary grace the external wait is still respected.
     let early = tokio::time::timeout(Duration::from_millis(600), &mut waiter).await;
     assert!(
         early.is_err(),
-        "shutdown must keep waiting while an external response is outstanding"
+        "shutdown must give an outstanding external response a longer grace than 100ms"
     );
-    waiter.abort();
-    assert!(waiter.await.unwrap_err().is_cancelled());
+    // But it is bounded: shutdown completes on its own after the grace expires.
+    let outcome = tokio::time::timeout(Duration::from_secs(6), &mut waiter)
+        .await
+        .expect("shutdown must not wait forever for an external response")
+        .expect("shutdown task must not panic");
+    assert!(outcome, "shutdown must still complete after aborting the task");
 }
