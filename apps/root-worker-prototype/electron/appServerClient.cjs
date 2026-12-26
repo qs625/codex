@@ -215,7 +215,7 @@ class AppServerClient extends EventEmitter {
     } catch (error) {
       response = {
         ok: false,
-        timedOut: true,
+        timedOut: isShutdownTimeoutError(error),
         reason: errorMessage(error),
       };
     }
@@ -589,7 +589,12 @@ module.exports.__test = {
 
 function withTimeout(promise, timeoutMs, message) {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error(message)), timeoutMs);
+    const timeout = setTimeout(() => {
+      const error = new Error(message);
+      error.code = "timeout";
+      error.timedOut = true;
+      reject(error);
+    }, timeoutMs);
     timeout.unref?.();
     Promise.resolve(promise).then(
       (value) => {
@@ -602,6 +607,15 @@ function withTimeout(promise, timeoutMs, message) {
       },
     );
   });
+}
+
+function isShutdownTimeoutError(error) {
+  return Boolean(
+    error &&
+      (error.timedOut === true ||
+        error.code === "timeout" ||
+        error.name === "TimeoutError"),
+  );
 }
 
 function isAppServerChildRunning(child) {

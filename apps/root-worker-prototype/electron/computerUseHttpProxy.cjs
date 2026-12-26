@@ -26,12 +26,16 @@ const COMPUTER_USE_HTTP_PATH = "/mcp";
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 const MAX_BODY_BYTES = 1024 * 1024;
+// Bound for draining `server.close()` during stop: a socket accepted between
+// the close request and the destroy sweep must not be able to wedge quit.
+const DEFAULT_STOP_CLOSE_TIMEOUT_MS = 1_000;
 
 function createComputerUseHttpProxy({
   supervisor,
   logger = console,
   idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
   requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  stopCloseTimeoutMs = DEFAULT_STOP_CLOSE_TIMEOUT_MS,
   randomToken = () => crypto.randomBytes(32).toString("base64url"),
   createServer = http.createServer,
   requestUpstream = http.request,
@@ -336,6 +340,14 @@ function createComputerUseHttpProxy({
   }
 
   function handleRequest(request, response) {
+    if (stopped) {
+      if (response.headersSent || response.destroyed) {
+        return;
+      }
+      response.writeHead(503, { "Content-Length": "0", Connection: "close" });
+      response.end();
+      return;
+    }
     // Mirror the helper: only `POST /mcp` is served. In particular the
     // optional GET SSE stream gets the same 400 "no common stream" the helper
     // returns, so rmcp downgrades it instead of treating it as an expired
@@ -419,14 +431,36 @@ function createComputerUseHttpProxy({
   async function stop() {
     stopped = true;
     clearIdleTimer();
-    for (const socket of sockets) {
-      socket.destroy();
-    }
-    sockets.clear();
     const exactServer = server;
     server = null;
     if (exactServer) {
-      await new Promise((resolve) => exactServer.close(() => resolve()));
+      // Start closing first, then destroy the sockets: anything accepted in
+      // between is still tracked in `sockets` and swept below, so `close()`
+      // cannot be left waiting on a connection nobody destroys.
+      const closed = new Promise((resolve) => {
+        try {
+          exactServer.close(() => resolve());
+        } catch {
+          resolve();
+        }
+      });
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      sockets.clear();
+      exactServer.closeAllConnections?.();
+      await Promise.race([
+        closed,
+        new Promise((resolve) => {
+          const timer = setTimeout(resolve, stopCloseTimeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } else {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      sockets.clear();
     }
     return { stopped: true };
   }

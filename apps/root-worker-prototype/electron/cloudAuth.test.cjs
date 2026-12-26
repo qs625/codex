@@ -7,15 +7,12 @@ const test = require("node:test");
 const {
   createCloudAuth,
   requestConnectTicket,
-  __test: { cloudLoginPath },
-} = require("./cloudAuth.cjs");
-const {
   controlWebBase,
   redactUrls,
   resolveControlWebBase,
   validateControlUrl,
-  __test: { SESSION_COOKIE_NAME },
-} = require("./cloudControlHttp.cjs");
+  __test: { cloudLoginPath, SESSION_COOKIE_NAME },
+} = require("./cloud/provider.cjs");
 
 function tempHome(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "morpheus-cloud-auth-"));

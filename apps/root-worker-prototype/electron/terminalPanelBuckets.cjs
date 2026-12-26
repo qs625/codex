@@ -4,6 +4,8 @@
 // selected live in A's bucket and are never visible or writable from thread B.
 // The "none" bucket holds terminals opened with no thread selected.
 
+const { detachedKeyMatchesUserProcessId } = require("./terminalPanel.cjs");
+
 function terminalBucketKey(threadId) {
   return typeof threadId === "string" && threadId.length > 0
     ? threadId
@@ -58,7 +60,11 @@ function createTerminalPanelBuckets({ createPanel, sessionKey }) {
         return true;
       }
       const detached = [...(other.state.detachedSessionKeys ?? [])];
-      if (detached.some((key) => key.split(":")[2] === processId)) {
+      if (
+        detached.some((key) =>
+          detachedKeyMatchesUserProcessId(key, processId),
+        )
+      ) {
         return true;
       }
     }

@@ -34,6 +34,7 @@ const {
   terminalSafeTruncatedReplay,
   terminalPanelSnapshot,
   terminalCommandItemKey,
+  detachedKeyMatchesUserProcessId,
   terminalSessionKey,
   terminalTabNeedsLiveSessionRefresh,
   terminalTabsNeedLiveSessionRefresh,
@@ -1793,6 +1794,38 @@ test("electron main filters resume tokens and clears terminal state on close and
   const disposeSource = source.slice(disposeStart, disposeEnd);
   assert.match(disposeSource, /panel\?\.state\?\.detachedSessionKeys\?\.clear\?\.\(\)/);
   assert.match(disposeSource, /panel\?\.userTerminalResumeTokens\?\.clear\?\.\(\)/);
+});
+
+test("electron main guards a missing resumeToken before recording it", () => {
+  const source = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.match(
+    source,
+    /if \(typeof params\.resumeToken === "string" && params\.resumeToken\) \{\s*panel\.userTerminalResumeTokens\.set\(tab\.processId, params\.resumeToken\);/,
+  );
+  // The removed no-op helper must not come back: known cloud threads are
+  // remembered by the instances list, connect and connection status.
+  assert.doesNotMatch(source, /rememberTerminalPanelThread/);
+});
+
+test("detached key parsing matches user shells by process id without splitting on colons", () => {
+  const userKey = terminalSessionKey({
+    origin: "user",
+    threadId: null,
+    processId: "proc-1",
+    generation: "gen-1",
+  });
+  assert.equal(detachedKeyMatchesUserProcessId(userKey, "proc-1"), true);
+  assert.equal(detachedKeyMatchesUserProcessId(userKey, "proc-10"), false);
+  assert.equal(detachedKeyMatchesUserProcessId(userKey, "gen-1"), false);
+  // Model command keys share the same detached set and must never match.
+  const commandKey = terminalCommandItemKey({
+    origin: "model",
+    threadId: "proc-1",
+    commandItemId: "proc-1",
+  });
+  assert.equal(detachedKeyMatchesUserProcessId(commandKey, "proc-1"), false);
+  assert.equal(detachedKeyMatchesUserProcessId(null, "proc-1"), false);
+  assert.equal(detachedKeyMatchesUserProcessId(userKey, ""), false);
 });
 
 test("live command session can match process id when descriptor lacks command item id", () => {

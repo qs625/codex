@@ -18,7 +18,7 @@ const tab = (target, threadId = null, mcp = false) => ({ target, threadId, mcp }
 
 function mainContext(values) {
   const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
-  const context = vm.createContext({ console, AbortController, URL, path, pathToFileURL, nodeFs: fs, fatalPayloadExitRequested: false,
+  const context = vm.createContext({ console, AbortController, URL, path, pathToFileURL, nodeFs: fs, setTimeout, clearTimeout, fatalPayloadExitRequested: false,
     computerUseQuitReady: false, quittingAfterAppServerStop: false, directChildrenStop: null,
     appServerResumeInFlight: null, runtimeRestartInFlight: false,
     remoteThreadRegistry: { closeAll() {} }, computerUseHttpProxy: null,
