@@ -50,7 +50,14 @@ const {
 const DEFAULT_MOBILE_LISTEN_URL = "ws://0.0.0.0:8910";
 const MOBILE_LISTEN_PORT_FALLBACK_ATTEMPTS = 20;
 const MOBILE_CONNECTION_REFRESH_INTERVAL_MS = 5_000;
-const DEFAULT_GRACEFUL_SHUTDOWN_TIMEOUT_MS = 30_000;
+// The graceful-shutdown acknowledgement must leave room for the forced stop
+// that follows it: a wedged app-server has to be gone within 30s so a runtime
+// restart can never leave the payload alive with a half-closed backend.
+const DEFAULT_GRACEFUL_SHUTDOWN_TIMEOUT_MS = 20_000;
+// stopChildProcess escalates at timeoutMs (SIGTERM) and 2*timeoutMs (SIGKILL),
+// so 3s bounds the whole forced stop to 7s: 20s + 7s stays inside the 30s
+// runtime-restart watchdog.
+const DEFAULT_GRACEFUL_SHUTDOWN_STOP_TIMEOUT_MS = 3_000;
 const PACKAGED_APP_SERVER_FILE_NAME =
   process.platform === "win32" ? "app-server.exe" : "app-server";
 const PACKAGED_APP_SERVER_RELATIVE_PATH = path.join(
@@ -63,6 +70,11 @@ class AppServerClient extends EventEmitter {
     this.spawnProcess = options.spawnProcess ?? spawn;
     this.privateEnvironment = { ...(options.privateEnvironment ?? {}) };
     this.environmentOptions = { ...(options.environmentOptions ?? {}) };
+    this.gracefulShutdownTimeoutMs =
+      options.gracefulShutdownTimeoutMs ?? DEFAULT_GRACEFUL_SHUTDOWN_TIMEOUT_MS;
+    this.gracefulShutdownStopTimeoutMs =
+      options.gracefulShutdownStopTimeoutMs ??
+      DEFAULT_GRACEFUL_SHUTDOWN_STOP_TIMEOUT_MS;
     this.child = null;
     this.childStop = null;
     this.lastExit = null;
@@ -186,20 +198,57 @@ class AppServerClient extends EventEmitter {
     if (!isAppServerChildRunning(this.child)) {
       return { ok: true, skipped: true, reason: "app-server is not running" };
     }
-    const timeoutMs = DEFAULT_GRACEFUL_SHUTDOWN_TIMEOUT_MS;
-    const response = await withTimeout(
-      this.request("client/lifecycle/shutdown", { reason }).then(
-        (response) => ({
-          ok: Boolean(response?.shutdown),
-          response,
-          reason,
-        }),
-      ),
-      timeoutMs,
-      `Timed out waiting ${timeoutMs} ms for app-server graceful shutdown`,
-    );
+    const timeoutMs = this.gracefulShutdownTimeoutMs;
+    let response;
+    try {
+      response = await withTimeout(
+        this.request("client/lifecycle/shutdown", { reason }).then(
+          (response) => ({
+            ok: Boolean(response?.shutdown),
+            response,
+            reason,
+          }),
+        ),
+        timeoutMs,
+        `Timed out waiting ${timeoutMs} ms for app-server graceful shutdown`,
+      );
+    } catch (error) {
+      response = {
+        ok: false,
+        timedOut: true,
+        reason: errorMessage(error),
+      };
+    }
     if (!response.ok) {
-      return response;
+      if (!isAppServerChildRunning(this.child)) {
+        // The app-server exited while the acknowledgement was in flight (for
+        // example it finished teardown and closed the transport first).
+        return {
+          ok: true,
+          skipped: true,
+          exited: true,
+          reason: "app-server exited during graceful shutdown",
+        };
+      }
+      // A runtime restart must not wedge on an app-server that never
+      // acknowledges: force-stop the owned child (SIGTERM, then SIGKILL) so
+      // the caller can still exit the payload.
+      const stopped = await this.stopChildProcess({
+        reason,
+        pendingMessage: `app-server force-stopped after failed graceful shutdown: ${reason}`,
+        timeoutMs: this.gracefulShutdownStopTimeoutMs,
+        forceKill: true,
+      });
+      return {
+        ...response,
+        forced: true,
+        stopped,
+        ok: false,
+        reason:
+          stopped.ok === false
+            ? `${response.reason}; ${stopped.reason ?? "force stop failed"}`
+            : response.reason,
+      };
     }
     const stopped = await this.stop(reason, `app-server completing graceful shutdown: ${reason}`);
     return {
