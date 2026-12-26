@@ -1087,9 +1087,21 @@ impl ThreadRequestProcessor {
                         )
                     })
                     .unwrap_or_default();
-                let effective_init_context = history
+                let (effective_init_context, effective_init_context_item) = history
                     .as_ref()
-                    .and_then(|history| effective_init_context_from_display_items(&history.items));
+                    .map(|history| {
+                        let item_refs: Vec<&RolloutItem> = history.items.iter().collect();
+                        let effective = effective_init_context_from_display_item_refs(&item_refs);
+                        let item = if include_turns {
+                            effective.as_ref().and_then(|context| {
+                                effective_init_context_display_item(&item_refs, context.id.as_str())
+                            })
+                        } else {
+                            None
+                        };
+                        (effective, item)
+                    })
+                    .unwrap_or((None, None));
                 if let Some(started) = from_stored_started {
                     timings.view_thread_from_stored = Some(started.elapsed());
                 }
@@ -1148,29 +1160,12 @@ impl ThreadRequestProcessor {
                     if let Some(compaction) = recovered_compaction.as_ref() {
                         restore_cold_read_compaction_fact(&mut thread, compaction);
                     }
-                    restore_legacy_init_context_display_fact(
+                    restore_effective_init_context_for_turns(
                         &mut thread,
                         &legacy_init_context_facts,
-                        effective_init_context
-                            .as_ref()
-                            .map(|context| context.id.as_str()),
-                        effective_init_context
-                            .as_ref()
-                            .map(|context| context.effective_from_turn_id.as_str()),
+                        effective_init_context.as_ref(),
+                        effective_init_context_item,
                     );
-                    if let Some(context) = effective_init_context.as_ref() {
-                        let item_refs: Vec<&RolloutItem> = history.items.iter().collect();
-                        if let Some(item) =
-                            effective_init_context_display_item(&item_refs, context.id.as_str())
-                        {
-                            restore_effective_init_context_display_fact(
-                                &mut thread,
-                                item,
-                                context.id.as_str(),
-                                context.effective_from_turn_id.as_str(),
-                            );
-                        }
-                    }
                     if let Some(started) = restore_started {
                         timings.view_restore_facts = Some(started.elapsed());
                     }
@@ -1228,14 +1223,16 @@ impl ThreadRequestProcessor {
         if let Some(started) = display_snapshot_started {
             timings.view_live_display_snapshot = Some(started.elapsed());
         }
-        let shared_items: Vec<&RolloutItem> = display_snapshot
+        // Build the borrowed item view once and reuse it for the legacy probe
+        // and the effective-context scan. The compatibility upgrade mutates
+        // legacy TurnContext snapshots in place; recent rollouts never need
+        // it, so only materialize when the read-only probe proves an upgrade is
+        // required, and rebuild the view after that rare rewrite.
+        let mut shared_items: Vec<&RolloutItem> = display_snapshot
             .items
             .iter()
             .map(std::convert::AsRef::as_ref)
             .collect();
-        // The compatibility upgrade mutates legacy TurnContext snapshots in
-        // place. Recent rollouts never need it, so only materialize when the
-        // read-only probe proves an upgrade is required.
         let legacy_upgrade_probe_started = timings.trace_enabled.then(std::time::Instant::now);
         let legacy_upgrade_needed =
             thread_service::legacy_init_context::legacy_init_context_needs_upgrade(&shared_items);
@@ -1251,34 +1248,29 @@ impl ThreadRequestProcessor {
             let facts =
                 thread_service::legacy_init_context::project_legacy_init_context(&mut owned);
             display_snapshot.items = owned.into_iter().map(std::sync::Arc::new).collect();
+            shared_items = display_snapshot
+                .items
+                .iter()
+                .map(std::convert::AsRef::as_ref)
+                .collect();
             facts
         } else {
             Vec::new()
         };
         let effective_init_context_started = timings.trace_enabled.then(std::time::Instant::now);
-        let effective_init_context = {
-            let shared_items: Vec<&RolloutItem> = display_snapshot
-                .items
-                .iter()
-                .map(std::convert::AsRef::as_ref)
-                .collect();
-            effective_init_context_from_display_item_refs(&shared_items)
+        let (effective_init_context, effective_init_context_item) = {
+            let effective = effective_init_context_from_display_item_refs(&shared_items);
+            let item = if include_turns {
+                effective.as_ref().and_then(|context| {
+                    effective_init_context_display_item(&shared_items, context.id.as_str())
+                })
+            } else {
+                None
+            };
+            (effective, item)
         };
-        if let Some(started) = effective_init_context_started {
-            timings.view_effective_init_context = Some(started.elapsed());
-        }
-        let effective_init_context_item = if include_turns {
-            effective_init_context.as_ref().and_then(|context| {
-                let shared_items: Vec<&RolloutItem> = display_snapshot
-                    .items
-                    .iter()
-                    .map(std::convert::AsRef::as_ref)
-                    .collect();
-                effective_init_context_display_item(&shared_items, context.id.as_str())
-            })
-        } else {
-            None
-        };
+        let effective_init_context_compute =
+            effective_init_context_started.map(|started| started.elapsed());
         // The legacy upgrade above rewrites `display_snapshot.items` in place
         // without advancing the revision, so that (rare) path must not reuse a
         // projection keyed on the pre-upgrade revision. An empty fact list
@@ -1300,27 +1292,21 @@ impl ThreadRequestProcessor {
         if let Some(started) = project_snapshots_started {
             timings.view_project_snapshots = Some(started.elapsed());
         }
+        let effective_init_context_restore_started =
+            timings.trace_enabled.then(std::time::Instant::now);
         if include_turns {
-            restore_legacy_init_context_display_fact(
+            restore_effective_init_context_for_turns(
                 &mut thread,
                 &legacy_init_context_facts,
-                effective_init_context
-                    .as_ref()
-                    .map(|context| context.id.as_str()),
-                effective_init_context
-                    .as_ref()
-                    .map(|context| context.effective_from_turn_id.as_str()),
+                effective_init_context.as_ref(),
+                effective_init_context_item,
             );
-            if let (Some(item), Some(context)) =
-                (effective_init_context_item, effective_init_context.as_ref())
-            {
-                restore_effective_init_context_display_fact(
-                    &mut thread,
-                    item,
-                    context.id.as_str(),
-                    context.effective_from_turn_id.as_str(),
-                );
-            }
+        }
+        if let Some(compute) = effective_init_context_compute {
+            let restore = effective_init_context_restore_started
+                .map(|started| started.elapsed())
+                .unwrap_or_default();
+            timings.view_effective_init_context = Some(compute + restore);
         }
         reconcile_active_command_items_with_live_processes(
             self.live_thread_inspection.as_ref(),
@@ -1590,7 +1576,10 @@ impl ThreadRequestProcessor {
     }
 }
 
-fn effective_init_context_from_display_items(
+/// Convenience wrapper over owned items; used by the projection tests and by
+/// callers that already hold an owned history.
+#[cfg(test)]
+pub(crate) fn effective_init_context_from_display_items(
     items: &[RolloutItem],
 ) -> Option<EffectiveInitContext> {
     let borrowed: Vec<&RolloutItem> = items.iter().collect();
@@ -1601,15 +1590,20 @@ fn effective_init_context_from_display_item_refs(
     items: &[&RolloutItem],
 ) -> Option<EffectiveInitContext> {
     let mut turn_contexts: Vec<(String, Option<String>)> = Vec::new();
+    // Index of each turn id's slot in `turn_contexts`. Turn ids are unique in
+    // the list (TurnStarted and TurnContext both update an existing entry
+    // instead of pushing a duplicate), so a map keeps the per-item lookups O(1)
+    // instead of scanning the whole list for every rollout item.
+    let mut turn_index_by_id: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
     for item in items {
         let item = *item;
         match item {
             RolloutItem::EventMsg(EventMsg::TurnStarted(event)) => {
                 if !event.turn_id.is_empty()
-                    && !turn_contexts
-                        .iter()
-                        .any(|(turn_id, _)| turn_id == &event.turn_id)
+                    && !turn_index_by_id.contains_key(&event.turn_id)
                 {
+                    turn_index_by_id.insert(event.turn_id.clone(), turn_contexts.len());
                     turn_contexts.push((event.turn_id.clone(), None));
                 }
             }
@@ -1640,21 +1634,23 @@ fn effective_init_context_from_display_item_refs(
                     }
                     Some(display_item.id.clone())
                 });
-                if let Some((_, existing_context_id)) = turn_contexts
-                    .iter_mut()
-                    .rev()
-                    .find(|(existing_turn_id, _)| existing_turn_id == turn_id)
-                {
+                if let Some(index) = turn_index_by_id.get(turn_id).copied() {
                     if context_id.is_some() {
-                        *existing_context_id = context_id;
+                        turn_contexts[index].1 = context_id;
                     }
                 } else {
+                    turn_index_by_id.insert(turn_id.to_string(), turn_contexts.len());
                     turn_contexts.push((turn_id.to_string(), context_id));
                 }
             }
             RolloutItem::EventMsg(EventMsg::ThreadRolledBack(event)) => {
                 let rollback_count = usize::try_from(event.num_turns).unwrap_or(usize::MAX);
-                turn_contexts.truncate(turn_contexts.len().saturating_sub(rollback_count));
+                let new_len = turn_contexts.len().saturating_sub(rollback_count);
+                while turn_contexts.len() > new_len {
+                    if let Some((turn_id, _)) = turn_contexts.pop() {
+                        turn_index_by_id.remove(&turn_id);
+                    }
+                }
             }
             _ => {}
         }
@@ -1667,6 +1663,88 @@ fn effective_init_context_from_display_item_refs(
         }
     }
     effective
+}
+
+/// Result of projecting the effective initialization context out of one
+/// display history snapshot. Shared by the cold/live `thread/read` paths and
+/// the running-thread `thread/resume` projection so both apply the same legacy
+/// upgrade, identity reduction and display-item restore.
+pub(crate) struct EffectiveInitContextProjection {
+    pub(crate) effective_init_context: Option<EffectiveInitContext>,
+    pub(crate) legacy_init_context_facts:
+        Vec<thread_service::legacy_init_context::LegacyInitContextDisplayFact>,
+    /// Only computed when turns are returned: the durable payload that must be
+    /// restored into the display turns for the effective id to resolve.
+    pub(crate) display_item: Option<ThreadItem>,
+}
+
+/// Compute the effective init context and its display item from an already
+/// upgraded borrowed scan, keeping any legacy facts the caller collected.
+fn compute_effective_init_context_projection(
+    items: &[&RolloutItem],
+    include_turns: bool,
+    legacy_init_context_facts: Vec<
+        thread_service::legacy_init_context::LegacyInitContextDisplayFact,
+    >,
+) -> EffectiveInitContextProjection {
+    let effective_init_context = effective_init_context_from_display_item_refs(items);
+    let display_item = if include_turns {
+        effective_init_context
+            .as_ref()
+            .and_then(|context| effective_init_context_display_item(items, context.id.as_str()))
+    } else {
+        None
+    };
+    EffectiveInitContextProjection {
+        effective_init_context,
+        legacy_init_context_facts,
+        display_item,
+    }
+}
+
+/// Compute the effective init context projection for a history slice without
+/// mutating the caller's items. Legacy text-only snapshots are upgraded on a
+/// scratch copy only when the read-only probe says an upgrade is required, so
+/// the common (already typed) path borrows the history.
+pub(crate) fn project_effective_init_context_for_history(
+    history_items: &[RolloutItem],
+    include_turns: bool,
+) -> EffectiveInitContextProjection {
+    let refs: Vec<&RolloutItem> = history_items.iter().collect();
+    if !thread_service::legacy_init_context::legacy_init_context_needs_upgrade(&refs) {
+        return compute_effective_init_context_projection(&refs, include_turns, Vec::new());
+    }
+    let mut upgraded = history_items.to_vec();
+    let facts = thread_service::legacy_init_context::project_legacy_init_context(&mut upgraded);
+    let refs: Vec<&RolloutItem> = upgraded.iter().collect();
+    compute_effective_init_context_projection(&refs, include_turns, facts)
+}
+
+/// Restore the effective initialization context into `thread.turns`: legacy
+/// compatibility facts first, then the effective display item. No-op when
+/// turns are not included (both inputs are `None`/`&[]`).
+pub(crate) fn restore_effective_init_context_for_turns(
+    thread: &mut Thread,
+    legacy_init_context_facts: &[thread_service::legacy_init_context::LegacyInitContextDisplayFact],
+    effective_init_context: Option<&EffectiveInitContext>,
+    effective_init_context_item: Option<ThreadItem>,
+) {
+    restore_legacy_init_context_display_fact(
+        thread,
+        legacy_init_context_facts,
+        effective_init_context.map(|context| context.id.as_str()),
+        effective_init_context.map(|context| context.effective_from_turn_id.as_str()),
+    );
+    if let (Some(item), Some(context)) =
+        (effective_init_context_item, effective_init_context)
+    {
+        restore_effective_init_context_display_fact(
+            thread,
+            item,
+            context.id.as_str(),
+            context.effective_from_turn_id.as_str(),
+        );
+    }
 }
 
 fn update_effective_init_context(
@@ -3293,6 +3371,137 @@ mod tests {
                 id: "context-b".to_string(),
                 effective_from_turn_id: "turn-4".to_string(),
             })
+        );
+    }
+
+    /// The indexed turn lookup must match the historical linear scan for
+    /// duplicate TurnStarted events, multiple TurnContext updates per turn and
+    /// rollbacks that drop turns from the tail.
+    #[test]
+    fn effective_init_context_indexed_lookup_matches_duplicate_and_rollback_cases() {
+        let turn_started = |turn_id: &str| {
+            RolloutItem::EventMsg(EventMsg::TurnStarted(
+                protocol::protocol::TurnStartedEvent {
+                    turn_id: turn_id.to_string(),
+                    started_at: Some(1),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            ))
+        };
+        let items = vec![
+            turn_started("turn-1"),
+            // Duplicate TurnStarted for the same id must not push a second slot.
+            turn_started("turn-1"),
+            turn_context(
+                "turn-1",
+                "context-a",
+                protocol::items::InjectedContextKind::Initialization,
+            ),
+            turn_started("turn-2"),
+            turn_context(
+                "turn-2",
+                "context-b",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+            ),
+            // A later TurnContext for turn-2 replaces its context id.
+            turn_context(
+                "turn-2",
+                "context-c",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+            ),
+            turn_started("turn-3"),
+            turn_context(
+                "turn-3",
+                "context-d",
+                protocol::items::InjectedContextKind::Initialization,
+            ),
+        ];
+        assert_eq!(
+            effective_init_context_from_display_items(&items),
+            Some(EffectiveInitContext {
+                id: "context-d".to_string(),
+                effective_from_turn_id: "turn-3".to_string(),
+            }),
+            "the last distinct identity wins, and turn-2's later TurnContext replaced its earlier one"
+        );
+
+        // Rolling back two turns drops turn-2 and turn-3 from the list, so the
+        // indexed lookup must forget their ids as well: re-adding turn-2 must
+        // append a fresh slot instead of writing through a stale index.
+        let mut rolled_back = items.clone();
+        rolled_back.push(RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+            protocol::protocol::ThreadRolledBackEvent { num_turns: 2 },
+        )));
+        rolled_back.push(turn_context(
+            "turn-2",
+            "context-e",
+            protocol::items::InjectedContextKind::Initialization,
+        ));
+        assert_eq!(
+            effective_init_context_from_display_items(&rolled_back),
+            Some(EffectiveInitContext {
+                id: "context-e".to_string(),
+                effective_from_turn_id: "turn-2".to_string(),
+            }),
+            "a rolled-back turn id must re-enter at the tail after the surviving turn-1 slot"
+        );
+    }
+
+    /// `project_effective_init_context_for_history` must upgrade legacy
+    /// text-only snapshots without mutating the caller's history, and must
+    /// return the restored display item for the effective identity.
+    #[test]
+    fn project_effective_init_context_for_history_restores_legacy_without_mutating_input() {
+        let mut legacy = turn_context(
+            "legacy-turn",
+            "discarded-typed-id",
+            protocol::items::InjectedContextKind::Initialization,
+        );
+        let RolloutItem::TurnContext(context) = &mut legacy else {
+            unreachable!("turn_context helper always returns a TurnContext");
+        };
+        context.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+            developer_sections: vec!["legacy developer text".to_string()],
+            contextual_user_sections: vec!["legacy user text".to_string()],
+            ..Default::default()
+        });
+        let history = vec![legacy];
+
+        let projection = project_effective_init_context_for_history(
+            &history,
+            /*include_turns*/ true,
+        );
+        let effective = projection
+            .effective_init_context
+            .expect("legacy history must expose an effective identity");
+        assert_eq!(effective.effective_from_turn_id, "legacy-turn");
+        assert_eq!(
+            projection.legacy_init_context_facts.len(),
+            1,
+            "the legacy upgrade must report one display fact"
+        );
+        let display_item = projection
+            .display_item
+            .expect("the effective init context item must be restored");
+        let ThreadItem::InjectedContext { id, sections, .. } = &display_item else {
+            panic!("expected an injected context item");
+        };
+        assert_eq!(id, &effective.id);
+        assert_eq!(sections.len(), 2);
+        // The caller's history is untouched: its snapshot is still the legacy
+        // text-only shape without a prepared display item.
+        let RolloutItem::TurnContext(original) = &history[0] else {
+            unreachable!();
+        };
+        assert!(
+            original
+                .init_context_snapshot
+                .as_ref()
+                .expect("snapshot")
+                .prepared_display_item
+                .is_none(),
+            "projection must not mutate the caller's history"
         );
     }
 

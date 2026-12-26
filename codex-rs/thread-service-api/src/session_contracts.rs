@@ -73,7 +73,6 @@ use tokio::sync::broadcast;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tool_types::FunctionCallError;
-use tool_types::ToolCallSource;
 use tool_types::ToolName;
 use tool_types::ToolOutput;
 use tool_types::ToolPayload;
@@ -913,16 +912,6 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
     ) -> SessionCapabilityFuture<'a, ()>;
-
-    /// Start trace lifecycle for one tool dispatch.
-    fn start_tool_dispatch_trace(
-        &self,
-        turn: &dyn ThreadTurnCapability,
-        call_id: &str,
-        tool_name: &ToolName,
-        source: &ToolCallSource,
-        payload: &ToolPayload,
-    ) -> Box<dyn ToolSessionDispatchTrace>;
 
     /// Run pre-tool hooks for a tool invocation.
     fn run_pre_tool_use_hooks_for_tool<'a>(

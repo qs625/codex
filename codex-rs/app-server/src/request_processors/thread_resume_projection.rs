@@ -41,6 +41,22 @@ pub(super) fn project_running_thread_resume_content(
     apply_thread_usage_overlay(&mut thread, history_items, usage_snapshot);
     if include_turns {
         populate_thread_turns_from_history(&mut thread, history_items, active_turn);
+        // Running resume returns the same turn/display projection as
+        // `thread/read`: restore the effective initialization context so
+        // `effectiveInitContext.id` resolves to a display item here too. The
+        // history is already an owned copy, so the legacy upgrade can run on a
+        // scratch clone without touching the caller's items.
+        let projection =
+            super::thread_processor::project_effective_init_context_for_history(
+                history_items,
+                /*include_turns*/ true,
+            );
+        super::thread_processor::restore_effective_init_context_for_turns(
+            &mut thread,
+            &projection.legacy_init_context_facts,
+            projection.effective_init_context.as_ref(),
+            projection.display_item,
+        );
     }
     thread.cache_usage = Some(usage_snapshot.cache_usage.clone());
     thread
@@ -470,5 +486,124 @@ mod tests {
             }
         );
         assert_eq!(thread.turns[0].status, TurnStatus::InProgress);
+    }
+
+    /// A running resume must restore the effective initialization context into
+    /// the display turns, exactly like the live/cold `thread/read` projection:
+    /// the effective id otherwise resolves to no item and the Init Context
+    /// inspector shows "context unavailable".
+    #[test]
+    fn running_resume_projection_restores_effective_init_context_item() {
+        let context_id = "ctx-running-resume";
+        let turn_context = RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+            turn_id: Some("turn-1".to_string()),
+            trace_id: None,
+            cwd: std::path::PathBuf::from("/tmp"),
+            current_date: None,
+            timezone: None,
+            approval_policy: protocol::protocol::AskForApproval::Never,
+            sandbox_policy: protocol::protocol::SandboxPolicy::DangerFullAccess,
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "test-model".to_string(),
+            personality: None,
+            collaboration_mode: None,
+            effort: None,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: None,
+            developer_instructions: None,
+            init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
+                developer_sections: Vec::new(),
+                contextual_user_sections: Vec::new(),
+                prepared_display_item: Some(protocol::items::InjectedContextItem {
+                    id: context_id.to_string(),
+                    kind: Some(protocol::items::InjectedContextKind::Initialization),
+                    injection_reason: Some("initialization".to_string()),
+                    title: "Initialization Context".to_string(),
+                    preview: String::new(),
+                    sections: vec![protocol::items::InjectedContextSection {
+                        id: Some(format!("{context_id}:0")),
+                        kind: "other".to_string(),
+                        channel: Some("developer".to_string()),
+                        placement: Some("initialContext".to_string()),
+                        order: Some(0),
+                        label: "Section 0".to_string(),
+                        text: "body".to_string(),
+                        structured: None,
+                    }],
+                }),
+                assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                    id: context_id.to_string(),
+                    injection_reason: Some("initialization".to_string()),
+                    sections: Vec::new(),
+                }),
+            }),
+            final_output_json_schema: None,
+            truncation_policy: None,
+        });
+        let turn_started = RolloutItem::EventMsg(EventMsg::TurnStarted(
+            protocol::protocol::TurnStartedEvent {
+                turn_id: "turn-1".to_string(),
+                started_at: Some(1),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            },
+        ));
+        let history = vec![turn_started, turn_context];
+        let usage_snapshot = context_usage_replay::ReplayThreadUsageSnapshot {
+            cache_usage: protocol::protocol::CacheUsageSnapshot {
+                epoch_id: "epoch".to_string(),
+                reported_requests: "0".to_string(),
+                ended_requests: Some("0".to_string()),
+                result: protocol::protocol::CacheUsageResult::Empty,
+                reported_usage: None,
+                generation: None,
+            },
+            token_usage: None,
+            context_usage: context_usage_replay::empty_thread_context_usage(),
+        };
+
+        let thread = project_running_thread_resume_content(
+            thread_with_in_progress_turn(),
+            &history,
+            /*active_turn*/ None,
+            /*include_turns*/ true,
+            &usage_snapshot,
+        );
+
+        let injected = thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter_map(|item| match item {
+                ThreadItem::InjectedContext { id, sections, .. } if id == context_id => {
+                    Some(sections.clone())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            injected.len(),
+            1,
+            "the effective init context must be restored exactly once"
+        );
+        assert_eq!(injected[0].len(), 1);
+        assert_eq!(injected[0][0].text, "body");
+
+        // `include_turns == false` is the metadata-only path: no turns, no
+        // restore work.
+        let metadata_only = project_running_thread_resume_content(
+            thread_with_in_progress_turn(),
+            &history,
+            /*active_turn*/ None,
+            /*include_turns*/ false,
+            &usage_snapshot,
+        );
+        assert_eq!(metadata_only.turns.len(), 1);
+        assert!(metadata_only.turns[0].items.iter().all(|item| !matches!(
+            item,
+            ThreadItem::InjectedContext { .. }
+        )));
     }
 }

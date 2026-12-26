@@ -29,6 +29,7 @@ use rmcp::model::ElicitationCapability;
 use rmcp::model::NumberOrString;
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Generic multi-tool test server used by startup-snapshot/cache tests. The
 /// host-owned `codex_apps` server was removed in 62b5e939, so these tests no
@@ -3430,4 +3431,69 @@ fn paginated_next_cursor_rejects_duplicate_and_over_limit() {
     )
     .expect_err("listing past the page cap must be rejected");
     assert!(over_limit.to_string().contains("exceeded"));
+}
+
+/// A stalled MCP child must not hold a manager shutdown open: every client is
+/// cancelled up front, shut down concurrently, and the whole wait is bounded by
+/// `MCP_CLIENT_SHUTDOWN_TIMEOUT` even when one child never answers.
+#[tokio::test(start_paused = true)]
+async fn begin_shutdown_cancels_all_clients_and_bounds_a_stalled_child() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let stalled_cancel = CancellationToken::new();
+    manager.insert_test_client(
+        "stalled".to_string(),
+        AsyncManagedClient {
+            client: futures::future::pending::<Result<ManagedClient, StartupOutcomeError>>()
+                .boxed()
+                .shared(),
+            startup_snapshot: None,
+            startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            cancel_token: stalled_cancel.clone(),
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+        },
+    );
+    let ready_cancel = CancellationToken::new();
+    manager.insert_test_client(
+        "ready".to_string(),
+        AsyncManagedClient {
+            client: futures::future::ready::<Result<ManagedClient, StartupOutcomeError>>(Err(
+                StartupOutcomeError::Cancelled,
+            ))
+            .boxed()
+            .shared(),
+            startup_snapshot: None,
+            startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            cancel_token: ready_cancel.clone(),
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+        },
+    );
+
+    let started = tokio::time::Instant::now();
+    tokio::time::timeout(
+        MCP_CLIENT_SHUTDOWN_TIMEOUT + Duration::from_secs(1),
+        manager.begin_shutdown(McpChildShutdownReason::ConfigRefresh),
+    )
+    .await
+    .expect("manager shutdown must be bounded even when a child never answers");
+    assert!(
+        started.elapsed() >= MCP_CLIENT_SHUTDOWN_TIMEOUT,
+        "the stalled child must be waited for until the deadline"
+    );
+    assert!(
+        started.elapsed() < MCP_CLIENT_SHUTDOWN_TIMEOUT + Duration::from_secs(1),
+        "the stalled child must not extend the wait past the deadline"
+    );
+    assert!(
+        stalled_cancel.is_cancelled(),
+        "every client's cancel token must be cancelled before awaiting shutdown"
+    );
+    assert!(
+        ready_cancel.is_cancelled(),
+        "every client's cancel token must be cancelled before awaiting shutdown"
+    );
 }

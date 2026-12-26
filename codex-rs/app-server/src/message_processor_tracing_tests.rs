@@ -1773,6 +1773,7 @@ fn thread_read_live_projection_inner_laps_are_reported_when_trace_is_on() -> Res
                 "fixture must exercise the live runtime-projection path"
             );
             for reported in [
+                "view_effective_init_context_ms",
                 "view_proj_build_thread_ms",
                 "view_proj_presentation_ms",
                 "view_proj_stats_ms",

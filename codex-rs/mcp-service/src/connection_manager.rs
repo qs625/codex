@@ -37,6 +37,13 @@ const AUTH_RECOVERY_RELAUNCH_BUDGET: u32 = 1;
 /// loop forever and grow the collected list without bound. Hitting the cap is
 /// reported as an error for that server rather than silently truncating.
 const MAX_RESOURCE_LIST_PAGES: usize = 1000;
+/// Upper bound on waiting for every MCP client to acknowledge shutdown.
+///
+/// Shutdown cancels each child first, so a child that never answers (a wedged
+/// handshake or a stuck stdio server) must not hold the caller open. Callers
+/// also wrap the whole manager shutdown in a budget; this inner bound keeps the
+/// manager itself from serializing one stalled child ahead of the others.
+const MCP_CLIENT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 use anyhow::anyhow;
 use async_channel::Sender;
 use config_types::Constrained;
@@ -864,6 +871,10 @@ impl McpConnectionManager {
         self.startup_plan = None;
         let thread_id = self.thread_id.clone();
         async move {
+            // Cancel every child and collect its shutdown future first so a
+            // stalled child cannot serialize behind another: all clients get
+            // the same deadline.
+            let mut clients = Vec::new();
             for (server, entry) in servers {
                 let client = entry.state.into_inner().client;
                 let Some(client) = client else {
@@ -875,7 +886,22 @@ impl McpConnectionManager {
                     thread_id.as_deref(),
                     McpChildLifecycleReason::Shutdown(reason),
                 );
-                client.shutdown().await;
+                client.cancel_token.cancel();
+                clients.push(client);
+            }
+            if clients.is_empty() {
+                return;
+            }
+            let shutdown_all =
+                futures::future::join_all(clients.iter().map(|client| client.shutdown()));
+            let shutdown_result =
+                tokio::time::timeout(MCP_CLIENT_SHUTDOWN_TIMEOUT, shutdown_all).await;
+            if shutdown_result.is_err() {
+                warn!(
+                    "timed out waiting for {} MCP client shutdown(s) after {}ms; continuing",
+                    clients.len(),
+                    MCP_CLIENT_SHUTDOWN_TIMEOUT.as_millis()
+                );
             }
         }
     }
