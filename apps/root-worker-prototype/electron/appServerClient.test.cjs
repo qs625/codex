@@ -1075,7 +1075,7 @@ test("runtime restart stops the child after the shutdown ack", async () => {
   assert.deepEqual(events, ["request", "stop"]);
 });
 
-test("graceful shutdown reports an unacknowledged shutdown without stopping", async () => {
+test("graceful shutdown force-stops the child when the shutdown is not acknowledged", async () => {
   const requests = [];
   const client = new AppServerClient({ autoStart: false });
   client.child = { pid: 11, exitCode: null };
@@ -1083,16 +1083,64 @@ test("graceful shutdown reports an unacknowledged shutdown without stopping", as
     requests.push([method, params]);
     return { shutdown: false };
   };
-  client.stopChildProcess = async () => {
-    throw new Error("an unacknowledged shutdown must not stop the child");
+  const stops = [];
+  client.stopChildProcess = async (options) => {
+    stops.push(options);
+    return { ok: true, forced: true };
   };
 
   const result = await client.gracefulShutdown("capsule switch");
 
   assert.equal(result.ok, false);
+  assert.equal(result.forced, true);
   assert.deepEqual(requests, [
     ["client/lifecycle/shutdown", { reason: "capsule switch" }],
   ]);
+  assert.equal(stops.length, 1);
+  assert.equal(stops[0].forceKill, true);
+  assert.equal(stops[0].timeoutMs, client.gracefulShutdownStopTimeoutMs);
+});
+
+test("graceful shutdown force-stops the child after the acknowledgement times out", async () => {
+  const client = new AppServerClient({
+    autoStart: false,
+    gracefulShutdownTimeoutMs: 10,
+    gracefulShutdownStopTimeoutMs: 5,
+  });
+  client.child = { pid: 11, exitCode: null };
+  client.request = () => new Promise(() => {});
+  const stops = [];
+  client.stopChildProcess = async (options) => {
+    stops.push(options);
+    return { ok: true, forced: true };
+  };
+
+  const result = await client.gracefulShutdown("capsule switch");
+
+  assert.equal(result.ok, false);
+  assert.equal(result.forced, true);
+  assert.equal(result.timedOut, true);
+  assert.match(result.reason, /Timed out waiting 10 ms/);
+  assert.equal(stops.length, 1);
+  assert.equal(stops[0].forceKill, true);
+  assert.equal(stops[0].timeoutMs, 5);
+});
+
+test("graceful shutdown reports success when the child exits while acknowledging", async () => {
+  const client = new AppServerClient({ autoStart: false });
+  client.child = { pid: 11, exitCode: null };
+  client.request = async () => {
+    client.child = null;
+    return { shutdown: false };
+  };
+  client.stopChildProcess = async () => {
+    throw new Error("an already-exited child must not be stopped");
+  };
+
+  const result = await client.gracefulShutdown("capsule switch");
+
+  assert.equal(result.ok, true);
+  assert.equal(result.exited, true);
 });
 
 test("app-server graceful shutdown accepts a child already cleared by its exit handler", async () => {

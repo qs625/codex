@@ -86,7 +86,7 @@ test("/self returns accepted immediately, then defers shutdown + exit off the ca
   ]);
 });
 
-test("shutdown failure does not exit (keeps runtime up rather than dropping durable state)", async () => {
+test("shutdown failure still exits (a restart must never leave the runtime wedged)", async () => {
   const calls = [];
   const adapter = makeAdapter({
     calls,
@@ -100,10 +100,10 @@ test("shutdown failure does not exit (keeps runtime up rather than dropping dura
   assert.equal(result.isError, false);
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.map((c) => c.type), ["shutdown"]);
+  assert.deepEqual(calls.map((c) => c.type), ["shutdown", "exit"]);
 });
 
-test("shutdown throw does not exit (keeps runtime up rather than dropping durable state)", async () => {
+test("shutdown throw still exits (a restart must never leave the runtime wedged)", async () => {
   const calls = [];
   const adapter = makeAdapter({
     calls,
@@ -116,7 +116,37 @@ test("shutdown throw does not exit (keeps runtime up rather than dropping durabl
   assert.equal(result.isError, false);
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.map((c) => c.type), ["shutdown"]);
+  assert.deepEqual(calls.map((c) => c.type), ["shutdown", "exit"]);
+});
+
+test("watchdog exits the payload when shutdown never settles", async () => {
+  const calls = [];
+  const adapter = {
+    threadAgentPath: () => "/self",
+    runtimeRestartWatchdogMs: 20,
+    gracefulShutdownAppServer(reason) {
+      calls.push({ type: "shutdown", reason });
+      return new Promise(() => {});
+    },
+    async appExit(code) {
+      calls.push({ type: "exit", code });
+    },
+  };
+  const result = await executeRequestRuntimeRestartTool({}, {
+    threadId: "thread-self",
+    adapter,
+  });
+  assert.equal(result.isError, false);
+  await withTestTimeout(
+    (async () => {
+      while (!calls.some((c) => c.type === "exit")) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    })(),
+    "watchdog never exited the payload",
+  );
+  assert.deepEqual(calls.map((c) => c.type), ["shutdown", "exit"]);
+  assert.equal(calls[1].code, 1);
 });
 
 test("exit throw is swallowed after shutdown succeeded (does not crash the deferred runner)", async () => {
