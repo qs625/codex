@@ -2101,6 +2101,7 @@ test("renders browser panel and rail button", () => {
   assert.match(markup, /aria-label="Browser tabs"/);
   assert.match(markup, /New tab/);
   assert.match(markup, /browser-new-tab-button/);
+  assert.match(markup, /browser-new-tab-button workspace-tab-add-button/);
   assert.match(markup, /aria-label="New browser tab"/);
   assert.doesNotMatch(markup, /Browser URL/);
   assert.doesNotMatch(markup, /class="browser-go-button" disabled=""/);
@@ -4608,6 +4609,21 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /applyBrowserCommandError\(error, commandRevision\)/,
   ]);
   assert.match(managerNewTabButtonSource, /disabled=\{!hasBrowserApi\}/);
+  assert.match(
+    managerNewTabButtonSource,
+    /browser-new-tab-button workspace-tab-add-button/,
+  );
+  assert.match(
+    browserPanelSource,
+    /<div className="browser-tabs">[\s\S]*browser-new-tab-button[\s\S]*<\/button>[\s\S]*<\/div>[\s\S]*<\/div>/,
+  );
+  assert.doesNotMatch(
+    browserPanelSource.slice(
+      browserPanelSource.indexOf('<div className="browser-tabs">'),
+      browserPanelSource.indexOf('<button\n              type="button"\n              className="browser-icon-button browser-new-tab-button workspace-tab-add-button"'),
+    ),
+    /<\/div>\s*$/,
+  );
   assertMatches(surfaceApplySource, [
     /shouldApplyBrowserStateRevision\([\s\S]*lastAppliedBrowserStateRevisionRef\.current,[\s\S]*nextState\.revision[\s\S]*\)[\s\S]*return stateRef\.current/,
     /lastAppliedBrowserStateRevisionRef\.current = nextState\.revision[\s\S]*projectBrowserPanelStateForSurface/,
@@ -4726,6 +4742,12 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /\.git-section-header \{[\s\S]*background: var\(--git-surface-raised\);/,
     /\.git-graph-row:hover \{[\s\S]*background: var\(--git-surface-hover\);/,
     /\.workspace-tab-strip \{[\s\S]*border-bottom: 0;/,
+    /\.browser-tab-strip \{[\s\S]*display: flex;[\s\S]*min-height: 38px;[\s\S]*padding: 5px 8px;/,
+    /\.browser-tabs \{[\s\S]*flex: 1 1 auto;[\s\S]*min-width: 0;[\s\S]*overflow-x: auto;/,
+    /\.browser-tab-shell \{[\s\S]*border: 0;[\s\S]*border-radius: 999px;[\s\S]*background: rgba\(28, 25, 23, 0\.045\);/,
+    /\.browser-tab-shell\.active \{[\s\S]*background: rgba\(15, 118, 110, 0\.12\);[\s\S]*box-shadow: inset 0 0 0 1px/,
+    /\.browser-tab-close \{[\s\S]*width: 0;[\s\S]*flex: 0 0 0;[\s\S]*margin-left: -6px;[\s\S]*opacity: 0;[\s\S]*pointer-events: none;/,
+    /\.browser-tab-shell\.active \.browser-tab-close,[\s\S]*\.browser-tab-shell:hover \.browser-tab-close,[\s\S]*\.browser-tab-shell:focus-within \.browser-tab-close \{[\s\S]*width: 18px;[\s\S]*flex: 0 0 18px;[\s\S]*margin-left: 2px;[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
   ]);
   assertDoesNotMatchAny(stylesSource, [
     /\.workspace-tab:active \{[\s\S]*cursor:/,

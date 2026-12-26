@@ -197,17 +197,23 @@ test("TerminalPanel converts LF-only output only for read-only command views", (
   );
 });
 
-test("TerminalPanel uses a light xterm surface theme", () => {
+test("TerminalPanel follows the resolved theme and updates the mounted xterm instance", () => {
   const source = terminalPanelSource();
-  const themeStart = sourceIndex(source, "const TERMINAL_THEME = {");
-  const themeEnd = sourceIndex(source, "};", themeStart);
   const constructorIndex = sourceIndex(source, "terminal = new Terminal({");
-  sourceIndex(source, "theme: TERMINAL_THEME", constructorIndex);
-  const themeSource = source.slice(themeStart, themeEnd);
+  sourceIndex(source, "theme: terminalThemeFor(resolvedThemeRef.current)", constructorIndex);
+  sourceIndex(source, "terminal.options.theme = terminalThemeFor(resolvedTheme)");
+  sourceIndex(source, "const resolvedTheme = useResolvedTheme()");
 
-  assert.match(themeSource, /background: "#fbfaf8"/);
-  assert.match(themeSource, /foreground: "#292524"/);
-  assert.doesNotMatch(themeSource, /#111827/);
+  const themesFile = parseSourceFile(
+    new URL("../lib/terminalThemes.ts", import.meta.url),
+  );
+  const lightTheme = variableInitializer(themesFile, "LIGHT_TERMINAL_THEME");
+  const darkTheme = variableInitializer(themesFile, "DARK_TERMINAL_THEME");
+  assert.match(compactText(lightTheme), /background:"#fbfaf8"/);
+  assert.match(compactText(lightTheme), /foreground:"#292524"/);
+  assert.doesNotMatch(compactText(lightTheme), /#111827/);
+  assert.match(compactText(darkTheme), /background:"#15161a"/);
+  assert.match(compactText(darkTheme), /foreground:"#d8dae0"/);
 });
 
 test("TerminalPanel viewport chrome uses the light panel surface", () => {

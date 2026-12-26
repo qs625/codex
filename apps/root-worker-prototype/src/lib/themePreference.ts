@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { readBrowserLocalStorage } from "./shared";
 
 export const THEME_STORAGE_KEY = "morpheus.theme";
@@ -85,23 +86,42 @@ export function createThemeStore({
     mediaQuery?.matches ?? false,
   );
   const listeners = new Set<(value: ThemePreference) => void>();
+  const resolvedListeners = new Set<(value: ResolvedTheme) => void>();
+
+  function notifyPreference() {
+    for (const listener of listeners) listener(preference);
+  }
+
+  function notifyResolved(previous: ResolvedTheme) {
+    if (resolved === previous) return;
+    for (const listener of resolvedListeners) listener(resolved);
+  }
 
   function handleSystemChange() {
     if (preference !== "system") return;
     const next = applyThemePreference(preference, doc(), mediaQuery?.matches ?? false);
     if (next !== resolved) {
+      const previous = resolved;
       resolved = next;
-      for (const listener of listeners) listener(preference);
+      notifyPreference();
+      notifyResolved(previous);
     }
   }
   mediaQuery?.addEventListener?.("change", handleSystemChange);
 
   return {
     getSnapshot: () => preference,
+    getResolvedSnapshot: () => resolved,
     subscribe: (listener: (value: ThemePreference) => void) => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    subscribeResolved: (listener: (value: ResolvedTheme) => void) => {
+      resolvedListeners.add(listener);
+      return () => {
+        resolvedListeners.delete(listener);
       };
     },
     setPreference: (value: ThemePreference) => {
@@ -114,13 +134,15 @@ export function createThemeStore({
       } catch {
         saved = false;
       }
+      const previousResolved = resolved;
       preference = next;
       resolved = applyThemePreference(
         preference,
         doc(),
         mediaQuery?.matches ?? false,
       );
-      for (const listener of listeners) listener(preference);
+      notifyPreference();
+      notifyResolved(previousResolved);
       return saved;
     },
     retry: () => {
@@ -141,3 +163,11 @@ export function createThemeStore({
 }
 
 export const themeStore = createThemeStore();
+
+export function useResolvedTheme(): ResolvedTheme {
+  return useSyncExternalStore(
+    themeStore.subscribeResolved,
+    themeStore.getResolvedSnapshot,
+    themeStore.getResolvedSnapshot,
+  );
+}

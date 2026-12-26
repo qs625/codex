@@ -1493,17 +1493,17 @@ export function BrowserPanel({
                   </div>
                 );
               })}
+              <button
+                type="button"
+                className="browser-icon-button browser-new-tab-button workspace-tab-add-button"
+                aria-label={tBrowser("newBrowserTab")}
+                title={tBrowser("newTab")}
+                disabled={!hasBrowserApi}
+                onClick={createTab}
+              >
+                <PlusIcon />
+              </button>
             </div>
-            <button
-              type="button"
-              className="browser-icon-button browser-new-tab-button"
-              aria-label={tBrowser("newBrowserTab")}
-              title={tBrowser("newTab")}
-              disabled={!hasBrowserApi}
-              onClick={createTab}
-            >
-              <PlusIcon />
-            </button>
           </div>
 
           {activeTab ? (
