@@ -57,6 +57,46 @@ function normalizeStopReason(stopReason) {
   return "completed";
 }
 
+function normalizeCodexThreadStatus(status) {
+  if (!status || typeof status !== "object") return null;
+  switch (status.type) {
+    case "active": {
+      const activeFlags = Array.isArray(status.activeFlags)
+        ? status.activeFlags.filter(
+            (flag) => flag === "running" || flag === "waitingOnApproval",
+          )
+        : [];
+      return { type: "active", activeFlags };
+    }
+    case "waiting": {
+      const reason = status.reason;
+      if (reason === "child" || reason === "command" || reason === "eventSubscription" || reason === "retrying") {
+        return { type: "waiting", reason };
+      }
+      if (reason === "approval") {
+        return { type: "active", activeFlags: ["waitingOnApproval"] };
+      }
+      return { type: "waiting", reason: "unknown" };
+    }
+    case "final": {
+      const result = status.result && typeof status.result === "object"
+        ? status.result
+        : { type: "completed" };
+      return { type: "final", result };
+    }
+    case "systemError":
+      return { type: "systemError", message: status.message ?? null };
+    case "initializing":
+      return { type: "initializing" };
+    case "notLoaded":
+      return { type: "final", result: { type: "completed" } };
+    case "idle":
+      return { type: "final", result: { type: "completed" } };
+    default:
+      return null;
+  }
+}
+
 function isTerminalStatus(status) {
   return (
     status === "completed" ||
@@ -213,7 +253,7 @@ function createAcpEventProjector({
     };
     currentTurn = turn;
     emitNotification("turn/started", { threadId, turn: { ...turn } });
-    emitThreadStatus({ type: "active", activeFlags: [] });
+    emitThreadStatus({ type: "active", activeFlags: ["running"] });
     return turn;
   }
 
@@ -612,17 +652,8 @@ function createAcpEventProjector({
     }
     const codexStatus = update._meta?.codex?.threadStatus;
     if (codexStatus && typeof codexStatus === "object") {
-      if (codexStatus.type === "active") {
-        threadStatus = { type: "active", activeFlags: [] };
-      } else if (codexStatus.type === "waiting") {
-        threadStatus = { type: "waiting", reason: codexStatus.reason ?? "approval" };
-      } else if (codexStatus.type === "idle") {
-        threadStatus = { type: "final", result: { type: "completed" } };
-      }
-      emitNotification("thread/status/changed", {
-        threadId,
-        lifecycleStatus: threadStatus,
-      });
+      const nextStatus = normalizeCodexThreadStatus(codexStatus);
+      if (nextStatus) emitThreadStatus(nextStatus);
     }
   }
 

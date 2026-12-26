@@ -102,6 +102,112 @@ test("live user_message_chunk echoes are deduped against the prompt user item", 
   assert.equal(userItems[0].content[0].text, "hello world");
 });
 
+test("prompt lifecycle reports running and session_info_update preserves active flags", () => {
+  const { projector, notifications } = makeProjector();
+  projector.beginPrompt({ userText: "hello" });
+  const initial = notifications.find(
+    (notification) => notification.method === "thread/status/changed",
+  );
+  assert.deepEqual(initial.params.lifecycleStatus, {
+    type: "active",
+    activeFlags: ["running"],
+  });
+
+  update(projector, "session_info_update", {
+    _meta: {
+      codex: {
+        threadStatus: {
+          type: "active",
+          activeFlags: ["running", "waitingOnApproval"],
+        },
+      },
+    },
+  });
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "active",
+    activeFlags: ["running", "waitingOnApproval"],
+  });
+
+  update(projector, "session_info_update", {
+    _meta: {
+      codex: {
+        threadStatus: {
+          type: "active",
+          activeFlags: ["running", "unknownFlag"],
+        },
+      },
+    },
+  });
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "active",
+    activeFlags: ["running"],
+  });
+
+  update(projector, "session_info_update", {
+    _meta: {
+      codex: {
+        threadStatus: { type: "waiting", reason: "approval" },
+      },
+    },
+  });
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "active",
+    activeFlags: ["waitingOnApproval"],
+  });
+});
+
+test("session_info_update maps terminal and legacy lifecycle statuses", () => {
+  const { projector, notifications } = makeProjector();
+  projector.beginPrompt({ userText: "hello" });
+
+  update(projector, "session_info_update", {
+    _meta: {
+      codex: {
+        threadStatus: {
+          type: "final",
+          result: { type: "completed", lastAgentMessage: "done" },
+        },
+      },
+    },
+  });
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "final",
+    result: { type: "completed", lastAgentMessage: "done" },
+  });
+
+  update(projector, "session_info_update", {
+    _meta: {
+      codex: { threadStatus: { type: "systemError", message: "boom" } },
+    },
+  });
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "systemError",
+    message: "boom",
+  });
+
+  update(projector, "session_info_update", {
+    _meta: { codex: { threadStatus: { type: "idle" } } },
+  });
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "final",
+    result: { type: "completed" },
+  });
+
+  const statusCount = notifications.filter(
+    (notification) => notification.method === "thread/status/changed",
+  ).length;
+  update(projector, "session_info_update", {
+    _meta: { codex: { threadStatus: { type: "futureStatus" } } },
+  });
+  assert.equal(
+    notifications.filter(
+      (notification) => notification.method === "thread/status/changed",
+    ).length,
+    statusCount,
+    "unknown status shapes must not re-emit a stale lifecycle status",
+  );
+});
+
 test("tool calls project into mcpToolCall, commandExecution and dynamicToolCall", () => {
   const { projector, notifications } = makeProjector();
   projector.beginPrompt({ userText: "run tools" });
