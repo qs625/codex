@@ -81,6 +81,54 @@ export function findInspectableToolItem(
   return null;
 }
 
+/// Ids of the tool entries (and command input facts) whose source item is still
+/// inspectable in `thread`. Reuses `previous` when the set contents are equal,
+/// so every visible `ToolRow`/`EventRow` keeps its memo across streaming
+/// tokens (the comparator checks `inspectableEntryIds` by identity).
+/// `entries` may be any iterable of the visible conversation entries.
+export function selectInspectableToolTransactionIds(
+  thread: Thread | null,
+  entries: Iterable<ConversationCellLike> | null | undefined,
+  previous?: ReadonlySet<string> | null,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const cell of entries ?? []) {
+    for (const entry of cell.entries) {
+      const itemId =
+        entry.kind === "tool"
+          ? entry.id
+          : entry.inputFact?.inspectItemId ?? null;
+      if (!itemId || ids.has(itemId)) {
+        continue;
+      }
+      if (findInspectableToolItem(thread, itemId) != null) {
+        ids.add(itemId);
+      }
+    }
+  }
+  if (previous && previous.size === ids.size) {
+    let same = true;
+    for (const id of ids) {
+      if (!previous.has(id)) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      return previous;
+    }
+  }
+  return ids;
+}
+
+type ConversationCellLike = {
+  entries: Iterable<{
+    id: string;
+    kind: string;
+    inputFact?: { inspectItemId?: string | null } | null;
+  }>;
+};
+
 export function shouldPruneToolInspectorSelection({
   itemExists,
   selectedThreadId,

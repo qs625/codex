@@ -65,8 +65,21 @@ function foldCellId(cells: ConversationCell[]): string {
  */
 export function foldConversationActivity(
   cells: ConversationCell[],
-  options: { threadStreaming: boolean },
+  options: {
+    threadStreaming: boolean;
+    /// Previous fold result (same thread). A fold whose child cells are the
+    /// same references and whose `inProgress` flag is unchanged is returned as
+    /// the same object, so `memo` rows and the virtual layout cache keep their
+    /// identity across streaming tokens.
+    previousCells?: readonly ConversationCell[] | null;
+  },
 ): ConversationCell[] {
+  const previousFoldsById = new Map<string, ConversationCell>();
+  for (const cell of options.previousCells ?? []) {
+    if (cell.kind === "activityFold" && cell.activityFold) {
+      previousFoldsById.set(cell.id, cell);
+    }
+  }
   const result: ConversationCell[] = [];
   let run: ConversationCell[] = [];
 
@@ -78,8 +91,14 @@ export function foldConversationActivity(
     run = [];
     const inProgress =
       isTail && options.threadStreaming && childCells.some(conversationCellInProgress);
+    const id = foldCellId(childCells);
+    const previous = previousFoldsById.get(id);
+    if (previous?.activityFold && sameFoldChildren(previous.activityFold, childCells, inProgress)) {
+      result.push(previous);
+      return;
+    }
     result.push({
-      id: foldCellId(childCells),
+      id,
       kind: "activityFold",
       entries: childCells.flatMap((cell) => cell.entries),
       activityFold: { cells: childCells, inProgress },
@@ -96,6 +115,25 @@ export function foldConversationActivity(
   }
   flush(true);
   return result;
+}
+
+function sameFoldChildren(
+  previous: NonNullable<ConversationCell["activityFold"]>,
+  childCells: ConversationCell[],
+  inProgress: boolean,
+): boolean {
+  if (previous.inProgress !== inProgress) {
+    return false;
+  }
+  if (previous.cells.length !== childCells.length) {
+    return false;
+  }
+  for (let index = 0; index < childCells.length; index += 1) {
+    if (previous.cells[index] !== childCells[index]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function conversationCellInProgress(cell: ConversationCell): boolean {

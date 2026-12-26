@@ -2400,6 +2400,9 @@ test("tool group open overrides retain live cells without rewriting user choices
   assert.deepEqual([...retainLiveToolCellOpenOverrides(retained, indexed)], [
     ["collapsed-cell", false],
   ]);
+  // An empty map is returned as-is without allocating a replacement.
+  const empty = new Map<string, boolean>();
+  assert.equal(retainLiveToolCellOpenOverrides(empty, indexed), empty);
 });
 
 test("conversation changes reset only local tool group open overrides", () => {
@@ -2411,7 +2414,23 @@ test("conversation changes reset only local tool group open overrides", () => {
   assert.ok(resetEffect, "conversationKey reset effect");
   const effectBody = resetEffect!.arguments[0]!;
   assert.ok(compactText(effectBody).includes("setToolCellOpenOverrides(newMap())"));
+  // The fold open state is per thread too and must not leak across threads.
+  assert.ok(compactText(effectBody).includes("setFoldOpenOverrides(newMap())"));
   assertIdentifiersAbsent(effectBody, ["selectedTool", "isToolInspectorOpen"]);
+});
+
+test("activity fold child rows get stable toggle callbacks instead of inline arrows", () => {
+  const conversation = parseSourceFile(new URL("./Conversation.tsx", import.meta.url));
+  const text = compactText(conversation);
+  // A per-cell cached callback (not an inline arrow) keeps ToolRow memo alive.
+  assert.ok(text.includes("onToggleOpen={toolToggleCallback(cell.id)}"));
+  assert.ok(!text.includes("onToggleOpen={(open)=>handleToolToggleOpen("));
+  assert.ok(text.includes("toolToggleCallbacksRef"));
+});
+
+test("tool rows no longer carry the removed onSelectEntry prop", () => {
+  const conversation = parseSourceFile(new URL("./Conversation.tsx", import.meta.url));
+  assertIdentifiersAbsent(conversation, ["onSelectEntry"]);
 });
 
 test("thread scroll memory is wired from App into the conversation list", () => {

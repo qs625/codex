@@ -162,6 +162,7 @@ import {
 } from "./lib/rightPanelView";
 import {
   findInspectableToolItem,
+  selectInspectableToolTransactionIds,
   shouldPruneToolInspectorSelection,
 } from "./lib/toolInspector";
 import {
@@ -1573,10 +1574,19 @@ function App() {
       conversationStateRef.current,
       measurement,
     );
+    // Reuse the previous fold cells only for the same thread: a thread switch
+    // must never carry another thread's fold objects or expanded state.
+    const previousCells =
+      conversationStateRef.current?.threadId === nextConversationState.threadId
+        ? conversationCellsRef.current
+        : null;
     conversationStateRef.current = nextConversationState;
     const cells = foldConversationActivity(
       filterConversationCellsForDisplay(nextConversationState.cells),
-      { threadStreaming: selectedThread?.lifecycleStatus.type === "active" },
+      {
+        threadStreaming: selectedThread?.lifecycleStatus.type === "active",
+        previousCells,
+      },
     );
     conversationCellsRef.current = cells;
     endClientPhase(measurement, "projectionMs", started);
@@ -1672,31 +1682,18 @@ function App() {
         ) ?? null
     );
   }, [annotationInspectorSelection, conversationCells, selectedThread]);
-  const inspectableToolTransactionIds = useMemo(
-    () =>
-      new Set(
-        conversationCells
-          .flatMap((cell) => cell.entries)
-          .filter(
-            (entry) =>
-              (entry.kind === "tool" &&
-                findInspectableToolItem(selectedThread, entry.id) != null) ||
-              (entry.inputFact?.inspectItemId != null &&
-                findInspectableToolItem(
-                  selectedThread,
-                  entry.inputFact.inspectItemId,
-                ) != null),
-          )
-          .flatMap((entry) =>
-            entry.kind === "tool"
-              ? [entry.id]
-              : entry.inputFact?.inspectItemId
-                ? [entry.inputFact.inspectItemId]
-                : [],
-          ),
-      ),
-    [conversationCells, selectedThread],
+  const inspectableToolTransactionIdsRef = useRef<ReadonlySet<string>>(
+    new Set(),
   );
+  const inspectableToolTransactionIds = useMemo(() => {
+    const next = selectInspectableToolTransactionIds(
+      selectedThread,
+      conversationCells,
+      inspectableToolTransactionIdsRef.current,
+    );
+    inspectableToolTransactionIdsRef.current = next;
+    return next;
+  }, [conversationCells, selectedThread]);
 
   useEffect(() => {
     if (!toolInspectorSelection) {
