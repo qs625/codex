@@ -299,6 +299,17 @@ async fn role_file_stays_pending_until_compact_and_applies_after_compact() {
             ),
             "role.md write access must not leak to sibling thread directories"
         );
+        let container = rollout_path.parent().expect("rollout container");
+        for protected in ["compact-000000.jsonl", "segments.json"] {
+            let protected_path = container.join(protected);
+            assert!(
+                !file_system.can_write_path_with_cwd(
+                    protected_path.as_path(),
+                    state.session_configuration.cwd.as_path()
+                ),
+                "directory layout must keep {protected} read-only; only role.md is writable"
+            );
+        }
     }
 
     let flat_root = tempfile::tempdir().expect("flat role tempdir");

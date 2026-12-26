@@ -291,6 +291,43 @@ impl Session {
                     }
                 };
                 session_configuration.agent_role_file_path = Some(role_file_path);
+                if matches!(&initial_history, InitialHistory::Forked(_))
+                    && let Some(source_thread_id) = init.forked_from_id
+                {
+                    match thread_store
+                        .read_thread(thread_store_api::ReadThreadParams {
+                            thread_id: source_thread_id,
+                            include_archived: true,
+                            include_history: false,
+                        })
+                        .await
+                    {
+                        Ok(source_thread) => {
+                            if let Some(source_rollout_path) = source_thread.rollout_path.as_deref()
+                                && let Err(err) = crate::role_file::copy_role_file(
+                                    source_rollout_path,
+                                    rollout_path,
+                                )
+                                .await
+                            {
+                                tracing::warn!(
+                                    thread_id = %init.thread_id,
+                                    source_thread_id = %source_thread_id,
+                                    error = %err,
+                                    "failed to copy source thread role file into forked thread"
+                                );
+                            }
+                        }
+                        Err(err) => {
+                            tracing::warn!(
+                                thread_id = %init.thread_id,
+                                source_thread_id = %source_thread_id,
+                                error = %err,
+                                "failed to resolve source thread for role file copy during fork startup"
+                            );
+                        }
+                    }
+                }
                 match crate::role_file::read_role_file(rollout_path).await {
                     Ok(Some(role)) => {
                         session_configuration.agent_role_description = role.description;

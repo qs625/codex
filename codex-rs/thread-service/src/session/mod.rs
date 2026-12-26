@@ -2035,7 +2035,16 @@ impl Session {
                         None
                     }
                 };
-                let role_file_path = role.as_ref().map(|_| path);
+                // Keep the role-file write capability for any thread that has a
+                // role file on disk, even when its content is empty (legacy
+                // durable role) or unreadable. Role presence below stays
+                // derived from role content / durable metadata so an empty
+                // placeholder never makes a role-less resume look roleful.
+                let role_file_path = if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+                    Some(path)
+                } else {
+                    None
+                };
                 (role_file_path, role)
             }
             Ok(None) => (None, None),
@@ -2057,8 +2066,7 @@ impl Session {
             .is_some_and(|instructions| !instructions.trim().is_empty());
         let resume_role_present = root_agent_role.is_some()
             || root_agent_role_description.is_some()
-            || root_agent_role_instructions.is_some()
-            || role_file_path.is_some();
+            || root_agent_role_instructions.is_some();
         let caller_overrode_base_instructions = resume_config.base_instructions.is_some();
         let (
             current_base_instructions,

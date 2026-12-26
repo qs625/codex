@@ -37,22 +37,12 @@ impl SessionConfiguration {
         let Some(role_path) = AbsolutePathBuf::from_absolute_path(role_path).ok() else {
             return permission_profile;
         };
-        let Some(parent) = role_path.as_path().parent() else {
-            return permission_profile;
-        };
-        let writable_root = if rollout::is_session_container_path(parent) {
-            AbsolutePathBuf::from_absolute_path(parent).ok()
-        } else {
-            Some(role_path)
-        };
-        match writable_root {
-            Some(root) => add_thread_directory_write_access(
-                permission_profile,
-                &root,
-                self.cwd.as_path(),
-            ),
-            None => permission_profile,
-        }
+        // Only the exact role file is writable. A directory-layout thread
+        // container also holds rollout segments and `segments.json`; granting
+        // the whole container would let the agent rewrite its own history.
+        // `role_file::ensure_role_file_exists` creates the file at bootstrap so
+        // exact-file sandbox roots can bind it.
+        add_role_file_write_access(permission_profile, &role_path, self.cwd.as_path())
     }
 
     pub(crate) fn active_permission_profile(&self) -> Option<ActivePermissionProfile> {
@@ -250,14 +240,14 @@ impl SessionConfiguration {
     }
 }
 
-pub(crate) fn add_thread_directory_write_access(
+pub(crate) fn add_role_file_write_access(
     permission_profile: PermissionProfile,
-    thread_container: &AbsolutePathBuf,
+    role_file_path: &AbsolutePathBuf,
     cwd: &Path,
 ) -> PermissionProfile {
     let file_system = permission_profile
         .file_system_sandbox_policy()
-        .with_additional_writable_roots(cwd, std::slice::from_ref(&thread_container));
+        .with_additional_writable_roots(cwd, std::slice::from_ref(&role_file_path));
     PermissionProfile::from_runtime_permissions_with_enforcement(
         permission_profile.enforcement(),
         &file_system,
