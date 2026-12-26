@@ -3029,7 +3029,11 @@ impl Session {
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let mut state = self.state.lock().await;
         let previous_base_instructions = state.session_configuration.base_instructions.clone();
-        let previous_role_present = state.session_configuration.agent_role_description.is_some()
+        let previous_role_present = state.session_configuration.root_agent_metadata.as_ref().is_some_and(|metadata| {
+            metadata.agent_role.is_some()
+                || metadata.agent_role_description.is_some()
+                || metadata.agent_role_instructions.is_some()
+        }) || state.session_configuration.agent_role_description.is_some()
             || state.session_configuration.agent_role_instructions.is_some();
         let pending_role_instructions = pending_agent_role
             .as_ref()
@@ -3054,6 +3058,7 @@ impl Session {
         } else {
             state.session_configuration.agent_role_description = None;
             state.session_configuration.agent_role_instructions = None;
+            state.session_configuration.agent_role_file_path = None;
         }
         state.session_configuration.user_instructions = UserInstructionsAssembly::restored(
             user_instructions,
@@ -3099,6 +3104,15 @@ impl Session {
             let metadata_patch = thread_store_api::ThreadMetadataPatch {
                 applied_base_instructions: applied_base_changed
                     .then(|| Some(applied_base_instructions.clone())),
+                agent_role: applied_role
+                    .is_none()
+                    .then_some(None)
+                    .or_else(|| {
+                        pending_agent_role
+                            .as_ref()
+                            .and_then(|role| role.role_name.clone())
+                            .map(Some)
+                    }),
                 agent_role_description,
                 agent_role_instructions,
                 ..Default::default()

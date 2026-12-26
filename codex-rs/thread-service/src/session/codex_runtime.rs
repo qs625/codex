@@ -735,6 +735,7 @@ impl Codex {
         spawn_phases.mark(SpawnPhase::ExecPolicy);
 
         let config = Arc::new(config);
+        let models_manager_config = config.to_models_manager_config();
         let model_service = Arc::new(ModelService::from_runtime_deps_with_transport_state(
             ModelServiceRuntimeDeps {
                 codex_home: config.codex_home.to_path_buf(),
@@ -745,11 +746,12 @@ impl Codex {
                 default_provider_id: Some(config.model_provider_id.clone()),
                 default_provider: Some(config.model_provider.clone()),
                 providers_by_id: config.model_providers.clone(),
-                model_context_window: config.model_context_window,
-                model_metadata_overrides: config
-                    .to_models_manager_config()
-                    .model_metadata_overrides,
-                model_supports_reasoning_summaries: config
+                model_context_window: models_manager_config.model_context_window,
+                tool_output_token_limit: models_manager_config.tool_output_token_limit,
+                base_instructions: models_manager_config.base_instructions,
+                personality_enabled: models_manager_config.personality_enabled,
+                model_metadata_overrides: models_manager_config.model_metadata_overrides,
+                model_supports_reasoning_summaries: models_manager_config
                     .model_supports_reasoning_summaries,
                 attestation_provider: attestation_provider.clone(),
             },
@@ -806,20 +808,34 @@ impl Codex {
                     .and_then(|metadata| metadata.applied_base_instructions.clone())
             })
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality));
-        let history_has_agent_role_base = conversation_history
-            .get_base_instructions()
-            .is_some_and(|base| {
-                root_agent_metadata.as_ref().is_some_and(|metadata| {
-                    metadata
-                        .applied_base_instructions
+        // History carries only the rendered instruction text, not the role
+        // metadata that produced it. A bare `agent_role` name or a
+        // description-only role is stale metadata and cannot prove the base
+        // came from a role. Only non-empty role instructions can alter the
+        // applied base, either directly or through a legacy rendered base.
+        let history_base = conversation_history.get_base_instructions();
+        let history_has_agent_role_base = history_base.as_ref().is_some_and(|base| {
+            let base_text = base.text.trim();
+            root_agent_metadata.as_ref().is_some_and(|metadata| {
+                let role_instructions_present = metadata
+                    .agent_role_instructions
+                    .as_deref()
+                    .is_some_and(|instructions| !instructions.trim().is_empty());
+                role_instructions_present
+                    && (metadata
+                        .agent_role_instructions
                         .as_deref()
-                        .is_some_and(|applied| applied == base.text)
-                        || metadata
-                            .agent_role_instructions
+                        .is_some_and(|instructions| instructions.trim() == base_text)
+                        && metadata
+                            .applied_base_instructions
                             .as_deref()
-                            .is_some_and(|instructions| instructions.trim() == base.text.trim())
-                })
-            });
+                            .is_none_or(|applied| applied.trim() == base_text)
+                        || metadata
+                            .applied_base_instructions
+                            .as_deref()
+                            .is_some_and(|applied| applied.trim() == base_text))
+            })
+        });
         let base_instructions_without_agent_role = config
             .base_instructions
             .clone()
@@ -830,14 +846,12 @@ impl Codex {
                     .filter(|_| !history_has_agent_role_base)
             })
             .or_else(|| {
-                let applied_role_base = root_agent_metadata
-                    .as_ref()
-                    .and_then(|metadata| metadata.applied_base_instructions.as_ref());
-                (applied_role_base.is_some()
-                    || root_agent_metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.agent_role_instructions.as_ref())
-                        .is_some())
+                root_agent_metadata.as_ref().is_some_and(|metadata| {
+                    metadata
+                        .agent_role_instructions
+                        .as_deref()
+                        .is_some_and(|instructions| !instructions.trim().is_empty())
+                })
                     .then(|| model_info.get_model_instructions(config.personality))
             })
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality));

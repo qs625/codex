@@ -601,6 +601,7 @@ mod tests {
             root_agent_role_instructions: None,
             thread_source: Some(ThreadSource::User),
         };
+        let models_manager_config = config.to_models_manager_config();
         let model_service = Arc::new(model_service::ModelService::from_runtime_deps(
             model_service::ModelServiceRuntimeDeps {
                 codex_home: config.codex_home.to_path_buf(),
@@ -611,11 +612,12 @@ mod tests {
                 default_provider_id: Some(config.model_provider_id.clone()),
                 default_provider: Some(config.model_provider.clone()),
                 providers_by_id: config.model_providers.clone(),
-                model_context_window: config.model_context_window,
-                model_metadata_overrides: config
-                    .to_models_manager_config()
-                    .model_metadata_overrides,
-                model_supports_reasoning_summaries: config
+                model_context_window: models_manager_config.model_context_window,
+                tool_output_token_limit: models_manager_config.tool_output_token_limit,
+                base_instructions: models_manager_config.base_instructions,
+                personality_enabled: models_manager_config.personality_enabled,
+                model_metadata_overrides: models_manager_config.model_metadata_overrides,
+                model_supports_reasoning_summaries: models_manager_config
                     .model_supports_reasoning_summaries,
                 attestation_provider: None,
             },

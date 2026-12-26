@@ -2084,29 +2084,6 @@ impl ThreadRequestProcessor {
             .load_for_cwd(request_overrides, typesafe_overrides, history_cwd)
             .await
             .map_err(|err| config_load_error(&err))?;
-        let mut config = config;
-        // The source thread's applied base is durable thread state, not the
-        // current config layer: carry it into the fork even when this request
-        // supplied no explicit override.
-        let source_applied_base = match self.state_db.as_ref() {
-            Some(state_db) => {
-                state_db_get_thread_or_warn(
-                    state_db,
-                    source_thread_id,
-                    "thread/fork source applied base",
-                )
-                .await
-                .and_then(|metadata| metadata.applied_base_instructions)
-            }
-            None => None,
-        };
-        if config.base_instructions.is_none()
-            && let Some(applied_base) =
-                source_applied_base.or_else(|| source_thread.applied_base_instructions.clone())
-            && !applied_base.trim().is_empty()
-        {
-            config.base_instructions = Some(applied_base);
-        }
         let fork_agent_metadata = stored_thread_root_agent_metadata(&source_thread);
 
         let fallback_model_provider = config.model_provider_id.clone();
