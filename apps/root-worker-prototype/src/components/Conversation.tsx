@@ -2191,10 +2191,11 @@ export const ContextRow = memo(function ContextRow({
 }, areContextRowPropsEqual);
 
 /**
- * All inbound inputs render on the right, in the same geometry as the user's
- * own messages (`message-row-user`). Consecutive same-source inputs are merged
- * upstream into one cell, so this row shows a single source header followed by
- * the stack of bubbles. `input_id` is never shown inline; it stays as
+ * All inbound inputs render on the right. The cluster shares the user-message
+ * row-reverse alignment and 16px radius, but has no avatar and keeps its own
+ * narrower main column. Consecutive same-source inputs are merged upstream
+ * into one cell, so this row shows a single source header followed by the
+ * stack of bubbles. `input_id` is never shown inline; it stays as
  * `data-mcp-input-id` for provenance and accessibility.
  */
 export const McpInputClusterRow = memo(function McpInputClusterRow({

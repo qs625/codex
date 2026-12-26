@@ -699,11 +699,12 @@ test("inbound input cluster is narrower than ordinary user messages", () => {
     ),
     "mcp-input-row joins the flex row group",
   );
-  // The input cluster narrows to 62%; ordinary user messages keep 76%.
+  // The input cluster narrows to 62%; ordinary user messages mirror the
+  // assistant main column at flex: 1.
   assertCssDeclarations(css, ".mcp-input-row.mcp-input-row-user .mcp-input-main", {
     flex: "0 1 62%",
   });
-  assertCssDeclarations(css, ".message-row-user .message-main", { flex: "0 1 76%" });
+  assertCssDeclarations(css, ".message-row-user .message-main", { flex: "1" });
   // Narrow screens keep the smaller basis too.
   const narrow = css.filter(
     (rule) =>
@@ -1384,21 +1385,140 @@ test("message rows expose role classes for chat alignment", () => {
   assert.match(agentMarkup, /class="message-time"/);
 });
 
-test("user and inter-agent timestamps stay hidden until hover or focus", () => {
+test("user message rows mirror the assistant column with a visible avatar", () => {
   const css = readCss(new URL("../styles.css", import.meta.url));
+  const userEntry: ConversationEntry = {
+    id: "user-avatar-1",
+    kind: "message",
+    author: "You",
+    role: "user",
+    text: "long user message ".repeat(40),
+    timestamp: "09:42",
+    attachments: [],
+  };
+  const agentEntry: ConversationEntry = {
+    id: "agent-avatar-1",
+    kind: "message",
+    author: "Codex",
+    role: "agent",
+    text: "assistant reply",
+    timestamp: "09:43",
+    attachments: [],
+  };
+
+  const userMarkup = renderToStaticMarkup(<MessageRow entries={[userEntry]} />);
+  const agentMarkup = renderToStaticMarkup(
+    <MessageRow entries={[agentEntry]} />,
+  );
+
+  assert.match(userMarkup, /class="message-avatar user"/);
+  assert.match(agentMarkup, /class="message-avatar agent"/);
+  assert.ok(
+    userMarkup.indexOf('class="message-avatar user"') <
+      userMarkup.indexOf('class="message-main"'),
+    "user avatar stays before main in DOM; row-reverse places it on the right",
+  );
+  assert.ok(
+    agentMarkup.indexOf('class="message-avatar agent"') <
+      agentMarkup.indexOf('class="message-main"'),
+    "assistant avatar stays before main in DOM",
+  );
+  assertCssDeclarations(css, ".message-avatar", {
+    width: "42px",
+    height: "42px",
+    flex: "0 0 auto",
+    display: "grid",
+  });
+  assert.equal(
+    cssRulesFor(css, ".message-row-user .message-avatar").some(
+      (rule) => rule.declarations.get("display") === "none",
+    ),
+    false,
+    "user message avatars must stay visible",
+  );
+  assertCssDeclarations(css, ".message-row-user", {
+    "flex-direction": "row-reverse",
+  });
+  assertCssDeclarations(css, ".message-row", {
+    display: "flex",
+    gap: "14px",
+  });
+  assertCssDeclarations(css, ".message-main", {
+    flex: "1",
+    "min-width": "0",
+  });
+  const userMainRules = cssRulesFor(css, ".message-row-user .message-main");
+  assert.ok(userMainRules.length > 0);
+  for (const rule of userMainRules) {
+    assert.equal(rule.declarations.get("flex"), "1");
+    assert.equal(rule.declarations.has("flex-basis"), false);
+    assert.equal(rule.declarations.has("max-width"), false);
+  }
+  assertCssDeclarations(css, ".message-row-user .message-head", {
+    "justify-content": "flex-end",
+  });
+  assertCssDeclarations(css, ".message-row-user .message-stack", {
+    "align-items": "flex-end",
+  });
+  assertCssDeclarations(css, ".message-row-user .message-bubble", {
+    "max-width": "100%",
+    "overflow-wrap": "anywhere",
+  });
+  assertCssDeclarations(css, ".mcp-input-row.mcp-input-row-user", {
+    "flex-direction": "row-reverse",
+  });
+  assertCssDeclarations(css, ".mcp-input-row.mcp-input-row-user .mcp-input-main", {
+    flex: "0 1 62%",
+  });
+  assertCssDeclarations(css, ".inter-agent-message-incoming .message-avatar", {
+    display: "none",
+  });
+  assertCssDeclarations(css, ".inter-agent-message-incoming .inter-agent-message-main", {
+    flex: "0 1 76%",
+  });
+});
+
+test("message timestamps stay hidden until hover or focus", () => {
+  const css = readCss(new URL("../styles.css", import.meta.url));
+  assertCssDeclarations(css, ".message-row .message-time", {
+    opacity: "0",
+    transition: "opacity 140ms ease",
+  });
   assertCssDeclarations(css, ".message-row-user .message-user-time", {
     opacity: "0",
   });
   assertCssDeclarations(css, ".inter-agent-message .inter-agent-time", {
     opacity: "0",
   });
+  assertCssDeclarations(css, ".mcp-input-time", {
+    opacity: "0",
+    transition: "opacity 140ms ease",
+  });
   for (const selector of [
+    ".message-row:hover .message-time",
+    ".message-row:focus-within .message-time",
     ".message-row-user:hover .message-user-time",
     ".message-row-user:focus-within .message-user-time",
     ".inter-agent-message:hover .inter-agent-time",
     ".inter-agent-message:focus-within .inter-agent-time",
+    ".mcp-input-row:hover .mcp-input-time",
+    ".mcp-input-row:focus-within .mcp-input-time",
   ]) {
     assertCssDeclarations(css, selector, { opacity: "1" });
+  }
+  for (const selector of [
+    ".message-row .message-time",
+    ".message-row-user .message-user-time",
+    ".inter-agent-message .inter-agent-time",
+    ".mcp-input-time",
+  ]) {
+    assert.equal(
+      cssRulesFor(css, selector).some(
+        (rule) => rule.declarations.get("display") === "none",
+      ),
+      false,
+      `${selector} must keep its layout space while hidden`,
+    );
   }
 });
 

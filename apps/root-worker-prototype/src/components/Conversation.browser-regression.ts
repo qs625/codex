@@ -364,6 +364,124 @@ async function assertConversationRowsDoNotOverlap(page: Page) {
   }
 }
 
+test("user message rows mirror assistant columns with visible avatars", { timeout: 45_000 }, async () => {
+  let server: ViteDevServer | null = null;
+  let browser: Browser | null = null;
+  try {
+    server = await createServer({ root: appRoot, logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address !== "string");
+    browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
+    const page = await browser.newPage({ viewport: { width: 1500, height: 850 } });
+    await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/conversationLayoutHarness.html?alignment=1`);
+    await page.locator('[data-conversation-entry-ids="alignment-user"]').waitFor();
+    await settleConversationLayout(page);
+
+    const measure = async () => page.evaluate(() => {
+      const selectors = {
+        agentRow: '[data-conversation-entry-ids="alignment-agent"]',
+        agentAvatar: '[data-conversation-entry-ids="alignment-agent"] .message-avatar',
+        agentMain: '[data-conversation-entry-ids="alignment-agent"] .message-main',
+        userRow: '[data-conversation-entry-ids="alignment-user"]',
+        userAvatar: '[data-conversation-entry-ids="alignment-user"] .message-avatar',
+        userMain: '[data-conversation-entry-ids="alignment-user"] .message-main',
+        userBubble: '[data-conversation-entry-ids="alignment-user"] .message-bubble',
+        mcpRow: '[data-conversation-entry-ids="alignment-mcp"]',
+        mcpMain: '[data-conversation-entry-ids="alignment-mcp"] .mcp-input-main',
+      };
+      const result: Record<string, {
+        left: number;
+        right: number;
+        width: number;
+        visible: boolean;
+      } | number> = { viewportWidth: window.innerWidth };
+      for (const [name, selector] of Object.entries(selectors)) {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error(`missing ${selector}`);
+        const rect = element.getBoundingClientRect();
+        result[name] = {
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+          visible: getComputedStyle(element).display !== "none",
+        };
+      }
+      return result;
+    });
+
+    const assertAligned = async (width: number) => {
+      const geometry = await measure();
+      const agentRow = geometry.agentRow as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const agentAvatar = geometry.agentAvatar as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const agentMain = geometry.agentMain as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const userRow = geometry.userRow as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const userAvatar = geometry.userAvatar as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const userMain = geometry.userMain as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const userBubble = geometry.userBubble as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const mcpMain = geometry.mcpMain as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const mcpRow = geometry.mcpRow as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const viewportWidth = geometry.viewportWidth as number;
+      assert.ok(userAvatar.visible, `${width}: user avatar must be visible`);
+      assert.ok(agentAvatar.visible, `${width}: assistant avatar must be visible`);
+      assert.ok(Math.abs(userAvatar.width - agentAvatar.width) <= 1);
+      assert.ok(Math.abs(userMain.width - agentMain.width) <= 1,
+        `${width}: user/assistant main columns must share width: ${JSON.stringify(geometry)}`);
+      assert.ok(Math.abs(userAvatar.right - userRow.right) <= 1,
+        `${width}: user avatar must sit on the far right`);
+      assert.ok(Math.abs(agentAvatar.left - agentRow.left) <= 1,
+        `${width}: assistant avatar must sit on the far left`);
+      assert.ok(Math.abs(userMain.left - userRow.left) <= 1,
+        `${width}: user main column must start at the row's left edge`);
+      assert.ok(Math.abs(agentMain.right - agentRow.right) <= 1,
+        `${width}: assistant main column must end at the row's right edge`);
+      assert.ok(Math.abs(agentMain.left - (agentAvatar.right + 14)) <= 1,
+        `${width}: assistant avatar/main gap must stay 14px`);
+      assert.ok(Math.abs(userAvatar.left - (userMain.right + 14)) <= 1,
+        `${width}: user main/avatar gap must stay 14px`);
+      assert.ok(userMain.left <= userBubble.left + 1);
+      assert.ok(userBubble.right <= userMain.right + 1);
+      assert.ok(mcpMain.width < userMain.width,
+        `${width}: inbound input cluster keeps its narrower geometry`);
+      assert.ok(Math.abs(mcpMain.right - mcpRow.right) <= 1,
+        `${width}: inbound input cluster stays right-aligned`);
+      assert.ok(userMain.right <= viewportWidth);
+      assert.ok(mcpMain.right <= viewportWidth);
+    };
+
+    await assertAligned(1500);
+    await page.setViewportSize({ width: 680, height: 850 });
+    await settleConversationLayout(page);
+    await assertAligned(680);
+    await page.setViewportSize({ width: 400, height: 850 });
+    await settleConversationLayout(page);
+    await assertAligned(400);
+  } finally {
+    await Promise.allSettled([
+      ...(browser ? [browser.close()] : []),
+      ...(server ? [server.close()] : []),
+    ]);
+  }
+});
+
 for (const diagnostics of [false, true]) test(`virtual transcript retains visible heights across hidden tabs and incremental layout changes (diagnostics ${diagnostics})`,
   { timeout: 90_000 }, async () => {
     let server: ViteDevServer | null = null;
