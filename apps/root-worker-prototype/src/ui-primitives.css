@@ -18,7 +18,17 @@
 .ui-textarea:focus-visible,
 .ui-chip:focus-visible,
 .ui-row:focus-visible,
-.ui-row__act:focus-visible {
+.ui-row__act:focus-visible,
+.tree-node-button:focus-visible,
+.tree-config-button:focus-visible,
+.tree-delete-button:focus-visible,
+.chat-list-row:focus-visible,
+.chat-config-button:focus-visible,
+.chat-delete-button:focus-visible,
+.cwd-tree-button:focus-visible,
+.git-commit-file-row:focus-visible,
+.config-provider-option:focus-visible,
+.config-resource-select:focus-visible {
   outline: var(--focus-w) solid var(--focus-ring);
   outline-offset: var(--focus-o);
 }
@@ -44,7 +54,18 @@
 .ui-textarea[aria-disabled="true"],
 .ui-chip:disabled,
 .ui-chip[aria-disabled="true"],
-.ui-row[aria-disabled="true"] {
+.ui-row[aria-disabled="true"],
+.tree-node-button:disabled,
+.tree-node-button.deleting,
+.tree-config-button:disabled,
+.tree-delete-button:disabled,
+.chat-list-row:disabled,
+.chat-config-button:disabled,
+.chat-delete-button:disabled,
+.cwd-tree-button:disabled,
+.git-commit-file-row:disabled,
+.config-provider-option:disabled,
+.config-resource-select:disabled {
   opacity: 0.42;
   cursor: not-allowed;
   pointer-events: none;
@@ -1030,4 +1051,119 @@
 .ui-row__act--danger:hover {
   background: color-mix(in srgb, var(--status-danger) 14%, transparent);
   color: var(--status-danger);
+}
+
+/* HoverRow compatibility aliases.
+   Existing row classes keep their DOM and geometry while sharing the .ui-row
+   hover, selected/current, focus, disabled, and inline-action recipes. */
+.tree-node-button:hover,
+.chat-list-row-shell:hover,
+.chat-list-row-shell:focus-within,
+.cwd-tree-button:hover,
+.config-provider-option:hover:not(:disabled),
+.config-resource-select:hover:not(:disabled),
+.git-commit-file-row:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.tree-node-button.selected,
+.chat-list-row-shell.selected,
+.config-provider-list button.ui-row.config-provider-option[aria-current="true"],
+.config-resource-select[aria-current="true"],
+.git-commit-file-row[aria-current="true"] {
+  background: var(--bg-active);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.chat-list-row-shell.selected .chat-row-label,
+.config-provider-option[aria-current="true"] strong {
+  font-weight: 600;
+}
+
+.tree-config-button,
+.tree-delete-button,
+.chat-config-button,
+.chat-delete-button {
+  color: var(--text-tertiary);
+  border-radius: var(--radius-pill);
+}
+
+.tree-config-button:hover,
+.tree-config-button:focus-visible,
+.chat-config-button:hover,
+.chat-config-button:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.tree-delete-button:hover,
+.tree-delete-button:focus-visible,
+.chat-delete-button:hover,
+.chat-delete-button:focus-visible {
+  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
+  color: var(--status-danger);
+}
+
+.ui-row__act:disabled:hover,
+.ui-row__act--danger:disabled:hover,
+.tree-config-button:disabled:hover,
+.tree-delete-button:disabled:hover,
+.chat-config-button:disabled:hover,
+.chat-delete-button:disabled:hover,
+.config-provider-delete-button:disabled:hover {
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+.ui-row.git-commit-file-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 22px;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 8px;
+}
+
+.ui-row.tree-node-button {
+  padding: 7px 8px;
+}
+
+.ui-row.chat-list-row-shell {
+  min-height: 32px;
+  padding: 0;
+  gap: 0;
+}
+
+.ui-row.chat-list-row-shell:hover,
+.ui-row.chat-list-row-shell:focus-within,
+.ui-row.chat-list-row-shell.selected {
+  color: var(--text-primary);
+}
+
+.ui-row.cwd-tree-button {
+  padding: 6px 12px 6px 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ui-row.config-provider-option {
+  padding: 10px var(--space-3);
+}
+
+.ui-row.config-resource-select {
+  padding: 9px var(--space-2);
+}
+
+/* The sidebar tree has a deeper legacy selector for its row geometry. */
+.sidebar .tree-node > .tree-node-row > .ui-row.tree-node-button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.sidebar .tree-node > .tree-node-row > .ui-row.tree-node-button.selected {
+  background: var(--bg-active);
+  color: var(--text-primary);
+  box-shadow: inset 2px 0 0 var(--accent);
 }

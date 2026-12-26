@@ -50,7 +50,7 @@ export function ConfigResources({ section, scope, snapshot, onReload }: {
     {resources.sources.length > 0 && <div className="config-resource-columns">
       <div className="config-resource-list" role="list" aria-label={configT("resourceSources", { section: section === "skills" ? configT("skills") : configT("instructions") })}>
         {resources.sources.map((item, index) => <div className="config-resource-row" role="listitem" key={item.path}>
-          <Button variant="ghost" className="config-resource-select" aria-pressed={selected === item.path} tabIndex={selected === item.path ? 0 : -1}
+          <Button variant="ghost" className="ui-row config-resource-select" aria-pressed={selected === item.path} aria-current={selected === item.path ? "true" : undefined} tabIndex={selected === item.path ? 0 : -1}
           onClick={() => setSelected(item.path)} onKeyDown={(event) => {
             if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
             event.preventDefault();

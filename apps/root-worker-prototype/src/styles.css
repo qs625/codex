@@ -1254,15 +1254,8 @@ body.macos-window-chrome
   align-items: center;
   width: 100%;
   min-height: 34px;
-  border-radius: 7px;
-  color: #57534e;
-}
-
-.chat-list-row-shell:hover,
-.chat-list-row-shell:focus-within,
-.chat-list-row-shell.selected {
-  background: rgba(28, 25, 23, 0.05);
-  color: #18181b;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
 }
 
 .chat-list-row {
@@ -1274,7 +1267,7 @@ body.macos-window-chrome
   flex: 1 1 auto;
   padding: 4px 8px;
   border: 0;
-  border-radius: 7px 0 0 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   font-size: 15px;
@@ -1300,9 +1293,9 @@ body.macos-window-chrome
   flex: 0 0 24px;
   margin-right: 2px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: #a8a29e;
+  color: var(--text-tertiary);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
@@ -1317,17 +1310,16 @@ body.macos-window-chrome
   height: 14px;
 }
 
-.chat-list-row-shell:hover .chat-config-button,
-.chat-list-row-shell:focus-within .chat-config-button {
+.chat-list-row-shell:hover .chat-config-button:not(:disabled),
+.chat-list-row-shell:focus-within .chat-config-button:not(:disabled) {
   opacity: 1;
   pointer-events: auto;
 }
 
 .chat-config-button:hover,
 .chat-config-button:focus-visible {
-  background: rgba(28, 25, 23, 0.08);
-  color: #18181b;
-  outline: none;
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .chat-delete-button {
@@ -1339,9 +1331,9 @@ body.macos-window-chrome
   flex: 0 0 24px;
   margin-right: 5px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: #a8a29e;
+  color: var(--text-tertiary);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
@@ -1356,17 +1348,16 @@ body.macos-window-chrome
   height: 14px;
 }
 
-.chat-list-row-shell:hover .chat-delete-button,
-.chat-list-row-shell:focus-within .chat-delete-button {
+.chat-list-row-shell:hover .chat-delete-button:not(:disabled),
+.chat-list-row-shell:focus-within .chat-delete-button:not(:disabled) {
   opacity: 1;
   pointer-events: auto;
 }
 
 .chat-delete-button:hover,
 .chat-delete-button:focus-visible {
-  background: rgba(185, 28, 28, 0.1);
-  color: #b91c1c;
-  outline: none;
+  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
+  color: var(--status-danger);
 }
 
 .tree-node {
@@ -1386,9 +1377,9 @@ body.macos-window-chrome
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: #a8a29e;
+  color: var(--text-tertiary);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
@@ -1414,9 +1405,9 @@ body.macos-window-chrome
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: #a8a29e;
+  color: var(--text-tertiary);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
@@ -1433,30 +1424,28 @@ body.macos-window-chrome
 
 .tree-config-button:hover,
 .tree-config-button:focus-visible {
-  background: rgba(28, 25, 23, 0.08);
-  color: #18181b;
-  outline: none;
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
-.tree-node > .tree-node-button:hover + .tree-config-button,
-.tree-node > .tree-node-button:focus-visible + .tree-config-button,
-.tree-config-button:focus-visible {
+.tree-node > .tree-node-button:hover + .tree-config-button:not(:disabled),
+.tree-node > .tree-node-button:focus-visible + .tree-config-button:not(:disabled),
+.tree-config-button:not(:disabled):focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
 
-.tree-node > .tree-node-button:hover + .tree-delete-button,
-.tree-node > .tree-node-button:focus-visible + .tree-delete-button,
-.tree-delete-button:focus-visible {
+.tree-node > .tree-node-button:hover + .tree-delete-button:not(:disabled),
+.tree-node > .tree-node-button:focus-visible + .tree-delete-button:not(:disabled),
+.tree-delete-button:not(:disabled):focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
 
 .tree-delete-button:hover,
 .tree-delete-button:focus-visible {
-  background: rgba(185, 28, 28, 0.1);
-  color: #b91c1c;
-  outline: none;
+  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
+  color: var(--status-danger);
 }
 
 .tree-node::before {
@@ -1481,8 +1470,9 @@ body.macos-window-chrome
   box-sizing: border-box;
   padding: 7px 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: transparent;
+  color: var(--text-secondary);
   text-align: left;
   cursor: pointer;
 }
@@ -1492,13 +1482,9 @@ body.macos-window-chrome
   margin-left: var(--tree-depth-offset);
 }
 
-.tree-node-button.selected {
-  background: rgba(28, 25, 23, 0.05);
-}
-
 .tree-node-button.deleting {
-  cursor: progress;
-  opacity: 0.65;
+  cursor: not-allowed;
+  opacity: 0.42;
 }
 
 .tree-node-leading {
@@ -1506,7 +1492,7 @@ body.macos-window-chrome
   align-items: flex-start;
   gap: 6px;
   min-width: 44px;
-  color: #57534e;
+  color: var(--text-secondary);
 }
 
 .tree-toggle {
@@ -1536,7 +1522,7 @@ body.macos-window-chrome
 .tree-node-identity strong {
   flex: 0 1 auto;
   min-width: 0;
-  color: #18181b;
+  color: var(--text-primary);
   font-size: 13px;
   font-weight: 600;
   overflow: hidden;
@@ -6500,7 +6486,7 @@ button.input-fact-content {
   gap: 8px;
   border: 0;
   background: transparent;
-  color: #292524;
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.4;
   padding: 6px 12px 6px 0;
@@ -6511,7 +6497,7 @@ button.input-fact-content {
   width: 14px;
   height: 14px;
   flex: 0 0 auto;
-  color: #a16207;
+  color: var(--status-warning);
 }
 
 .cwd-tree-caret {
@@ -7248,15 +7234,15 @@ button.input-fact-content {
   padding: 2px 8px;
   border: 0;
   background: transparent;
-  color: inherit;
+  color: var(--text-secondary);
   font: inherit;
   text-align: left;
 }
 
 .git-commit-file-row:hover,
 .git-commit-file-row:focus-visible {
-  background: var(--git-surface-hover);
-  outline: none;
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .git-file-kind {
@@ -10068,48 +10054,17 @@ button.input-fact-content {
   margin-left: calc(var(--tree-guide-x) + 1px);
   padding: 4px 56px 4px 7px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: inherit;
+  color: var(--text-secondary);
   text-align: left;
   cursor: pointer;
   box-sizing: border-box;
 }
 
-/* Highlight starts right at the guide so the vertical connector stays visible
-   on the selected/hovered row, matching the VS Code tree. */
-.sidebar .tree-node > .tree-node-row > .tree-node-button:hover {
-  background: rgba(0, 0, 0, 0.04);
-}
-
-.sidebar .tree-node > .tree-node-row > .tree-node-button.selected {
-  background: rgba(0, 0, 0, 0.06);
-}
-
-/* Selected bar sits just left of the guide, like the reference tree. */
-.sidebar .tree-node > .tree-node-row > .tree-node-button.selected::before {
-  content: "";
-  position: absolute;
-  top: 5px;
-  bottom: 5px;
-  left: -5px;
-  width: 3px;
-  border-radius: 2px;
-  background: #18181b;
-}
-
-.sidebar .tree-node > .tree-node-row > .tree-node-button.selected .tree-node-identity strong {
-  font-weight: 700;
-}
-
-.sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible {
-  outline: 2px solid #3b6ef5;
-  outline-offset: 1px;
-}
-
 .sidebar .tree-node > .tree-node-row > .tree-node-button:disabled {
-  cursor: progress;
-  opacity: 0.65;
+  cursor: not-allowed;
+  opacity: 0.42;
 }
 
 .sidebar .tree-node-leading {
@@ -10196,18 +10151,18 @@ button.input-fact-content {
 /* All thread rows (root + every subagent) reveal the delete button on hover or
    keyboard focus; the name column reserves the right gutter so it never covers
    the label. */
-.sidebar .tree-node > .tree-node-row:hover > .tree-delete-button,
-.sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-config-button + .tree-delete-button,
-.sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible + .tree-config-button + .tree-delete-button,
-.sidebar .tree-node > .tree-node-row > .tree-delete-button:focus-visible {
+.sidebar .tree-node > .tree-node-row:hover > .tree-delete-button:not(:disabled),
+.sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-config-button + .tree-delete-button:not(:disabled),
+.sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible + .tree-config-button + .tree-delete-button:not(:disabled),
+.sidebar .tree-node > .tree-node-row > .tree-delete-button:not(:disabled):focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
 
-.sidebar .tree-node > .tree-node-row:hover > .tree-config-button,
-.sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-config-button,
-.sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible + .tree-config-button,
-.sidebar .tree-node > .tree-node-row > .tree-config-button:focus-visible {
+.sidebar .tree-node > .tree-node-row:hover > .tree-config-button:not(:disabled),
+.sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-config-button:not(:disabled),
+.sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible + .tree-config-button:not(:disabled),
+.sidebar .tree-node > .tree-node-row > .tree-config-button:not(:disabled):focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
@@ -10246,38 +10201,18 @@ button.input-fact-content {
 .chat-list-row-shell {
   position: relative;
   min-height: 32px;
-  border-radius: 8px;
-}
-
-.chat-list-row-shell.selected {
-  background: rgba(0, 0, 0, 0.06);
-}
-
-.chat-list-row-shell.selected::before {
-  content: "";
-  position: absolute;
-  top: 5px;
-  bottom: 5px;
-  left: 0;
-  width: 2px;
-  border-radius: 2px;
-  background: #18181b;
+  border-radius: var(--radius-sm);
 }
 
 .chat-list-row {
   min-height: 32px;
   padding: 4px 8px 4px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
 }
 
 .chat-list-row-shell.selected .chat-row-label {
-  font-weight: 700;
-}
-
-.chat-list-row:focus-visible {
-  outline: 2px solid #3b6ef5;
-  outline-offset: 1px;
+  font-weight: 600;
 }
 
 .sidebar-footer {

@@ -19,30 +19,27 @@ function darkValue(rules: ReturnType<typeof readCss>, selector: string, property
   return value;
 }
 
-test("dark theme: chat list rows keep readable hover/selected text", () => {
+test("dark theme: HoverRow compatibility rows use shared semantic tokens", () => {
   const theme = readCss(new URL("./theme.css", import.meta.url));
   const styles = readCss(new URL("./styles.css", import.meta.url));
-  // styles.css re-colors hovered rows to #18181b at the same (0,2,0) specificity
-  // and loads after theme.css, so the dark override must exist explicitly.
+  const primitives = readCss(new URL("./ui-primitives.css", import.meta.url));
   assert.equal(
     darkValue(theme, ".chat-list-row-shell:hover", "color"),
-    "var(--text-primary)",
+    undefined,
+    "dark overrides are unnecessary once the row recipe is token-only",
   );
   assert.equal(
-    darkValue(theme, ".chat-list-row-shell:focus-within", "color"),
-    "var(--text-primary)",
-  );
-  assert.equal(
-    darkValue(theme, ".chat-list-row-shell.selected", "color"),
-    "var(--text-primary)",
-  );
-  assert.equal(
-    darkValue(theme, ".chat-list-row-shell", "color"),
-    "var(--text-primary)",
-  );
-  assert.ok(
     cssRulesFor(styles, ".chat-list-row-shell:hover").some((rule) => rule.declarations.get("color") === "#18181b"),
-    "styles.css still carries the light hover color this override guards against",
+    false,
+    "styles.css no longer carries a light-only hover color",
+  );
+  assert.equal(
+    cssRulesFor(primitives, ".chat-list-row-shell:hover").some((rule) =>
+      rule.declarations.get("background") === "var(--bg-hover)" &&
+      rule.declarations.get("color") === "var(--text-primary)",
+    ),
+    true,
+    "ui-primitives.css owns the shared hover recipe",
   );
 });
 

@@ -1900,7 +1900,7 @@ test("SidebarPanel keeps chat conversations in a separate Chat section below the
   assert.match(chatMarkup, /aria-label="Delete chat General Q&amp;A"/);
   assert.doesNotMatch(chatMarkup, /class="tree-node /);
   // Chat rows expose the same config button as agent rows.
-  assert.match(chatMarkup, /class="chat-config-button"/);
+  assert.match(chatMarkup, /class="ui-row__act chat-config-button"/);
   assert.match(chatMarkup, /aria-label="Configure thread General Q&amp;A"/);
 });
 
@@ -1943,8 +1943,8 @@ test("SidebarPanel has no agent-tree context menu and routes thread config butto
     return rendered.element;
   }
   const markup = renderToStaticMarkup(<SidebarHarness />);
-  assert.match(markup, /class="tree-config-button"[^>]*aria-label="Configure thread Alpha project"/);
-  assert.match(markup, /class="chat-config-button"[^>]*aria-label="Configure thread General Q&amp;A"/);
+  assert.match(markup, /class="ui-row__act tree-config-button"[^>]*aria-label="Configure thread Alpha project"/);
+  assert.match(markup, /class="ui-row__act chat-config-button"[^>]*aria-label="Configure thread General Q&amp;A"/);
   assert.doesNotMatch(markup, /tree-context-menu/);
   assert.equal(opened.length, 0);
 });
@@ -1964,7 +1964,7 @@ test("SidebarPanel Chat section renders an empty state and supports create/selec
   );
   assert.match(
     selectedMarkup,
-    /class="chat-list-row-shell selected"[\s\S]*data-thread-id="chat-1"/,
+    /class="ui-row chat-list-row-shell selected"[\s\S]*data-thread-id="chat-1"/,
   );
   assert.match(selectedMarkup, /class="chat-create-button"[^>]*disabled=""/);
 });
@@ -2123,7 +2123,7 @@ test("SidebarPanel keeps deleting agents disabled with explicit accessible progr
     deletingThreadIds: ["owner-alpha"],
   });
 
-  assert.match(markup, /tree-node-button[^"]*deleting/);
+  assert.match(markup, /ui-row tree-node-button[^"]*deleting/);
   assert.match(markup, /data-thread-id="owner-alpha"[^>]*disabled/);
   assert.match(markup, /aria-label="owner_dev, Done, Deleting"/);
 });

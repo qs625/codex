@@ -2926,7 +2926,7 @@ export function GitCommitFileRow({
   return (
     <button
       type="button"
-      className="git-commit-file-row"
+      className="ui-row git-commit-file-row"
       onClick={(event) => {
         event.stopPropagation();
         onOpenDiff(file);
@@ -4217,7 +4217,7 @@ function CwdTreeEntryRow({
         {isDirectory ? (
           <button
             type="button"
-            className="cwd-tree-button directory"
+            className="ui-row cwd-tree-button directory"
             onClick={() => onToggleDirectory(entry.path)}
           >
             <span className={`cwd-tree-caret ${isExpanded ? "expanded" : ""}`}>
@@ -4230,7 +4230,7 @@ function CwdTreeEntryRow({
         ) : (
           <button
             type="button"
-            className="cwd-tree-button file"
+            className="ui-row cwd-tree-button file"
             onClick={() => onOpenFile(entry.path)}
           >
             <DocumentIcon />

@@ -1029,11 +1029,11 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             const key = providerSelectionKey(snapshot, row);
             const staged = owned ? draft.providers[key] : undefined;
             return <div className={`config-workspace-provider${editor === key ? " config-provider-selected" : ""}`} data-provider-key={key} data-provider-id={row.id} key={`${sourceFile(row.origin)}:${row.id}:${index}`}>
-              <Button variant="ghost" className="config-provider-option" aria-pressed={editor === key} disabled={busy || conflict} onClick={() => navigate({ kind: "provider", key })}>
+              <Button variant="ghost" className="ui-row config-provider-option" aria-pressed={editor === key} aria-current={editor === key ? "true" : undefined} disabled={busy || conflict} onClick={() => navigate({ kind: "provider", key })}>
                 <strong>{staged?.value?.name || row.name || row.id}</strong>
                 <small>{sourceLabel(row.origin)}</small>
               </Button>
-              {canRemoveProvider(snapshot, row) && <IconButton className="config-provider-delete-button" label={configT("remove")} danger disabled={!editable}
+              {canRemoveProvider(snapshot, row) && <IconButton className="ui-row__act ui-row__act--danger config-provider-delete-button" label={configT("remove")} danger disabled={!editable}
                 title={configT("remove")}
                 onClick={() => {
                   const providers = { ...draft.providers };
@@ -1044,7 +1044,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           })}
           {Object.entries(draft.providers).filter(([, change]) => !change.originalId && change.value).map(([key, change]) =>
             <div className={`config-workspace-provider${editor === key ? " config-provider-selected" : ""}`} data-provider-key={key} data-provider-id={change.value!.id} key={key}>
-              <Button variant="ghost" className="config-provider-option" aria-pressed={editor === key} disabled={!editable}
+              <Button variant="ghost" className="ui-row config-provider-option" aria-pressed={editor === key} aria-current={editor === key ? "true" : undefined} disabled={!editable}
                 onClick={() => navigate({ kind: "provider", key })}><strong>{change.value!.name || change.value!.id}</strong><small>{configT("newProvider")}</small></Button>
             </div>)}
           </div>

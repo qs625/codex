@@ -972,28 +972,6 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
-[data-resolved-theme="dark"] .sidebar .tree-node > .tree-node-row > .tree-node-button:hover,
-[data-resolved-theme="dark"] .chat-list-row-shell:hover,
-[data-resolved-theme="dark"] .chat-list-row-shell:focus-within {
-  background: var(--bg-hover);
-}
-
-[data-resolved-theme="dark"] .sidebar .tree-node > .tree-node-row > .tree-node-button.selected,
-[data-resolved-theme="dark"] .chat-list-row-shell.selected {
-  background: var(--bg-active);
-}
-
-[data-resolved-theme="dark"] .sidebar .tree-node > .tree-node-row > .tree-node-button.selected::before,
-[data-resolved-theme="dark"] .chat-list-row-shell.selected::before {
-  background: var(--accent);
-}
-
-[data-resolved-theme="dark"] .chat-list-row-shell:hover,
-[data-resolved-theme="dark"] .chat-list-row-shell:focus-within,
-[data-resolved-theme="dark"] .chat-list-row-shell.selected {
-  color: var(--text-primary);
-}
-
 [data-resolved-theme="dark"] .tree-node-identity strong,
 [data-resolved-theme="dark"] .chat-row-label {
   color: var(--text-primary);
@@ -1085,7 +1063,6 @@
 }
 
 [data-resolved-theme="dark"] .chat-list-title,
-[data-resolved-theme="dark"] .chat-list-row,
 [data-resolved-theme="dark"] .chat-empty,
 [data-resolved-theme="dark"] .chat-create-button,
 [data-resolved-theme="dark"] .sidebar-footer-left,
@@ -2093,8 +2070,6 @@
   color: var(--status-danger);
 }
 
-[data-resolved-theme="dark"] .git-commit-file-row:hover,
-[data-resolved-theme="dark"] .git-commit-file-row:focus-visible,
 [data-resolved-theme="dark"] .git-change-row.clickable:hover,
 [data-resolved-theme="dark"] .git-change-row.clickable:focus-visible {
   background: var(--git-surface-hover);
@@ -2165,15 +2140,6 @@
 [data-resolved-theme="dark"] .cwd-tree-loading,
 [data-resolved-theme="dark"] .cwd-tree-error {
   color: var(--text-tertiary);
-}
-
-[data-resolved-theme="dark"] .cwd-tree-button {
-  color: var(--text-secondary);
-}
-
-[data-resolved-theme="dark"] .cwd-tree-button:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
 }
 
 [data-resolved-theme="dark"] .cwd-tree-button.file svg {
@@ -2628,10 +2594,6 @@
   color: var(--text-primary);
 }
 
-[data-resolved-theme="dark"] .chat-list-row-shell {
-  color: var(--text-primary);
-}
-
 [data-resolved-theme="dark"] .chat-create-button:disabled {
   background: var(--bg-raised-2);
   color: var(--text-tertiary);
@@ -2639,11 +2601,6 @@
 
 [data-resolved-theme="dark"] .tree-node::before {
   background: var(--border-default);
-}
-
-[data-resolved-theme="dark"] .tree-node-button.selected {
-  background: var(--bg-active);
-  color: var(--text-primary);
 }
 
 [data-resolved-theme="dark"] .workspace-tab-dot.blocked,
@@ -3313,8 +3270,7 @@
   border-top-color: var(--border-subtle);
 }
 
-[data-resolved-theme="dark"] .config-provider-list .config-link[aria-pressed="true"],
-[data-resolved-theme="dark"] .config-provider-list .config-workspace-provider.config-provider-selected {
+[data-resolved-theme="dark"] .config-provider-list .config-link[aria-pressed="true"] {
   border-left-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-text);
@@ -3466,14 +3422,28 @@
   border-top-color: var(--border-subtle);
 }
 
-[data-resolved-theme="dark"] button.config-resource-select[aria-pressed="true"] {
-  border-left-color: var(--accent);
-  background: var(--accent-soft);
-}
-
 [data-resolved-theme="dark"] .config-resource-detail {
   border-left-color: var(--border-subtle);
   border-top-color: var(--border-subtle);
+}
+
+[data-resolved-theme="dark"] .config-workspace button.ui-row.config-provider-option,
+[data-resolved-theme="dark"] .config-workspace button.ui-row.config-resource-select {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+[data-resolved-theme="dark"] .config-workspace button.ui-row.config-provider-option:hover:not(:disabled):not([aria-current="true"]),
+[data-resolved-theme="dark"] .config-workspace button.ui-row.config-resource-select:hover:not(:disabled):not([aria-current="true"]) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+[data-resolved-theme="dark"] .config-workspace button.ui-row.config-provider-option[aria-current="true"],
+[data-resolved-theme="dark"] .config-workspace button.ui-row.config-resource-select[aria-current="true"] {
+  background: var(--bg-active);
+  color: var(--text-primary);
 }
 
 @container configPane (max-width: 640px) {
@@ -3852,8 +3822,6 @@
 [data-resolved-theme="dark"] .sidebar-tab:focus-visible,
 [data-resolved-theme="dark"] .sidebar-root-toggle:focus-visible,
 [data-resolved-theme="dark"] .sidebar-root-add:focus-visible,
-[data-resolved-theme="dark"] .sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible,
-[data-resolved-theme="dark"] .chat-list-row:focus-visible,
 [data-resolved-theme="dark"] .sidebar-cloud-account-link:focus-visible {
   outline-color: var(--accent);
 }
