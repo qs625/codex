@@ -3285,6 +3285,256 @@ async fn persisted_resume_metadata_clears_stale_role_when_file_and_metadata_are_
     assert_eq!(root_metadata.agent_role_instructions, None);
 }
 
+#[tokio::test]
+async fn resume_clears_role_base_after_role_file_removed_then_compact_returns_to_clean_base() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let model_base = {
+        let state = session.state.lock().await;
+        state
+            .session_configuration
+            .base_instructions_without_agent_role
+            .clone()
+    };
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let role_instructions = "Role base instructions that must survive resume until compact.";
+    let role_description = "Resume role.";
+    {
+        let mut state = session.state.lock().await;
+        state.session_configuration.agent_role_description = Some(role_description.to_string());
+        state.session_configuration.agent_role_instructions =
+            Some(role_instructions.to_string());
+        state.session_configuration.root_agent_metadata =
+            Some(agent_runtime::AgentMetadata {
+                agent_id: Some(session.conversation_id),
+                agent_role: Some("resume-role".to_string()),
+                agent_role_description: Some(role_description.to_string()),
+                agent_role_instructions: Some(role_instructions.to_string()),
+                applied_base_instructions: Some(role_instructions.to_string()),
+                ..Default::default()
+            });
+    }
+    crate::role_file::write_role_file(
+        &rollout_path,
+        Some(role_description),
+        role_instructions,
+    )
+    .await
+    .expect("write role file");
+    session
+        .replace_compacted_history(
+            vec![],
+            vec![],
+            None,
+            protocol::protocol::CompactedItem {
+                message: "compact role".to_string(),
+                replacement_history: Some(vec![]),
+                visible_replacement_history_len: Some(0),
+            },
+            None,
+        )
+        .await
+        .expect("compact applies role base");
+    assert_eq!(
+        session.base_instructions_for_turn().await,
+        role_instructions
+    );
+
+    crate::role_file::write_role_file(&rollout_path, None, "")
+        .await
+        .expect("clear role file");
+    let mut resume_config = (*turn_context.config).clone();
+    resume_config.base_instructions = None;
+    session
+        .apply_persisted_resume_metadata(
+            resume_config.clone(),
+            resume_config.cwd.clone(),
+            None,
+            None,
+            None,
+            Some(role_instructions.to_string()),
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
+        )
+        .await
+        .expect("resume metadata applies");
+
+    assert_eq!(
+        session.base_instructions_for_turn().await,
+        role_instructions,
+        "resume must keep the previously applied role base until compaction"
+    );
+    {
+        let state = session.state.lock().await;
+        assert_eq!(
+            state
+                .session_configuration
+                .base_instructions_without_agent_role,
+            model_base,
+            "resume must recompute the clean base when the live base came from a role"
+        );
+        assert_eq!(
+            state.session_configuration.durable_agent_role(),
+            (None, None)
+        );
+        let root_metadata = state
+            .session_configuration
+            .root_agent_metadata
+            .as_ref()
+            .expect("root metadata remains registered");
+        assert_eq!(root_metadata.agent_role, None);
+        assert_eq!(root_metadata.agent_role_description, None);
+        assert_eq!(root_metadata.agent_role_instructions, None);
+    }
+
+    session
+        .replace_compacted_history(
+            vec![],
+            vec![],
+            None,
+            protocol::protocol::CompactedItem {
+                message: "compact without role".to_string(),
+                replacement_history: Some(vec![]),
+                visible_replacement_history_len: Some(0),
+            },
+            None,
+        )
+        .await
+        .expect("compact after role removal succeeds");
+    assert_eq!(
+        session.base_instructions_for_turn().await,
+        model_base,
+        "compact must fall back to the clean base once the role is gone"
+    );
+    {
+        let state = session.state.lock().await;
+        assert_eq!(
+            state
+                .session_configuration
+                .base_instructions_without_agent_role,
+            model_base
+        );
+    }
+    let stored = session
+        .services
+        .thread_store
+        .read_thread(thread_store_api::ReadThreadParams {
+            thread_id: session.conversation_id,
+            include_archived: true,
+            include_history: false,
+        })
+        .await
+        .expect("read compacted thread");
+    assert_eq!(stored.applied_base_instructions.as_deref(), Some(model_base.as_str()));
+    assert_eq!(stored.agent_role, None);
+    assert_eq!(stored.agent_role_description, None);
+    assert_eq!(stored.agent_role_instructions, None);
+}
+
+#[tokio::test]
+async fn resume_keeps_custom_base_when_only_stale_agent_role_name_remains() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let custom_base = "Custom base instructions that are not a role.";
+    {
+        let mut state = session.state.lock().await;
+        state.session_configuration.base_instructions = custom_base.to_string();
+        state.session_configuration.base_instructions_without_agent_role =
+            custom_base.to_string();
+        state.session_configuration.root_agent_metadata =
+            Some(agent_runtime::AgentMetadata {
+                agent_id: Some(session.conversation_id),
+                agent_role: Some("stale-role".to_string()),
+                applied_base_instructions: Some(custom_base.to_string()),
+                ..Default::default()
+            });
+    }
+    session
+        .services
+        .live_thread
+        .as_ref()
+        .expect("live thread handle")
+        .update_metadata(
+            thread_store_api::ThreadMetadataPatch {
+                agent_role: Some(Some("stale-role".to_string())),
+                applied_base_instructions: Some(Some(custom_base.to_string())),
+                ..Default::default()
+            },
+            /*include_archived*/ true,
+        )
+        .await
+        .expect("seed stored stale role metadata");
+
+    let mut resume_config = (*turn_context.config).clone();
+    resume_config.base_instructions = None;
+    session
+        .apply_persisted_resume_metadata(
+            resume_config.clone(),
+            resume_config.cwd.clone(),
+            Some("stale-role".to_string()),
+            None,
+            None,
+            Some(custom_base.to_string()),
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
+        )
+        .await
+        .expect("resume metadata applies");
+
+    assert_eq!(session.base_instructions_for_turn().await, custom_base);
+    {
+        let state = session.state.lock().await;
+        assert_eq!(
+            state
+                .session_configuration
+                .base_instructions_without_agent_role,
+            custom_base,
+            "a stale role name must not reclassify a custom base as a role base"
+        );
+        let root_metadata = state
+            .session_configuration
+            .root_agent_metadata
+            .as_ref()
+            .expect("root metadata remains registered");
+        assert_eq!(root_metadata.agent_role_instructions, None);
+    }
+
+    session
+        .replace_compacted_history(
+            vec![],
+            vec![],
+            None,
+            protocol::protocol::CompactedItem {
+                message: "compact custom base".to_string(),
+                replacement_history: Some(vec![]),
+                visible_replacement_history_len: Some(0),
+            },
+            None,
+        )
+        .await
+        .expect("compact with stale role name succeeds");
+    assert_eq!(session.base_instructions_for_turn().await, custom_base);
+    {
+        let state = session.state.lock().await;
+        assert_eq!(
+            state
+                .session_configuration
+                .base_instructions_without_agent_role,
+            custom_base
+        );
+    }
+    let stored = session
+        .services
+        .thread_store
+        .read_thread(thread_store_api::ReadThreadParams {
+            thread_id: session.conversation_id,
+            include_archived: true,
+            include_history: false,
+        })
+        .await
+        .expect("read compacted thread");
+    assert_eq!(stored.applied_base_instructions.as_deref(), Some(custom_base));
+    assert_eq!(stored.agent_role, None);
+    assert_eq!(stored.agent_role_description, None);
+    assert_eq!(stored.agent_role_instructions, None);
+}
 
 #[tokio::test]
 async fn ordinary_context_update_does_not_reload_available_skill_body() {

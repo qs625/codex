@@ -232,6 +232,99 @@ async fn fork_startup_context_then_first_turn_diff_snapshot() -> anyhow::Result<
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial(host_mcp_env)]
+async fn fork_from_history_keeps_clean_base_when_source_base_is_agent_role() -> anyhow::Result<()>
+{
+    let server = start_mock_server().await;
+    let _host_mcp_env = crate::test_support::HostMcpEnvGuard::clear();
+    let mut builder = test_codex();
+    let initial = builder.build(&server).await?;
+    let model_base = {
+        let state = initial.codex.session.state.lock().await;
+        state
+            .session_configuration
+            .base_instructions_without_agent_role
+            .clone()
+    };
+
+    let role_base = "Role base instructions that must stay applied after fork.";
+    let source_thread_id = ThreadId::new();
+    let source_cwd = initial.cwd.path().to_path_buf();
+    let source_history = InitialHistory::Resumed(ResumedHistory {
+        conversation_id: source_thread_id,
+        history: vec![RolloutItem::SessionMeta(
+            protocol::protocol::SessionMetaLine {
+                meta: protocol::protocol::SessionMeta {
+                    id: source_thread_id,
+                    cwd: source_cwd,
+                    base_instructions: Some(BaseInstructions {
+                        text: role_base.to_string(),
+                    }),
+                    ..Default::default()
+                },
+                git: None,
+            },
+        )],
+        rollout_path: None,
+    });
+    let source_agent_metadata = agent_runtime::AgentMetadata {
+        agent_role: Some("forked-role".to_string()),
+        agent_role_description: Some("Forked role.".to_string()),
+        agent_role_instructions: Some(role_base.to_string()),
+        applied_base_instructions: Some(role_base.to_string()),
+        ..Default::default()
+    };
+
+    let fork_cwd_dir = tempfile::tempdir()?;
+    let mut fork_config = initial.config.clone();
+    fork_config.base_instructions = None;
+    fork_config.cwd = fork_cwd_dir.path().abs();
+    let forked = initial
+        .thread_service
+        .fork_thread_from_history(
+            crate::ForkSnapshot::Interrupted,
+            fork_config,
+            source_history,
+            Some(source_agent_metadata),
+            /*root_thread_mode*/ None,
+            /*thread_source*/ None,
+            /*persist_extended_history*/ false,
+            /*parent_trace*/ None,
+        )
+        .await?;
+
+    assert_eq!(
+        forked.thread.codex.session.base_instructions_for_turn().await,
+        role_base,
+        "fork must keep the source role base applied"
+    );
+    let (fork_clean_base, fork_durable_role) = {
+        let state = forked.thread.codex.session.state.lock().await;
+        (
+            state
+                .session_configuration
+                .base_instructions_without_agent_role
+                .clone(),
+            state.session_configuration.durable_agent_role(),
+        )
+    };
+    assert_eq!(
+        fork_clean_base,
+        model_base,
+        "fork must recompute the clean base instead of treating the source role base as clean"
+    );
+    assert_eq!(
+        fork_durable_role,
+        (
+            Some("Forked role.".to_string()),
+            Some(role_base.to_string())
+        )
+    );
+
+    Ok(())
+}
+
 #[tokio::test]
 async fn record_initial_history_forked_hydrates_previous_turn_settings() {
     let (session, turn_context) = make_session_and_context().await;
