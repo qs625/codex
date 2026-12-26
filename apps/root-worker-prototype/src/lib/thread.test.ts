@@ -30,6 +30,8 @@ import {
   getThreadItemNotificationTargetThreadIds,
   getThreadLabel,
   getThreadPath,
+  getThreadProviderBadge,
+  getThreadProviderKind,
   getThreadSubtreeIdsChildrenFirst,
   shouldNotifyProjectThreadCompleted,
   isThreadThinking,
@@ -49,6 +51,7 @@ import {
   threadSidebarSelectionReveal,
   threadItemsEqual,
   threadDisplayStatusClass,
+  threadProviderShortName,
   threadStatusClass,
   treeThreadLifecycleStatusClass,
   treeThreadLifecycleStatusLabel,
@@ -13286,5 +13289,60 @@ test("mergeThreadSnapshot still accepts a newer terminal turn status and termina
       ? merged.turns[0].items[0].status
       : null,
     "completed",
+  );
+});
+
+test("thread provider helpers treat missing metadata as native and derive acp badge names", () => {
+  const native = makeThread();
+  assert.equal(getThreadProviderKind(native), "native");
+  assert.equal(getThreadProviderBadge(native), null);
+  assert.equal(getThreadProviderKind(null), "native");
+
+  const acp = makeSidebarThread({
+    id: "acp-thread",
+    threadProviderId: "codex-acp",
+    threadProviderKind: "acp",
+  });
+  assert.equal(getThreadProviderKind(acp), "acp");
+  assert.deepEqual(getThreadProviderBadge(acp), {
+    providerId: "codex-acp",
+    shortName: "Codex",
+  });
+
+  const acpWithoutId = makeSidebarThread({
+    id: "acp-no-id",
+    threadProviderKind: "acp",
+  });
+  assert.deepEqual(getThreadProviderBadge(acpWithoutId), {
+    providerId: null,
+    shortName: null,
+  });
+
+  // A provider id without an explicit kind stays native (legacy payloads).
+  assert.equal(
+    getThreadProviderKind(
+      makeSidebarThread({ id: "legacy", threadProviderId: "codex-acp" }),
+    ),
+    "native",
+  );
+
+  assert.equal(threadProviderShortName("codex-acp"), "Codex");
+  assert.equal(threadProviderShortName("claude-acp"), "Claude");
+  assert.equal(threadProviderShortName("traex-acp"), "Traex");
+  assert.equal(threadProviderShortName("custom_agent"), "Custom");
+  assert.equal(threadProviderShortName("  "), null);
+  assert.equal(threadProviderShortName(null), null);
+});
+
+test("buildSidebarStructureKey tracks thread provider identity", () => {
+  const base = makeSidebarThread({ id: "provider-thread", cwd: "/work/alpha" });
+  const key = buildSidebarStructureKey(base);
+  assert.notEqual(
+    buildSidebarStructureKey({
+      ...base,
+      threadProviderId: "codex-acp",
+      threadProviderKind: "acp",
+    }),
+    key,
   );
 });

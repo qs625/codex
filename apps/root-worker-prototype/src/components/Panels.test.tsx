@@ -42,6 +42,7 @@ import type {
   NewThreadDraft,
   SidebarTab,
   Thread,
+  ThreadProviderDescriptor,
   TreeNode,
 } from "../types";
 
@@ -51,6 +52,7 @@ const {
   ConversationSearchControls,
   NewThreadDialog,
   NewThreadPopover,
+  NewThreadProviderField,
   SidebarPanel,
   SidebarPanelImpl,
   SidebarRootRow,
@@ -59,6 +61,7 @@ const {
   defaultNewThreadStartParams,
   isValidAgentPathSegment,
   resolveNewThreadProviderControls,
+  resolveNewThreadProviderOptions,
   resolveNewThreadStartParamsForProject,
   restoreAnnotationEditButtonFocus,
 } = await import("./Panels");
@@ -368,6 +371,29 @@ test("ConversationPanel uses cloud empty copy instead of the local start prompt"
     assert.match(localMarkup, /选择此 Agent，然后在下方输入框开始任务。/);
     assert.match(cloudMarkup, /还没有消息。/);
     assert.doesNotMatch(cloudMarkup, /选择此 Agent，然后在下方输入框开始任务。/);
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
+test("ConversationPanel shows an acp provider chip in the composer metadata row", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    localeStore.setPreference("en");
+    const acpThread: Thread = {
+      ...makeThread("acp-thread", "/work/alpha", "Codex agent"),
+      threadProviderId: "codex-acp",
+      threadProviderKind: "acp",
+    };
+    const acpMarkup = renderConversationPanel({ selectedThread: acpThread });
+    assert.match(
+      acpMarkup,
+      /class="thread-chip thread-chip-provider" title="Thread provider: Codex" aria-label="Thread provider: Codex">Codex<\/span>/,
+    );
+    assert.match(acpMarkup, /cwd: .*alpha/);
+
+    const nativeMarkup = renderConversationPanel();
+    assert.doesNotMatch(nativeMarkup, /thread-chip-provider/);
   } finally {
     localeStore.setPreference(previousLocale);
   }
@@ -1485,6 +1511,196 @@ test("new thread provider controls gate provider-default model fields", () => {
   assert.equal(externalControls.canSelectModel, false);
   assert.equal(externalControls.canStartThread, false);
   assert.deepEqual(externalControls.modelProviders, []);
+});
+
+function makeThreadProviderDescriptor(
+  overrides: Partial<ThreadProviderDescriptor> & { id: string },
+): ThreadProviderDescriptor {
+  return {
+    displayName: overrides.id,
+    kind: "acp",
+    description: `${overrides.id} description`,
+    available: true,
+    unavailableReason: null,
+    modelSelection: { mode: "providerDefault", modelProviders: [] },
+    capabilities: {
+      startThread: true,
+      sendInput: true,
+      closeThread: true,
+      listChildren: false,
+      restoreThread: true,
+      restoreSnapshot: true,
+      eventStream: true,
+      spawnChild: false,
+      compact: false,
+      workflow: false,
+      pollEvent: false,
+      commandSession: false,
+      permissions: true,
+      dynamicTools: false,
+    },
+    ...overrides,
+  };
+}
+
+test("acp providers use provider-default model selection and gate creation on availability", () => {
+  const codex = makeThreadProviderDescriptor({
+    id: "codex-acp",
+    displayName: "Codex",
+    kind: "acp",
+  });
+  const codexControls = resolveNewThreadProviderControls({
+    selectedThreadProvider: codex,
+    requestedThreadProvider: "codex-acp",
+  });
+  assert.equal(codexControls.effectiveThreadProvider, "codex-acp");
+  assert.equal(codexControls.providerKind, "acp");
+  assert.equal(codexControls.modelSelectionMode, "providerDefault");
+  assert.equal(codexControls.canSelectModel, false);
+  assert.equal(codexControls.canStartThread, true);
+  assert.equal(codexControls.available, true);
+
+  const claude = makeThreadProviderDescriptor({
+    id: "claude-acp",
+    displayName: "Claude",
+    kind: "acp",
+    available: false,
+    unavailableReason: "Claude ACP support is not enabled yet.",
+  });
+  const claudeControls = resolveNewThreadProviderControls({
+    selectedThreadProvider: claude,
+    requestedThreadProvider: "claude-acp",
+  });
+  assert.equal(claudeControls.canStartThread, false);
+  assert.equal(claudeControls.available, false);
+  assert.equal(
+    claudeControls.unavailableReason,
+    "Claude ACP support is not enabled yet.",
+  );
+
+  // A non-native provider missing from the cwd-scoped catalog is unavailable,
+  // never silently downgraded to the native runtime.
+  const missingControls = resolveNewThreadProviderControls({
+    selectedThreadProvider: null,
+    requestedThreadProvider: "traex-acp",
+  });
+  assert.equal(missingControls.effectiveThreadProvider, "traex-acp");
+  assert.equal(missingControls.available, false);
+  assert.equal(missingControls.canStartThread, false);
+  assert.equal(missingControls.canSelectModel, false);
+});
+
+test("new thread provider options surface acp labels, descriptions and disabled reasons", () => {
+  const options = resolveNewThreadProviderOptions({
+    providers: [
+      makeThreadProviderDescriptor({
+        id: "native",
+        displayName: "Morpheus",
+        kind: "native",
+        description: "Native runtime",
+        modelSelection: { mode: "catalog", modelProviders: ["openai"] },
+      }),
+      makeThreadProviderDescriptor({
+        id: "codex-acp",
+        displayName: "Codex",
+        kind: "acp",
+        description: "Codex via ACP",
+      }),
+      makeThreadProviderDescriptor({
+        id: "claude-acp",
+        displayName: "Claude",
+        kind: "acp",
+        available: false,
+        unavailableReason: "Claude ACP support is not enabled yet.",
+      }),
+    ],
+    isLoading: false,
+  });
+
+  assert.deepEqual(
+    options.map((option) => option.id),
+    ["native", "codex-acp", "claude-acp"],
+  );
+  assert.equal(options[0]!.label, "Morpheus");
+  assert.equal(options[0]!.isAcp, false);
+  assert.equal(options[0]!.disabled, false);
+  assert.equal(options[1]!.label, "Codex · ACP");
+  assert.equal(options[1]!.description, "Codex via ACP");
+  assert.equal(options[1]!.disabled, false);
+  assert.equal(options[2]!.disabled, true);
+  assert.match(options[2]!.label, /^Claude · ACP — Unavailable$/);
+  assert.equal(
+    options[2]!.unavailableReason,
+    "Claude ACP support is not enabled yet.",
+  );
+});
+
+test("NewThreadProviderField renders acp options, disabled availability and the selected description", () => {
+  const providers = [
+    makeThreadProviderDescriptor({
+      id: "native",
+      displayName: "Morpheus",
+      kind: "native",
+      description: "Native runtime",
+      modelSelection: { mode: "catalog", modelProviders: ["openai"] },
+    }),
+    makeThreadProviderDescriptor({
+      id: "codex-acp",
+      displayName: "Codex",
+      kind: "acp",
+      description: "Codex via ACP",
+    }),
+    makeThreadProviderDescriptor({
+      id: "claude-acp",
+      displayName: "Claude",
+      kind: "acp",
+      available: false,
+      unavailableReason: "Claude ACP support is not enabled yet.",
+    }),
+  ];
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    localeStore.setPreference("en");
+    const nativeMarkup = renderToStaticMarkup(
+      <NewThreadProviderField
+        error={null}
+        isLoading={false}
+        onChange={() => {}}
+        providers={providers}
+        selectedProviderId="native"
+      />,
+    );
+    assert.match(
+      nativeMarkup,
+      /<option value="native" selected="">Morpheus<\/option>/,
+    );
+    assert.match(
+      nativeMarkup,
+      /<option value="codex-acp">Codex · ACP<\/option>/,
+    );
+    assert.match(
+      nativeMarkup,
+      /<option value="claude-acp" disabled="">Claude · ACP — Unavailable<\/option>/,
+    );
+    assert.match(nativeMarkup, /Native runtime/);
+    assert.doesNotMatch(nativeMarkup, /Claude ACP support is not enabled yet\./);
+
+    const unavailableMarkup = renderToStaticMarkup(
+      <NewThreadProviderField
+        error={null}
+        isLoading={false}
+        onChange={() => {}}
+        providers={providers}
+        selectedProviderId="claude-acp"
+      />,
+    );
+    assert.match(
+      unavailableMarkup,
+      /Unavailable: Claude ACP support is not enabled yet\./,
+    );
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
 });
 
 test("new thread project path changes clear cwd-scoped provider option lists before reloading", () => {

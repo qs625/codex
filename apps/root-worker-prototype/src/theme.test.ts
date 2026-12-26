@@ -175,3 +175,35 @@ test("dark theme: header comment documents the real selector contract", () => {
   assert.match(css, /data-resolved-theme="dark"/);
   assert.doesNotMatch(css, /flat-card independence tests/);
 });
+
+test("dark theme: provider badges and provider description stay readable", () => {
+  const theme = readCss(new URL("./theme.css", import.meta.url));
+  const styles = readCss(new URL("./styles.css", import.meta.url));
+  assert.equal(
+    darkValue(theme, ".tree-node-provider-badge", "color"),
+    "var(--accent-text)",
+  );
+  assert.equal(
+    darkValue(theme, ".tree-node-provider-badge", "background"),
+    "rgba(111, 168, 255, 0.16)",
+  );
+  assert.equal(
+    darkValue(theme, ".thread-chip-provider", "color"),
+    "var(--accent-text)",
+  );
+  assert.equal(
+    darkValue(theme, ".sidebar-create-provider-description", "color"),
+    "var(--text-tertiary)",
+  );
+  // The light rules stay present so the light appearance is unchanged.
+  assert.ok(
+    cssRulesFor(styles, ".tree-node-provider-badge").some((rule) =>
+      rule.declarations.has("background"),
+    ),
+  );
+  assert.ok(
+    cssRulesFor(styles, ".sidebar-create-provider-description").some((rule) =>
+      rule.declarations.has("color"),
+    ),
+  );
+});

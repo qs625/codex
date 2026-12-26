@@ -719,6 +719,13 @@ export type Thread = {
   agentNickname: string | null;
   agentRole: string | null;
   /**
+   * External runtime provider that owns this thread. Missing (or "native")
+   * means the native Morpheus runtime.
+   */
+  threadProviderId?: string | null;
+  /** Kind of the owning runtime provider. Missing means native. */
+  threadProviderKind?: ThreadProviderKind | null;
+  /**
    * One-line description of the thread's durable agent role, when present.
    */
   roleDescription?: string | null;
@@ -811,11 +818,20 @@ export type RunModelListResponse = {
 
 type ThreadProviderModelSelectionMode = "catalog" | "providerDefault" | "none";
 
+export type ThreadProviderKind = "native" | "acp";
+
 export type ThreadProviderDescriptor = {
   id: string;
   displayName: string;
-  kind: "native";
+  kind: ThreadProviderKind;
   description: string;
+  /**
+   * Wire-compatible availability flag. Older app-servers omit it; missing
+   * means the provider is available.
+   */
+  available?: boolean;
+  /** User-facing reason shown when `available` is false. */
+  unavailableReason?: string | null;
   modelSelection: {
     mode: ThreadProviderModelSelectionMode;
     modelProviders: string[];
