@@ -14,13 +14,15 @@ const RIGHT_PANEL_VIEWS = new Set<RightPanelView>([
   "terminal",
   "context-inspector",
 ]);
-// The web client has no local workspace: file preview, git, browser and
-// terminal panels all need the Electron preload bridge. Thread analysis
-// (`skills`) and Init Context (`context-inspector`) read the cloud thread over
-// its app-server WebSocket, so they are the only views the web rail offers.
+// The web client has no local workspace: file preview, git and browser panels
+// all need the Electron preload bridge. Thread analysis (`skills`), Init
+// Context (`context-inspector`) and the terminal read the cloud thread over its
+// app-server WebSocket (the web terminal reuses the shared terminal state
+// machine on that connection), so those are the views the web rail offers.
 const WEB_RIGHT_PANEL_VIEWS = new Set<RightPanelView>([
   "skills",
   "context-inspector",
+  "terminal",
 ]);
 
 type PanelViewStorage = Pick<Storage, "getItem" | "setItem">;

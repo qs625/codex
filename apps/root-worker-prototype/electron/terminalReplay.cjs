@@ -1,7 +1,17 @@
+const {
+  allocBytes,
+  concatBytes,
+  fromBase64,
+  indexOfByte,
+  isBytes,
+  toBase64,
+  toBytes,
+} = require("./terminalBytes.cjs");
+
 const MAX_TERMINAL_REPLAY_BYTES = 1024 * 1024;
 
-function createBoundedTerminalReplay(initial = Buffer.alloc(0)) {
-  const bytes = Buffer.isBuffer(initial) ? initial : Buffer.from(initial);
+function createBoundedTerminalReplay(initial = allocBytes(0)) {
+  const bytes = toBytes(initial);
   const tail =
     bytes.length > MAX_TERMINAL_REPLAY_BYTES
       ? bytes.subarray(bytes.length - MAX_TERMINAL_REPLAY_BYTES)
@@ -13,8 +23,8 @@ function createBoundedTerminalReplay(initial = Buffer.alloc(0)) {
   };
 }
 
-function createTerminalReplayState(initial = Buffer.alloc(0)) {
-  const bytes = Buffer.isBuffer(initial) ? initial : Buffer.from(initial);
+function createTerminalReplayState(initial = allocBytes(0)) {
+  const bytes = toBytes(initial);
   return {
     replay: createBoundedTerminalReplay(bytes),
     replayTruncated: bytes.length > MAX_TERMINAL_REPLAY_BYTES,
@@ -61,7 +71,7 @@ function appendBoundedTerminalReplay(replay, delta) {
 
 function materializeTerminalReplay(replay) {
   if (!replay || replay.byteLength === 0) {
-    return Buffer.alloc(0);
+    return allocBytes(0);
   }
   const chunks =
     replay.headIndex === 0
@@ -69,13 +79,13 @@ function materializeTerminalReplay(replay) {
       : replay.chunks.slice(replay.headIndex);
   return chunks.length === 1
     ? chunks[0]
-    : Buffer.concat(chunks, replay.byteLength);
+    : concatBytes(chunks, replay.byteLength);
 }
 
 function replayBufferFromDescriptor(descriptor) {
   const replay = descriptor.replayBase64
-    ? Buffer.from(descriptor.replayBase64, "base64")
-    : Buffer.alloc(0);
+    ? fromBase64(descriptor.replayBase64)
+    : allocBytes(0);
   if (!descriptor.replayTruncated) {
     return replay;
   }
@@ -83,14 +93,14 @@ function replayBufferFromDescriptor(descriptor) {
 }
 
 function terminalSafeTruncatedReplay(replay) {
-  if (!Buffer.isBuffer(replay) || replay.length === 0) {
-    return Buffer.alloc(0);
+  if (!isBytes(replay) || replay.length === 0) {
+    return allocBytes(0);
   }
-  const cr = replay.indexOf(0x0d);
-  const lf = replay.indexOf(0x0a);
+  const cr = indexOfByte(replay, 0x0d);
+  const lf = indexOfByte(replay, 0x0a);
   const boundary = cr === -1 ? lf : lf === -1 ? cr : Math.min(cr, lf);
   if (boundary === -1) {
-    return Buffer.alloc(0);
+    return allocBytes(0);
   }
   let start = boundary + 1;
   if (replay[boundary] === 0x0d && replay[start] === 0x0a) {
@@ -110,7 +120,7 @@ function appendTerminalOutput(tab, deltaBase64, sequence) {
     }
     tab.lastSequence = sequence;
   }
-  const delta = Buffer.from(deltaBase64, "base64");
+  const delta = fromBase64(deltaBase64);
   if (delta.length === 0) {
     return false;
   }
@@ -194,13 +204,12 @@ function applyCommandOutputCacheToDescriptor(state, descriptor) {
       ? entry.firstSequence
       : null;
     if (firstCacheSequence === descriptorSequence + 1) {
-      const descriptorReplay = Buffer.from(descriptor.replayBase64, "base64");
+      const descriptorReplay = fromBase64(descriptor.replayBase64);
       const combinedReplay = createBoundedTerminalReplay(descriptorReplay);
       appendBoundedTerminalReplay(combinedReplay, cacheReplay);
       return {
         ...descriptor,
-        replayBase64:
-          materializeTerminalReplay(combinedReplay).toString("base64"),
+        replayBase64: toBase64(materializeTerminalReplay(combinedReplay)),
         replayTruncated:
           Boolean(descriptor.replayTruncated) ||
           Boolean(entry.replayTruncated) ||
@@ -216,7 +225,7 @@ function applyCommandOutputCacheToDescriptor(state, descriptor) {
   const cacheReplay = materializeTerminalReplay(entry.replay);
   return {
     ...descriptor,
-    replayBase64: cacheReplay.toString("base64"),
+    replayBase64: toBase64(cacheReplay),
     replayTruncated:
       Boolean(descriptor.replayTruncated) ||
       Boolean(entry.replayTruncated) ||

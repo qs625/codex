@@ -136,11 +136,12 @@ test("resolveRightPanelCollapsed keeps the user's state for a selected thread", 
 });
 
 test("web runtime only offers the cloud-backed right panel views", () => {
-  // Thread analysis and Init Context read the cloud thread over its
-  // app-server WebSocket; the local-only views need the Electron bridge.
+  // Thread analysis, Init Context and the terminal read the cloud thread over
+  // its app-server WebSocket; the local-only views need the Electron bridge.
   assert.equal(isRightPanelViewAvailable("skills", true), true);
   assert.equal(isRightPanelViewAvailable("context-inspector", true), true);
-  for (const localOnly of ["preview", "git", "browser", "terminal"] as const) {
+  assert.equal(isRightPanelViewAvailable("terminal", true), true);
+  for (const localOnly of ["preview", "git", "browser"] as const) {
     assert.equal(isRightPanelViewAvailable(localOnly, true), false, localOnly);
   }
   // The desktop rail still offers every view.
@@ -160,7 +161,7 @@ test("web runtime falls back to Thread analysis for local-only views", () => {
   assert.equal(resolveRightPanelViewForRuntime("git", true), "skills");
   assert.equal(resolveRightPanelViewForRuntime("preview", true), "skills");
   assert.equal(resolveRightPanelViewForRuntime("browser", true), "skills");
-  assert.equal(resolveRightPanelViewForRuntime("terminal", true), "skills");
+  assert.equal(resolveRightPanelViewForRuntime("terminal", true), "terminal");
   assert.equal(
     resolveRightPanelViewForRuntime("context-inspector", true),
     "context-inspector",
