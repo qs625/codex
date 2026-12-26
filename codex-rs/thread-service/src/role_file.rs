@@ -110,6 +110,32 @@ pub async fn ensure_role_file_exists(rollout_path: &Path) -> std::io::Result<Pat
     Ok(path)
 }
 
+/// Copy a source thread's `role.md` into a forked thread's rollout container.
+///
+/// Missing or content-less source files are intentionally not copied: the fork
+/// keeps the empty placeholder that bootstrap created and falls back to durable
+/// role metadata just like the source does. Returns whether a file was copied.
+pub async fn copy_role_file(
+    source_rollout_path: &Path,
+    target_rollout_path: &Path,
+) -> std::io::Result<bool> {
+    let source_path = role_file_path_for_rollout(source_rollout_path);
+    let contents = match tokio::fs::read_to_string(&source_path).await {
+        Ok(contents) => contents,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    if !parse_role_file(&contents).has_content() {
+        return Ok(false);
+    }
+    let target_path = role_file_path_for_rollout(target_rollout_path);
+    if let Some(parent) = target_path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    tokio::fs::write(&target_path, contents).await?;
+    Ok(true)
+}
+
 /// Write the thread's `role.md`, creating the thread directory if necessary.
 #[cfg(test)]
 pub async fn write_role_file(
@@ -251,6 +277,85 @@ mod tests {
             role_file_path_for_rollout(rollout),
             PathBuf::from("/tmp/sessions/rollout-abc/role.md")
         );
+    }
+
+    #[tokio::test]
+    async fn copy_role_file_preserves_pending_edits_in_new_container() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let source_rollout = temp
+            .path()
+            .join("rollout-source")
+            .join("compact-000000.jsonl");
+        let target_rollout = temp
+            .path()
+            .join("rollout-target")
+            .join("compact-000000.jsonl");
+        write_role_file(
+            &source_rollout,
+            Some("Pending fork role."),
+            "Pending role instructions that were never compacted.",
+        )
+        .await
+        .expect("write source role");
+        ensure_role_file_exists(&target_rollout)
+            .await
+            .expect("create target placeholder");
+
+        let copied = copy_role_file(&source_rollout, &target_rollout)
+            .await
+            .expect("copy role file");
+
+        assert!(copied);
+        let source_contents =
+            std::fs::read_to_string(role_file_path_for_rollout(&source_rollout))
+                .expect("read source role");
+        let target_contents =
+            std::fs::read_to_string(role_file_path_for_rollout(&target_rollout))
+                .expect("read target role");
+        assert_eq!(target_contents, source_contents);
+        let parsed = parse_role_file(&target_contents);
+        assert_eq!(parsed.description.as_deref(), Some("Pending fork role."));
+        assert_eq!(
+            parsed.instructions.as_deref(),
+            Some("Pending role instructions that were never compacted.")
+        );
+    }
+
+    #[tokio::test]
+    async fn copy_role_file_skips_missing_or_empty_source() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let source_rollout = temp
+            .path()
+            .join("rollout-source")
+            .join("compact-000000.jsonl");
+        let target_rollout = temp
+            .path()
+            .join("rollout-target")
+            .join("compact-000000.jsonl");
+        ensure_role_file_exists(&target_rollout)
+            .await
+            .expect("create target placeholder");
+
+        assert!(
+            !copy_role_file(&source_rollout, &target_rollout)
+                .await
+                .expect("missing source is skipped"),
+            "a source without role.md must not copy anything"
+        );
+
+        ensure_role_file_exists(&source_rollout)
+            .await
+            .expect("create empty source placeholder");
+        assert!(
+            !copy_role_file(&source_rollout, &target_rollout)
+                .await
+                .expect("empty source is skipped"),
+            "an empty source role.md must not overwrite the fork placeholder"
+        );
+        let target_contents =
+            std::fs::read_to_string(role_file_path_for_rollout(&target_rollout))
+                .expect("read target role");
+        assert!(target_contents.is_empty());
     }
 
     #[test]

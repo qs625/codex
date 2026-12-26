@@ -1401,6 +1401,30 @@ async fn compact_falls_back_to_durable_role_when_role_file_is_empty() {
         stored.agent_role_instructions.as_deref(),
         Some("Temporary role instructions.")
     );
+    let role_path = crate::role_file::role_file_path_for_rollout(&rollout_path);
+    let sibling_role_path = rollout_path
+        .parent()
+        .expect("rollout container")
+        .parent()
+        .expect("sessions root")
+        .join("rollout-sibling")
+        .join("role.md");
+    let state = session.state.lock().await;
+    assert_eq!(
+        state.session_configuration.agent_role_file_path.as_deref(),
+        Some(role_path.as_path()),
+        "an existing role.md must stay attached to the session across compaction even when its role falls back to durable metadata"
+    );
+    let file_system = state.session_configuration.permission_profile().file_system_sandbox_policy();
+    let cwd = state.session_configuration.cwd.as_path();
+    assert!(
+        file_system.can_write_path_with_cwd(role_path.as_path(), cwd),
+        "a legacy durable role thread must keep role.md writable after compaction"
+    );
+    assert!(
+        !file_system.can_write_path_with_cwd(sibling_role_path.as_path(), cwd),
+        "the retained role.md write access must not leak to sibling threads"
+    );
 }
 
 #[tokio::test]

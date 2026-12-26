@@ -1369,6 +1369,144 @@ async fn resume_and_fork_do_not_register_root_agent_path() {
 }
 
 #[tokio::test]
+async fn fork_thread_copies_source_role_file_and_applies_pending_role_after_compact()
+-> anyhow::Result<()> {
+    let temp_dir = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = temp_dir.path().join("project").abs();
+    std::fs::create_dir_all(&config.codex_home)?;
+    std::fs::create_dir_all(&config.cwd)?;
+
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
+        thread_store_from_config(&config, /*state_db*/ None),
+        /*state_db*/ None,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let source = manager.start_thread(config.clone()).await?;
+    source.thread.ensure_rollout_materialized().await;
+    source.thread.flush_rollout().await?;
+    let source_rollout_path = source
+        .thread
+        .rollout_path()
+        .expect("source rollout path should exist");
+    let role_description = "Forked owner role.";
+    let role_instructions = "Pending fork role instructions that the source never compacted.";
+    crate::role_file::write_role_file(
+        &source_rollout_path,
+        Some(role_description),
+        role_instructions,
+    )
+    .await?;
+    let source_role_contents = std::fs::read_to_string(
+        crate::role_file::role_file_path_for_rollout(&source_rollout_path),
+    )?;
+
+    let mut fork_config = config.clone();
+    fork_config.cwd = temp_dir.path().join("fork-project").abs();
+    std::fs::create_dir_all(&fork_config.cwd)?;
+    let forked = manager
+        .fork_thread(
+            ForkSnapshot::Interrupted,
+            fork_config,
+            source_rollout_path,
+            /*thread_source*/ None,
+            /*persist_extended_history*/ false,
+            /*parent_trace*/ None,
+        )
+        .await?;
+    let fork_rollout_path = forked
+        .thread
+        .rollout_path()
+        .expect("fork rollout path should exist");
+    let fork_role_path = crate::role_file::role_file_path_for_rollout(&fork_rollout_path);
+    let fork_role_contents = std::fs::read_to_string(&fork_role_path)?;
+    assert_eq!(
+        fork_role_contents, source_role_contents,
+        "fork must copy the source role.md, including pending edits"
+    );
+    assert_eq!(
+        crate::session::tests::durable_agent_role_for_test(&forked.thread.codex.session).await,
+        (
+            Some(role_description.to_string()),
+            Some(role_instructions.to_string())
+        ),
+        "fork startup must load the copied role.md into its session configuration"
+    );
+    assert_eq!(
+        crate::session::tests::role_file_path_for_test(&forked.thread.codex.session)
+            .await
+            .as_deref(),
+        Some(fork_role_path.as_path()),
+        "fork must attach its copied role.md as the writable role file"
+    );
+
+    let turn = forked.thread.codex.session.new_default_turn().await?;
+    let fresh = forked
+        .thread
+        .codex
+        .session
+        .build_fresh_compact_initial_context(turn.as_ref())
+        .await?;
+    let role_fact = fresh
+        .initialization_display_item
+        .sections
+        .iter()
+        .find_map(|section| match &section.structured {
+            Some(protocol::protocol::InitContextStructured::AgentRole(fact)) => Some(fact),
+            _ => None,
+        })
+        .expect("fork init context must carry the agent role fact");
+    let expected_role_path = fork_role_path.display().to_string();
+    assert_eq!(
+        role_fact.role_file_path.as_deref(),
+        Some(expected_role_path.as_str()),
+        "fork init context must expose the role.md path so the agent can maintain it"
+    );
+
+    forked
+        .thread
+        .codex
+        .session
+        .replace_compacted_history(
+            vec![],
+            vec![],
+            None,
+            protocol::protocol::CompactedItem {
+                message: "compact forked role".to_string(),
+                replacement_history: Some(vec![]),
+                visible_replacement_history_len: Some(0),
+            },
+            None,
+        )
+        .await?;
+    assert_eq!(
+        forked
+            .thread
+            .codex
+            .session
+            .base_instructions_for_turn()
+            .await,
+        role_instructions,
+        "compacting the fork must apply the copied pending role"
+    );
+
+    forked.thread.shutdown_and_wait().await?;
+    manager
+        .remove_thread(&forked.thread_id)
+        .await
+        .expect("remove fork thread");
+    source.thread.shutdown_and_wait().await?;
+    manager
+        .remove_thread(&source.thread_id)
+        .await
+        .expect("remove source thread");
+    Ok(())
+}
+
+#[tokio::test]
 async fn fork_from_history_keeps_clean_base_when_source_base_is_agent_role() -> anyhow::Result<()> {
     let temp_dir = tempdir()?;
     let mut config = test_config().await;

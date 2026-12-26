@@ -29,6 +29,16 @@ pub(crate) async fn durable_agent_role_for_test(
         .session_configuration
         .durable_agent_role()
 }
+
+pub(crate) async fn role_file_path_for_test(session: &Session) -> Option<PathBuf> {
+    session
+        .state
+        .lock()
+        .await
+        .session_configuration
+        .agent_role_file_path
+        .clone()
+}
 use crate::config::CONFIG_TOML_FILE;
 use crate::config::ConfigBuilder;
 use crate::config::test_config;

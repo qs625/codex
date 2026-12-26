@@ -2130,19 +2130,32 @@ impl Session {
         let (role_file_path, role_file) = match self.current_rollout_path().await {
             Ok(Some(rollout_path)) => {
                 let path = crate::role_file::role_file_path_for_rollout(&rollout_path);
-                let role = match crate::role_file::read_role_file(&rollout_path).await {
-                    Ok(role) => role,
-                    Err(err) => {
-                        tracing::warn!(
-                            thread_id = %self.conversation_id,
-                            path = %path.display(),
-                            error = %err,
-                            "failed to read thread role file; falling back to durable metadata"
-                        );
-                        None
-                    }
+                let (role, read_err) = match crate::role_file::read_role_file(&rollout_path).await {
+                    Ok(role) => (role, None),
+                    Err(err) => (None, Some(err)),
                 };
-                (Some(path), role)
+                if let Some(err) = read_err.as_ref() {
+                    tracing::warn!(
+                        thread_id = %self.conversation_id,
+                        path = %path.display(),
+                        error = %err,
+                        "failed to read thread role file; falling back to durable metadata"
+                    );
+                }
+                // The path is a writable-root capability independent of whether
+                // the file currently carries role content: an empty placeholder
+                // (legacy durable role) or an unreadable file must keep its
+                // write access across compaction. Only a rollout with no role
+                // file at all drops the path.
+                let path = if tokio::fs::try_exists(&path)
+                    .await
+                    .unwrap_or(read_err.is_some())
+                {
+                    Some(path)
+                } else {
+                    None
+                };
+                (path, role)
             }
             Ok(None) => (None, None),
             Err(err) => {
@@ -2154,7 +2167,6 @@ impl Session {
                 (None, None)
             }
         };
-        let role_file_path = role_file.as_ref().and_then(|_| role_file_path);
         let (description, instructions) = match role_file {
             Some(role) => (role.description, role.instructions),
             None => (metadata_description, metadata_instructions),
@@ -3058,7 +3070,18 @@ impl Session {
         } else {
             state.session_configuration.agent_role_description = None;
             state.session_configuration.agent_role_instructions = None;
-            state.session_configuration.agent_role_file_path = None;
+            // The role file stays writable while it exists: bootstrap creates
+            // the placeholder for every thread, and dropping the path here
+            // would revoke the exact-file sandbox root after compaction. Only a
+            // thread with no role file at all loses the path.
+            let role_file_exists = state
+                .session_configuration
+                .agent_role_file_path
+                .as_deref()
+                .is_some_and(|path| path.exists());
+            if !role_file_exists {
+                state.session_configuration.agent_role_file_path = None;
+            }
         }
         state.session_configuration.user_instructions = UserInstructionsAssembly::restored(
             user_instructions,
