@@ -12,6 +12,7 @@ import { useI18n } from "../i18n/react";
 // Side-effect import: registers the `projectTasks` namespace for this module.
 import "../i18n/catalogs/projectTasks";
 import { projectTasksText } from "../i18n/catalogs/projectTasks";
+import { Segmented } from "./ui";
 import { MarkdownContent } from "../lib/markdown";
 import {
   beginProjectTaskComposerSubmit,
@@ -514,8 +515,11 @@ export function ProjectTaskListView({
 
   const panelId = "project-task-list-panel";
   const header = (
-    <div className="context-section-header">
-      <h3 className="analysis-section-title">{t("listTitle")}</h3>
+    <div className="ta__sec-head">
+      <h3 className="ta__sec-title">
+        {t("listTitle")}
+        <span className="ta__sec-count">{tasks.length}</span>
+      </h3>
       {headerActions ? (
         <div className="project-task-list-header-actions">{headerActions}</div>
       ) : null}
@@ -527,7 +531,7 @@ export function ProjectTaskListView({
   if (selectedTask) {
     return (
       <section
-        className="context-section-card project-task-list-card"
+        className="ta__sec project-task-list-card"
         aria-label={t("listTitle")}
       >
         {header}
@@ -546,12 +550,12 @@ export function ProjectTaskListView({
   if (!tab) {
     return (
       <section
-        className="context-section-card project-task-list-card"
+        className="ta__sec project-task-list-card"
         aria-label={t("listTitle")}
       >
         {header}
         {belowHeader}
-        <p className="project-task-list-empty">{t("emptyTitle")}</p>
+        <p className="ta__empty project-task-list-empty">{t("emptyTitle")}</p>
       </section>
     );
   }
@@ -566,41 +570,27 @@ export function ProjectTaskListView({
 
   return (
     <section
-      className="context-section-card project-task-list-card"
+      className="ta__sec project-task-list-card"
       aria-label={t("listTitle")}
     >
       {header}
       {belowHeader}
-      <div
-        className="project-task-list-tabs"
-        role="tablist"
-        aria-label={t("listTitle")}
-      >
-        {PROJECT_TASK_LIST_TABS.map((entry) => (
-          <button
-            key={entry.status}
-            type="button"
-            role="tab"
-            id={`project-task-tab-${entry.status}`}
-            aria-selected={entry.status === tab}
-            aria-controls={panelId}
-            className={`project-task-list-tab ${entry.status}${
-              entry.status === tab ? " selected" : ""
-            }`}
-            onClick={() => onSelectTab(entry.status)}
-          >
-            <span className="project-task-list-tab-label">
-              {t(entry.titleKey)}
-            </span>
-            <span className="project-task-list-tab-count">
-              {counts[entry.status]}
-            </span>
-          </button>
-        ))}
-      </div>
+      <Segmented
+        ariaLabel={t("listTitle")}
+        className="ta__task-tabs"
+        value={tab}
+        onChange={(next) => onSelectTab(next)}
+        options={PROJECT_TASK_LIST_TABS.map((entry) => ({
+          id: `project-task-tab-${entry.status}`,
+          value: entry.status,
+          label: t(entry.titleKey),
+          count: counts[entry.status],
+          controls: panelId,
+        }))}
+      />
       <div
         id={panelId}
-        className="project-task-list"
+        className="project-task-list ta__task-list"
         role="tabpanel"
         aria-labelledby={`project-task-tab-${tab}`}
       >
@@ -752,16 +742,16 @@ export function ProjectTaskListSection({
           </div>
         ) : null}
         <section
-          className="context-section-card project-task-list-card"
+          className="ta__sec project-task-list-card"
           aria-label={projectTasksText()("listTitle")}
         >
-          <div className="context-section-header">
-            <h3 className="analysis-section-title">
+          <div className="ta__sec-head">
+            <h3 className="ta__sec-title">
               {projectTasksText()("listTitle")}
             </h3>
             <div className="project-task-list-header-actions">{headerActions}</div>
           </div>
-          <p className="project-task-list-empty">
+          <p className="ta__empty project-task-list-empty">
             {projectTasksText()("loading")}
           </p>
         </section>

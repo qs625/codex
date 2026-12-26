@@ -6,6 +6,8 @@ export type SegmentedOption<T extends string = string> = {
   count?: ReactNode;
   disabled?: boolean;
   controls?: string;
+  /** Optional DOM id for the tab button (pairs with a tabpanel's aria-labelledby). */
+  id?: string;
 };
 
 export type SegmentedProps<T extends string = string> = {
@@ -69,6 +71,7 @@ export function Segmented<T extends string = string>({
         return (
           <button
             key={option.value}
+            id={option.id}
             type="button"
             role="tab"
             aria-selected={selected}

@@ -18,6 +18,7 @@ import { createWebBridge } from "./lib/webBridge";
 import "./theme.css";
 import "./styles.css";
 import "./ui-primitives.css";
+import "./components/ThreadAnalysis.css";
 import "./lib/themePreference";
 
 const { bridge } = createWebBridge();

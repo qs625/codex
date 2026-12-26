@@ -43,6 +43,7 @@ import type {
 } from "../types";
 import { CHAT_COMPAT_CWD_BASENAME } from "../lib/chatCompat";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
+import type { ContextUsageCategoryId } from "../lib/contextUsage";
 import type { BrowserPanelTabState } from "./BrowserPanel";
 import {
   createTerminalStateRequestSequencer,
@@ -77,6 +78,8 @@ import {
   resolvePreviewDefinitionPosition,
 } from "./useFilePreviewDefinitionController";
 import {
+  ContextUsageSection,
+  GoalDetailPanel,
   RightPanel,
   ScheduleAgendaLayout,
   SkillLoadBadge,
@@ -2019,16 +2022,17 @@ test("resolves markdown preview relative links from the current file directory",
 test("renders thread analysis title and monitor empty states", () => {
   const markup = renderRightPanel(null);
 
-  assert.match(markup, /Thread Analysis/);
-  assert.doesNotMatch(markup, /<h3 class="analysis-section-title">Context<\/h3>/);
-  assert.match(markup, /context-budget-card/);
+  assert.match(markup, /<h2 class="ta__title">Thread Analysis<\/h2>/);
+  assert.match(markup, /class="ta__meta"/);
+  assert.doesNotMatch(markup, /analysis-section-title/);
+  assert.match(markup, /class="ta__sec ta__sec-context"/);
   assert.match(
     markup,
-    /<div class="monitor-section-title"><span class="monitor-kind-dot command"><\/span><span>Live Commands<\/span><\/div><div class="monitor-empty">No live commands\.<\/div>/,
+    /<div class="ta__mon-group-title"><span class="ta__mon-dot command" aria-hidden="true"><\/span><span>Live Commands<\/span><\/div><p class="ta__empty">No live commands\.<\/p>/,
   );
   assert.match(
     markup,
-    /<div class="monitor-section-title"><span class="monitor-kind-dot schedule"><\/span><span>Schedules<\/span><\/div><div class="monitor-empty">No scheduled listeners\.<\/div>/,
+    /<div class="ta__mon-group-title"><span class="ta__mon-dot schedule" aria-hidden="true"><\/span><span>Schedules<\/span><\/div><p class="ta__empty">No scheduled listeners\.<\/p>/,
   );
   assert.match(markup, /No live commands\./);
   assert.match(markup, /No scheduled listeners\./);
@@ -3923,11 +3927,15 @@ test("renders thread goal details in thread analysis", () => {
     />,
   );
 
-  assert.match(markup, /<h3 class="analysis-section-title">Goal<\/h3>/);
+  assert.match(markup, /<h3 class="ta__sec-title">Goal<\/h3>/);
+  assert.match(markup, /class="ui-dot ui-dot--run" aria-hidden="true"/);
   assert.match(markup, /Goal active/);
-  assert.match(markup, /Pause/);
+  assert.match(markup, /ui-btn ui-btn--secondary ui-btn--sm[^>]*>Pause<\/button>/);
   assert.match(markup, /Ship the slash goal display\./);
   assert.match(markup, /12K \/ 50K tokens/);
+  // Goal text starts clamped with an aria-expanded disclosure.
+  assert.match(markup, /class="ta__goal-objective is-clamped"/);
+  assert.match(markup, /class="ta__link" aria-expanded="false"[^>]*>.*Show full text<\/button>/);
 });
 
 test("keeps live commands visible without output while rendering schedules", () => {
@@ -3984,15 +3992,19 @@ test("keeps live commands visible without output while rendering schedules", () 
   assert.match(markup, /Every 6 hours/);
   assert.doesNotMatch(markup, /every 21600000 ms/);
   assert.match(markup, /2 items · 0 events/);
-  const sectionPositions = ["Goal", "Monitors", "Skills"]
-    .map((name) => markup.indexOf(`class="analysis-section-title">${name}</h3>`));
+  const sectionPositions = ["Goal", "Context", "Monitors", "Skills"]
+    .map((name) => markup.indexOf(`class="ta__sec-title">${name}</h3>`));
   assert.ok(sectionPositions.every((position, i) => position >= 0 && (i === 0 || position > sectionPositions[i - 1]!)));
   assert.ok(
-    markup.indexOf('class="context-budget-card"') > sectionPositions[0]!,
-    "the compact context budget sits after the Goal section",
+    markup.indexOf('class="ta__sec ta__sec-context"') > sectionPositions[0]!,
+    "the context section sits after the Goal section",
+  );
+  assert.ok(
+    markup.indexOf('class="ta__sec ta__sec-context"') < sectionPositions[2]!,
+    "the context section sits before the Monitors section",
   );
   assert.equal(
-    markup.indexOf('class="analysis-section-title">Plan</h3>'),
+    markup.indexOf('class="ta__sec-title">Plan</h3>'),
     -1,
     "the plan section is removed from Thread analysis",
   );
@@ -5078,8 +5090,8 @@ test("renders compact context budget without category pills", () => {
 
   assert.doesNotMatch(markup, /Tool I\/O Detail/);
   assert.doesNotMatch(markup, /estimated/);
-  assert.match(markup, /context-budget-card/);
-  assert.match(markup, /2%/);
+  assert.match(markup, /class="ta__sec ta__sec-context"/);
+  assert.match(markup, /<p class="ta__ctx-value">2%<\/p>/);
   assert.doesNotMatch(markup, /context-category-pill|context-category-row/);
   assert.doesNotMatch(markup, /Tool Inputs &amp; Results/);
   assert.doesNotMatch(markup, /in 1\.2 KB \/ out 300 B/);
@@ -7417,25 +7429,17 @@ test("thread analysis places the task list between Goal and Context", () => {
   const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
   const css = readCss(new URL("../styles.css", import.meta.url));
 
-  // Order inside the analysis scroll: Goal, then the task list, then Context.
+  // Order inside the analysis scroll: Goal, then Context, then the task list.
   const panel = functionBody(rightPanel, "ThreadAnalysisPanel");
   const goalElement = jsxElements(panel, "GoalDetailPanel")[0];
   const listElement = jsxElements(panel, "ProjectTaskListSection")[0];
-  const contextCard = findNodes(panel, ts.isJsxElement).find(
-    (element) =>
-      element.openingElement.attributes.properties.some(
-        (property) =>
-          ts.isJsxAttribute(property) &&
-          property.name.getText() === "className" &&
-          property.initializer?.getText() === '"context-budget-card"',
-      ),
-  );
+  const contextElement = jsxElements(panel, "ContextUsageSection")[0];
   assert.ok(goalElement, "Thread analysis renders the Goal section");
   assert.ok(listElement, "Thread analysis renders the task list");
-  assert.ok(contextCard, "Thread analysis renders the context budget card");
-  // Document order inside the analysis scroll: Goal, task list, Context.
-  assert.ok(listElement!.getStart() > goalElement!.getStart(), "task list follows the goal section");
-  assert.ok(contextCard!.getStart() > listElement!.getStart(), "task list sits before the context budget section");
+  assert.ok(contextElement, "Thread analysis renders the context section");
+  // Document order inside the analysis scroll: Goal, Context, task list.
+  assert.ok(contextElement!.getStart() > goalElement!.getStart(), "context follows the goal section");
+  assert.ok(listElement!.getStart() > contextElement!.getStart(), "task list follows the context section");
 
   // The plan section is gone, not merely hidden.
   assert.equal(hasIdentifier(rightPanel, "CurrentPlanCard"), false);
@@ -7552,7 +7556,7 @@ test("web runtime offers Thread analysis, Init Context and the terminal in the r
   assert.match(markup, /aria-label="Thread Analysis"/);
   assert.match(markup, /aria-label="Init Context"/);
   assert.match(markup, /aria-label="Terminal"/);
-  assert.match(markup, /<h2>Thread Analysis<\/h2>/);
+  assert.match(markup, /<h2 class="ta__title">Thread Analysis<\/h2>/);
   // Local-only views (preview/git/browser) are dropped from the rail.
   for (const localOnly of ["File Preview", "Git Changes", "Browser"]) {
     assert.doesNotMatch(markup, new RegExp(`aria-label="${localOnly}"`));
@@ -7637,4 +7641,197 @@ test("cloud threads scope their task board from the instance path in both runtim
   // Cloud threads keep their scope even in the web runtime; the cloud branch
   // must not pass the (empty) cwd as a fallback project path.
   assert.ok(compactText(taskCwd).includes("threadIsCloud?null:thread.cwd"));
+});
+
+// --- Thread analysis hierarchy (T69-77) -----------------------------------
+
+test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expands to every category in order", () => {
+  const categories: Array<{ id: ContextUsageCategoryId; label: string; sharePercent: number }> = [
+    { id: "compact", label: "Compact", sharePercent: 22 },
+    { id: "toolsMetadata", label: "Tools Metadata", sharePercent: 30 },
+    { id: "fileReads", label: "File Reads", sharePercent: 26 },
+    { id: "userMessages", label: "User Messages", sharePercent: 14 },
+    { id: "reasoning", label: "Reasoning", sharePercent: 1 },
+    { id: "commands", label: "Commands", sharePercent: 2 },
+  ];
+  const contextUsage = {
+    hasBudgetData: true,
+    budgetUsedPercent: 51,
+    usedTokens: 258_300,
+    contextWindowTokens: 500_000,
+    compactTriggerTokens: 450_000,
+    loadedSkills: 2,
+    totalSkills: 55,
+    categories,
+    loadedConcreteSkills: [],
+  };
+  const collapsed = renderToStaticMarkup(
+    <ContextUsageSection
+      contextUsage={contextUsage}
+      expanded={false}
+      onToggleExpanded={() => {}}
+    />,
+  );
+  assert.match(collapsed, /<p class="ta__ctx-value">51%<\/p>/);
+  assert.match(collapsed, /258\.3K \/ 500K/);
+  // One segment per category, width from sharePercent and colour from --ctx-*.
+  assert.equal((collapsed.match(/class="ta__ctx-seg"/g) ?? []).length, 6);
+  assert.match(collapsed, /style="width:22%;background:var\(--ctx-compact\)"/);
+  assert.match(collapsed, /style="width:30%;background:var\(--ctx-tools-metadata\)"/);
+  // Auto-compact marker sits at compactTriggerTokens / contextWindowTokens.
+  assert.match(collapsed, /class="ta__ctx-marker" style="left:90%"/);
+  assert.match(collapsed, /Auto-compact at 450K/);
+  assert.match(collapsed, />90%<\/span>/);
+  // Top-4 only, in categories order, with exact sharePercent values.
+  assert.equal((collapsed.match(/class="ta__ctx-top-item"/g) ?? []).length, 4);
+  assert.match(collapsed, /Compact<\/span><span class="ta__ctx-top-value">22%<\/span>/);
+  assert.match(collapsed, /User Messages<\/span><span class="ta__ctx-top-value">14%<\/span>/);
+  assert.doesNotMatch(collapsed, /Reasoning/);
+  // Disclosure is a real button with aria-expanded and the total category count.
+  assert.match(
+    collapsed,
+    /class="ta__link" aria-expanded="false" aria-controls="[^"]+"><span class="ta__link-chevron" aria-hidden="true"><\/span>Show all 6 categories<\/button>/,
+  );
+  assert.doesNotMatch(collapsed, /class="ta__ctx-detail"/);
+
+  const expanded = renderToStaticMarkup(
+    <ContextUsageSection
+      contextUsage={contextUsage}
+      expanded
+      onToggleExpanded={() => {}}
+    />,
+  );
+  assert.match(expanded, /aria-expanded="true"/);
+  assert.match(expanded, />Hide breakdown<\/button>/);
+  assert.equal((expanded.match(/class="ta__ctx-detail-row"/g) ?? []).length, 6);
+  // Order follows categories exactly (not sorted by share).
+  const order = ["Compact", "Tools Metadata", "File Reads", "User Messages", "Reasoning", "Commands"]
+    .map((label) => expanded.indexOf(`>${label}</span>`));
+  assert.ok(order.every((position, index) => position >= 0 && (index === 0 || position > order[index - 1]!)));
+  assert.match(expanded, /Reasoning<\/span><span class="ta__ctx-detail-value">1%<\/span>/);
+  // Top-4 sum stays a subset of the full breakdown (no normalisation).
+  const topSum = categories.slice(0, 4).reduce((sum, category) => sum + category.sharePercent, 0);
+  const allSum = categories.reduce((sum, category) => sum + category.sharePercent, 0);
+  assert.equal(topSum, 92);
+  assert.equal(allSum, 95);
+});
+
+test("ContextUsageSection empty state renders a dash and no bar segments", () => {
+  const markup = renderToStaticMarkup(
+    <ContextUsageSection
+      contextUsage={{
+        hasBudgetData: false,
+        budgetUsedPercent: 0,
+        usedTokens: null,
+        contextWindowTokens: null,
+        compactTriggerTokens: null,
+        loadedSkills: 0,
+        totalSkills: 0,
+        categories: [
+          { id: "compact", label: "Compact", sharePercent: 0 },
+          { id: "reasoning", label: "Reasoning", sharePercent: 0 },
+        ],
+        loadedConcreteSkills: [],
+      }}
+      expanded={false}
+      onToggleExpanded={() => {}}
+    />,
+  );
+  assert.match(markup, /<p class="ta__ctx-value">—<\/p>/);
+  assert.match(markup, /Waiting for token usage/);
+  assert.doesNotMatch(markup, /ta__ctx-bar|ta__ctx-seg|ta__ctx-marker/);
+  assert.doesNotMatch(markup, /NaN|undefined/);
+  assert.match(markup, /Usage and composition appear after the first reply\./);
+});
+
+test("GoalDetailPanel clamps the objective to three lines and toggles aria-expanded", () => {
+  const goal = {
+    threadId: "thread-1",
+    objective: "A long objective that would otherwise fill the first screen.",
+    status: "active" as const,
+    tokenBudget: 50_000,
+    tokensUsed: 12_000,
+    timeUsedSeconds: 125,
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  const baseProps = {
+    action: null,
+    actionError: null,
+    goal,
+    onCancel: () => {},
+    onPause: () => {},
+    onResume: () => {},
+    onToggleExpanded: () => {},
+  };
+  const collapsed = renderToStaticMarkup(
+    <GoalDetailPanel {...baseProps} expanded={false} />,
+  );
+  assert.match(collapsed, /class="ta__goal-objective is-clamped"/);
+  assert.match(collapsed, /aria-expanded="false"/);
+  assert.match(collapsed, />Show full text<\/button>/);
+  assert.match(collapsed, /class="ui-dot ui-dot--run"/);
+  assert.match(collapsed, /class="ui-btn ui-btn--secondary ui-btn--sm"/);
+  assert.match(collapsed, /class="ui-btn ui-btn--ghost ui-btn--sm"/);
+
+  const expanded = renderToStaticMarkup(
+    <GoalDetailPanel {...baseProps} expanded />,
+  );
+  assert.doesNotMatch(expanded, /is-clamped/);
+  assert.match(expanded, /aria-expanded="true"/);
+  assert.match(expanded, />Collapse<\/button>/);
+
+  const errored = renderToStaticMarkup(
+    <GoalDetailPanel {...baseProps} expanded={false} actionError="boom" />,
+  );
+  assert.match(errored, /class="ta__goal-error" role="status"/);
+  assert.match(errored, /Could not update goal: boom/);
+
+  const empty = renderToStaticMarkup(
+    <GoalDetailPanel {...baseProps} goal={null} expanded={false} />,
+  );
+  assert.match(empty, /No active goal\./);
+  assert.doesNotMatch(empty, /is-clamped|ta__goal-objective/);
+  assert.match(empty, /disabled=""/);
+});
+
+test("ThreadAnalysisPanel keeps the section order and the upcoming agenda last", () => {
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const panel = functionBody(rightPanel, "ThreadAnalysisPanel");
+  const order = [
+    jsxElements(panel, "GoalDetailPanel")[0],
+    jsxElements(panel, "ContextUsageSection")[0],
+    jsxElements(panel, "ProjectTaskListSection")[0],
+  ];
+  assert.ok(order.every(Boolean), "Goal, Context and Tasks render in ThreadAnalysisPanel");
+  assert.ok(order[1]!.getStart() > order[0]!.getStart(), "Context follows Goal");
+  assert.ok(order[2]!.getStart() > order[1]!.getStart(), "Tasks follow Context");
+  const panelStart = panel.getStart();
+  const monitors = panelStart + panel.getText().indexOf("ta__sec-monitors");
+  const skills = panelStart + panel.getText().indexOf("ta__sec-skills");
+  assert.ok(monitors > order[2]!.getStart(), "Monitors follow Tasks");
+  assert.ok(skills > monitors, "Skills follow Monitors");
+  assert.ok(panelStart + panel.getText().indexOf("<ScheduleAgenda") > skills, "Upcoming agenda stays last");
+  // Expansion state resets when the selected thread changes.
+  assert.ok(compactText(panel).includes("setExpandedGoalThreadId"));
+  assert.ok(compactText(panel).includes("setExpandedContextThreadId"));
+});
+
+test("ThreadAnalysis.css is token-only and does not hardcode light-only colours", () => {
+  const css = readFileSync(new URL("./ThreadAnalysis.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/);
+  assert.doesNotMatch(css, /\brgba?\(/);
+  assert.doesNotMatch(css, /data-resolved-theme|prefers-color-scheme/);
+  assert.match(css, /\.ta__sec\b/);
+  assert.match(css, /var\(--ctx-/);
+  const parsed = readCss(new URL("./ThreadAnalysis.css", import.meta.url));
+  assertCssDeclarations(parsed, ".ta__sec", {
+    "border-top": "1px solid var(--border-subtle)",
+  });
+  assertCssDeclarations(parsed, ".ta__head", { display: "flex" });
+  assertCssDeclarations(parsed, ".ta__ctx-value", { "font-size": "20px" });
+  assertCssDeclarations(parsed, ".ta__ctx-detail", {
+    "grid-template-columns": "repeat(2, minmax(0, 1fr))",
+  });
+  assertCssDeclarations(parsed, ".ta__ctx-bar", { height: "6px" });
 });
