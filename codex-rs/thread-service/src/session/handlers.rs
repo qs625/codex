@@ -7,6 +7,7 @@ use crate::session::QueuedSubmission;
 use crate::session::SessionSettingsUpdate;
 use crate::session::SteerInputError;
 use crate::session::SubmissionReceiver;
+use crate::session::shutdown_mcp_connection_runtime;
 use crate::session::session::Session;
 
 use crate::PendingInputItem;
@@ -611,25 +612,33 @@ async fn shutdown_session_runtime(
     phases.terminate_all_processes = lap_started.map(|started| started.elapsed());
     let lap_started = trace_enabled.then(std::time::Instant::now);
     {
-        let mut manager = sess.services.mcp_connection_manager.write().await;
-        phases.mcp_manager_write_lock = lap_started.map(|started| started.elapsed());
-        let lap_started = trace_enabled.then(std::time::Instant::now);
-        // A child that never acknowledges shutdown must not block session
-        // teardown (and with it the durable `Interrupted` record): the manager
-        // has already cancelled its clients, so give the acknowledgement a
-        // bounded grace and proceed.
-        if tokio::time::timeout(
-            std::time::Duration::from_secs(MCP_SHUTDOWN_TIMEOUT_SECS),
-            manager.shutdown(mcp_service::McpChildShutdownReason::ThreadUnload),
+        let manager_guard = tokio::time::timeout(
+            std::time::Duration::from_secs(MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS),
+            sess.services.mcp_connection_manager.write(),
         )
-        .await
-        .is_err()
-        {
-            warn!(
-                "timed out shutting down MCP clients after {MCP_SHUTDOWN_TIMEOUT_SECS}s; proceeding with session teardown"
-            );
+        .await;
+        phases.mcp_manager_write_lock = lap_started.map(|started| started.elapsed());
+        match manager_guard {
+            Ok(mut manager) => {
+                let lap_started = trace_enabled.then(std::time::Instant::now);
+                // A child that never acknowledges shutdown must not block
+                // session teardown (and with it the durable `Interrupted`
+                // record): the manager has already cancelled its clients, so
+                // give the acknowledgement a bounded grace and proceed.
+                shutdown_mcp_connection_runtime(
+                    &mut *manager,
+                    mcp_service::McpChildShutdownReason::ThreadUnload,
+                    "session teardown",
+                )
+                .await;
+                phases.mcp_manager_shutdown = lap_started.map(|started| started.elapsed());
+            }
+            Err(_) => {
+                warn!(
+                    "timed out acquiring MCP connection manager write lock after {MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS}s; proceeding with session teardown"
+                );
+            }
         }
-        phases.mcp_manager_shutdown = lap_started.map(|started| started.elapsed());
     }
     // Preserve the shell and all pending input until every real owner has
     // settled. Acquire every lock before moving anything: cancelling a lock
@@ -711,11 +720,11 @@ async fn shutdown_session_runtime(
 /// Only emit the shutdown phase breakdown when teardown is actually slow; a
 /// routine teardown should not add a log line.
 const SHUTDOWN_PHASE_SLOW_THRESHOLD_MS: u64 = 200;
-/// Upper bound on waiting for MCP clients to acknowledge thread-unload
-/// shutdown. The manager has already cancelled its clients and answered
-/// pending elicitations, so a child that never returns must not hold session
-/// teardown open.
-const MCP_SHUTDOWN_TIMEOUT_SECS: u64 = 2;
+/// Upper bound on waiting for the MCP connection manager write lock during
+/// session teardown. Several read-only MCP paths hold the read guard across
+/// awaits; if one is wedged, teardown must still proceed and let the manager's
+/// clients be dropped by the session owner.
+const MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS: u64 = 1;
 
 /// Named laps of [`shutdown_session_runtime`], in execution order.
 ///

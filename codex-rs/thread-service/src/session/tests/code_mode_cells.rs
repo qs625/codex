@@ -1503,3 +1503,88 @@ async fn shutdown_bounds_its_wait_for_a_pending_external_response() {
         .expect("shutdown task must not panic");
     assert!(outcome, "shutdown must still complete after aborting the task");
 }
+
+/// A read-only MCP path can hold the manager read guard across an await. Even
+/// if it never releases, session teardown must not block on the manager write
+/// lock and must still finish the remaining shutdown phases.
+#[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
+async fn shutdown_bounds_its_wait_for_the_mcp_manager_write_lock() {
+    let (session, origin, _events, _manager) = cell_execution_fixture().await;
+    session
+        .spawn_task(
+            origin.clone(),
+            Vec::new(),
+            NeverEndingTask {
+                kind: TaskKind::Regular,
+                listen_to_cancellation_token: true,
+            },
+        )
+        .await;
+    let mcp_read_guard = session.services.mcp_connection_manager.read().await;
+    let pending = PendingInputItem::from(user_message("preserve across bounded lock wait"));
+    session.idle_pending_input.lock().await.push(pending.clone());
+
+    let worker = session.clone();
+    let waiter = tokio::spawn(async move {
+        crate::session::handlers::shutdown(&worker, "mcp-write-lock-timeout".into()).await
+    });
+    let outcome = tokio::time::timeout(Duration::from_secs(5), waiter)
+        .await
+        .expect("shutdown must not wait forever for the MCP manager write lock")
+        .expect("shutdown task must not panic");
+    assert!(outcome, "shutdown must continue after the bounded lock wait");
+    assert!(session.active_turn.lock().await.is_none());
+    assert_eq!(*session.idle_pending_input.lock().await, vec![pending]);
+    drop(mcp_read_guard);
+}
+
+/// A writer that never completes the durable turn-abort commit must not hold
+/// shutdown open forever. The bounded wait surfaces a durable checkpoint
+/// failure, retains the failed settlement for retry diagnostics, and emits no
+/// terminal event.
+#[tokio::test]
+async fn shutdown_bounds_its_wait_for_a_stalled_abort_commit_writer() {
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let (session, origin, events, _manager) = cell_execution_fixture_with_failure(
+        Some(CompactCheckpointFailure::ShutdownAbortHang {
+            entered: entered.clone(),
+        }),
+        false,
+    )
+    .await;
+    session
+        .spawn_task(
+            origin.clone(),
+            Vec::new(),
+            NeverEndingTask {
+                kind: TaskKind::Regular,
+                listen_to_cancellation_token: true,
+            },
+        )
+        .await;
+
+    let worker = session.clone();
+    let waiter = tokio::spawn(async move {
+        crate::session::handlers::shutdown(&worker, "stalled-abort-writer".into()).await
+    });
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("shutdown reached the durable abort writer");
+    let outcome = tokio::time::timeout(Duration::from_secs(6), waiter)
+        .await
+        .expect("shutdown must not wait forever for a stalled abort commit writer")
+        .expect("shutdown task must not panic");
+    assert!(!outcome, "stalled durable abort commit must fail shutdown");
+    assert_eq!(
+        session.code_mode_shutdown_tasks.lock().await.len(),
+        1,
+        "failed settlement must remain for diagnostics and retry"
+    );
+    while let Ok(event) = events.try_recv() {
+        assert!(
+            !matches!(event.msg, EventMsg::TurnAborted(_) | EventMsg::ShutdownComplete),
+            "a stalled writer must not emit terminal events"
+        );
+    }
+}

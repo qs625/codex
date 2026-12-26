@@ -244,6 +244,34 @@ pub(crate) use events_history::tool_facts;
 #[cfg(test)]
 pub(crate) use events_history::durable_turn_context_item;
 mod handlers;
+/// Upper bound on waiting for MCP clients to acknowledge a manager shutdown.
+///
+/// The manager cancels its clients and answers pending elicitations before the
+/// wait begins, so a child that never returns must not hold session teardown or
+/// a config refresh open.
+pub(crate) const MCP_SHUTDOWN_TIMEOUT_SECS: u64 = 2;
+
+/// Shut down an MCP connection runtime within [`MCP_SHUTDOWN_TIMEOUT_SECS`].
+///
+/// A stuck child must never hold session teardown or a config refresh open;
+/// the caller continues with teardown/refresh after logging the timeout.
+pub(crate) async fn shutdown_mcp_connection_runtime(
+    manager: &mut Box<dyn mcp_service_api::McpConnectionRuntime>,
+    reason: mcp_service_api::McpChildShutdownReason,
+    context: &'static str,
+) {
+    if tokio::time::timeout(
+        Duration::from_secs(MCP_SHUTDOWN_TIMEOUT_SECS),
+        manager.shutdown(reason),
+    )
+    .await
+    .is_err()
+    {
+        tracing::warn!(
+            "timed out shutting down MCP clients after {MCP_SHUTDOWN_TIMEOUT_SECS}s during {context}; continuing"
+        );
+    }
+}
 #[cfg(test)]
 pub(crate) mod history_test_support;
 mod multi_agents;

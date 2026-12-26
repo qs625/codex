@@ -13,6 +13,7 @@ mod mcp_post_tool_use_tests {
     use hooks_api::HookConfigLayerStack;
     use hooks_api::SharedHookRuntime;
     use mcp_service_api::McpConnectionRuntime;
+    use mcp_service_api::McpChildShutdownReason;
     use mcp_service_api::McpRuntimeFuture;
     use mcp_service_api::McpToolRuntime;
     use mcp_types::McpTool;
@@ -58,6 +59,8 @@ mod mcp_post_tool_use_tests {
     struct FakeMcpConnectionRuntime {
         tools: Vec<ToolInfo>,
         call_result: CallToolResult,
+        shutdown_started: Option<Arc<std::sync::atomic::AtomicBool>>,
+        shutdown_hangs: bool,
     }
 
     impl McpToolRuntime for FakeMcpConnectionRuntime {
@@ -196,6 +199,12 @@ mod mcp_post_tool_use_tests {
             &'a mut self,
             _reason: mcp_service_api::McpChildShutdownReason,
         ) -> McpRuntimeFuture<'a, ()> {
+            if let Some(started) = self.shutdown_started.clone() {
+                started.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            if self.shutdown_hangs {
+                return Box::pin(std::future::pending());
+            }
             Box::pin(async {})
         }
     }
@@ -318,6 +327,8 @@ mod mcp_post_tool_use_tests {
             FakeMcpConnectionRuntime {
                 tools: vec![tool.clone()],
                 call_result: call_result.clone(),
+                shutdown_started: None,
+                shutdown_hangs: false,
             },
         );
         install_real_tool_service(&mut session);
@@ -374,6 +385,8 @@ mod mcp_post_tool_use_tests {
                     is_error: Some(false),
                     meta: None,
                 },
+                shutdown_started: None,
+                shutdown_hangs: false,
             },
         );
         install_real_tool_service(&mut session);
@@ -402,5 +415,76 @@ mod mcp_post_tool_use_tests {
             !capture.exists(),
             "MCP resource tools must not emit a PostToolUse payload"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn config_refresh_bounds_shutdown_of_previous_mcp_manager() {
+        let (mut session, turn_context) = make_session_and_context().await;
+        session.services.mcp_auth_runtime = Arc::new(mcp_service_api::DisabledMcpAuthRuntime);
+        let shutdown_started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        *session.services.mcp_connection_manager.write().await = Box::new(
+            FakeMcpConnectionRuntime {
+                tools: vec![mcp_tool_info()],
+                call_result: CallToolResult {
+                    content: Vec::new(),
+                    structured_content: None,
+                    is_error: Some(false),
+                    meta: None,
+                },
+                shutdown_started: Some(Arc::clone(&shutdown_started)),
+                shutdown_hangs: true,
+            },
+        );
+
+        tokio::time::timeout(
+            Duration::from_secs(MCP_SHUTDOWN_TIMEOUT_SECS + 1),
+            async {
+                session
+                    .refresh_mcp_servers_now(
+                        &turn_context,
+                        HashMap::new(),
+                        config_types::OAuthCredentialsStoreMode::Auto,
+                        None,
+                    )
+                    .await;
+            },
+        )
+        .await
+        .expect("config refresh must bound shutdown of the previous MCP manager");
+        assert!(
+            shutdown_started.load(std::sync::atomic::Ordering::SeqCst),
+            "config refresh must reach the previous MCP manager shutdown"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_mcp_connection_runtime_bounds_a_stalled_manager() {
+        let shutdown_started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut manager: Box<dyn McpConnectionRuntime> = Box::new(FakeMcpConnectionRuntime {
+            tools: vec![mcp_tool_info()],
+            call_result: CallToolResult {
+                content: Vec::new(),
+                structured_content: None,
+                is_error: Some(false),
+                meta: None,
+            },
+            shutdown_started: Some(Arc::clone(&shutdown_started)),
+            shutdown_hangs: true,
+        });
+
+        tokio::time::timeout(
+            Duration::from_secs(MCP_SHUTDOWN_TIMEOUT_SECS + 1),
+            async {
+                shutdown_mcp_connection_runtime(
+                    &mut manager,
+                    McpChildShutdownReason::ConfigRefresh,
+                    "test",
+                )
+                .await;
+            },
+        )
+        .await
+        .expect("MCP shutdown helper must bound a stalled manager");
+        assert!(shutdown_started.load(std::sync::atomic::Ordering::SeqCst));
     }
 }
