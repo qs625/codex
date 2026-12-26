@@ -1,4 +1,3 @@
-use crate::RolloutRecorder;
 use crate::config::RolloutConfig;
 use crate::config::RolloutConfigView;
 use crate::list::Cursor;
@@ -491,8 +490,10 @@ pub async fn reconcile_rollout(
         .await;
         return;
     }
-    let outcome =
-        match metadata::extract_metadata_from_rollout(rollout_path, default_provider).await {
+    let (outcome, followups) =
+        match metadata::extract_metadata_and_followups_from_rollout(rollout_path, default_provider)
+            .await
+        {
             Ok(outcome) => outcome,
             Err(err) => {
                 warn!(
@@ -531,33 +532,21 @@ pub async fn reconcile_rollout(
         );
         return;
     }
-    if let Ok(meta_line) = crate::list::read_session_meta_line(rollout_path).await {
+    if let Some(session_meta_id) = followups.session_meta_id {
         persist_dynamic_tools(
             Some(ctx),
-            meta_line.meta.id,
-            meta_line.meta.dynamic_tools.as_deref(),
+            session_meta_id,
+            followups.dynamic_tools.as_deref(),
             "reconcile_rollout",
         )
         .await;
-        if let Ok((items, _, _)) = RolloutRecorder::load_rollout_items(rollout_path).await {
-            let thread_skills = items.iter().rev().find_map(|item| match item {
-                RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadSkillsUpdated(event)) => {
-                    Some(event.skills.as_slice())
-                }
-                RolloutItem::SessionMeta(_)
-                | RolloutItem::TurnContext(_)
-                | RolloutItem::ResponseItem(_)
-                | RolloutItem::Compacted(_)
-                | RolloutItem::EventMsg(_) => None,
-            });
-            persist_thread_skills(
-                Some(ctx),
-                meta_line.meta.id,
-                thread_skills,
-                "reconcile_rollout",
-            )
-            .await;
-        }
+        persist_thread_skills(
+            Some(ctx),
+            session_meta_id,
+            followups.skills.as_deref(),
+            "reconcile_rollout",
+        )
+        .await;
     } else {
         warn!(
             "state db reconcile_rollout missing session meta {}",

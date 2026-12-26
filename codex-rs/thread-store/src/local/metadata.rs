@@ -21,6 +21,7 @@ pub(super) struct ThreadMetadataOverlay {
     applied_base_instructions: Option<String>,
     root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     system_thread: Option<protocol::protocol::SystemThreadKind>,
+    token_usage: Option<protocol::protocol::TokenUsage>,
 }
 
 impl ThreadMetadataOverlay {
@@ -34,6 +35,7 @@ impl ThreadMetadataOverlay {
             applied_base_instructions: metadata.applied_base_instructions.clone(),
             root_thread_mode: metadata.root_thread_mode,
             system_thread: metadata.system_thread,
+            token_usage: token_usage_from_tokens_used(metadata.tokens_used),
         }
     }
 
@@ -61,6 +63,9 @@ impl ThreadMetadataOverlay {
         }
         if thread.system_thread.is_none() {
             thread.system_thread = self.system_thread;
+        }
+        if thread.token_usage.is_none() {
+            thread.token_usage = self.token_usage;
         }
     }
 }
@@ -168,7 +173,7 @@ pub(super) async fn stored_thread_from_sqlite_metadata_with_forked_from_id(
             &metadata.sandbox_policy,
             SandboxPolicy::new_read_only_policy(),
         ),
-        token_usage: None,
+        token_usage: token_usage_from_tokens_used(metadata.tokens_used),
         first_user_message: metadata.first_user_message,
         thread_status: metadata.thread_status,
         skills,
@@ -206,6 +211,9 @@ pub(super) fn apply_sqlite_metadata_overlay_to_rollout_thread(
     if thread.system_thread.is_none() {
         thread.system_thread = metadata.system_thread;
     }
+    if thread.token_usage.is_none() {
+        thread.token_usage = token_usage_from_tokens_used(metadata.tokens_used);
+    }
 
     let existing_git_info = thread.git_info.take();
     let (fallback_sha, fallback_branch, fallback_origin_url) = match existing_git_info {
@@ -221,6 +229,16 @@ pub(super) fn apply_sqlite_metadata_overlay_to_rollout_thread(
         metadata.git_branch.or(fallback_branch),
         metadata.git_origin_url.or(fallback_origin_url),
     );
+}
+
+/// Rebuild the `token_usage` projection from the persisted `tokens_used`
+/// column. SQLite only stores the total, so the breakdown fields are left at
+/// zero; `None` means no usage has been recorded yet.
+pub(super) fn token_usage_from_tokens_used(tokens_used: i64) -> Option<protocol::protocol::TokenUsage> {
+    (tokens_used > 0).then(|| protocol::protocol::TokenUsage {
+        total_tokens: tokens_used,
+        ..Default::default()
+    })
 }
 
 pub(super) fn prefer_rollout_summary_with_sqlite_metadata(
@@ -246,6 +264,9 @@ pub(super) fn prefer_rollout_summary_with_sqlite_metadata(
     rollout_thread.applied_base_instructions = sqlite_thread.applied_base_instructions;
     if rollout_thread.skills.is_empty() {
         rollout_thread.skills = sqlite_thread.skills;
+    }
+    if rollout_thread.token_usage.is_none() {
+        rollout_thread.token_usage = sqlite_thread.token_usage;
     }
     rollout_thread
 }

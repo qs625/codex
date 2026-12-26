@@ -30,5 +30,8 @@ pub mod protocol;
 pub mod request_permissions;
 pub mod shell_environment;
 pub mod subscriptions;
+mod thread_title;
+pub use thread_title::CHAT_THREAD_TITLE_MAX_CHARS;
+pub use thread_title::normalize_chat_thread_title;
 pub mod unix_time;
 pub mod user_input;

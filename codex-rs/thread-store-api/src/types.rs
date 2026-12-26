@@ -23,22 +23,8 @@ use serde::Deserialize;
 use serde::Deserializer;
 use serde::Serialize;
 
-pub const CHAT_THREAD_TITLE_MAX_CHARS: usize = 80;
-
-pub fn normalize_chat_thread_title(message: &str) -> Option<String> {
-    let normalized = message.split_whitespace().collect::<Vec<_>>().join(" ");
-    if normalized.is_empty() {
-        return None;
-    }
-    if normalized.chars().count() <= CHAT_THREAD_TITLE_MAX_CHARS {
-        return Some(normalized);
-    }
-    let prefix = normalized
-        .chars()
-        .take(CHAT_THREAD_TITLE_MAX_CHARS.saturating_sub(3))
-        .collect::<String>();
-    Some(format!("{}...", prefix.trim_end()))
-}
+pub use protocol::CHAT_THREAD_TITLE_MAX_CHARS;
+pub use protocol::normalize_chat_thread_title;
 use serde::Serializer;
 
 mod optional_option {
@@ -813,6 +799,58 @@ impl ThreadMetadataPatch {
             && self.dynamic_tools.is_none()
             && self.subscriptions.is_none()
     }
+
+    /// Whether this patch carries any metadata fact at all.
+    ///
+    /// Pure `updated_at` touches and the run-config mode flags are not facts.
+    /// `name` is a user-facing rename rather than an observed fact, but it is
+    /// still a metadata change worth persisting.
+    pub fn has_metadata_facts(&self) -> bool {
+        self.has_observed_metadata_facts()
+            || self.has_rollout_compat_facts()
+            || self.name.is_some()
+            || self.agent_path.is_some()
+    }
+
+    /// Whether this patch carries facts that rollout replay can observe.
+    ///
+    /// These live only in SQLite; writing them does not require appending to
+    /// the rollout unless the patch also carries rollout-compatibility facts.
+    pub fn has_observed_metadata_facts(&self) -> bool {
+        self.rollout_path.is_some()
+            || self.preview.is_some()
+            || self.title.is_some()
+            || self.model_provider.is_some()
+            || self.model.is_some()
+            || self.reasoning_effort.is_some()
+            || self.run_config.is_some()
+            || self.created_at.is_some()
+            || self.source.is_some()
+            || self.thread_source.is_some()
+            || self.root_thread_mode.is_some()
+            || self.system_thread.is_some()
+            || self.agent_nickname.is_some()
+            || self.agent_role.is_some()
+            || self.agent_role_description.is_some()
+            || self.agent_role_instructions.is_some()
+            || self.cwd.is_some()
+            || self.cli_version.is_some()
+            || self.approval_mode.is_some()
+            || self.sandbox_policy.is_some()
+            || self.token_usage.is_some()
+            || self.first_user_message.is_some()
+            || self.dynamic_tools.is_some()
+            || self.skills.is_some()
+    }
+
+    /// Whether this patch carries facts that must also be appended to the
+    /// rollout so older readers keep working.
+    pub fn has_rollout_compat_facts(&self) -> bool {
+        self.memory_mode.is_some()
+            || self.git_info.is_some()
+            || self.subscriptions.is_some()
+            || self.applied_base_instructions.is_some()
+    }
 }
 
 /// Parameters for patching mutable thread metadata.
@@ -1107,6 +1145,61 @@ mod tests {
                 cwd: Some("/tmp".to_string()),
                 label: Some("new".to_string()),
             }])
+        );
+    }
+
+    #[test]
+    fn metadata_fact_predicates_cover_every_field() {
+        let observed_only = ThreadMetadataPatch {
+            model: Some("gpt-5".to_string()),
+            ..Default::default()
+        };
+        assert!(observed_only.has_observed_metadata_facts());
+        assert!(!observed_only.has_rollout_compat_facts());
+        assert!(observed_only.has_metadata_facts());
+
+        for patch in [
+            ThreadMetadataPatch {
+                memory_mode: Some(MemoryMode::Disabled),
+                ..Default::default()
+            },
+            ThreadMetadataPatch {
+                git_info: Some(GitInfoPatch::default()),
+                ..Default::default()
+            },
+            ThreadMetadataPatch {
+                subscriptions: Some(Vec::new()),
+                ..Default::default()
+            },
+            ThreadMetadataPatch {
+                applied_base_instructions: Some(Some("base".to_string())),
+                ..Default::default()
+            },
+        ] {
+            assert!(patch.has_rollout_compat_facts());
+            assert!(patch.has_metadata_facts());
+            assert!(
+                !patch.has_observed_metadata_facts(),
+                "rollout-compat facts must stay out of the observed-fact predicate"
+            );
+        }
+
+        // `updated_at` alone and the run-config flags are not metadata facts.
+        assert!(!ThreadMetadataPatch::default().has_metadata_facts());
+        assert!(
+            !ThreadMetadataPatch {
+                updated_at: Some(Utc::now()),
+                ..Default::default()
+            }
+            .has_metadata_facts()
+        );
+        assert!(
+            !ThreadMetadataPatch {
+                run_config_patch_mode: RunConfigPatchMode::RunConfigColumnOnly,
+                model_columns_authoritative: true,
+                ..Default::default()
+            }
+            .has_metadata_facts()
         );
     }
 

@@ -504,41 +504,10 @@ fn needs_rollout_compatibility_update(patch: &ThreadMetadataPatch) -> bool {
     if patch.name.is_some() || patch.title.is_some() {
         return true;
     }
-    if patch.memory_mode.is_none()
-        && patch.git_info.is_none()
-        && patch.subscriptions.is_none()
-        && patch.applied_base_instructions.is_none()
-    {
+    if !patch.has_rollout_compat_facts() {
         return false;
     }
-    !has_observed_metadata_facts(patch)
-}
-
-fn has_observed_metadata_facts(patch: &ThreadMetadataPatch) -> bool {
-    patch.rollout_path.is_some()
-        || patch.preview.is_some()
-        || patch.title.is_some()
-        || patch.model_provider.is_some()
-        || patch.model.is_some()
-        || patch.reasoning_effort.is_some()
-        || patch.run_config.is_some()
-        || patch.created_at.is_some()
-        || patch.source.is_some()
-        || patch.thread_source.is_some()
-        || patch.root_thread_mode.is_some()
-        || patch.system_thread.is_some()
-        || patch.agent_nickname.is_some()
-        || patch.agent_role.is_some()
-        || patch.agent_role_description.is_some()
-        || patch.agent_role_instructions.is_some()
-        || patch.cwd.is_some()
-        || patch.cli_version.is_some()
-        || patch.approval_mode.is_some()
-        || patch.sandbox_policy.is_some()
-        || patch.token_usage.is_some()
-        || patch.first_user_message.is_some()
-        || patch.dynamic_tools.is_some()
-        || patch.skills.is_some()
+    !patch.has_observed_metadata_facts()
 }
 
 async fn apply_thread_git_info(
@@ -912,7 +881,7 @@ mod tests {
             agent_path: Some(Some("/self".to_string())),
             ..Default::default()
         };
-        assert!(!has_observed_metadata_facts(&memory_mode_patch));
+        assert!(!memory_mode_patch.has_observed_metadata_facts());
         assert!(needs_rollout_compatibility_update(&memory_mode_patch));
 
         let observed_patch = ThreadMetadataPatch {
@@ -920,7 +889,7 @@ mod tests {
             model: Some("gpt-5".to_string()),
             ..Default::default()
         };
-        assert!(has_observed_metadata_facts(&observed_patch));
+        assert!(observed_patch.has_observed_metadata_facts());
         assert!(!needs_rollout_compatibility_update(&observed_patch));
     }
 
@@ -3409,5 +3378,49 @@ mod tests {
                 item["type"] == "session_meta" && !item["payload"]["subscriptions"].is_null()
             })
             .expect("session meta item with subscriptions")
+    }
+
+    #[tokio::test]
+    async fn update_thread_metadata_round_trips_token_usage_through_read() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(911);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_session_file(home.path(), "2025-01-03T14-30-00", uuid).expect("session file");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+
+        let updated = store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    token_usage: Some(protocol::protocol::TokenUsage {
+                        total_tokens: 1234,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("token usage update should succeed");
+        assert_eq!(updated.token_usage.map(|usage| usage.total_tokens), Some(1234));
+
+        let read = read_thread::read_thread(
+            &store,
+            ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            },
+        )
+        .await
+        .expect("read thread");
+        assert_eq!(read.token_usage.map(|usage| usage.total_tokens), Some(1234));
     }
 }

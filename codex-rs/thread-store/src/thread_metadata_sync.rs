@@ -182,7 +182,7 @@ impl ThreadMetadataSync {
             && !self
                 .pending_update
                 .as_ref()
-                .is_some_and(update_has_metadata_facts)
+                .is_some_and(|update| update.has_metadata_facts())
             && self.last_touch_persisted_at.is_some_and(|last_touch| {
                 Instant::now().duration_since(last_touch) < THREAD_UPDATED_AT_TOUCH_INTERVAL
             })
@@ -363,36 +363,6 @@ fn thread_updated_at_touch() -> ThreadMetadataPatch {
         updated_at: Some(Utc::now()),
         ..Default::default()
     }
-}
-
-fn update_has_metadata_facts(update: &ThreadMetadataPatch) -> bool {
-    update.rollout_path.is_some()
-        || update.preview.is_some()
-        || update.title.is_some()
-        || update.model_provider.is_some()
-        || update.model.is_some()
-        || update.reasoning_effort.is_some()
-        || update.run_config.is_some()
-        || update.created_at.is_some()
-        || update.source.is_some()
-        || update.thread_source.is_some()
-        || update.root_thread_mode.is_some()
-        || update.agent_nickname.is_some()
-        || update.agent_role.is_some()
-        || update.agent_role_description.is_some()
-        || update.agent_role_instructions.is_some()
-        || update.applied_base_instructions.is_some()
-        || update.cwd.is_some()
-        || update.cli_version.is_some()
-        || update.approval_mode.is_some()
-        || update.sandbox_policy.is_some()
-        || update.token_usage.is_some()
-        || update.first_user_message.is_some()
-        || update.skills.is_some()
-        || update.git_info.is_some()
-        || update.memory_mode.is_some()
-        || update.dynamic_tools.is_some()
-        || update.subscriptions.is_some()
 }
 
 fn git_info_patch_from_observation(git_info: GitInfo) -> GitInfoPatch {

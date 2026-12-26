@@ -237,6 +237,7 @@ pub(super) fn move_rollout_collection(
     }
 
     let related_paths = related_flat_rollout_paths(movable_path.as_path())?;
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     for source_path in related_paths {
         if !source_path.exists() {
             continue;
@@ -244,11 +245,24 @@ pub(super) fn move_rollout_collection(
         let Some(source_file_name) = source_path.file_name() else {
             continue;
         };
-        std::fs::rename(&source_path, destination_dir.join(source_file_name)).map_err(|err| {
-            ThreadStoreError::Internal {
-                message: format!("failed to move rollout collection: {err}"),
+        let destination_path = destination_dir.join(source_file_name);
+        if let Err(err) = std::fs::rename(&source_path, &destination_path) {
+            // Roll back the files already moved so a failed collection move
+            // does not leave a half-archived rollout behind.
+            for (moved_from, moved_to) in moved.iter().rev() {
+                if let Err(rollback_err) = std::fs::rename(moved_to, moved_from) {
+                    tracing::warn!(
+                        "failed to roll back moved rollout file `{}` -> `{}`: {rollback_err}",
+                        moved_to.display(),
+                        moved_from.display()
+                    );
+                }
             }
-        })?;
+            return Err(ThreadStoreError::Internal {
+                message: format!("failed to move rollout collection: {err}"),
+            });
+        }
+        moved.push((source_path, destination_path));
     }
 
     let moved_file_name = rollout_path
@@ -556,5 +570,37 @@ mod tests {
         assert!(paths.contains(&Path::new(
             "/tmp/sessions/2025/01/03/rollout-2025-01-03T12-00-00-00000000-0000-0000-0000-000000000001.role.md"
         ).to_path_buf()));
+    }
+
+    #[test]
+    fn move_rollout_collection_rolls_back_on_partial_failure() {
+        let home = tempfile::TempDir::new().expect("temp dir");
+        let source_dir = home.path().join("sessions/2025/01/03");
+        let destination_dir = home.path().join("archived_sessions");
+        std::fs::create_dir_all(&source_dir).expect("source dir");
+        std::fs::create_dir_all(&destination_dir).expect("destination dir");
+        let uuid = uuid::Uuid::from_u128(777);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+        let base = source_dir.join(format!("rollout-2025-01-03T12-00-00-{uuid}.jsonl"));
+        let role = source_dir.join(format!("rollout-2025-01-03T12-00-00-{uuid}.role.md"));
+        std::fs::write(&base, "base").expect("write base");
+        std::fs::write(&role, "role").expect("write role");
+
+        // A directory at the destination path for the role file makes the
+        // second rename fail after the base rollout already moved.
+        let blocking = destination_dir.join(role.file_name().expect("role name"));
+        std::fs::create_dir_all(blocking.join("nested")).expect("blocking dir");
+
+        let err = super::move_rollout_collection(base.as_path(), destination_dir.as_path(), thread_id)
+            .expect_err("partial move should fail");
+        assert!(format!("{err}").contains("failed to move rollout collection"));
+        assert!(base.exists(), "base rollout must be restored after rollback");
+        assert!(role.exists(), "role file must stay in place");
+        assert!(
+            !destination_dir
+                .join(base.file_name().expect("base name"))
+                .exists(),
+            "moved base rollout must be rolled back out of the destination"
+        );
     }
 }

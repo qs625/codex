@@ -113,9 +113,10 @@ fn apply_event_msg(metadata: &mut ThreadMetadata, event: &EventMsg) {
             set_preview_if_empty(metadata, preview);
             let title_eligible = metadata.root_thread_mode == Some(RootThreadMode::Chat);
             if title_eligible && metadata.title.is_empty() {
-                let title = strip_user_message_prefix(user.message.as_str());
-                if !title.is_empty() {
-                    metadata.title = title.to_string();
+                if let Some(title) = protocol::normalize_chat_thread_title(
+                    strip_user_message_prefix(user.message.as_str()),
+                ) {
+                    metadata.title = title;
                 }
             }
         }
@@ -296,6 +297,36 @@ mod tests {
         );
         assert_eq!(metadata.preview.as_deref(), Some("actual user request"));
         assert_eq!(metadata.title, "actual user request");
+    }
+
+    #[test]
+    fn event_msg_chat_title_is_normalized_like_live_metadata_sync() {
+        let mut metadata = metadata_for_test();
+        metadata.root_thread_mode = Some(RootThreadMode::Chat);
+        let item = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+            message: format!("{USER_MESSAGE_BEGIN}   actual   user\nrequest  "),
+            images: Some(vec![]),
+            local_images: vec![],
+            skills: Vec::new(),
+            text_elements: vec![],
+        }));
+
+        apply_rollout_item(&mut metadata, &item, "test-provider");
+
+        assert_eq!(metadata.title, "actual user request");
+        let long_message = format!("{USER_MESSAGE_BEGIN} {}", "word ".repeat(40));
+        let mut metadata = metadata_for_test();
+        metadata.root_thread_mode = Some(RootThreadMode::Chat);
+        let item = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+            message: long_message,
+            images: Some(vec![]),
+            local_images: vec![],
+            skills: Vec::new(),
+            text_elements: vec![],
+        }));
+        apply_rollout_item(&mut metadata, &item, "test-provider");
+        assert_eq!(metadata.title.chars().count(), protocol::CHAT_THREAD_TITLE_MAX_CHARS);
+        assert!(metadata.title.ends_with("..."));
     }
 
     #[test]
