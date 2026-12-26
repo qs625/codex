@@ -516,6 +516,10 @@ configureGitPanelTransport((method, params) =>
   appServerClient.request(method, params),
 );
 const browserMcpAdapter = {
+  // Cloud threads get the control-plane MCP (which owns schedule_* and
+  // manage_project_tasks there, T69-32 step 7); the client server hides its
+  // own twins for those threads. Local threads keep the client tools.
+  isCloudThread: (threadId) => isKnownCloudThread(threadId),
   ownershipChanged: tab => {
     const panel = browserPanelForTab(tab);
     if (panel) captureBrowserWindowNavigation(panel);
