@@ -272,8 +272,9 @@ async fn write_metadata_update(
     let memory_mode = patch.memory_mode.clone();
     let dynamic_tools = patch.dynamic_tools.clone();
     let skills = patch.skills.clone();
+    let memory_mode_str = memory_mode.map(memory_mode_as_str);
     state_db
-        .update_thread_metadata_atomic(
+        .update_thread_metadata_atomic_with_followups(
             thread_id,
             Box::new(move |existing| {
                 let mut metadata = existing.unwrap_or_else(|| {
@@ -422,33 +423,12 @@ async fn write_metadata_update(
                 }
                 metadata
             }),
+            memory_mode_str,
+            dynamic_tools.as_deref(),
+            skills.as_deref(),
         )
         .await
         .map_err(|err| thread_metadata_update_error(thread_id, err))?;
-    if let Some(memory_mode) = memory_mode {
-        state_db
-            .set_thread_memory_mode(thread_id, memory_mode_as_str(memory_mode))
-            .await
-            .map_err(|err| ThreadStoreError::Internal {
-                message: format!("failed to update memory mode for {thread_id}: {err}"),
-            })?;
-    }
-    if let Some(dynamic_tools) = dynamic_tools {
-        state_db
-            .persist_dynamic_tools(thread_id, Some(dynamic_tools.as_slice()))
-            .await
-            .map_err(|err| ThreadStoreError::Internal {
-                message: format!("failed to update dynamic tools for {thread_id}: {err}"),
-            })?;
-    }
-    if let Some(skills) = skills {
-        state_db
-            .persist_thread_skills(thread_id, Some(skills.as_slice()))
-            .await
-            .map_err(|err| ThreadStoreError::Internal {
-                message: format!("failed to update thread skills for {thread_id}: {err}"),
-            })?;
-    }
     Ok(())
 }
 

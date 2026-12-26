@@ -317,11 +317,20 @@ impl ThreadMetadata {
         if existing.git_origin_url.is_some() {
             self.git_origin_url = existing.git_origin_url.clone();
         }
-        if existing.subscriptions.is_some() {
-            self.subscriptions = existing.subscriptions.clone();
-        }
         if existing.thread_status.is_some() {
             self.thread_status = existing.thread_status.clone();
+        }
+    }
+
+    /// Preserve the stored subscription snapshot only when the rollout-derived
+    /// metadata carries none.
+    ///
+    /// Subscriptions are append-only rollout facts: a newer `session_meta`
+    /// line supersedes the stored snapshot. Overwriting an extracted snapshot
+    /// with the stored value would freeze subscriptions at their first write.
+    pub fn prefer_existing_subscriptions(&mut self, existing: &Self) {
+        if self.subscriptions.is_none() && existing.subscriptions.is_some() {
+            self.subscriptions = existing.subscriptions.clone();
         }
     }
 
@@ -511,5 +520,44 @@ mod run_config_precedence_tests {
             Some("newer-run-config"),
             "a run config from a newer model fact must not be masked"
         );
+    }
+
+    fn subscription(id: &str) -> PersistedSubscription {
+        PersistedSubscription::EventCommand {
+            subscription_id: id.to_string(),
+            command: "true".to_string(),
+            cwd: None,
+            label: None,
+        }
+    }
+
+    #[test]
+    fn prefer_existing_subscriptions_keeps_the_rollout_snapshot() {
+        let existing = metadata("model", "provider", None);
+        let mut existing = existing;
+        existing.subscriptions = Some(vec![subscription("stored")]);
+        let mut incoming = metadata("model", "provider", None);
+        incoming.subscriptions = Some(vec![subscription("rollout")]);
+
+        incoming.prefer_existing_git_info(&existing);
+        incoming.prefer_existing_subscriptions(&existing);
+
+        assert_eq!(
+            incoming.subscriptions,
+            Some(vec![subscription("rollout")]),
+            "a newer rollout subscription snapshot must win over the stored one"
+        );
+    }
+
+    #[test]
+    fn prefer_existing_subscriptions_fills_missing_rollout_snapshot() {
+        let mut existing = metadata("model", "provider", None);
+        existing.subscriptions = Some(vec![subscription("stored")]);
+        let mut incoming = metadata("model", "provider", None);
+        incoming.subscriptions = None;
+
+        incoming.prefer_existing_subscriptions(&existing);
+
+        assert_eq!(incoming.subscriptions, Some(vec![subscription("stored")]));
     }
 }

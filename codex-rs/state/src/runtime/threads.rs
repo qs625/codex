@@ -80,6 +80,48 @@ WHERE id = ? AND rollout_path != ?
         Ok(())
     }
 
+    /// Atomically read the current metadata, apply `update`, upsert the
+    /// result, and write the supplied follow-up rows in one IMMEDIATE
+    /// transaction.
+    ///
+    /// `memory_mode`, `dynamic_tools`, and `skills` follow patch presence
+    /// semantics: `None` leaves the stored value untouched. The thread upsert
+    /// runs before the follow-up rows so foreign keys are satisfied.
+    pub async fn update_thread_metadata_atomic_with_followups<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<
+            dyn FnOnce(Option<crate::ThreadMetadata>) -> crate::ThreadMetadata + Send + 'a,
+        >,
+        memory_mode: Option<&'a str>,
+        dynamic_tools: Option<&'a [DynamicToolSpec]>,
+        skills: Option<&'a [ThreadSkill]>,
+    ) -> anyhow::Result<()> {
+        let serialized_tools = serialize_dynamic_tools(dynamic_tools)?;
+        let serialized_skills = serialize_thread_skills(skills)?;
+        let mut transaction = begin_immediate(&self.pool).await?;
+        let existing = get_thread_with_executor(&mut *transaction, thread_id).await?;
+        let metadata = update(existing);
+        self.upsert_thread_with_executor(&mut *transaction, &metadata, None)
+            .await?;
+        if let Some(memory_mode) = memory_mode {
+            self.set_thread_memory_mode_with_executor(
+                &mut *transaction,
+                thread_id,
+                memory_mode,
+            )
+            .await?;
+        }
+        if let Some(serialized_tools) = serialized_tools {
+            insert_dynamic_tools(&mut *transaction, thread_id, &serialized_tools).await?;
+        }
+        if skills.is_some() {
+            replace_thread_skills(&mut *transaction, thread_id, &serialized_skills).await?;
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
+
     pub async fn update_thread_metadata_atomic_if<'a>(
         &'a self,
         thread_id: ThreadId,
@@ -911,6 +953,7 @@ ON CONFLICT(id) DO UPDATE SET
         }
         if let Some(existing_metadata) = existing_metadata.as_ref() {
             metadata.prefer_existing_git_info(existing_metadata);
+            metadata.prefer_existing_subscriptions(existing_metadata);
             metadata.prefer_existing_reconciled_run_config(existing_metadata);
         }
         if let Some(updated_at) = updated_at {
@@ -2779,7 +2822,7 @@ END
                 .get_dynamic_tools(thread_id)
                 .await
                 .expect("dynamic tools should load"),
-            Some(tools)
+            Some(tools.clone())
         );
     }
 
@@ -3734,6 +3777,89 @@ END
     }
 
     #[tokio::test]
+    async fn apply_rollout_items_prefers_rollout_subscriptions_over_stored_snapshot() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000459").expect("valid thread id");
+        let mut metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        metadata.subscriptions = Some(vec![PersistedSubscription::EventCommand {
+            subscription_id: "stored".to_string(),
+            command: "stored-command".to_string(),
+            cwd: None,
+            label: None,
+        }]);
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("initial upsert should succeed");
+
+        let created_at = metadata.created_at.to_rfc3339();
+        let builder = ThreadMetadataBuilder::new(
+            thread_id,
+            metadata.rollout_path.clone(),
+            metadata.created_at,
+            SessionSource::Cli,
+        );
+        let items = vec![RolloutItem::SessionMeta(SessionMetaLine {
+            meta: SessionMeta {
+                id: thread_id,
+                forked_from_id: None,
+                timestamp: created_at,
+                cwd: PathBuf::new(),
+                originator: String::new(),
+                cli_version: String::new(),
+                source: SessionSource::Cli,
+                thread_source: None,
+                root_thread_mode: None,
+                agent_nickname: None,
+                agent_role: None,
+                model_provider: None,
+                base_instructions: None,
+                dynamic_tools: None,
+                subscriptions: Some(vec![PersistedSubscription::EventCommand {
+                    subscription_id: "rollout".to_string(),
+                    command: "rollout-command".to_string(),
+                    cwd: None,
+                    label: None,
+                }]),
+                memory_mode: None,
+            },
+            git: None,
+        })];
+
+        runtime
+            .apply_rollout_items(
+                &builder, &items, /*new_thread_memory_mode*/ None,
+                /*updated_at_override*/ None,
+            )
+            .await
+            .expect("apply_rollout_items should succeed");
+
+        let persisted = runtime
+            .get_thread_subscriptions(thread_id)
+            .await
+            .expect("subscriptions should load")
+            .expect("subscriptions should exist");
+        assert_eq!(persisted.len(), 1);
+        assert_eq!(persisted[0], items_subscription(&items));
+    }
+
+    fn items_subscription(items: &[RolloutItem]) -> PersistedSubscription {
+        match &items[0] {
+            RolloutItem::SessionMeta(meta) => meta
+                .meta
+                .subscriptions
+                .as_ref()
+                .and_then(|subscriptions| subscriptions.first().cloned())
+                .expect("rollout subscription"),
+            _ => panic!("expected session meta"),
+        }
+    }
+
+    #[tokio::test]
     async fn upsert_thread_preserves_existing_git_fields_atomically() {
         let codex_home = unique_temp_dir();
         let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
@@ -4520,6 +4646,120 @@ END
                 .expect("memory mode should load"),
             Some("disabled".to_string())
         );
+    }
+
+    #[tokio::test]
+    async fn update_thread_metadata_atomic_with_followups_writes_all_rows_together() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("initial upsert should succeed");
+
+        let tools = vec![dynamic_tool(0, None), dynamic_tool(1, None)];
+        let skills = vec![thread_skill(0)];
+        runtime
+            .update_thread_metadata_atomic_with_followups(
+                thread_id,
+                Box::new(|existing| {
+                    let mut metadata = existing.expect("thread should exist");
+                    metadata.title = "followups title".to_string();
+                    metadata
+                }),
+                Some("disabled"),
+                Some(tools.as_slice()),
+                Some(skills.as_slice()),
+            )
+            .await
+            .expect("atomic followups update should succeed");
+
+        assert_eq!(
+            runtime
+                .get_thread(thread_id)
+                .await
+                .expect("thread should load")
+                .expect("thread should exist")
+                .title,
+            "followups title"
+        );
+        assert_eq!(
+            runtime
+                .get_thread_memory_mode(thread_id)
+                .await
+                .expect("memory mode should load"),
+            Some("disabled".to_string())
+        );
+        assert_eq!(
+            runtime
+                .get_dynamic_tools(thread_id)
+                .await
+                .expect("dynamic tools should load"),
+            Some(tools.clone())
+        );
+        assert_eq!(
+            runtime
+                .get_thread_skills(thread_id)
+                .await
+                .expect("skills should load"),
+            Some(skills)
+        );
+
+        // A follow-up failure rolls the metadata upsert back with it. The
+        // test-only trigger makes the dynamic-tools insert fail after the
+        // metadata upsert already ran inside the same transaction.
+        let failing_thread_id = ThreadId::new();
+        sqlx::query(
+            "CREATE TRIGGER fail_dynamic_tools BEFORE INSERT ON thread_dynamic_tools \
+             BEGIN SELECT RAISE(ABORT, 'boom'); END",
+        )
+        .execute(runtime.pool.as_ref())
+        .await
+        .expect("test trigger should install");
+        let failing = runtime
+            .update_thread_metadata_atomic_with_followups(
+                failing_thread_id,
+                Box::new(|existing| {
+                    assert!(existing.is_none(), "thread should not exist yet");
+                    metadata_for_thread(&codex_home, failing_thread_id)
+                }),
+                Some("disabled"),
+                Some(tools.as_slice()),
+                None,
+            )
+            .await;
+        sqlx::query("DROP TRIGGER fail_dynamic_tools")
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("test trigger should drop");
+        assert!(
+            failing.is_err(),
+            "dynamic tools failure must fail the transaction"
+        );
+        assert!(
+            runtime
+                .get_thread(failing_thread_id)
+                .await
+                .expect("thread should load")
+                .is_none(),
+            "a failed follow-up must roll back the metadata upsert"
+        );
+    }
+
+    fn metadata_for_thread(codex_home: &std::path::Path, thread_id: ThreadId) -> crate::ThreadMetadata {
+        let mut builder = ThreadMetadataBuilder::new(
+            thread_id,
+            codex_home.join("rollout.jsonl"),
+            Utc::now(),
+            SessionSource::Cli,
+        );
+        builder.model_provider = Some("test-provider".to_string());
+        builder.cwd = codex_home.to_path_buf();
+        builder.build("test-provider")
     }
 
 

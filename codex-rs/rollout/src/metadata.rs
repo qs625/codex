@@ -356,6 +356,7 @@ pub(crate) async fn backfill_sessions_with_lease(
                                 if let Some(existing_metadata) = existing.as_ref() {
                                     metadata.prefer_existing_identity(existing_metadata);
                                     metadata.prefer_existing_git_info(existing_metadata);
+                                    metadata.prefer_existing_subscriptions(existing_metadata);
                                     metadata
                                         .prefer_existing_reconciled_run_config(existing_metadata);
                                 }

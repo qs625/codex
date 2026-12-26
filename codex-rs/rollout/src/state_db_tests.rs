@@ -399,3 +399,125 @@ async fn read_repair_is_a_noop_when_row_already_matches() {
     assert_eq!(before, after);
 }
 
+async fn seed_missing_rollout_thread(
+    runtime: &state::StateRuntime,
+    home: &Path,
+    uuid: uuid::Uuid,
+    updated_at: DateTime<Utc>,
+) -> ThreadId {
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+    let mut builder = state::ThreadMetadataBuilder::new(
+        thread_id,
+        home.join(format!("sessions/2099/01/01/rollout-2099-01-01T00-00-00-{uuid}.jsonl")),
+        updated_at,
+        protocol::protocol::SessionSource::Cli,
+    );
+    builder.model_provider = Some("test-provider".to_string());
+    builder.cwd = home.to_path_buf();
+    let metadata = builder.build("test-provider");
+    runtime
+        .upsert_thread(&metadata)
+        .await
+        .expect("state db upsert should succeed");
+    thread_id
+}
+
+#[tokio::test]
+async fn list_threads_db_keeps_stale_row_with_missing_rollout_path() {
+    let home = TempDir::new().expect("temp dir");
+    let runtime = state::StateRuntime::init(home.path().to_path_buf(), "test-provider".to_string())
+        .await
+        .expect("state db should initialize");
+    runtime
+        .mark_backfill_complete(/*last_watermark*/ None)
+        .await
+        .expect("backfill should be complete");
+    let old = Utc::now() - chrono::Duration::seconds(600);
+    let thread_id =
+        seed_missing_rollout_thread(&runtime, home.path(), uuid::Uuid::new_v4(), old).await;
+
+    let page = list_threads_db(
+        Some(runtime.as_ref()),
+        home.path(),
+        /*page_size*/ 10,
+        /*cursor*/ None,
+        ThreadSortKey::CreatedAt,
+        SortDirection::Desc,
+        &[],
+        /*model_providers*/ None,
+        /*cwd_filters*/ None,
+        /*archived*/ false,
+        /*search_term*/ None,
+        /*validate_rollout_paths*/ true,
+    )
+    .await
+    .expect("list_threads_db should return a page");
+
+    assert!(page.items.is_empty(), "stale path must stay filtered out of the page");
+    let stored = runtime
+        .get_thread(thread_id)
+        .await
+        .expect("state db lookup should succeed")
+        .expect("listing must not delete the stale row");
+    assert!(stored.rollout_path.ends_with(format!("rollout-2099-01-01T00-00-00-{thread_id}.jsonl")));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn list_threads_db_keeps_row_when_rollout_path_probe_fails() {
+    let home = TempDir::new().expect("temp dir");
+    let runtime = state::StateRuntime::init(home.path().to_path_buf(), "test-provider".to_string())
+        .await
+        .expect("state db should initialize");
+    runtime
+        .mark_backfill_complete(/*last_watermark*/ None)
+        .await
+        .expect("backfill should be complete");
+
+    let uuid = uuid::Uuid::new_v4();
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+    // A rollout path under a regular file makes `try_exists` fail with ENOTDIR.
+    let not_a_dir = home.path().join("not-a-dir");
+    std::fs::write(&not_a_dir, b"file").expect("write regular file");
+    let rollout_path = not_a_dir.join(format!("rollout-2099-01-01T00-00-00-{uuid}.jsonl"));
+    let mut builder = state::ThreadMetadataBuilder::new(
+        thread_id,
+        rollout_path,
+        Utc::now() - chrono::Duration::seconds(600),
+        protocol::protocol::SessionSource::Cli,
+    );
+    builder.model_provider = Some("test-provider".to_string());
+    builder.cwd = home.path().to_path_buf();
+    runtime
+        .upsert_thread(&builder.build("test-provider"))
+        .await
+        .expect("state db upsert should succeed");
+
+    let page = list_threads_db(
+        Some(runtime.as_ref()),
+        home.path(),
+        /*page_size*/ 10,
+        /*cursor*/ None,
+        ThreadSortKey::CreatedAt,
+        SortDirection::Desc,
+        &[],
+        /*model_providers*/ None,
+        /*cwd_filters*/ None,
+        /*archived*/ false,
+        /*search_term*/ None,
+        /*validate_rollout_paths*/ true,
+    )
+    .await
+    .expect("list_threads_db should return a page");
+
+    assert_eq!(page.items.len(), 1, "probe failure must keep the row visible");
+    assert_eq!(page.items[0].id, thread_id);
+    assert!(
+        runtime
+            .get_thread(thread_id)
+            .await
+            .expect("state db lookup should succeed")
+            .is_some()
+    );
+
+}
