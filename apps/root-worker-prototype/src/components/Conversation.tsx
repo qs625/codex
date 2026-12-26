@@ -5,6 +5,7 @@ import { useI18n } from "../i18n/react";
 import { getTranslator } from "../i18n";
 import {
   memo,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -80,7 +81,6 @@ type ToolRowProps = {
   selectedEntryId?: string | null;
   inspectableEntryIds?: ReadonlySet<string>;
   isInspectorOpen?: boolean;
-  onSelectEntry?: (entryId: string | null) => void;
   onInspectEntry?: (entryId: string, trigger: HTMLElement) => void;
   onNavigateToAgent?: (threadId: string, agentPath: string) => void;
   onOpenUserLink?: OpenUserLink;
@@ -196,27 +196,19 @@ function toolStatusClass(status?: string) {
 
 function summarizeToolStatuses(entries: ConversationEntry[]) {
   let doneCount = 0;
-  let hasDoing = false;
-  let hasBlocked = false;
+  let runningCount = 0;
+  let errorCount = 0;
   for (const entry of entries) {
     const statusClass = toolStatusClass(entry.fileChange?.status ?? entry.toolStatus);
     if (statusClass === "done") {
       doneCount += 1;
     } else if (statusClass === "doing") {
-      hasDoing = true;
+      runningCount += 1;
     } else if (statusClass === "blocked") {
-      hasBlocked = true;
+      errorCount += 1;
     }
   }
-  const statusClass =
-    doneCount === entries.length
-      ? "done"
-      : hasBlocked
-        ? "blocked"
-        : hasDoing || doneCount > 0
-          ? "doing"
-          : "todo";
-  return { doneCount, statusClass };
+  return { doneCount, runningCount, errorCount };
 }
 
 function isCommandTimelineEntry(entry: ConversationEntry) {
@@ -1076,7 +1068,6 @@ export const ToolRow = memo(function ToolRow({
   selectedEntryId,
   inspectableEntryIds,
   isInspectorOpen = false,
-  onSelectEntry,
   onInspectEntry,
   onNavigateToAgent,
   onOpenUserLink,
@@ -1094,7 +1085,6 @@ export const ToolRow = memo(function ToolRow({
         isOpen={isOpen}
         onToggleOpen={onToggleOpen}
         selectedEntryId={selectedEntryId}
-        onSelectEntry={onSelectEntry}
         onInspectEntry={onInspectEntry}
         onNavigateToAgent={onNavigateToAgent}
         onOpenUserLink={onOpenUserLink}
@@ -1102,12 +1092,7 @@ export const ToolRow = memo(function ToolRow({
     );
   }
 
-  const runningCount = entries.filter(
-    (entry) => toolStatusClass(entry.fileChange?.status ?? entry.toolStatus) === "doing",
-  ).length;
-  const errorCount = entries.filter(
-    (entry) => toolStatusClass(entry.fileChange?.status ?? entry.toolStatus) === "blocked",
-  ).length;
+  const { runningCount, errorCount } = statusSummary;
 
   return (
     <article
@@ -2390,8 +2375,8 @@ function mcpInputClusterIcon(
 /**
  * Outer "N activities" fold that collapses a run of left-side activity cells
  * between messages. Collapsed by default. Expanded, it mounts the child cells
- * unchanged (existing `ToolRow`/`EventRow`), so the inner tool-v3 group keeps
- * its own second-level collapse.
+ * unchanged (existing `ToolRow`/`MessageRow`/`EventRow`), so the inner tool-v3
+ * group keeps its own second-level collapse.
  */
 export const ActivityFoldRow = memo(function ActivityFoldRow({
   entries,
@@ -2415,7 +2400,7 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
   const [toolOpenOverrides, setToolOpenOverrides] = useState<
     ReadonlyMap<string, boolean>
   >(() => new Map());
-  const handleToolToggleOpen = (cellId: string, open: boolean) => {
+  const handleToolToggleOpen = useCallback((cellId: string, open: boolean) => {
     setToolOpenOverrides((current) => {
       if (current.get(cellId) === open) {
         return current;
@@ -2424,7 +2409,28 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
       next.set(cellId, open);
       return next;
     });
+  }, []);
+  // One stable callback per child cell id: an inline arrow here would change
+  // on every render and defeat ToolRow's memo comparator.
+  const toolToggleCallbacksRef = useRef<
+    Map<string, (open: boolean) => void>
+  >(new Map());
+  const toolToggleCallback = (cellId: string) => {
+    let callback = toolToggleCallbacksRef.current.get(cellId);
+    if (!callback) {
+      callback = (open) => handleToolToggleOpen(cellId, open);
+      toolToggleCallbacksRef.current.set(cellId, callback);
+    }
+    return callback;
   };
+  useEffect(() => {
+    const live = new Set(cells.map((cell) => cell.id));
+    for (const cellId of toolToggleCallbacksRef.current.keys()) {
+      if (!live.has(cellId)) {
+        toolToggleCallbacksRef.current.delete(cellId);
+      }
+    }
+  }, [cells]);
   const count = entries.length;
   const firstTimestamp = entries[0]?.timestamp ?? "";
   const title = inProgress
@@ -2465,7 +2471,7 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
                 key={cell.id}
                 entries={cell.entries}
                 isOpen={toolOpenOverrides.get(cell.id) ?? false}
-                onToggleOpen={(open) => handleToolToggleOpen(cell.id, open)}
+                onToggleOpen={toolToggleCallback(cell.id)}
                 selectedEntryId={selectedToolEntryId}
                 inspectableEntryIds={inspectableToolTransactionIds}
                 isInspectorOpen={isToolInspectorOpen}
@@ -2539,7 +2545,6 @@ function areToolRowPropsEqual(
     previous.inspectableEntryIds === next.inspectableEntryIds &&
     previous.isInspectorOpen === next.isInspectorOpen &&
     previous.onToggleOpen === next.onToggleOpen &&
-    previous.onSelectEntry === next.onSelectEntry &&
     previous.onInspectEntry === next.onInspectEntry &&
     previous.onNavigateToAgent === next.onNavigateToAgent &&
     previous.onOpenUserLink === next.onOpenUserLink &&

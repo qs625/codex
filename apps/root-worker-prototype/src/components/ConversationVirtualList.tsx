@@ -119,6 +119,9 @@ export function retainLiveToolCellOpenOverrides(
   current: ReadonlyMap<string, boolean>,
   cellsById: Pick<ReadonlyMap<string, unknown>, "has">,
 ): Map<string, boolean> {
+  if (current.size === 0) {
+    return current as Map<string, boolean>;
+  }
   const next = new Map(
     Array.from(current).filter(([cellId]) => cellsById.has(cellId)),
   );
@@ -453,6 +456,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       pendingMeasurementBottomStickFrameRef.current = 0;
     }
     setToolCellOpenOverrides(new Map());
+    setFoldOpenOverrides(new Map());
     setHighlightedCellId(null);
     setHeightVersion((version) => version + 1);
   }, [conversationKey]);
@@ -743,12 +747,12 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       }
     };
   }, [
-    cells,
     containerRef,
     hasPriorityScrollRequest,
     heightVersion,
     // Extra rows (retry status, queued input) change the flow height without
-    // changing `cells`; a thread pinned to the bottom must follow them.
+    // changing `cells`; a thread pinned to the bottom must follow them. The
+    // layout is derived from `cells`, so `cells` needs no separate entry.
     layout,
     viewport.viewportHeight,
   ]);
@@ -788,9 +792,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       return;
     }
     const index = cells.findIndex((cell) =>
-      cell.entries.some((entry) =>
-        conversationEntryContainsId(entry, pendingRequest.itemId),
-      ),
+      cell.entries.some((entry) => entry.id === pendingRequest.itemId),
     );
     if (index === -1) {
       return;
@@ -1032,17 +1034,6 @@ function recordRowRender() {
   if (!CLIENT_PERFORMANCE_ENABLED || typeof window === "undefined") return;
   window.__morpheusRowRenderCount =
     (window.__morpheusRowRenderCount ?? 0) + 1;
-}
-
-function conversationEntryContainsId(
-  entry: ConversationCell["entries"][number],
-  targetId: string,
-): boolean {
-  if (entry.id === targetId) {
-    return true;
-  }
-
-  return false;
 }
 
 function renderConversationCell(

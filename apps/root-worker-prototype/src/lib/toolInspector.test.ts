@@ -6,6 +6,7 @@ import {
   boundedInspectorText,
   findInspectableToolItem,
   redactSensitiveValues,
+  selectInspectableToolTransactionIds,
   shouldPruneToolInspectorSelection,
 } from "./toolInspector";
 import type { Thread, ThreadItem } from "../types";
@@ -112,6 +113,53 @@ test("selection resolves replayed typed items and live command items by id", () 
     "live-command",
   );
   assert.equal(findInspectableToolItem(thread, "missing"), null);
+});
+
+test("inspectable transaction ids keep their Set identity while the content is unchanged", () => {
+  const command = {
+    type: "commandExecution",
+    id: "live-command",
+    command: "tail -f output.log",
+    cwd: "/work",
+    status: "running",
+    aggregatedOutput: "line\n",
+    exitCode: null,
+    durationMs: null,
+  } satisfies Extract<ThreadItem, { type: "commandExecution" }>;
+  const thread = {
+    id: "thread-1",
+    turns: [{ items: [builtin()], id: "turn-1" }],
+    activeCommandItems: [command],
+  } as Thread;
+  const cells = (ids: string[]) => [
+    { entries: ids.map((id) => ({ id, kind: "tool" as const })) },
+  ];
+  const first = selectInspectableToolTransactionIds(
+    thread,
+    cells(["tool-1", "live-command", "not-a-tool"]),
+    null,
+  );
+  assert.deepEqual([...first].sort(), ["live-command", "tool-1"]);
+  const second = selectInspectableToolTransactionIds(
+    thread,
+    cells(["live-command", "tool-1"]),
+    first,
+  );
+  assert.equal(second, first, "same ids reuse the previous Set reference");
+  const third = selectInspectableToolTransactionIds(
+    thread,
+    cells(["tool-1"]),
+    second,
+  );
+  assert.notEqual(third, second);
+  assert.deepEqual([...third], ["tool-1"]);
+  // Command input facts resolve their inspect item id too.
+  const facts = selectInspectableToolTransactionIds(
+    thread,
+    [{ entries: [{ id: "fact-1", kind: "event", inputFact: { inspectItemId: "live-command" } }] }],
+    null,
+  );
+  assert.deepEqual([...facts], ["live-command"]);
 });
 
 test("thread switching preserves the source selection and prunes only missing current items", () => {

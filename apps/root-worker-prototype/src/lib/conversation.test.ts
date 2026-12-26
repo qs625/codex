@@ -1737,6 +1737,55 @@ test("fold cell id is anchored on the first item so a growing tail keeps its ope
   assert.equal(first[0]?.id, grown[0]?.id);
 });
 
+test("folding the same cells twice reuses the fold cell so row memos survive a token", () => {
+  const tool = (id: string) => ({
+    id,
+    kind: "tool" as const,
+    author: "agent",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    toolName: "read_file",
+    toolStatus: "completed" as const,
+  });
+  const entries = [tool("t1"), tool("t2")];
+  const cells = buildConversationCells(entries);
+  const first = foldConversationActivity(cells, {
+    threadStreaming: true,
+    previousCells: null,
+  });
+  const second = foldConversationActivity(cells, {
+    threadStreaming: true,
+    previousCells: first,
+  });
+  assert.equal(first[0]?.kind, "activityFold");
+  assert.equal(second[0], first[0], "identical children reuse the fold cell");
+
+  // A grown tail or a flipped inProgress flag must build a fresh fold.
+  const grownCells = buildConversationCells([...entries, tool("t3")]);
+  const grown = foldConversationActivity(grownCells, {
+    threadStreaming: true,
+    previousCells: first,
+  });
+  assert.notEqual(grown[0], first[0]);
+  assert.equal(grown[0]?.id, first[0]?.id);
+  // A streaming tail flips `inProgress` when the thread stops streaming.
+  const running = { ...tool("r1"), toolStatus: "inProgress" as const };
+  const runningCells = buildConversationCells([running]);
+  const streaming = foldConversationActivity(runningCells, {
+    threadStreaming: true,
+    previousCells: null,
+  });
+  assert.equal(streaming[0]?.activityFold?.inProgress, true);
+  const settled = foldConversationActivity(runningCells, {
+    threadStreaming: false,
+    previousCells: streaming,
+  });
+  assert.notEqual(settled[0], streaming[0]);
+  assert.equal(settled[0]?.activityFold?.inProgress, false);
+});
+
 test("system event rows (recovery) are not folded as activity", () => {
   const recovery = {
     id: "rec-1",
