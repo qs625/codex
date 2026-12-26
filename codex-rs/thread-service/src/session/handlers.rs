@@ -614,9 +614,21 @@ async fn shutdown_session_runtime(
         let mut manager = sess.services.mcp_connection_manager.write().await;
         phases.mcp_manager_write_lock = lap_started.map(|started| started.elapsed());
         let lap_started = trace_enabled.then(std::time::Instant::now);
-        manager
-            .shutdown(mcp_service::McpChildShutdownReason::ThreadUnload)
-            .await;
+        // A child that never acknowledges shutdown must not block session
+        // teardown (and with it the durable `Interrupted` record): the manager
+        // has already cancelled its clients, so give the acknowledgement a
+        // bounded grace and proceed.
+        if tokio::time::timeout(
+            std::time::Duration::from_secs(MCP_SHUTDOWN_TIMEOUT_SECS),
+            manager.shutdown(mcp_service::McpChildShutdownReason::ThreadUnload),
+        )
+        .await
+        .is_err()
+        {
+            warn!(
+                "timed out shutting down MCP clients after {MCP_SHUTDOWN_TIMEOUT_SECS}s; proceeding with session teardown"
+            );
+        }
         phases.mcp_manager_shutdown = lap_started.map(|started| started.elapsed());
     }
     // Preserve the shell and all pending input until every real owner has
@@ -699,6 +711,11 @@ async fn shutdown_session_runtime(
 /// Only emit the shutdown phase breakdown when teardown is actually slow; a
 /// routine teardown should not add a log line.
 const SHUTDOWN_PHASE_SLOW_THRESHOLD_MS: u64 = 200;
+/// Upper bound on waiting for MCP clients to acknowledge thread-unload
+/// shutdown. The manager has already cancelled its clients and answered
+/// pending elicitations, so a child that never returns must not hold session
+/// teardown open.
+const MCP_SHUTDOWN_TIMEOUT_SECS: u64 = 2;
 
 /// Named laps of [`shutdown_session_runtime`], in execution order.
 ///
