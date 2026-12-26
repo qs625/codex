@@ -127,20 +127,20 @@ function categoryOrder(): Array<{
 ]; }
 
 const CATEGORY_COLORS: Record<ContextUsageCategoryId, string> = {
-  compact: "#9a8f7b",
-  skillsMetadata: "#c0841a",
-  concreteSkills: "#d97706",
-  toolsMetadata: "#0f766e",
-  toolCalls: "#0d9488",
-  fileWrites: "#b45309",
-  fileReads: "#0284c7",
-  commands: "#16a34a",
-  interAgent: "#7c3aed",
-  searchMedia: "#db2777",
-  otherTools: "#64748b",
-  userMessages: "#4f46e5",
-  llmMessages: "#6366f1",
-  reasoning: "#8b5cf6",
+  compact: "var(--ctx-compact)",
+  skillsMetadata: "var(--ctx-skills-metadata)",
+  concreteSkills: "var(--ctx-concrete-skills)",
+  toolsMetadata: "var(--ctx-tools-metadata)",
+  toolCalls: "var(--ctx-tool-calls)",
+  fileWrites: "var(--ctx-file-writes)",
+  fileReads: "var(--ctx-file-reads)",
+  commands: "var(--ctx-commands)",
+  interAgent: "var(--ctx-inter-agent)",
+  searchMedia: "var(--ctx-search-media)",
+  otherTools: "var(--ctx-other-tools)",
+  userMessages: "var(--ctx-user-messages)",
+  llmMessages: "var(--ctx-llm-messages)",
+  reasoning: "var(--ctx-reasoning)",
 };
 
 

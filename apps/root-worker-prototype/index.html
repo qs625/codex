@@ -4,6 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Root Worker Prototype</title>
+    <script>
+      (function () {
+        var value = "system";
+        try {
+          var stored = localStorage.getItem("morpheus.theme");
+          if (stored === "light" || stored === "dark" || stored === "system") {
+            value = stored;
+          }
+        } catch (error) {}
+        document.documentElement.dataset.theme = value;
+        var prefersDark = false;
+        try {
+          prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        } catch (error) {}
+        var resolved = value === "dark" || (value === "system" && prefersDark) ? "dark" : "light";
+        document.documentElement.dataset.resolvedTheme = resolved;
+        document.documentElement.style.colorScheme = resolved;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

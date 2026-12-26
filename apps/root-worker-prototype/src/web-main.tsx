@@ -15,7 +15,9 @@ import {
   installRootMountErrorFallback,
 } from "./components/AppErrorBoundary";
 import { createWebBridge } from "./lib/webBridge";
+import "./theme.css";
 import "./styles.css";
+import "./lib/themePreference";
 
 const { bridge } = createWebBridge();
 (window as unknown as { codexDesktop: unknown }).codexDesktop = bridge;
