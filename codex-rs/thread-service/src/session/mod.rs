@@ -2024,6 +2024,9 @@ impl Session {
             Some(role) => (role.description, role.instructions),
             None => (root_agent_role_description, root_agent_role_instructions),
         };
+        let resume_role_instructions_present = root_agent_role_instructions
+            .as_deref()
+            .is_some_and(|instructions| !instructions.trim().is_empty());
         let resume_role_present = root_agent_role.is_some()
             || root_agent_role_description.is_some()
             || root_agent_role_instructions.is_some()
@@ -2058,18 +2061,19 @@ impl Session {
                     }),
             )
         };
-        let current_role_metadata_present = current_root_agent_metadata
+        let current_role_instructions_present = current_root_agent_metadata
             .as_ref()
             .is_some_and(|metadata| {
-                metadata.agent_role.is_some()
-                    || metadata.agent_role_description.is_some()
-                    || metadata.agent_role_instructions.is_some()
+                metadata
+                    .agent_role_instructions
+                    .as_deref()
+                    .is_some_and(|instructions| !instructions.trim().is_empty())
             });
-        let current_base_is_role = resume_role_present
+        let current_base_is_role = resume_role_instructions_present
             && applied_base_instructions
                 .as_deref()
                 .is_some_and(|applied| applied.trim() == current_base_instructions.trim())
-            || current_role_metadata_present
+            || current_role_instructions_present
                 && current_root_agent_metadata
                     .as_ref()
                     .and_then(|metadata| metadata.applied_base_instructions.as_deref())
