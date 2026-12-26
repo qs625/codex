@@ -303,31 +303,37 @@
 }
 
 [data-resolved-theme="dark"] .workspace-tab,
-[data-resolved-theme="dark"] .workspace-tab-add-button {
+[data-resolved-theme="dark"] .workspace-tab-add-button,
+[data-resolved-theme="dark"] .browser-tab-shell {
   background: var(--bg-hover);
   color: var(--text-secondary);
 }
 
 [data-resolved-theme="dark"] .workspace-tab:hover,
 [data-resolved-theme="dark"] .workspace-tab-add-button:hover,
-[data-resolved-theme="dark"] .workspace-tab-add-button:focus-visible {
+[data-resolved-theme="dark"] .workspace-tab-add-button:focus-visible,
+[data-resolved-theme="dark"] .browser-tab-shell:hover {
   background: var(--bg-active);
   color: var(--text-primary);
 }
 
 [data-resolved-theme="dark"] .workspace-tab.active,
-[data-resolved-theme="dark"] .workspace-tab-add-button.active {
+[data-resolved-theme="dark"] .workspace-tab-add-button.active,
+[data-resolved-theme="dark"] .browser-tab-shell.active {
   background: var(--bg-raised-2);
   color: var(--text-primary);
   box-shadow: inset 0 0 0 1px var(--border-subtle);
 }
 
-[data-resolved-theme="dark"] .workspace-tab-close {
+[data-resolved-theme="dark"] .workspace-tab-close,
+[data-resolved-theme="dark"] .browser-tab-close {
   color: var(--text-tertiary);
 }
 
 [data-resolved-theme="dark"] .workspace-tab-close:hover,
-[data-resolved-theme="dark"] .workspace-tab-close:focus-visible {
+[data-resolved-theme="dark"] .workspace-tab-close:focus-visible,
+[data-resolved-theme="dark"] .browser-tab-close:hover,
+[data-resolved-theme="dark"] .browser-tab-close:focus-visible {
   background: var(--bg-active);
   color: var(--text-primary);
 }
@@ -507,7 +513,6 @@
 [data-resolved-theme="dark"] .artifact-source span,
 [data-resolved-theme="dark"] .artifact-fallback,
 [data-resolved-theme="dark"] .inter-agent-byline,
-[data-resolved-theme="dark"] .inter-agent-inspect,
 [data-resolved-theme="dark"] .inter-agent-lifecycle-status time,
 [data-resolved-theme="dark"] .inter-agent-delivery,
 [data-resolved-theme="dark"] .tool-v3-row-main > span,
@@ -523,10 +528,27 @@
 
 [data-resolved-theme="dark"] .input-fact-inspect,
 [data-resolved-theme="dark"] .inter-agent-mention,
-[data-resolved-theme="dark"] .inter-agent-inspect,
-[data-resolved-theme="dark"] .inter-agent-expand,
 [data-resolved-theme="dark"] .inter-agent-lifecycle-status > span {
   color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .inter-agent-inspect,
+[data-resolved-theme="dark"] .inter-agent-expand {
+  border-color: var(--border-default);
+  background: var(--bg-raised-2);
+  color: var(--accent);
+}
+
+[data-resolved-theme="dark"] .inter-agent-inspect:hover,
+[data-resolved-theme="dark"] .inter-agent-expand:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-active);
+  color: var(--accent-text);
+}
+
+[data-resolved-theme="dark"] .inter-agent-inspect:active,
+[data-resolved-theme="dark"] .inter-agent-expand:active {
+  background: var(--accent-soft);
 }
 
 [data-resolved-theme="dark"] .message-avatar,
@@ -2204,34 +2226,12 @@
   background: var(--bg-panel);
 }
 
-[data-resolved-theme="dark"] .browser-tab-shell {
-  border-color: var(--border-subtle);
-  background: var(--bg-raised-2);
-  color: var(--text-secondary);
-}
-
-[data-resolved-theme="dark"] .browser-tab-shell.active {
-  border-color: rgba(111, 168, 255, 0.34);
-  background: var(--bg-raised);
-  color: var(--text-primary);
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-
 [data-resolved-theme="dark"] .browser-tab-dot {
   background: var(--status-idle);
 }
 
 [data-resolved-theme="dark"] .browser-tab-dot.loading {
   background: var(--status-running);
-}
-
-[data-resolved-theme="dark"] .browser-tab-close {
-  color: var(--text-tertiary);
-}
-
-[data-resolved-theme="dark"] .browser-tab-close:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
 }
 
 [data-resolved-theme="dark"] .browser-icon-button,
@@ -2986,7 +2986,7 @@
 }
 
 [data-resolved-theme="dark"] .terminal-tab-shell.lost {
-  border-color: rgba(248, 113, 113, 0.3);
+  box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.3);
 }
 
 [data-resolved-theme="dark"] .terminal-tab-dot.activity {

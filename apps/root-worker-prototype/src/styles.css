@@ -263,11 +263,6 @@ a,
   pointer-events: auto;
 }
 
-.workspace-tab-close svg {
-  width: 12px;
-  height: 12px;
-}
-
 .workspace-tab-add-button {
   display: inline-flex;
   align-items: center;
@@ -3599,18 +3594,36 @@ button.input-fact-content {
 .inter-agent-message-controls {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .inter-agent-inspect,
 .inter-agent-expand {
-  padding: 1px 0;
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid rgba(16, 24, 40, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #57534e;
+  font-size: 11.5px;
   font-weight: 600;
+  line-height: 1;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.inter-agent-inspect {
-  color: #78716c;
+.inter-agent-inspect:hover,
+.inter-agent-expand:hover {
+  border-color: rgba(16, 24, 40, 0.24);
+  background: #ffffff;
+  color: #292524;
+}
+
+.inter-agent-inspect:active,
+.inter-agent-expand:active {
+  background: rgba(15, 118, 110, 0.1);
 }
 
 .inter-agent-message-controls.incoming {
@@ -5800,63 +5813,71 @@ button.input-fact-content {
 }
 
 .browser-tab-strip {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px;
+  display: flex;
   gap: 6px;
   align-items: center;
-  padding: 7px 10px 6px;
+  min-height: 38px;
+  padding: 5px 8px;
   border-bottom: 1px solid rgba(16, 24, 40, 0.07);
   background: rgba(250, 250, 249, 0.66);
 }
 
 .browser-tabs {
   display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
-  gap: 5px;
   overflow-x: auto;
   scrollbar-width: thin;
 }
 
 .browser-tab-shell {
-  display: grid;
-  grid-template-columns: minmax(44px, 1fr) 18px;
+  display: inline-flex;
   align-items: center;
-  min-width: 112px;
-  max-width: 190px;
-  height: 28px;
-  flex: 0 1 148px;
-  border: 1px solid rgba(16, 24, 40, 0.08);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.58);
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: min(260px, 60vw);
+  min-height: 28px;
+  padding: 0 8px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(28, 25, 23, 0.045);
   color: #57534e;
   cursor: pointer;
-  padding: 0 5px 0 8px;
+}
+
+.browser-tab-shell:hover {
+  background: rgba(28, 25, 23, 0.075);
+  color: #44403c;
 }
 
 .browser-tab-shell.active {
-  border-color: rgba(15, 118, 110, 0.28);
-  background: #ffffff;
+  background: rgba(15, 118, 110, 0.12);
   color: #292524;
-  box-shadow: inset 0 -2px 0 rgba(15, 118, 110, 0.32);
+  box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.16);
 }
 
 .browser-tab {
-  display: grid;
-  grid-template-columns: 7px minmax(0, 1fr);
+  display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 0 1 auto;
   min-width: 0;
   height: 100%;
   border: 0;
   background: transparent;
   color: inherit;
   cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
   padding: 0;
 }
 
 .browser-tab-dot {
   width: 7px;
   height: 7px;
+  flex: 0 0 7px;
   border-radius: 999px;
   background: #a8a29e;
 }
@@ -5868,28 +5889,43 @@ button.input-fact-content {
 .browser-tab-title {
   min-width: 0;
   overflow: hidden;
-  font-size: 11px;
-  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .browser-tab-close {
-  display: inline-grid;
-  width: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0;
   height: 18px;
-  place-items: center;
+  flex: 0 0 0;
+  margin-left: -6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
-  color: #78716c;
+  color: #a8a29e;
   cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
   padding: 0;
+  transition: opacity 120ms ease, width 120ms ease, margin-left 120ms ease;
 }
 
-.browser-tab-close:hover {
-  background: rgba(16, 24, 40, 0.07);
-  color: #292524;
+.browser-tab-close:hover,
+.browser-tab-close:focus-visible {
+  background: rgba(16, 24, 40, 0.08);
+  color: #44403c;
+}
+
+.browser-tab-shell.active .browser-tab-close,
+.browser-tab-shell:hover .browser-tab-close,
+.browser-tab-shell:focus-within .browser-tab-close {
+  width: 18px;
+  flex: 0 0 18px;
+  margin-left: 2px;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .browser-tab-close svg {
@@ -5899,6 +5935,12 @@ button.input-fact-content {
 
 .browser-new-tab-button {
   align-self: center;
+  flex: 0 0 28px;
+}
+
+.workspace-tab-add-button:disabled {
+  cursor: default;
+  opacity: 0.42;
 }
 
 .browser-toolbar {
@@ -6243,7 +6285,7 @@ button.input-fact-content {
 }
 
 .terminal-tab-strip {
-  background: rgba(250, 250, 249, 0.76);
+  background: rgba(250, 250, 249, 0.66);
 }
 
 .terminal-tab-shell.exited {
@@ -6251,7 +6293,7 @@ button.input-fact-content {
 }
 
 .terminal-tab-shell.lost {
-  border-color: rgba(185, 28, 28, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(185, 28, 28, 0.22);
 }
 
 .terminal-tab-dot.running,

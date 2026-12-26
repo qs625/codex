@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n/react";
 import "../i18n/catalogs/terminal";
+import { inspectorOutputThemeFor } from "../lib/terminalThemes";
+import { useResolvedTheme } from "../lib/themePreference";
 import type { FitAddon as XTermFitAddon } from "@xterm/addon-fit";
 import type { Terminal as XTermTerminal } from "@xterm/xterm";
 
@@ -24,35 +26,9 @@ export function planTerminalOutputPreviewWrite(
   return { kind: "reset", text: nextText };
 }
 
-const INSPECTOR_OUTPUT_THEME = {
-  background: "#f5f5f4",
-  foreground: "#292524",
-  selectionBackground: "#c7d2fe",
-  selectionForeground: "#1c1917",
-  selectionInactiveBackground: "#e0e7ff",
-  scrollbarSliderBackground: "#78716c",
-  scrollbarSliderHoverBackground: "#57534e",
-  scrollbarSliderActiveBackground: "#44403c",
-  black: "#292524",
-  red: "#b91c1c",
-  green: "#166534",
-  yellow: "#854d0e",
-  blue: "#1d4ed8",
-  magenta: "#7e22ce",
-  cyan: "#0e7490",
-  white: "#57534e",
-  brightBlack: "#6b635d",
-  brightRed: "#991b1b",
-  brightGreen: "#14532d",
-  brightYellow: "#713f12",
-  brightBlue: "#1e40af",
-  brightMagenta: "#6b21a8",
-  brightCyan: "#155e75",
-  brightWhite: "#44403c",
-};
-
 export function terminalOutputPresentation(
   variant: "conversation" | "inspector",
+  resolvedTheme: "light" | "dark" = "light",
 ) {
   return variant === "conversation"
     ? {
@@ -71,13 +47,13 @@ export function terminalOutputPresentation(
         },
       }
     : {
-        background: "#f5f5f4",
+        background: inspectorOutputThemeFor(resolvedTheme).background,
         convertEol: true,
         fontFamily:
           '"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace',
         fontSize: 11,
         lineHeight: 1.25,
-        theme: INSPECTOR_OUTPUT_THEME,
+        theme: inspectorOutputThemeFor(resolvedTheme),
       };
 }
 
@@ -98,6 +74,9 @@ export function TerminalOutputView({
   variant?: "conversation" | "inspector";
 }) {
   const { t } = useI18n("terminal");
+  const resolvedTheme = useResolvedTheme();
+  const resolvedThemeRef = useRef(resolvedTheme);
+  resolvedThemeRef.current = resolvedTheme;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<XTermTerminal | null>(null);
   const fitAddonRef = useRef<XTermFitAddon | null>(null);
@@ -136,7 +115,10 @@ export function TerminalOutputView({
     }
     let disposed = false;
     let resizeObserver: ResizeObserver | null = null;
-    const presentation = terminalOutputPresentation(variant);
+    const presentation = terminalOutputPresentation(
+      variant,
+      resolvedThemeRef.current,
+    );
 
     void Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")])
       .then(([{ Terminal }, { FitAddon }]) => {
@@ -195,6 +177,14 @@ export function TerminalOutputView({
       writtenTextRef.current = "";
     };
   }, [variant]);
+
+  useEffect(() => {
+    const terminal = terminalRef.current;
+    if (!terminal || variant !== "inspector") {
+      return;
+    }
+    terminal.options.theme = inspectorOutputThemeFor(resolvedTheme);
+  }, [resolvedTheme, variant]);
 
   const viewport = (
     <div

@@ -2105,6 +2105,62 @@ test("inter-agent messages keep narrow layouts bounded", () => {
   }
 });
 
+test("inter-agent inspect and expand controls render as bordered pill buttons", () => {
+  const styles = readCss(new URL("../styles.css", import.meta.url));
+  const theme = readCss(new URL("../theme.css", import.meta.url));
+  const css = [...styles, ...theme];
+  const markup = renderToStaticMarkup(
+    <ToolRow
+      entries={[
+        {
+          id: "button-message",
+          kind: "tool",
+          author: "root",
+          role: "system",
+          text: "Sent follow-up.",
+          timestamp: "09:42",
+          attachments: [],
+          toolName: "followup task",
+          toolStatus: "completed",
+          toolCategory: "multiAgent",
+          interAgent: {
+            kind: "followup",
+            direction: "outgoing",
+            targetPaths: ["/root/worker"],
+            primaryPath: "/root/worker",
+            title: "@worker",
+            body: "x".repeat(1_200),
+          },
+        },
+      ]}
+      isOpen={false}
+    />,
+  );
+  assert.match(markup, /class="inter-agent-inspect"/);
+  assert.match(markup, /class="inter-agent-expand"/);
+  for (const selector of [
+    ".inter-agent-inspect",
+    ".inter-agent-expand",
+  ]) {
+    assertCssDeclarations(css, selector, {
+      border: "1px solid rgba(16, 24, 40, 0.14)",
+      "border-radius": "999px",
+      padding: "0 10px",
+      background: "rgba(255, 255, 255, 0.72)",
+    });
+  }
+  for (const selector of [
+    '[data-resolved-theme="dark"] .inter-agent-inspect',
+    '[data-resolved-theme="dark"] .inter-agent-expand',
+  ]) {
+    assertCssDeclarations(css, selector, {
+      "border-color": "var(--border-default)",
+      background: "var(--bg-raised-2)",
+      color: "var(--accent)",
+    });
+  }
+});
+
 test("artifact row renders html preview in a sandboxed iframe", () => {
   const markup = renderToStaticMarkup(
     <ArtifactRow

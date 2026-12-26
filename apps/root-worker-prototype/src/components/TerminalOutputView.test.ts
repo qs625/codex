@@ -33,6 +33,33 @@ test("inspector output can use its compact presentation independently", () => {
   assert.equal(presentation.lineHeight, 1.25);
 });
 
+test("inspector output follows the resolved theme", () => {
+  const light = terminalOutputPresentation("inspector", "light");
+  const dark = terminalOutputPresentation("inspector", "dark");
+  assert.equal(light.theme.background, "#f5f5f4");
+  assert.equal(light.theme.foreground, "#292524");
+  assert.equal(dark.background, "#15161a");
+  assert.equal(dark.theme.background, "#15161a");
+  assert.equal(dark.theme.foreground, "#d8dae0");
+});
+
+test("TerminalOutputView updates a mounted inspector xterm theme when the resolved theme changes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(
+    new URL("./TerminalOutputView.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /const resolvedTheme = useResolvedTheme\(\)/);
+  assert.match(
+    source,
+    /terminalOutputPresentation\(\s*variant,\s*resolvedThemeRef\.current,?\s*\)/,
+  );
+  assert.match(
+    source,
+    /if \(!terminal \|\| variant !== "inspector"\) \{[\s\S]*terminal\.options\.theme = inspectorOutputThemeFor\(resolvedTheme\);[\s\S]*\}, \[resolvedTheme, variant\]\)/,
+  );
+});
+
 test("explicit auto-scroll applies only to the inspector variant", () => {
   assert.equal(shouldScrollTerminalOutput("conversation", true), false);
   assert.equal(shouldScrollTerminalOutput("conversation", false), false);

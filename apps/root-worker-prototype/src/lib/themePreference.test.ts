@@ -102,10 +102,16 @@ test("theme store persists preferences and only follows system media changes in 
   const store = createThemeStore({ storage: () => storage, media: () => media as never, doc: () => doc });
   const seen: string[] = [];
   const unsubscribe = store.subscribe((value) => seen.push(value));
+  const resolvedSeen: string[] = [];
+  const unsubscribeResolved = store.subscribeResolved((value) =>
+    resolvedSeen.push(value),
+  );
 
   assert.equal(store.getSnapshot(), "system");
+  assert.equal(store.getResolvedSnapshot(), "light");
   assert.equal(doc.documentElement.dataset.resolvedTheme, "light");
   assert.equal(store.setPreference("dark"), true);
+  assert.equal(store.getResolvedSnapshot(), "dark");
   assert.equal(storage.getItem(THEME_STORAGE_KEY), "dark");
   assert.equal(doc.documentElement.dataset.theme, "dark");
   assert.equal(doc.documentElement.dataset.resolvedTheme, "dark");
@@ -119,8 +125,10 @@ test("theme store persists preferences and only follows system media changes in 
   media.setMatches(true);
   assert.equal(doc.documentElement.dataset.resolvedTheme, "dark");
   assert.deepEqual(seen, ["dark", "system", "system"]);
+  assert.deepEqual(resolvedSeen, ["dark", "light", "dark"]);
 
   unsubscribe();
+  unsubscribeResolved();
   store.dispose();
 });
 

@@ -5808,20 +5808,20 @@ function App() {
                   </button>
                 );
               })}
+              {webRuntime ? null : <button
+                ref={workspaceAddButtonRef}
+                type="button"
+                className={`workspace-tab-add-button ${
+                  workspaceAddMenuOpen ? "active" : ""
+                }`}
+                aria-label={t("addTab")}
+                aria-haspopup="menu"
+                aria-expanded={workspaceAddMenuOpen}
+                onClick={toggleWorkspaceAddMenu}
+              >
+                <PlusIcon />
+              </button>}
             </div>
-            {webRuntime ? null : <button
-              ref={workspaceAddButtonRef}
-              type="button"
-              className={`workspace-tab-add-button ${
-                workspaceAddMenuOpen ? "active" : ""
-              }`}
-              aria-label={t("addTab")}
-              aria-haspopup="menu"
-              aria-expanded={workspaceAddMenuOpen}
-              onClick={toggleWorkspaceAddMenu}
-            >
-              <PlusIcon />
-            </button>}
           </div>
           {workspaceAddMenuOpen && workspaceAddMenuPosition ? (
             <div

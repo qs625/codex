@@ -41,6 +41,8 @@ import {
   terminalTabTitle,
   terminalUserTabIndexes,
 } from "../lib/terminalTabLabel";
+import { terminalThemeFor } from "../lib/terminalThemes";
+import { useResolvedTheme } from "../lib/themePreference";
 import { toErrorMessage } from "../lib/shared";
 import { terminalEventMatchesThread } from "../lib/terminalPanelThreadBinding";
 import type { Thread } from "../types";
@@ -57,30 +59,6 @@ type TerminalSize = { rows: number; cols: number };
  * soft code viewport; teal marks live activity, amber marks focus, and red marks
  * failed/lost sessions. Narrow layouts keep controls terse and ellipsized.
  */
-
-const TERMINAL_THEME = {
-  background: "#fbfaf8",
-  foreground: "#292524",
-  cursor: "#0f766e",
-  cursorAccent: "#fbfaf8",
-  selectionBackground: "#99f6e466",
-  black: "#292524",
-  red: "#dc2626",
-  green: "#15803d",
-  yellow: "#a16207",
-  blue: "#2563eb",
-  magenta: "#9333ea",
-  cyan: "#0f766e",
-  white: "#57534e",
-  brightBlack: "#78716c",
-  brightRed: "#b91c1c",
-  brightGreen: "#166534",
-  brightYellow: "#854d0e",
-  brightBlue: "#1d4ed8",
-  brightMagenta: "#7e22ce",
-  brightCyan: "#0e7490",
-  brightWhite: "#292524",
-};
 
 const EMPTY_STATE: TerminalPanelState = {
   activeTabId: null,
@@ -154,6 +132,9 @@ export function TerminalPanel({
   );
   const { t } = useI18n("terminal");
   const currentThreadId = thread?.id ?? null;
+  const resolvedTheme = useResolvedTheme();
+  const resolvedThemeRef = useRef(resolvedTheme);
+  resolvedThemeRef.current = resolvedTheme;
   const [state, setState] = useState<TerminalPanelState>(EMPTY_STATE);
   const [localError, setLocalError] = useState<string | null>(null);
   const [terminalStateLoaded, setTerminalStateLoaded] = useState(false);
@@ -483,7 +464,7 @@ export function TerminalPanel({
           fontSize: displayPreferences.fontSize,
           lineHeight: displayPreferences.lineHeight,
           scrollback: 10_000,
-          theme: TERMINAL_THEME,
+          theme: terminalThemeFor(resolvedThemeRef.current),
         });
         const fitAddon = new FitAddon();
         terminal.loadAddon(fitAddon);
@@ -793,6 +774,14 @@ export function TerminalPanel({
     }
   }, [displayPreferences]);
 
+  useEffect(() => {
+    const terminal = terminalRef.current;
+    if (!terminal) {
+      return;
+    }
+    terminal.options.theme = terminalThemeFor(resolvedTheme);
+  }, [resolvedTheme]);
+
   const applyState = (promise: Promise<TerminalPanelState>) => {
     void promise
       .then((nextState) => {
@@ -962,16 +951,16 @@ export function TerminalPanel({
                   </div>
                 );
               })}
+              <button
+                type="button"
+                className="browser-icon-button browser-new-tab-button workspace-tab-add-button"
+                aria-label={t("newShellTerminal")}
+                title={t("newShell")}
+                onClick={() => createTerminal()}
+              >
+                <PlusIcon />
+              </button>
             </div>
-            <button
-              type="button"
-              className="browser-icon-button browser-new-tab-button"
-              aria-label={t("newShellTerminal")}
-              title={t("newShell")}
-              onClick={() => createTerminal()}
-            >
-              <PlusIcon />
-            </button>
           </div>
         </>
       ) : null}
