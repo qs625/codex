@@ -1,0 +1,260 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const {
+  createAcpEventProjector,
+  normalizeStopReason,
+  normalizeToolStatus,
+} = require("./acpEvents.cjs");
+
+function makeProjector(overrides = {}) {
+  const notifications = [];
+  const projector = createAcpEventProjector({
+    threadId: "acp-thread-1",
+    providerId: "codex-acp",
+    cwd: "/tmp/project",
+    now: () => 1_700_000_000_000,
+    emit: (notification) => notifications.push(notification),
+    ...overrides,
+  });
+  return { projector, notifications };
+}
+
+function update(projector, sessionUpdate, extra = {}) {
+  projector.handleUpdate({
+    sessionId: "session-1",
+    update: { sessionUpdate, ...extra },
+  });
+}
+
+test("normalizeStopReason and normalizeToolStatus map ACP values", () => {
+  assert.equal(normalizeStopReason("cancelled"), "interrupted");
+  assert.equal(normalizeStopReason("canceled"), "interrupted");
+  assert.equal(normalizeStopReason("error"), "failed");
+  assert.equal(normalizeStopReason("end_turn"), "completed");
+  assert.equal(normalizeToolStatus("in_progress"), "inProgress");
+  assert.equal(normalizeToolStatus("success"), "completed");
+  assert.equal(normalizeToolStatus("error"), "failed");
+});
+
+test("agent message chunks project into turn items and deltas", () => {
+  const { projector, notifications } = makeProjector();
+  projector.beginPrompt({ userText: "hello" });
+  update(projector, "agent_message_chunk", {
+    messageId: "msg-1",
+    content: { type: "text", text: "Hel" },
+  });
+  update(projector, "agent_message_chunk", {
+    messageId: "msg-1",
+    content: { type: "text", text: "lo" },
+  });
+  const turn = projector.currentTurn;
+  const message = turn.items.find((item) => item.id === "msg-1");
+  assert.equal(message.type, "agentMessage");
+  assert.equal(message.text, "Hello");
+  assert.equal(message.startedAtMs, 1_700_000_000_000);
+
+  const userItem = turn.items.find((item) => item.type === "userMessage");
+  assert.equal(userItem.content[0].text, "hello");
+
+  const delta = notifications.find(
+    (notification) => notification.method === "item/agentMessage/delta",
+  );
+  assert.equal(delta.params.delta, "Hel");
+
+  const completed = projector.endPrompt({ stopReason: "end_turn" });
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.items.length, 2);
+  assert.equal(completed.items.find((item) => item.type === "agentMessage").text, "Hello");
+  assert.equal(projector.turnsSnapshot().length, 1);
+});
+
+test("thread and turn timestamps use Unix seconds while items use milliseconds", () => {
+  const { projector } = makeProjector();
+  projector.beginPrompt({ userText: "time check" });
+  update(projector, "agent_message_chunk", {
+    messageId: "msg-time",
+    content: { type: "text", text: "ok" },
+  });
+  const completed = projector.endPrompt({ stopReason: "end_turn" });
+  const thread = projector.threadSnapshot();
+  assert.equal(thread.createdAt, 1_700_000_000);
+  assert.equal(thread.updatedAt, 1_700_000_000);
+  assert.equal(completed.startedAt, 1_700_000_000);
+  assert.equal(completed.completedAt, 1_700_000_000);
+  assert.equal(completed.durationMs, 0);
+  const item = completed.items.find((entry) => entry.id === "msg-time");
+  assert.equal(item.startedAtMs, 1_700_000_000_000);
+  assert.equal(item.completedAtMs, 1_700_000_000_000);
+});
+
+test("live user_message_chunk echoes are deduped against the prompt user item", () => {
+  const { projector } = makeProjector();
+  projector.beginPrompt({ userText: "hello world" });
+  update(projector, "user_message_chunk", {
+    messageId: "echo-1",
+    content: { type: "text", text: "hello world" },
+  });
+  const userItems = projector.currentTurn.items.filter(
+    (item) => item.type === "userMessage",
+  );
+  assert.equal(userItems.length, 1);
+  assert.equal(userItems[0].content[0].text, "hello world");
+});
+
+test("tool calls project into mcpToolCall, commandExecution and dynamicToolCall", () => {
+  const { projector, notifications } = makeProjector();
+  projector.beginPrompt({ userText: "run tools" });
+  update(projector, "tool_call", {
+    toolCallId: "mcp-1",
+    kind: "other",
+    title: "morpheus_browser: echo",
+    status: "in_progress",
+    rawInput: { server: "morpheus_browser", tool: "echo", arguments: { text: "x" } },
+    _meta: { is_mcp_tool_call: true },
+  });
+  update(projector, "tool_call_update", {
+    toolCallId: "mcp-1",
+    status: "completed",
+    rawOutput: { echoed: "x" },
+  });
+  update(projector, "tool_call", {
+    toolCallId: "cmd-1",
+    kind: "execute",
+    title: "ls",
+    status: "in_progress",
+    rawInput: { command: "ls -la" },
+  });
+  update(projector, "tool_call_update", {
+    toolCallId: "cmd-1",
+    status: "completed",
+    content: [{ type: "content", content: { type: "text", text: "file.txt" } }],
+  });
+  update(projector, "tool_call", {
+    toolCallId: "dyn-1",
+    kind: "read",
+    title: "read file",
+    status: "failed",
+  });
+  const items = projector.currentTurn.items;
+  const mcp = items.find((item) => item.id === "mcp-1");
+  assert.equal(mcp.type, "mcpToolCall");
+  assert.equal(mcp.server, "morpheus_browser");
+  assert.equal(mcp.tool, "echo");
+  assert.equal(mcp.status, "completed");
+  assert.deepEqual(mcp.result, { echoed: "x" });
+  const command = items.find((item) => item.id === "cmd-1");
+  assert.equal(command.type, "commandExecution");
+  assert.equal(command.command, "ls -la");
+  assert.equal(command.status, "completed");
+  assert.equal(command.aggregatedOutput, "file.txt");
+  assert.equal(command.exitCode, 0);
+  const dynamic = items.find((item) => item.id === "dyn-1");
+  assert.equal(dynamic.type, "dynamicToolCall");
+  assert.equal(dynamic.status, "failed");
+  assert.equal(dynamic.success, false);
+
+  assert.ok(
+    notifications.some((notification) => notification.method === "item/started"),
+  );
+  assert.ok(
+    notifications.some((notification) => notification.method === "item/completed"),
+  );
+});
+
+test("plan, reasoning, usage, mode and session_info updates project", () => {
+  const { projector, notifications } = makeProjector();
+  projector.beginPrompt({ userText: "think" });
+  update(projector, "agent_thought_chunk", {
+    messageId: "thought-1",
+    content: { type: "text", text: "considering" },
+  });
+  update(projector, "plan", {
+    entries: [
+      { content: "Step one", status: "completed" },
+      { content: "Step two", status: "in_progress" },
+    ],
+  });
+  update(projector, "usage_update", {
+    used: 120,
+    size: 2000,
+    _meta: { _claude: { model: "claude-x" } },
+  });
+  update(projector, "current_mode_update", { currentModeId: "plan" });
+  update(projector, "session_info_update", { title: "Named thread" });
+
+  const items = projector.currentTurn.items;
+  const reasoning = items.find((item) => item.type === "reasoning");
+  assert.deepEqual(reasoning.content, ["considering"]);
+  const plan = items.find((item) => item.type === "plan");
+  assert.match(plan.text, /Step one \[completed\]/);
+  assert.match(plan.text, /Step two \[in_progress\]/);
+  assert.equal(projector.modeId, "plan");
+  assert.equal(projector.title, "Named thread");
+  assert.equal(projector.usage.used, 120);
+  assert.ok(
+    notifications.some(
+      (notification) => notification.method === "thread/tokenUsage/updated",
+    ),
+  );
+  assert.ok(
+    notifications.some(
+      (notification) =>
+        notification.method === "thread/name/updated" &&
+        notification.params.threadName === "Named thread",
+    ),
+  );
+});
+
+test("session/load replay dedupes existing turns and appends replayed items once", () => {
+  const { projector } = makeProjector();
+  projector.setExistingTurns([
+    {
+      id: "acp-turn-1",
+      items: [
+        {
+          type: "userMessage",
+          id: "replay-user-1",
+          content: [{ type: "text", text: "earlier question" }],
+        },
+        {
+          type: "agentMessage",
+          id: "replay-agent-1",
+          text: "earlier answer",
+        },
+      ],
+    },
+  ]);
+  projector.beginReplay({ mode: "load" });
+  update(projector, "user_message_chunk", {
+    messageId: "replay-user-1",
+    content: { type: "text", text: "earlier question" },
+  });
+  update(projector, "agent_message_chunk", {
+    messageId: "replay-agent-1",
+    content: { type: "text", text: "earlier answer" },
+  });
+  projector.endReplay({ finalize: false });
+  assert.equal(projector.turnsSnapshot().length, 1);
+  assert.equal(projector.turnsSnapshot()[0].items.length, 2);
+});
+
+test("interrupt stop reason maps to interrupted and failed prompts to failed", () => {
+  const { projector } = makeProjector();
+  projector.beginPrompt({ userText: "cancel me" });
+  const cancelled = projector.endPrompt({ stopReason: "cancelled" });
+  assert.equal(cancelled.status, "interrupted");
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "final",
+    result: { type: "interrupted" },
+  });
+
+  projector.beginPrompt({ userText: "fail me" });
+  const failed = projector.endPrompt({
+    stopReason: "error",
+    error: new Error("boom"),
+  });
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.error.message, "boom");
+  assert.equal(projector.lifecycleStatus.type, "systemError");
+});

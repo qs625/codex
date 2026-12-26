@@ -8,13 +8,17 @@
 
 const { REMOTE_REQUEST_PREFIX } = require("./remoteThreadRegistry.cjs");
 
-function createThreadTransportRouter({ localClient, registry }) {
+const ACP_REQUEST_PREFIX = "acp:";
+
+function createThreadTransportRouter({ localClient, registry, acpService = null }) {
   if (!localClient) {
     throw new Error("createThreadTransportRouter requires a localClient");
   }
   if (!registry) {
     throw new Error("createThreadTransportRouter requires a registry");
   }
+  const resolveAcpService = () =>
+    typeof acpService === "function" ? acpService() : acpService;
 
   // Thread ids the client has learned are cloud (remote) threads, kept even
   // after their WebSocket closes. `isRemoteThread` stays "connected right
@@ -63,7 +67,28 @@ function createThreadTransportRouter({ localClient, registry }) {
     return error;
   }
 
+  function isAcpThread(threadId) {
+    const service = resolveAcpService();
+    return Boolean(
+      typeof threadId === "string" &&
+        threadId &&
+        service?.isAcpThread?.(threadId),
+    );
+  }
+
+  function isKnownAcpThread(threadId) {
+    const service = resolveAcpService();
+    return Boolean(
+      typeof threadId === "string" &&
+        threadId &&
+        service?.isAcpThread?.(threadId),
+    );
+  }
+
   function request(threadId, method, params) {
+    if (isAcpThread(threadId)) {
+      return resolveAcpService().request(method, params);
+    }
     // A known cloud thread whose socket is closed must fail loudly instead of
     // falling back to the local stdio app-server (which would report a
     // misleading unknown-thread error or, worse, touch a same-id local thread).
@@ -103,6 +128,14 @@ function createThreadTransportRouter({ localClient, registry }) {
   }
 
   async function respondToServerRequest(requestId, result) {
+    const service = resolveAcpService();
+    if (
+      typeof requestId === "string" &&
+      requestId.startsWith(ACP_REQUEST_PREFIX) &&
+      service
+    ) {
+      return service.respondServerRequest(requestId, result);
+    }
     const remote = requireRemoteClient(requestId);
     if (remote) {
       return remote.client.respondToServerRequest(remote.owner.requestId, result);
@@ -111,6 +144,14 @@ function createThreadTransportRouter({ localClient, registry }) {
   }
 
   async function rejectServerRequest(requestId, message, code) {
+    const service = resolveAcpService();
+    if (
+      typeof requestId === "string" &&
+      requestId.startsWith(ACP_REQUEST_PREFIX) &&
+      service
+    ) {
+      return service.rejectServerRequest(requestId, message, code);
+    }
     const remote = requireRemoteClient(requestId);
     if (remote) {
       return remote.client.rejectServerRequest(
@@ -125,6 +166,8 @@ function createThreadTransportRouter({ localClient, registry }) {
   return {
     isRemoteThread,
     isKnownRemoteThread,
+    isAcpThread,
+    isKnownAcpThread,
     rememberRemoteThread,
     request,
     respondToServerRequest,

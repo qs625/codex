@@ -1,0 +1,468 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+const {
+  choosePermissionOption,
+  createAcpThreadService,
+  extractPromptInputs,
+} = require("./acpThreadService.cjs");
+const { createAcpClient } = require("./acpClient.cjs");
+
+const FAKE_ADAPTER = path.join(__dirname, "fakeAcpAdapter.cjs");
+
+function tempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "acp-service-test-"));
+}
+
+function fakeMcpServer() {
+  const calls = { issued: [], revoked: [] };
+  return {
+    calls,
+    issueThreadToken(threadId, options) {
+      calls.issued.push({ threadId, options });
+      return { token: `token-${threadId}`, threadId, kind: options?.kind ?? "native" };
+    },
+    revokeThreadToken(threadId) {
+      calls.revoked.push(threadId);
+    },
+    getEndpoint() {
+      return "http://127.0.0.1:4321/mcp";
+    },
+    getAdminEnvironment() {
+      return { MORPHEUS_BROWSER_MCP_ADMIN_TOKEN: "admin-secret" };
+    },
+  };
+}
+
+function makeService(overrides = {}) {
+  const dir = overrides.dir ?? tempDir();
+  const cachePath = overrides.cachePath ?? path.join(dir, "acp-threads.json");
+  const mcp = overrides.browserMcpServer ?? fakeMcpServer();
+  const notifications = [];
+  const requests = [];
+  const service = createAcpThreadService({
+    cachePath,
+    browserMcpServer: mcp,
+    emitNotification: (threadId, notification) =>
+      notifications.push({ threadId, ...notification }),
+    emitRequest: (threadId, request) => requests.push({ threadId, request }),
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER, "--mode", "default"],
+      }),
+    ...overrides,
+  });
+  return { service, cachePath, dir, mcp, notifications, requests };
+}
+
+function waitFor(predicate, { timeoutMs = 3_000 } = {}) {
+  const started = Date.now();
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      if (predicate()) {
+        resolve();
+        return;
+      }
+      if (Date.now() - started > timeoutMs) {
+        reject(new Error("timed out waiting for condition"));
+        return;
+      }
+      setTimeout(check, 10);
+    };
+    check();
+  });
+}
+
+test("extractPromptInputs handles text, images, skills and annotations", () => {
+  const prompt = extractPromptInputs({
+    input: [
+      { type: "text", text: "hello" },
+      { type: "image", url: "data:image/png;base64,AAAA" },
+      { type: "image", image_url: "data:image/jpeg;base64,BBBB" },
+      { type: "skill", name: "browser", path: "/skills/browser" },
+      { type: "conversationAnnotation", comment: "  fix this button  " },
+    ],
+  });
+  assert.deepEqual(prompt, [
+    { type: "text", text: "hello" },
+    { type: "image", mimeType: "image/png", data: "AAAA" },
+    { type: "image", mimeType: "image/jpeg", data: "BBBB" },
+    { type: "text", text: "Use the browser skill at /skills/browser." },
+    { type: "text", text: "fix this button" },
+  ]);
+});
+
+test("choosePermissionOption maps decisions onto ACP option kinds", () => {
+  const options = [
+    { optionId: "allow-once", kind: "allow_once" },
+    { optionId: "allow-always", kind: "allow_always" },
+    { optionId: "reject-once", kind: "reject_once" },
+  ];
+  assert.equal(choosePermissionOption(options, "accept").optionId, "allow-once");
+  assert.equal(
+    choosePermissionOption(options, "acceptForSession").optionId,
+    "allow-always",
+  );
+  assert.equal(choosePermissionOption(options, "decline").optionId, "reject-once");
+  assert.equal(choosePermissionOption(options, "cancel"), null);
+});
+
+test("createThread injects a per-thread MCP token and persists the cache", async () => {
+  const { service, mcp, cachePath, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+    name: "My ACP thread",
+  });
+  assert.match(created.thread.id, /^acp-/);
+  assert.equal(created.thread.threadProviderId, "codex-acp");
+  assert.equal(created.thread.threadProviderKind, "acp");
+  assert.equal(created.thread.name, "My ACP thread");
+  assert.equal(created.thread.createdAt < 10_000_000_000, true);
+  assert.deepEqual(mcp.calls.issued, [
+    { threadId: created.thread.id, options: { kind: "acp" } },
+  ]);
+  const persisted = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+  assert.equal(persisted.threads.length, 1);
+  assert.equal(persisted.threads[0].threadId, created.thread.id);
+  assert.equal(persisted.threads[0].providerId, "codex-acp");
+  assert.equal(JSON.stringify(persisted).includes("admin-secret"), false);
+  await service.closeAll();
+});
+
+test("session/new receives the bearer MCP server and env secrets never leak", async () => {
+  const dir = tempDir();
+  const stateFile = path.join(dir, "adapter-state.json");
+  const { service } = makeService({
+    dir,
+    env: { ...process.env, FAKE_ACP_STATE_FILE: stateFile },
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const facts = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  assert.equal(facts.sessionNew.cwd, dir);
+  assert.equal(facts.sessionNew.mcpServers.length, 1);
+  assert.equal(facts.sessionNew.mcpServers[0].name, "morpheus_browser");
+  assert.equal(
+    facts.sessionNew.mcpServers[0].headers[0].value,
+    `Bearer token-${created.thread.id}`,
+  );
+  await service.closeAll();
+});
+
+test("sendInput returns the running turn immediately and completes asynchronously", async () => {
+  const { service, notifications, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const threadId = created.thread.id;
+  const sent = await service.sendInput({
+    threadId,
+    input: [{ type: "text", text: "hello" }],
+  });
+  assert.equal(sent.turn.status, "running");
+  assert.equal(sent.turn.items[0].type, "userMessage");
+
+  await waitFor(() =>
+    notifications.some(
+      (notification) =>
+        notification.method === "turn/completed" &&
+        notification.threadId === threadId,
+    ),
+  );
+  const read = await service.readThread(threadId);
+  assert.equal(read.thread.turns.length, 1);
+  assert.equal(read.thread.turns[0].status, "completed");
+  const agentMessage = read.thread.turns[0].items.find(
+    (item) => item.type === "agentMessage",
+  );
+  assert.equal(agentMessage.text, "echo:hello");
+  await service.closeAll();
+});
+
+test("concurrent sendInput is rejected while a turn is active", async () => {
+  const { service, notifications, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const threadId = created.thread.id;
+  await service.sendInput({
+    threadId,
+    input: [{ type: "text", text: "slow work" }],
+  });
+  await assert.rejects(
+    service.sendInput({ threadId, input: [{ type: "text", text: "again" }] }),
+    (error) => {
+      assert.equal(error.code, "acp_turn_in_progress");
+      return true;
+    },
+  );
+  await service.interruptTurn(threadId);
+  await waitFor(() =>
+    notifications.some(
+      (notification) =>
+        notification.method === "turn/completed" &&
+        notification.params.turn.status === "interrupted",
+    ),
+  );
+  const read = await service.readThread(threadId);
+  assert.equal(read.thread.turns[0].status, "interrupted");
+  await service.closeAll();
+});
+
+test("permission requests bridge to renderer requests and resolve options", async () => {
+  const { service, requests, notifications, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const threadId = created.thread.id;
+  await service.sendInput({
+    threadId,
+    input: [{ type: "text", text: "needs permission" }],
+  });
+  await waitFor(() => requests.length === 1);
+  const request = requests[0].request;
+  assert.equal(request.method, "item/commandExecution/requestApproval");
+  assert.equal(request.params.threadId, threadId);
+  assert.equal(request.params.command, "echo hi");
+  assert.equal(request.id.startsWith(`acp:${threadId}:`), true);
+
+  await service.respondServerRequest(request.id, { decision: "accept" });
+  await waitFor(() =>
+    notifications.some(
+      (notification) =>
+        notification.method === "serverRequest/resolved" &&
+        notification.params.requestId === request.id,
+    ),
+  );
+  await waitFor(() =>
+    notifications.some(
+      (notification) => notification.method === "turn/completed",
+    ),
+  );
+  const read = await service.readThread(threadId);
+  const agent = read.thread.turns[0].items.find(
+    (item) => item.type === "agentMessage",
+  );
+  assert.equal(agent.text, "permission:allow-once");
+  await service.closeAll();
+});
+
+test("permission rejection resolves as cancelled", async () => {
+  const { service, requests, notifications, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const threadId = created.thread.id;
+  await service.sendInput({
+    threadId,
+    input: [{ type: "text", text: "permission please" }],
+  });
+  await waitFor(() => requests.length === 1);
+  await service.rejectServerRequest(requests[0].request.id, "denied by user");
+  await waitFor(() =>
+    notifications.some(
+      (notification) => notification.method === "turn/completed",
+    ),
+  );
+  const read = await service.readThread(threadId);
+  const agent = read.thread.turns[0].items.find(
+    (item) => item.type === "agentMessage",
+  );
+  assert.equal(agent.text, "permission:cancelled");
+  await service.closeAll();
+});
+
+test("adapter exit mid-prompt fails the turn and keeps the cached history", async () => {
+  const { service, notifications, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const threadId = created.thread.id;
+  await service.sendInput({
+    threadId,
+    input: [{ type: "text", text: "please crash" }],
+  });
+  await waitFor(() =>
+    notifications.some(
+      (notification) =>
+        notification.method === "turn/completed" &&
+        notification.params.turn.status === "failed",
+    ),
+  );
+  const read = await service.readThread(threadId);
+  assert.equal(read.thread.turns[0].status, "failed");
+  assert.match(read.thread.turns[0].error.message, /fake adapter crashing/);
+  await assert.rejects(
+    service.sendInput({ threadId, input: [{ type: "text", text: "next" }] }),
+    (error) => {
+      assert.equal(error.code, "acp_not_connected");
+      return true;
+    },
+  );
+  await service.closeAll();
+});
+
+test("resume falls back to session/load when session/resume is unsupported", async () => {
+  const dir = tempDir();
+  const stateFile = path.join(dir, "adapter-state.json");
+  const first = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+      }),
+  });
+  const created = await first.service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  await first.service.sendInput({
+    threadId: created.thread.id,
+    input: [{ type: "text", text: "first" }],
+  });
+  await waitFor(() =>
+    first.notifications.some(
+      (notification) => notification.method === "turn/completed",
+    ),
+  );
+  await first.service.closeAll();
+
+  const second = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: {
+          ...options.env,
+          FAKE_ACP_STATE_FILE: stateFile,
+          FAKE_ACP_RESUME_FAIL: "1",
+        },
+      }),
+  });
+  const read = await second.service.readThread(created.thread.id);
+  assert.equal(read.thread.turns.length, 1);
+  const sent = await second.service.sendInput({
+    threadId: created.thread.id,
+    input: [{ type: "text", text: "second" }],
+  });
+  assert.equal(sent.turn.status, "running");
+  await waitFor(() =>
+    second.notifications.some(
+      (notification) => notification.method === "turn/completed",
+    ),
+  );
+  const facts = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  assert.equal(facts.resumeParams.sessionId, created.thread.sessionId);
+  assert.equal(facts.loadParams.sessionId, created.thread.sessionId);
+  await second.service.closeAll();
+});
+
+test("readThread supports cached threads and includeTurns=false", async () => {
+  const { service, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  await service.closeAll();
+
+  const restarted = makeService({ dir });
+  const full = await restarted.service.readThread(created.thread.id);
+  assert.equal(full.thread.id, created.thread.id);
+  assert.equal(full.thread.threadProviderKind, "acp");
+  const metadataOnly = await restarted.service.readThread(created.thread.id, {
+    includeTurns: false,
+  });
+  assert.deepEqual(metadataOnly.thread.turns, []);
+  await restarted.service.closeAll();
+});
+
+test("thread/list, model/list, goal and unsupported methods answer on the ACP router", async () => {
+  const { service, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const list = await service.request("thread/list", {});
+  assert.equal(list.data.length, 1);
+  assert.equal(list.data[0].id, created.thread.id);
+  assert.deepEqual(await service.request("model/list", {}), { data: [] });
+  assert.deepEqual(
+    await service.request("thread/goal/get", { threadId: created.thread.id }),
+    { goal: null },
+  );
+  assert.deepEqual(
+    await service.request("thread/goal/clear", { threadId: created.thread.id }),
+    { cleared: false },
+  );
+  await assert.rejects(
+    service.request("thread/compact/start", { threadId: created.thread.id }),
+    (error) => {
+      assert.equal(error.code, "acp_unsupported");
+      return true;
+    },
+  );
+  await service.closeAll();
+});
+
+test("archive and delete revoke the MCP token and remove the cached thread", async () => {
+  const { service, mcp, dir } = makeService();
+  const archived = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  await service.archiveThread(archived.thread.id);
+  assert.equal(mcp.calls.revoked.includes(archived.thread.id), true);
+  assert.equal(service.isAcpThread(archived.thread.id), false);
+
+  const deleted = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const response = await service.deleteThread(deleted.thread.id);
+  assert.deepEqual(response, { deletedThreadIds: [deleted.thread.id] });
+  assert.equal(mcp.calls.revoked.includes(deleted.thread.id), true);
+  await service.closeAll();
+});
+
+test("unknown providers and unavailable providers are rejected", async () => {
+  const { service, dir } = makeService();
+  await assert.rejects(
+    service.createThread({ threadProvider: "nope", cwd: "/tmp" }),
+    (error) => {
+      assert.equal(error.code, "acp_unknown_provider");
+      return true;
+    },
+  );
+  await assert.rejects(
+    service.createThread({ threadProvider: "traex-acp", cwd: "/tmp" }),
+    (error) => {
+      assert.equal(error.code, "acp_provider_unavailable");
+      return true;
+    },
+  );
+  await service.closeAll();
+});
