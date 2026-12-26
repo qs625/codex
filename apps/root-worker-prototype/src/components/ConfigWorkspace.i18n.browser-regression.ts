@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium, type Browser, type Locator } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
+import { selectUiOption, uiSelectValue } from "../test/playwrightSelect";
 
 test("Config/account/picker language switches preserve drafts, targets, refs and raw sources", { timeout: 90_000 }, async () => {
   let server: ViteDevServer | null = null;
@@ -35,12 +36,12 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await model.waitFor();
     await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
     const initialReadCount = JSON.parse(await page.locator("output").innerText()).reads.length;
-    await model.selectOption("raw-dirty-model");
+    await selectUiOption(model, "raw-dirty-model");
     const originalNode = await model.elementHandle();
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
     await page.getByRole("heading", { name: "用户 Config", exact: true }).waitFor();
     assert.equal(await originalNode!.evaluate((element) => element.isConnected), true);
-    assert.equal(await model.inputValue(), "raw-dirty-model");
+    assert.equal(await uiSelectValue(model), "raw-dirty-model");
     await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
     assert.equal(JSON.parse(await page.locator("output").innerText()).reads.length, initialReadCount);
     assert.match(await page.locator(".config-workspace-target").innerText(), /\/home\/config.toml/);
@@ -54,7 +55,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     assert.match(await page.locator("#config-provider-reference-error").innerText(), /custom/);
     const chineseReferenceError = await page.locator("#config-provider-reference-error").innerText();
     await page.getByRole("button", { name: "Language English", exact: true }).click();
-    assert.equal(await model.inputValue(), "raw-dirty-model");
+    assert.equal(await uiSelectValue(model), "raw-dirty-model");
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.getByRole("button", { name: "Undo rename", exact: true }).waitFor();
     assert.equal(await page.locator("#provider-id").inputValue(), "raw-renamed-provider");
@@ -67,7 +68,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
     assert.equal(await page.getByLabel("图片生成 Provider", { exact: true }).isVisible(), true);
     await page.getByRole("button", { name: "Language English", exact: true }).click();
-    assert.equal(await model.inputValue(), "raw-dirty-model");
+    assert.equal(await uiSelectValue(model), "raw-dirty-model");
     // Leaving the section never prompts: the invalid draft simply stays
     // unsaved, and there is no confirmation dialog to answer.
     await page.getByRole("tab", { name: "Instructions", exact: true }).click();

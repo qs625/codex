@@ -8,6 +8,7 @@ import {
   useCloudAuthStatus,
 } from "../lib/useCloudAuthStatus";
 import { UserIcon } from "./icons";
+import { Button } from "./ui";
 
 export function ConfigAccount() {
   useI18n("config");
@@ -125,31 +126,33 @@ export function ConfigAccount() {
         </div>
         <div className="config-account-action">
           {loggedIn ? (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               className="config-account-text-button"
               disabled={loggingOut}
               onClick={() => void logout()}
             >
               {configT("accountLogout")}
-            </button>
+            </Button>
           ) : pending ? (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               className="config-account-text-button"
               onClick={cancel}
             >
               {configT("accountCancel")}
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="primary"
               className="config-account-primary"
               disabled={status.state === "loading"}
               onClick={() => void login()}
             >
               {configT("accountLogin")}
-            </button>
+            </Button>
           )}
         </div>
       </div>

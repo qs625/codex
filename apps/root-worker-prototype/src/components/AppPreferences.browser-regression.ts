@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
+import { selectUiOption } from "../test/playwrightSelect";
 
 test("Settings opens Application and language changes preserve the running app through storage retry", { timeout: 30_000 }, async () => {
   const server = await createServer({ root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
@@ -27,7 +28,7 @@ test("Settings opens Application and language changes preserve the running app t
     assert.equal(await page.getByRole("dialog").count(), 0);
     const language = page.getByLabel("Language", { exact: true });
     await language.focus();
-    await language.selectOption("zh-CN");
+    await selectUiOption(language, "zh-CN");
     await page.waitForFunction(() => document.documentElement.lang === "zh-CN");
     assert.equal(await input!.evaluate((node) => node.isConnected), true);
     assert.equal(await draft.inputValue(), "Draft + annotation + 附件");
@@ -39,7 +40,7 @@ test("Settings opens Application and language changes preserve the running app t
       Object.assign(window, { restoreStorage: () => { Storage.prototype.setItem = original; } });
       Storage.prototype.setItem = () => { throw new Error("Synthetic storage failure"); };
     })()`);
-    await page.getByLabel("语言", { exact: true }).selectOption("en");
+    await selectUiOption(page.getByRole("button", { name: "语言", exact: true }), "en");
     await page.getByText("Language changed. Preference not saved.", { exact: true }).waitFor();
     await page.evaluate(() => (window as any).restoreStorage());
     await page.getByRole("button", { name: "Retry saving language", exact: true }).click();

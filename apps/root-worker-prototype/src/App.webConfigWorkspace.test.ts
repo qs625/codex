@@ -120,7 +120,9 @@ test("ConfigWorkspace hides local-only settings and source-file opening in the w
   // every open-file affordance is gated on !props.webRuntime.
   const openFileButtons = findNodes(configWorkspace, ts.isJsxElement).filter(
     (element) =>
-      element.openingElement.tagName.getText() === "button" &&
+      (element.openingElement.tagName.getText() === "button" ||
+        element.openingElement.tagName.getText() === "Button" ||
+        element.openingElement.tagName.getText() === "IconButton") &&
       element.getText().includes("props.onOpenFile"),
   );
   assert.equal(openFileButtons.length, 3, "open-file buttons");

@@ -14,12 +14,13 @@ import {
   type ThemePreference,
 } from "../lib/themePreference";
 import { RefreshIcon } from "./icons";
+import { IconButton, Input, Select } from "./ui";
 
 export function ApplicationSettings() {
   const { t, preference, unsaved } = useI18n("common");
   const { t: terminalT } = useI18n("terminal");
-  const language = useRef<HTMLSelectElement>(null);
-  const theme = useRef<HTMLSelectElement>(null);
+  const language = useRef<HTMLButtonElement>(null);
+  const theme = useRef<HTMLButtonElement>(null);
   const [terminal, setTerminal] = useState(currentTerminalDisplayPreferences);
   const [themePreference, setThemePreference] = useState(themeStore.getSnapshot());
   const [themeSaved, setThemeSaved] = useState(true);
@@ -32,26 +33,21 @@ export function ApplicationSettings() {
   return <>
     <h2 tabIndex={-1} id="config-application-heading">{configT("application")}</h2>
     <label className="config-application-field">{t("language")}
-      <select ref={language} aria-label={t("language")} value={preference} onChange={(event) => localeStore.setPreference(parseLocalePreference(event.target.value))}>
-        <option value="system">{t("system")}</option><option value="en">English</option><option value="zh-CN">简体中文</option>
-      </select>
+      <Select ref={language} ariaLabel={t("language")} value={preference} onChange={(value) => localeStore.setPreference(parseLocalePreference(value))}
+        options={[{ value: "system", label: t("system") }, { value: "en", label: "English" }, { value: "zh-CN", label: "简体中文" }]} />
     </label>
-    {unsaved && <div role="status">{t("unsaved")} <button className="config-open-file" type="button" title={configT("retryLanguage")} aria-label={configT("retryLanguage")} onClick={() => { if (localeStore.retry()) language.current?.focus(); }}><RefreshIcon /></button></div>}
+    {unsaved && <div role="status">{t("unsaved")} <IconButton className="config-open-file" label={configT("retryLanguage")} title={configT("retryLanguage")} onClick={() => { if (localeStore.retry()) language.current?.focus(); }}><RefreshIcon /></IconButton></div>}
     <label className="config-application-field">{t("appearance")}
-      <select ref={theme} aria-label={t("appearance")} value={themePreference} onChange={(event) => setThemeSaved(themeStore.setPreference(event.target.value as ThemePreference))}>
-        <option value="system">{t("themeSystem")}</option>
-        <option value="light">{t("themeLight")}</option>
-        <option value="dark">{t("themeDark")}</option>
-      </select>
+      <Select ref={theme} ariaLabel={t("appearance")} value={themePreference} onChange={(value) => setThemeSaved(themeStore.setPreference(value as ThemePreference))}
+        options={[{ value: "system", label: t("themeSystem") }, { value: "light", label: t("themeLight") }, { value: "dark", label: t("themeDark") }]} />
     </label>
-    {!themeSaved && <div role="status">{t("themeUnsaved")} <button className="config-open-file" type="button" title={t("retryTheme")} aria-label={t("retryTheme")} onClick={() => { if (themeStore.retry()) { setThemeSaved(true); theme.current?.focus(); } }}><RefreshIcon /></button></div>}
+    {!themeSaved && <div role="status">{t("themeUnsaved")} <IconButton className="config-open-file" label={t("retryTheme")} title={t("retryTheme")} onClick={() => { if (themeStore.retry()) { setThemeSaved(true); theme.current?.focus(); } }}><RefreshIcon /></IconButton></div>}
     <div className="config-section-heading"><h3>{terminalT("display")}</h3>
-      <button className="config-open-file" type="button" title={configT("resetTerminalDisplay")} aria-label={configT("resetTerminalDisplay")} onClick={() => resetTerminalDisplayPreferences()}><RefreshIcon /></button>
+      <IconButton className="config-open-file" label={configT("resetTerminalDisplay")} title={configT("resetTerminalDisplay")} onClick={() => resetTerminalDisplayPreferences()}><RefreshIcon /></IconButton>
     </div>
-    <label className="config-application-field">{terminalT("fontFamily")}<select aria-label={terminalT("fontFamily")} value={terminal.fontFamily} onChange={(event) => update({ fontFamily: event.target.value as typeof terminal.fontFamily })}>
-      {TERMINAL_FONT_FAMILIES.map((font) => <option key={font.id} value={font.id}>{font.id === "system" ? terminalT("systemMonospace") : font.label}</option>)}
-    </select></label>
-    <label className="config-application-field">{terminalT("fontSize")}<input type="number" min={10} max={22} step={1} value={terminal.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} /></label>
-    <label className="config-application-field">{terminalT("lineHeight")}<input type="number" min={1} max={2} step={0.05} value={terminal.lineHeight} onChange={(event) => update({ lineHeight: Number(event.target.value) })} /></label>
+    <label className="config-application-field">{terminalT("fontFamily")}<Select ariaLabel={terminalT("fontFamily")} value={terminal.fontFamily} onChange={(value) => update({ fontFamily: value as typeof terminal.fontFamily })}
+      options={TERMINAL_FONT_FAMILIES.map((font) => ({ value: font.id, label: font.id === "system" ? terminalT("systemMonospace") : font.label }))} /></label>
+    <label className="config-application-field">{terminalT("fontSize")}<Input type="number" min={10} max={22} step={1} value={terminal.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} /></label>
+    <label className="config-application-field">{terminalT("lineHeight")}<Input type="number" min={1} max={2} step={0.05} value={terminal.lineHeight} onChange={(event) => update({ lineHeight: Number(event.target.value) })} /></label>
   </>;
 }

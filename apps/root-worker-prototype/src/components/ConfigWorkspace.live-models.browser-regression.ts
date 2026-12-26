@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
+import { selectUiOption, uiSelectValue } from "../test/playwrightSelect";
 
 async function withPage(
   query: string,
@@ -90,7 +91,7 @@ test("Provider details list every provider's live catalog and fold configured en
 test("A live catalog refresh re-reads quietly and keeps model drafts and existing rows", { timeout: 60_000 }, async () => {
   await withPage("liveModels=1", async (page) => {
     await page.locator("#config-field-model").waitFor();
-    await page.locator("#config-field-model").selectOption("draft-A");
+    await selectUiOption(page.locator("#config-field-model"), "draft-A");
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.locator('[data-provider-id="second"] > button.config-provider-option').click();
     const rows = page.locator(".config-provider-models .config-provider-model-row");
@@ -109,7 +110,7 @@ test("A live catalog refresh re-reads quietly and keeps model drafts and existin
     assert.equal(await liveRow.locator('input[type="number"]').inputValue(), "64000");
     assert.equal(await page.getByRole("tab", { name: "Config", exact: true }).count(), 1);
     await page.getByRole("tab", { name: "Config", exact: true }).click();
-    assert.equal(await page.locator("#config-field-model").inputValue(), "draft-A");
+    assert.equal(await uiSelectValue(page.locator("#config-field-model")), "draft-A");
     // A failed/empty `model/list` keeps the existing catalog rows and draft.
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.locator('[data-provider-id="second"] > button.config-provider-option').click();

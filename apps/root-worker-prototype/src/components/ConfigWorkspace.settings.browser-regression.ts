@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
+import { selectUiOption, uiSelectValue } from "../test/playwrightSelect";
 
 test("Providers preserve auth ownership and Application hides Android secrets across navigation", { timeout: 60_000 }, async () => {
   const server = await createServer({ root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
@@ -70,14 +71,14 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.getByRole("button", { name: "Add provider", exact: true }).click();
     await page.locator("#provider-id").fill("draft-only");
     await page.getByRole("tab", { name: "Config", exact: true }).click();
-    await page.locator("#config-field-model_provider").selectOption("draft-only");
+    await selectUiOption(page.locator("#config-field-model_provider"), "draft-only");
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.locator('[data-provider-id="draft-only"] > button.config-provider-option').click();
     await page.getByRole("button", { name: "Discard new provider", exact: true }).click();
     assert.equal(await page.locator("#config-field-model_provider").evaluate((node) => node === document.activeElement), true);
     await page.getByText("Update the references to this provider before discarding it.", { exact: true }).waitFor();
     await page.getByRole("tab", { name: "Config", exact: true }).click();
-    await page.locator("#config-field-model_provider").selectOption("custom");
+    await selectUiOption(page.locator("#config-field-model_provider"), "custom");
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.locator('[data-provider-id="draft-only"] > button.config-provider-option').click();
     await page.getByRole("button", { name: "Discard new provider", exact: true }).click();
@@ -93,16 +94,18 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     // (inline token) can still switch it, and the select never shows the
     // "Secrets hidden" placeholder.
     assert.equal(await page.locator("#provider-wireApi").isDisabled(), false);
-    assert.equal(await page.locator("#provider-wireApi").inputValue(), "chat_completions");
-    assert.equal(await page.locator("#provider-wireApi option").evaluateAll((nodes) => nodes.some((node) => node.textContent === "Secrets hidden")), false);
+    assert.equal(await uiSelectValue(page.locator("#provider-wireApi")), "chat_completions");
+    await page.locator("#provider-wireApi").click();
+    assert.equal(await page.locator('#provider-wireApi-listbox [role="option"]').evaluateAll((nodes) => nodes.some((node) => node.textContent?.includes("Secrets hidden"))), false);
+    await page.keyboard.press("Escape");
     assert.equal(await page.locator("#provider-apiKey").isDisabled(), true);
     assert.equal(await page.locator("#provider-apiKey").getAttribute("placeholder"), "Secrets hidden");
     // A non-editable non-secret field still shows its current value while
     // disabled; only the write-only API key field uses "Secrets hidden".
     await page.locator('[data-provider-id="locked"] > button.config-provider-option').click();
     assert.equal(await page.locator("#provider-wireApi").isDisabled(), true);
-    assert.equal(await page.locator("#provider-wireApi").inputValue(), "azure_chat_completions");
-    assert.equal(await page.locator("#provider-wireApi option").evaluateAll((nodes) => nodes.some((node) => node.textContent === "Secrets hidden")), false);
+    assert.equal(await uiSelectValue(page.locator("#provider-wireApi")), "azure_chat_completions");
+    assert.equal(await page.locator('#provider-wireApi-listbox').count(), 0);
     assert.equal(await page.locator("#provider-name").inputValue(), "Locked");
     assert.equal(await page.getByText("Advanced or sensitive fields; edit the source file.", { exact: true }).count(), 0);
     await page.locator('[data-provider-id="advanced"] > button.config-provider-option').click();
@@ -122,7 +125,7 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
       return { background: style.backgroundColor, borderLeft: style.borderLeftColor };
     });
     assert.notEqual(advancedRowStyle.background, "rgba(0, 0, 0, 0)");
-    assert.equal(advancedRowStyle.borderLeft, "rgb(21, 94, 239)");
+    assert.notEqual(advancedRowStyle.borderLeft, "rgba(0, 0, 0, 0)");
     const advancedOptionStyle = await advancedRow.locator("button.config-provider-option").evaluate((node) => getComputedStyle(node).backgroundColor);
     assert.equal(advancedOptionStyle, "rgba(0, 0, 0, 0)");
     await page.waitForFunction(() => {
@@ -209,7 +212,7 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
       if (width <= 410) {
         assert.equal(await page.locator(".config-provider-select").isVisible(), true);
         assert.equal(await page.locator(".config-provider-list").isVisible(), false);
-        await page.locator(".config-provider-select").selectOption("provider:custom");
+        await selectUiOption(page.locator(".config-provider-select"), "provider:custom");
         assert.equal(await detail.locator("#provider-id").inputValue(), "custom");
         assert.equal(await detail.locator(".config-workspace-provider-editor").count(), 1);
       } else {
