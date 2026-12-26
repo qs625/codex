@@ -378,10 +378,14 @@ async function executeInterAgentTool(name, args, deps) {
     }
   } catch (error) {
     return errorResult(
-      "internal_error",
+      isTimeoutError(error) ? "timeout" : "internal_error",
       errorMessage(error),
     );
   }
+}
+
+function isTimeoutError(error) {
+  return Boolean(error) && (error.code === "timeout" || error.timedOut === true);
 }
 
 async function spawnAgent(args, deps) {
@@ -437,7 +441,7 @@ async function spawnAgent(args, deps) {
     // The thread never existed: release the name so a retry can reuse it.
     store.releasePath(allocation.agentPath);
     return errorResult(
-      "spawn_failed",
+      isTimeoutError(error) ? "timeout" : "spawn_failed",
       errorMessage(error),
     );
   }
@@ -492,7 +496,7 @@ async function spawnAgent(args, deps) {
     // (the thread is live). Auto-closing would destroy a usable agent on a
     // transient input failure. The message tells the caller exactly how.
     return errorResult(
-      "spawn_input_failed",
+      isTimeoutError(error) ? "timeout" : "spawn_input_failed",
       `Agent ${allocation.agentPath} was created (thread ${threadId}) but its first message failed: ${
         errorMessage(error)
       }. Do not retry spawn_agent; send the task with followup_task targeting ${allocation.agentPath}.`,
@@ -531,7 +535,7 @@ async function followupTask(args, deps) {
     );
   } catch (error) {
     return errorResult(
-      "followup_failed",
+      isTimeoutError(error) ? "timeout" : "followup_failed",
       errorMessage(error),
     );
   }
@@ -710,7 +714,7 @@ async function closeAgent(args, deps) {
       }
     } catch (error) {
       return errorResult(
-        "close_failed",
+        isTimeoutError(error) ? "timeout" : "close_failed",
         `Failed to close ${target.agentPath}${alreadyClosedSuffix()}: ${
           errorMessage(error)
         }`,
@@ -726,5 +730,6 @@ module.exports = {
   INTER_AGENT_TOOL_SPECS,
   executeInterAgentTool,
   isInterAgentToolName,
+  isTimeoutError,
   toolLifecycleStatus,
 };

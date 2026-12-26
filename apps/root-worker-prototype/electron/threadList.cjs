@@ -1,6 +1,6 @@
 const { buildThreadListParams } = require("./threadConfig.cjs");
 
-async function listThreads(appServerClient, normalizeThread, { includeRestartRecovery = false } = {}) {
+async function listThreads(appServerClient, normalizeThread, { includeRestartRecovery = false, requestOptions = null } = {}) {
   const threads = [];
   const seenCursors = new Set();
   let cursor = null;
@@ -11,6 +11,7 @@ async function listThreads(appServerClient, normalizeThread, { includeRestartRec
         ...buildThreadListParams(cursor),
         ...(includeRestartRecovery ? { includeRestartRecovery: true } : {}),
       },
+      requestOptions ?? undefined,
     );
     const recoveryIds = includeRestartRecovery && Array.isArray(response.restartRecoveryThreadIds)
       ? new Set(response.restartRecoveryThreadIds)

@@ -165,3 +165,55 @@ test("sendRequest invokes onThreadReadSent only for thread/read and swallows hoo
   void sendRequest(client, "thread/list", {});
   assert.equal(hookCalls, 1);
 });
+
+test("sendRequest timeout drops the pending entry and rejects with a typed timeout", async () => {
+  const client = makeClient();
+  const promise = sendRequest(client, "thread/input", { threadId: "t1" }, {
+    timeoutMs: 10,
+    timeoutMessage: "thread/input timed out after 1s; the request may still be processed.",
+  });
+  assert.equal(client.pending.size, 1);
+  await assert.rejects(promise, (error) => {
+    assert.equal(error.code, "timeout");
+    assert.equal(error.timedOut, true);
+    assert.match(error.message, /thread\/input timed out after 1s/);
+    return true;
+  });
+  // The late response cannot resolve a settled request: the entry is gone.
+  assert.equal(client.pending.has(1), false);
+});
+
+test("sendRequest timeout uses a default message naming the method and never fires after a response", async () => {
+  const client = makeClient();
+  const promise = sendRequest(client, "thread/list", {}, { timeoutMs: 5 });
+  await assert.rejects(promise, (error) => {
+    assert.equal(error.code, "timeout");
+    assert.match(error.message, /thread\/list timed out after 1s/);
+    assert.match(error.message, /Check the result before retrying/);
+    return true;
+  });
+
+  const answered = makeClient();
+  const resolved = sendRequest(answered, "thread/archive", {}, { timeoutMs: 1_000 });
+  const pending = answered.pending.get(1);
+  answered.pending.delete(1);
+  pending.resolve({ ok: true });
+  assert.deepEqual(await resolved, { ok: true });
+});
+
+test("request forwards timeout options to sendRequest", async () => {
+  const seen = [];
+  const client = makeClient({
+    async sendRequest(method, params, options) {
+      seen.push({ method, params, options });
+      return "sent";
+    },
+  });
+  assert.equal(
+    await request(client, "thread/input", { threadId: "t1" }, { timeoutMs: 25 }),
+    "sent",
+  );
+  assert.deepEqual(seen, [
+    { method: "thread/input", params: { threadId: "t1" }, options: { timeoutMs: 25 } },
+  ]);
+});

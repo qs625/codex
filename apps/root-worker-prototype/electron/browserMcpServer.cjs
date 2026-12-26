@@ -12,6 +12,15 @@ const SSE_HEARTBEAT_MS = 25_000;
 // map reaches a hard cap.
 const SESSION_TTL_MS = 60 * 60 * 1000;
 const MAX_SESSION_BINDINGS = 256;
+// T69-54: every `tools/call` is bounded. The MCP client (rmcp) serializes the
+// POSTs of one thread connection, so a handler that never answers wedges every
+// later call on that connection for the 600s client timeout - and a queued
+// `request_runtime_restart` never reaches Electron at all. `request_user_input`
+// is exempt because it legitimately waits on a human (its own cancel path
+// still applies); `browser` keeps its shorter operation budget.
+const TOOL_CALL_TIMEOUT_MS = 90_000;
+const TOOL_CALL_SLOW_WARN_MS = 10_000;
+const TOOL_CALL_TIMEOUT_EXEMPT = new Set(["request_user_input"]);
 
 // Stateless Streamable HTTP: the desktop owns this listener; Core owns its MCP
 // connection. No helper, persisted configuration, or MCP session registry.
@@ -38,6 +47,10 @@ function createBrowserMcpServer({
   cloudInstructions,
   callTool,
   timeoutMs = 20_000,
+  toolCallTimeoutMs = TOOL_CALL_TIMEOUT_MS,
+  toolCallSlowWarnMs = TOOL_CALL_SLOW_WARN_MS,
+  toolCallTimeoutExempt = TOOL_CALL_TIMEOUT_EXEMPT,
+  warn = (...args) => console.warn(...args),
   onSseConnect,
   now = Date.now,
   sessionTtlMs = SESSION_TTL_MS,
@@ -395,28 +408,44 @@ function createBrowserMcpServer({
     };
     res.once("close", disconnected);
     const toolName = body.params?.name;
-    // The operation budget only bounds `browser` page operations. Other
-    // client-owned tools (spawn_agent/followup_task, manage_project_tasks,
-    // schedule, reply, request_runtime_restart, request_user_input) mutate
-    // state through the app-server or wait on a human and do not observe the
-    // abort signal. Cutting them off at the browser timeout would report a
-    // timeout while the side effect (e.g. a created child thread) still
-    // completes, inviting a duplicate retry. They are bounded by their own
-    // RPCs or the explicit cancel IPC / window lifecycle instead.
+    const startedAt = now();
+    // `browser` keeps its shorter page-operation budget. Every other
+    // client-owned tool (spawn_agent/followup_task, manage_project_tasks,
+    // schedule, reply, request_runtime_restart) is bounded by the total
+    // tool-call budget below; a slow one must not wedge the thread's single
+    // MCP POST worker for the 600s client timeout. `request_user_input` waits
+    // on a human and opts out of the total budget.
     const isBrowserTool = toolName === "browser";
+    const totalBudgetApplies =
+      !isBrowserTool &&
+      typeof toolCallTimeoutMs === "number" &&
+      toolCallTimeoutMs > 0 &&
+      !(toolCallTimeoutExempt instanceof Set
+        ? toolCallTimeoutExempt.has(toolName)
+        : Array.isArray(toolCallTimeoutExempt) && toolCallTimeoutExempt.includes(toolName));
     const timer = isBrowserTool
       ? setTimeout(() => controller.abort(new Error("timeout")), timeoutMs)
       : null;
+    const totalTimer = totalBudgetApplies
+      ? setTimeout(() => controller.abort(new Error("tool_timeout")), toolCallTimeoutMs)
+      : null;
+    totalTimer?.unref?.();
     let abortListener;
     const aborted = new Promise((_, reject) => {
       abortListener = () => {
-        const timedOut = controller.signal.reason?.message === "timeout";
-        const message = timedOut
+        const reason = controller.signal.reason;
+        const browserTimedOut = reason?.message === "timeout";
+        const toolTimedOut = reason?.message === "tool_timeout";
+        const message = browserTimedOut
           ? "Browser operation timed out. Page effects may already have occurred; observe before retrying."
-          : isBrowserTool
-            ? "Browser operation cancelled. Page effects may already have occurred; observe before retrying."
-            : "Tool call cancelled. The operation may already have taken effect; check its result before retrying.";
-        reject(Object.assign(new Error(message), { code: timedOut ? "timeout" : "cancelled" }));
+          : toolTimedOut
+            ? `Tool call timed out after ${Math.ceil(toolCallTimeoutMs / 1000)}s. The operation may still complete on the app-server; check its result before retrying.`
+            : isBrowserTool
+              ? "Browser operation cancelled. Page effects may already have occurred; observe before retrying."
+              : "Tool call cancelled. The operation may already have taken effect; check its result before retrying.";
+        reject(Object.assign(new Error(message), {
+          code: browserTimedOut || toolTimedOut ? "timeout" : "cancelled",
+        }));
       };
       controller.signal.addEventListener("abort", abortListener, { once: true });
     });
@@ -444,9 +473,20 @@ function createBrowserMcpServer({
       reply({ result: toolError(error.code ?? "browser_error", error.message) });
     } finally {
       if (timer) clearTimeout(timer);
+      if (totalTimer) clearTimeout(totalTimer);
       controller.signal.removeEventListener("abort", abortListener);
       res.off("close", disconnected);
       pending.delete(key);
+      const elapsedMs = now() - startedAt;
+      if (typeof toolCallSlowWarnMs === "number" && toolCallSlowWarnMs > 0 && elapsedMs >= toolCallSlowWarnMs) {
+        try {
+          warn(
+            `[browser-mcp] slow tools/call tool=${toolName ?? "unknown"} threadId=${threadId} elapsedMs=${elapsedMs}`,
+          );
+        } catch {
+          // Diagnostics must never change the reply.
+        }
+      }
     }
   }
 
@@ -509,4 +549,9 @@ function toolError(code, message) {
   };
 }
 
-module.exports = { createBrowserMcpServer };
+module.exports = {
+  createBrowserMcpServer,
+  TOOL_CALL_TIMEOUT_MS,
+  TOOL_CALL_SLOW_WARN_MS,
+  TOOL_CALL_TIMEOUT_EXEMPT,
+};

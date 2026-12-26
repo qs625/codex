@@ -244,3 +244,20 @@ test("every thread identity entry records both cwd and agent path", () => {
   const subscribeBody = source.slice(subscribeStart, subscribeStart + 900);
   assert.match(subscribeBody, /rememberThreadIdentity\(/, "subscribeThread must record identity");
 });
+
+test("listThreads forwards request options (timeout) to every thread/list page", async () => {
+  const seen = [];
+  const options = { timeoutMs: 45_000, timeoutMessage: "thread/list timed out" };
+  const threads = await listThreads(
+    {
+      async request(method, params, requestOptions) {
+        seen.push({ method, requestOptions });
+        return { data: [{ id: `thread-${seen.length}` }], nextCursor: null };
+      },
+    },
+    (thread) => thread,
+    { requestOptions: options },
+  );
+  assert.deepEqual(threads, [{ id: "thread-1" }]);
+  assert.deepEqual(seen, [{ method: "thread/list", requestOptions: options }]);
+});
