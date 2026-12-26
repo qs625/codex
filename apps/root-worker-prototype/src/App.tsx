@@ -925,6 +925,7 @@ function App() {
   );
   const isRightPanelCollapsed =
     rightPanelThreadState?.collapsed ?? false;
+  const isConfigWorkspaceTabActiveRef = useRef(false);
   function updateRightPanelThreadState(
     update: (current: RightPanelThreadState) => RightPanelThreadState,
   ) {
@@ -943,6 +944,9 @@ function App() {
     }));
   }
   function setIsRightPanelCollapsed(collapsed: boolean) {
+    if (isConfigWorkspaceTabActiveRef.current) {
+      return;
+    }
     updateRightPanelThreadState((current) => ({ ...current, collapsed }));
   }
   const [initContextPreferencesByThread, setInitContextPreferencesByThread] =
@@ -1173,11 +1177,24 @@ function App() {
     selectedThreadHintRef.current = resolved.hint;
     return resolved.thread;
   }, [selectedThreadId, threads]);
+  const selectedThreadWorkspaceTabId = selectedThread
+    ? conversationWorkspaceTabId(selectedThread.id)
+    : null;
+  const visibleWorkspaceTabId = resolveActiveWorkspaceTabId(
+    workspaceTabs,
+    activeWorkspaceTabId,
+    selectedThreadWorkspaceTabId,
+  );
+  const activeWorkspaceTab =
+    workspaceTabs.find((tab) => tab.id === visibleWorkspaceTabId) ?? null;
+  const isConfigWorkspaceTabActive = activeWorkspaceTab?.kind === "config";
+  isConfigWorkspaceTabActiveRef.current = isConfigWorkspaceTabActive;
   // Every right-panel view is bound to the selected thread; with no thread
   // selected the panel folds to its rail and thread-scoped views stay hidden.
   const effectiveRightPanelCollapsed = resolveRightPanelCollapsed(
     isRightPanelCollapsed,
     selectedThread !== null,
+    isConfigWorkspaceTabActive,
   );
   const {
     availableSkills,
@@ -1216,9 +1233,6 @@ function App() {
     rightPanelWidth,
     sidebarWidth,
   } = usePanelResizeController();
-  const selectedThreadWorkspaceTabId = selectedThread
-    ? conversationWorkspaceTabId(selectedThread.id)
-    : null;
   useEffect(() => {
     if (selectedThreadId) {
       openConversationWorkspaceTab(selectedThreadId);
@@ -5240,13 +5254,6 @@ function App() {
     setIsRightPanelCollapsed(false);
   }
 
-  const visibleWorkspaceTabId = resolveActiveWorkspaceTabId(
-    workspaceTabs,
-    activeWorkspaceTabId,
-    selectedThreadWorkspaceTabId,
-  );
-  const activeWorkspaceTab =
-    workspaceTabs.find((tab) => tab.id === visibleWorkspaceTabId) ?? null;
   useLayoutEffect(() => {
     const origin = patchReturnRef.current;
     if (!origin) return;
@@ -6168,7 +6175,11 @@ function App() {
           className="panel-resizer"
           role="separator"
           aria-label={t("resizeRight")}
+          aria-disabled={isConfigWorkspaceTabActive}
           onPointerDown={(event) => {
+            if (isConfigWorkspaceTabActive) {
+              return;
+            }
             if (effectiveRightPanelCollapsed && selectedThread !== null) {
               setIsRightPanelCollapsed(false);
             }
@@ -6202,6 +6213,7 @@ function App() {
               handleBrowserNavigationRequestHandled
             }
             workspaceTabsEnabled
+            collapseLocked={isConfigWorkspaceTabActive}
             onGitDiffPreviewChange={handleGitDiffPreviewChange}
             onFocusCommandMonitor={handleThreadAnalysisCommandFocus}
             availableSkillCount={availableSkills.length}

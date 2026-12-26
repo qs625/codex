@@ -131,13 +131,16 @@ export function storeRightPanelView(
  * The right panel is bound to the selected thread: with no thread selected
  * (selectedThreadId null / selectedThread unresolved) every thread-scoped view
  * (analysis, terminal, ...) folds away into the collapsed rail. A selected
- * thread keeps the user's own collapsed state.
+ * thread keeps the user's own collapsed state, except while the Config
+ * workspace tab is active: the panel must stay folded there without changing
+ * the user's stored preference.
  */
 export function resolveRightPanelCollapsed(
   isCollapsed: boolean,
   hasSelectedThread: boolean,
+  isConfigWorkspaceTabActive = false,
 ): boolean {
-  return !hasSelectedThread || isCollapsed;
+  return !hasSelectedThread || isCollapsed || isConfigWorkspaceTabActive;
 }
 
 export function resolveRightPanelTabClick({
