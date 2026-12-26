@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thread 分析面板重构 · review</title>
+<style>
+:root{--bg:#fafaf9;--line:rgba(0,0,0,.08);--line2:rgba(0,0,0,.14);--text:#1d1d1f;--muted:#78716c;--accent:#3b6ef5;--ok:#16a34a;--r:14px}
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:var(--bg);color:var(--text);font-family:"SF Pro Display","Segoe UI",sans-serif;font-size:14px;line-height:1.62;-webkit-font-smoothing:antialiased}
+.layout{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:22px 12px 32px;border-right:1px solid var(--line);background:rgba(250,250,249,.94)}
+nav.toc .brand{font-size:11px;letter-spacing:.04em;color:var(--muted);margin-bottom:14px;line-height:1.5}
+nav.toc ol{list-style:none;margin:0;padding:0}nav.toc li{margin:0 0 1px}
+nav.toc a{display:block;padding:5px 8px;border-radius:8px;color:var(--text);text-decoration:none;font-size:12.5px;line-height:1.4}
+nav.toc a:hover{background:rgba(0,0,0,.05)}nav.toc a .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:7px}
+main{padding:30px 38px 92px;max-width:1120px}
+section{scroll-margin-top:18px;padding-bottom:28px;margin-bottom:28px;border-bottom:1px solid var(--line)}section:last-of-type{border-bottom:0}
+h1{font-size:21px;line-height:1.35;margin:0 0 7px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:15.5px;margin:0 0 5px;font-weight:650}h2 .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:8px;font-weight:500}
+h3{font-size:12.5px;margin:16px 0 5px;font-weight:650;color:var(--muted);letter-spacing:.02em}
+p{margin:6px 0}p.sub,.lead{color:var(--muted);font-size:13px}.lead{margin-bottom:16px}
+figure{margin:12px 0 0}
+button.shot{display:block;width:100%;padding:0;margin:0;border:1px solid var(--line2);border-radius:var(--r);background:#fff;cursor:zoom-in;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+button.shot:hover{border-color:rgba(0,0,0,.24)}button.shot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.shot img{display:block;width:100%;height:auto}
+figcaption{font-size:12px;color:var(--muted);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap}
+.pair{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+.label{font-size:11px;letter-spacing:.04em;color:var(--muted);margin:0 0 5px;font-weight:600}
+.note{border-left:2px solid var(--line2);padding:2px 0 2px 12px;color:var(--muted);font-size:13px;margin:12px 0}
+.refgap{border:1px dashed rgba(178,59,59,.4);border-radius:12px;padding:12px 14px;background:#fdf7f7;color:#7c3a3a;font-size:12.5px;line-height:1.55}.refgap b{display:block;margin-bottom:4px;font-size:12px}
+ul.tight{margin:5px 0;padding-left:18px}ul.tight li{margin:2px 0}
+code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:12px;background:rgba(0,0,0,.05);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;overflow-x:auto;font:12px/1.55 "SF Mono",ui-monospace,Menlo,monospace}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;font-size:12.5px;margin:9px 0}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:650;font-size:11.5px;letter-spacing:.02em}.tablewrap{overflow-x:auto}
+dialog.review-lightbox{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100vw;height:100vh;overflow:hidden}
+dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
+.review-lightbox__dialog{position:relative;width:96vw;height:94vh;max-width:96vw;max-height:94vh;margin:3vh auto;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.review-lightbox__image{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:10px;background:#fff}
+.review-lightbox__caption{color:rgba(255,255,255,.84);font-size:12.5px;margin-top:10px;text-align:center;max-width:90vw}
+.review-lightbox__close{position:absolute;top:-6px;right:-6px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(20,20,22,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer}
+.review-lightbox__close:focus-visible{outline:2px solid #fff;outline-offset:2px}body.lb-open{overflow:hidden}
+@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}nav.toc{position:sticky;top:0;height:auto;max-height:42vh;border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}main{padding:20px 16px 72px}.pair{grid-template-columns:1fr}.review-lightbox__dialog{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0}.review-lightbox__image{border-radius:0}.review-lightbox__close{top:8px;right:8px;width:44px;height:44px}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="设计步骤目录">
+<div class="brand">Thread 分析面板重构 · 唯一权威稿</div>
+<ol>
+<li><a href="#baseline"><span class="n">00</span>真实 baseline 与问题</a></li>
+<li><a href="#step-01"><span class="n">01</span>默认打开：三层摘要</a></li>
+<li><a href="#step-02"><span class="n">02</span>展开上下文明细</a></li>
+<li><a href="#step-03"><span class="n">03</span>展开目标全文</a></li>
+<li><a href="#step-04"><span class="n">04</span>有监控 / Skill / 日程</a></li>
+<li><a href="#step-05"><span class="n">05</span>空线程状态</a></li>
+<li><a href="#contract"><span class="n">C</span>交互 contract</a></li>
+<li><a href="#map"><span class="n">M</span>迁移映射与实现 brief</a></li>
+<li><a href="#accept"><span class="n">A</span>验收矩阵</a></li>
+<li><a href="#refs"><span class="n">G</span>参考与缺口</a></li>
+</ol>
+</nav>
+<main>
+<h1>Thread 分析面板重构：先读结论，再按需展开明细</h1>
+<p class="lead">范围：右栏「Thread 分析」面板（<code>RightPanel.tsx</code> 的 <code>ThreadAnalysisPanel</code> 及其子块）。目标是把现在等权堆叠的 6 个卡片（目标 / 任务 / 上下文 / 监控 / Skill / 即将发生）改成「标题行 + 细线分区」的可扫读结构：上下文从 14 色图例改为主值 + 分段条 + Top-4 + 按需展开全部类别；任务卡从大圆角块改为紧凑行；监控 / Skill 用行内状态；空态收成一句话。不改 runtime、schema、协议、持久化，不改数据来源与计数口径；现有 <code>.ui-*</code> 原语（T69-69）直接复用。</p>
+
+<section id="baseline" data-review-status="self-checked">
+<h2><span class="n">00</span>真实 baseline 与问题</h2>
+<p class="sub">基线：安装态 Capsule 106（<code>d9ac7f48c6</code>），2026-12-27 01:20–01:35 app-ui 截图。右栏宽 471 CSS px（942 @2x）。</p>
+<div class="pair">
+<figure><p class="label">Before · 深色整屏（右栏为 Thread 分析）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-full.png" data-caption="当前深色：目标 / 任务 / 上下文 / 监控 / Skill 五个等权块，每块都是 14px 圆角卡片，上下文 14 色图例单列占满整屏。" data-source="安装态 app-ui 截图 · 2026-12-27 01:20 · Capsule 106 · 3040×1960"><img src="assets/baseline-dark-full.png" alt="当前深色 Morpheus 整屏，右栏是 Thread 分析面板"></button><figcaption><span>真实 baseline</span><span>3040×1960</span></figcaption></figure>
+<figure><p class="label">Before · 右栏裁剪（深色）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-panel.png" data-caption="目标区 token / 时间是大胶囊，任务是 14px 圆角大卡，上下文只有 85% 与大号阈值文字，图例 14 项在底部。" data-source="安装态 app-ui 截图右栏裁剪 · 2026-12-27 01:21 · 942×1960"><img src="assets/baseline-dark-panel.png" alt="当前深色 Thread 分析面板：目标、任务、上下文、监控、Skill"></button><figcaption><span>真实 baseline</span><span>942×1960</span></figcaption></figure>
+</div>
+<div class="pair">
+<figure><p class="label">Before · 浅色上下文区（滚动到底）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-light-context.png" data-caption="浅色同一结构：85% 左对齐、426.6K / 500K 在下方、自动 Compact 阈值单独一行大字，14 色图例两列但每项只有色点与名字，没有占比。" data-source="安装态 app-ui 截图右栏裁剪 · 2026-12-27 01:31 · 942×1960"><img src="assets/baseline-light-context.png" alt="当前浅色 Thread 分析上下文区与图例"></button><figcaption><span>真实 baseline</span><span>942×1960</span></figcaption></figure>
+<figure><p class="label">Before · 浅色整屏</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-light-full.png" data-caption="浅色整屏，右栏同一面板；整屏用于核对右栏与主栏的视觉密度对比。" data-source="安装态 app-ui 截图 · 2026-12-27 01:27 · 3040×1960"><img src="assets/baseline-light-full.png" alt="当前浅色 Morpheus 整屏，右栏是 Thread 分析面板"></button><figcaption><span>真实 baseline</span><span>3040×1960</span></figcaption></figure>
+</div>
+<p class="note"><b>问题：</b>① 每个分区都是一张卡片，分区之间没有优先级，滚动一屏看不到全貌；② 上下文只有「85% + 两个数 + 阈值」，看不到用量由什么组成，而 14 色图例既占满屏又不给占比；③ 任务卡每条 4–6 行，10 条就要翻 2 页；④ 监控 / Skill 空态各占一张卡片；⑤ 深色下部分文字仍用浅色写死的字面色（<code>#171717</code> / <code>#78716c</code>），靠 theme.css 覆盖兜底。</p>
+</section>
+
+<section id="step-01" data-review-step="01" data-review-status="self-checked">
+<h2><span class="n">01</span>默认打开：标题行 + 三段摘要 + 紧凑任务行</h2>
+<p class="sub">打开 Thread 分析（用户动作：右栏点「Thread 分析」）。上下文升到目标之后、任务之前，作为首屏第二块；14 色图例默认收起为 Top-4 占比 + 「查看全部 13 类」；任务卡改为无边框行（头像 + 负责人 + 2 行标题），一屏可见 4–5 条。</p>
+<div class="pair">
+<figure><p class="label">After · 默认态（深色，HTML 原型渲染）</p><button type="button" class="shot" data-morpheus-review-image="assets/story-s1.png" data-caption="默认态：标题行 + 时长/压缩次数；目标 3 行截断 + 展开全文；上下文 51% + 258.3K / 500K + 分段条 + 阈值刻度 + Top-4；任务行列表。" data-source="本稿 HTML/CSS 原型渲染（Playwright + Chrome headless，2x，复用 theme.css token 与 ui-primitives.css）· 942×1878 · 非运行态"><img src="assets/story-s1.png" alt="重构后的 Thread 分析默认态深色：目标、上下文摘要、任务行列表、监控、Skill"></button><figcaption><span>状态图</span><span>942×1878</span></figcaption></figure>
+<figure><p class="label">参考 · DSH turn 详情（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/ref-dsh-turn-details.png" data-caption="采用：状态与数值用紧凑单行呈现（用时 / 用量 / 模型在一行内），弱化标签、数字右对齐；拒绝它的浮层气泡形态。" data-source="DSH 真实 turn 详情截图 · 1280×720（归档自 queue-pending-input/assets）"><img src="assets/ref-dsh-turn-details.png" alt="真实 DSH turn 详情截图，状态行与用量数字紧凑排列"></button><figcaption><span>参考 App</span><span>1280×720</span></figcaption></figure>
+</div>
+<p class="note">下一步：点「查看全部 13 类」看完整上下文构成；点任务行进入该任务详情；点命令监控行跳转 Terminal。</p>
+</section>
+
+<section id="step-02" data-review-step="02" data-review-status="self-checked">
+<h2><span class="n">02</span>展开上下文明细：13 类按占比排序，带数值</h2>
+<p class="sub">用户动作：点「查看全部 13 类」。分段条下方原地展开 2 列明细（色块 + 类别名 + 百分比，右对齐），按钮变为「收起明细」；其它分区位置不变。</p>
+<div class="pair">
+<figure><p class="label">After · 上下文展开（深色）</p><button type="button" class="shot" data-morpheus-review-image="assets/story-s2.png" data-caption="展开后：每个类别有色块、名称与占比（替代原 14 色无数字图例）；占比口径沿用 contextUsage.categories 的 sharePercent，不新增数据。" data-source="本稿 HTML/CSS 原型渲染 · 942×2154 · 非运行态"><img src="assets/story-s2.png" alt="上下文明细展开后的 Thread 分析深色状态"></button><figcaption><span>状态图</span><span>942×2154</span></figcaption></figure>
+<figure><p class="label">参考 · DSH 缓存计数详情（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/ref-dsh-cache-details.png" data-caption="采用：标签在左、数值右对齐的明细表；拒绝它的浮层定位与展开动画。" data-source="DSH 既有 GLM5.3 历史 composer 用量详情截图 · 1280×720（归档自 request-cache-hit-rate/assets）"><img src="assets/ref-dsh-cache-details.png" alt="真实 DSH 用量详情浮层，标签与数值右对齐"></button><figcaption><span>参考 App</span><span>1280×720</span></figcaption></figure>
+</div>
+</section>
+
+<section id="step-03" data-review-step="03" data-review-status="self-checked">
+<h2><span class="n">03</span>展开目标全文：长目标不再撑满首屏</h2>
+<p class="sub">用户动作：点「展开全文」。目标正文从 3 行截断改为完整显示，按钮变「收起」；token / 时长指标保持在正文下方一行。</p>
+<div class="pair">
+<figure><p class="label">After · 目标展开（深色）</p><button type="button" class="shot" data-morpheus-review-image="assets/story-s3.png" data-caption="目标完整显示，上下文摘要保持默认收起；暂停 / 取消仍固定在目标行右侧。" data-source="本稿 HTML/CSS 原型渲染 · 942×1916 · 非运行态"><img src="assets/story-s3.png" alt="目标全文展开后的 Thread 分析深色状态"></button><figcaption><span>状态图</span><span>942×1916</span></figcaption></figure>
+<figure><p class="label">参考 · GitHub issue 详情（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-issue-sidebar.png" data-caption="采用：长文按自然段展示、元信息在正文下方单独一行；拒绝 issue 的评论流与标签墙。" data-source="github.com/microsoft/vscode/issues/1 · 1440×1000（归档自 thread-analysis-hierarchy/assets）"><img src="assets/ref-github-issue-sidebar.png" alt="真实 GitHub issue 页面，正文与元信息分块"></button><figcaption><span>参考 App</span><span>1440×1000</span></figcaption></figure>
+</div>
+</section>
+
+<section id="step-04" data-review-step="04" data-review-status="self-checked">
+<h2><span class="n">04</span>有内容时：监控 / Skill / 即将发生 都是行内列表</h2>
+<p class="sub">用户动作：线程有运行中命令、定时监听、已加载 Skill 与即将发生的日程时滚到面板下部。监控按「运行中命令 / 定时任务」两组，每行 命令（等宽）+ 上下文 + 右侧状态徽标；Skill 每行 名称 + Explicit/Implicit·次数；「即将发生」总折叠保留在最后。</p>
+<div class="pair">
+<figure><p class="label">After · 有内容（浅色）</p><button type="button" class="shot" data-morpheus-review-image="assets/story-s4.png" data-caption="监控 3 项 · 12 个事件；命令行为可点按钮（跳 Terminal）；定时任务显示规则与下次时间；Skill 2 / 55 两行；即将发生 7 项总折叠。" data-source="本稿 HTML/CSS 原型渲染 · 942×1940 · 非运行态"><img src="assets/story-s4.png" alt="有监控、Skill 与日程时的 Thread 分析浅色状态"></button><figcaption><span>状态图</span><span>942×1940</span></figcaption></figure>
+<figure><p class="label">参考 · GitHub Actions 列表（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-actions-density.png" data-caption="采用：每行左侧主标识、下方次级元数据、右侧状态；拒绝筛选器与操作列。" data-source="github.com/microsoft/vscode/actions · 1728×1085（归档自 thread-analysis-hierarchy/assets）"><img src="assets/ref-github-actions-density.png" alt="真实 GitHub Actions 列表，行内主标识与次级元数据"></button><figcaption><span>参考 App</span><span>1728×1085</span></figcaption></figure>
+</div>
+</section>
+
+<section id="step-05" data-review-step="05" data-review-status="self-checked">
+<h2><span class="n">05</span>空线程：每个分区一句话，不留空卡片</h2>
+<p class="sub">用户动作：打开一个刚创建、没有目标 / 任务 / 监控 / Skill 的线程。上下文显示「—」与等待说明；目标操作禁用；任务保留刷新与「新建任务」入口；监控与 Skill 各一句话。</p>
+<div class="pair">
+<figure><p class="label">After · 空态（浅色）</p><button type="button" class="shot" data-morpheus-review-image="assets/story-s5.png" data-caption="空态：无活动目标、等待 token 用量、还没有任务、没有运行中命令 / 定时监听、尚未加载 Skill。" data-source="本稿 HTML/CSS 原型渲染 · 942×1034 · 非运行态"><img src="assets/story-s5.png" alt="空线程的 Thread 分析浅色状态，各分区显示一句话空态"></button><figcaption><span>状态图</span><span>942×1034</span></figcaption></figure>
+<figure><p class="label">参考 · DSH 新会话空态（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/ref-dsh-empty.png" data-caption="采用：空态只用一句说明，不画插画、不放空卡片；拒绝品牌标语。" data-source="DSH 未发送真实空态截图 · 1280×720（归档自 request-cache-hit-rate/assets）"><img src="assets/ref-dsh-empty.png" alt="真实 DSH 新会话空态截图"></button><figcaption><span>参考 App</span><span>1280×720</span></figcaption></figure>
+</div>
+</section>
+
+<section id="contract" data-review-status="self-checked">
+<h2><span class="n">C</span>交互 contract</h2>
+<ul class="tight">
+<li><b>入口：</b>右栏 rail 的「Thread 分析」按钮，不变；面板打开即默认态（目标 3 行截断、上下文 Top-4、明细与日程收起）。</li>
+<li><b>展开 / 收起：</b>目标「展开全文 / 收起」、上下文「查看全部 13 类 / 收起明细」、「即将发生」总折叠，均为 <code>&lt;button aria-expanded&gt;</code>，Enter / Space 可触发，焦点环用 <code>--focus-ring</code>；展开状态在本次面板挂载内保持，切线程重置为默认。</li>
+<li><b>目标操作：</b>暂停 / 取消仍是原 <code>onPauseGoal / onCancelGoal</code>；进行中禁用、失败文案 <code>goalError</code> 原样保留。</li>
+<li><b>任务：</b>三段 tab 改为 <code>.ui-segmented</code>（role=tablist / aria-selected），行点击进入详情、分页与原逻辑一致；「新建任务」「刷新」保留。</li>
+<li><b>监控：</b>命令行（command）点击调用 <code>onFocusCommandMonitor</code> 跳 Terminal；web runtime 或非 command 行渲染为不可点 <code>&lt;article&gt;</code>。</li>
+<li><b>上下文：</b>百分比取 <code>budgetUsedPercent</code>，分母取 <code>usedTokens / contextWindowTokens</code>，阈值取 <code>compactTriggerTokens</code> 在条上的位置（<code>compactTriggerTokens / contextWindowTokens</code>），类别占比取 <code>contextUsage.categories[].sharePercent</code>；<code>hasBudgetData=false</code> 时显示「— / 等待 token 用量」，不画分段。</li>
+<li><b>错误与恢复：</b>无新增错误态；目标操作失败沿用 <code>role=status</code> 的 <code>goalError</code>；任务同步失败沿用现有 warn note。</li>
+<li><b>键盘 / 无障碍：</b>所有可交互行是原生 button；命令等宽标签带 <code>title</code>；状态徽标文字不依赖颜色（运行中 / 正在监听）；触控目标 ≥ 24px。</li>
+<li><b>响应式：</b>右栏 471px 与更窄（≤ 360px）时 Top-4 自动换行、图例保持 2 列、任务标题 2 行截断，无横向溢出。</li>
+<li><b>Typed ownership：</b>只读 <code>ThreadAnalysis</code> / <code>ContextUsageAnalysis</code> / <code>ThreadGoal</code> / <code>ProjectTask</code> 已有字段；不改 <code>lib/threadAnalysis.ts</code>、<code>lib/contextUsage.ts</code> 的计算，不改 <code>RightPanel.tsx</code> 之外的组件。</li>
+</ul>
+</section>
+
+<section id="map" data-review-status="self-checked">
+<h2><span class="n">M</span>迁移映射与实现 brief</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>现状</th><th>新结构</th><th>实现要点</th></tr></thead>
+<tbody>
+<tr><td><code>.context-usage-panel &gt; .panel-content-header</code></td><td><code>.ta__head</code>（标题 16/600 + 元信息 11 同行）</td><td>时长 / 压缩次数移到标题右侧同一行，窄时省略号</td></tr>
+<tr><td><code>GoalDetailPanel</code>（<code>.goal-detail-card</code>）</td><td>分区 1 <code>.ta__sec</code></td><td>状态从独立小标题改为 <code>.ui-dot--run</code> + 文案；正文 3 行截断 + <code>aria-expanded</code> 按钮；token / 时长从胶囊改为 11px 数字行</td></tr>
+<tr><td><code>.context-budget-card</code></td><td>分区 2（上下文）</td><td>百分比 20/650；6px 分段条用 <code>categories[].sharePercent</code> 与 <code>--ctx-*</code> 颜色；阈值刻度按比例定位；Top-4 + 展开全部 13 类（<code>categories</code> 顺序不变）</td></tr>
+<tr><td><code>ProjectTaskListSection</code>（<code>.project-task-card</code>）</td><td>分区 3 <code>.ta__list</code></td><td>卡片改行：18px 头像 + 负责人 + 2 行标题；tab 用 <code>.ui-segmented</code>；分页与详情不变；保留 <code>data-task-id</code></td></tr>
+<tr><td><code>.monitor-section-list</code></td><td>分区 4 两组 <code>.ta__mon</code></td><td>命令行等宽 <code>ui-monospace</code>；状态徽标 <code>.ui-badge--ok</code> / <code>.ui-badge</code>；空态一句话</td></tr>
+<tr><td><code>.context-skill-list</code></td><td>分区 5 <code>.ta__skill</code></td><td>行高 26px，<code>.skill-kind-badge</code> 内容不变（Explicit · N）</td></tr>
+<tr><td><code>ScheduleAgendaLayout</code></td><td>分区 6 <code>.ta__agenda</code></td><td>保持末尾与总折叠；日期时间右对齐、等宽数字</td></tr>
+</tbody></table></div>
+<p class="note">样式只用 <code>theme.css</code> 语义 token 与 <code>ui-primitives.css</code> 的 <code>.ui-btn / .ui-icon-btn / .ui-segmented / .ui-badge / .ui-dot</code>；新增 <code>.ta__*</code> 局部类写进 <code>styles.css</code>（或 <code>ThreadAnalysis.css</code>），浅 / 深同构，不再写死 <code>#171717</code> / <code>#78716c</code>。建议一次提交完成，不改 <code>RightPanel.test.tsx</code> 断言以外的数据逻辑。</p>
+</section>
+
+<section id="accept" data-review-status="self-checked">
+<h2><span class="n">A</span>验收矩阵</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>#</th><th>验收项</th><th>验证方式</th><th>状态图</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>默认态一屏内可见 标题 / 目标 / 上下文 / 任务前 4 行 / 监控入口</td><td>安装态 1440×900 截图对照 story-s1</td><td>01</td></tr>
+<tr><td>2</td><td>上下文 Top-4 占比之和与展开后 13 类一致，数值取自 <code>sharePercent</code></td><td>单测 + 截图对照 story-s2</td><td>02</td></tr>
+<tr><td>3</td><td>目标超过 3 行截断、可展开收起；暂停 / 取消可用性与基线一致</td><td>单测 + 截图对照 story-s3</td><td>03</td></tr>
+<tr><td>4</td><td>任务 tab / 分页 / 详情 / 新建任务 / 刷新 行为不变</td><td><code>RightPanel.test.tsx</code> 现有用例 + 手动</td><td>01</td></tr>
+<tr><td>5</td><td>命令监控行点击仍跳 Terminal；web runtime 下不可点</td><td>单测 <code>onFocusCommandMonitor</code></td><td>04</td></tr>
+<tr><td>6</td><td>空线程 / 无目标 / 无用量 不出现空卡片或 NaN</td><td>单测 + 截图对照 story-s5</td><td>05</td></tr>
+<tr><td>7</td><td>浅色 / 深色同构，文字对比度 ≥ 4.5:1，焦点环可见</td><td>截图 + 对比度检查</td><td>01 / 04</td></tr>
+<tr><td>8</td><td>右栏 471px 与 360px 宽度下无横向溢出</td><td>截图</td><td>01</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="refs" data-review-status="self-checked">
+<h2><span class="n">G</span>参考与缺口</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>参考</th><th>真实来源</th><th>采用</th><th>拒绝</th></tr></thead>
+<tbody>
+<tr><td>DSH turn 详情</td><td><code>ref-dsh-turn-details.png</code> · 真实 DSH 截图 1280×720</td><td>紧凑状态行、数字右对齐</td><td>浮层气泡形态</td></tr>
+<tr><td>DSH 缓存计数详情</td><td><code>ref-dsh-cache-details.png</code> · 真实 DSH 截图 1280×720</td><td>标签左、数值右对齐的明细表</td><td>浮层定位与动画</td></tr>
+<tr><td>GitHub issue 详情</td><td><code>ref-github-issue-sidebar.png</code> · 1440×1000</td><td>长文自然段、元信息单行</td><td>评论流与标签墙</td></tr>
+<tr><td>GitHub Actions 列表</td><td><code>ref-github-actions-density.png</code> · 1728×1085</td><td>行内主标识 + 次级元数据 + 右侧状态</td><td>筛选器与操作列</td></tr>
+<tr><td>DSH 新会话空态</td><td><code>ref-dsh-empty.png</code> · 1280×720</td><td>一句话空态、无插画</td><td>品牌标语</td></tr>
+</tbody></table></div>
+<div class="refgap"><b>证据缺口与残余风险</b>
+1）<code>story-s1…s5.png</code> 是本稿 HTML/CSS 原型的浏览器渲染截图（Playwright + Chrome headless，2x，复用 theme.css token 与 ui-primitives.css），<b>不是运行中的 Morpheus 安装态截图</b>；实现后需在真实 UI 中按 storyboard 逐步重放验收。
+2）真实 baseline 共 5 张：<code>baseline-dark-full / -panel / -context</code>、<code>baseline-light-full / -context</code>（2026-12-27 01:20–01:35 Capsule 106 app-ui 截图与裁剪）。
+3）参考截图均复用既有归档中的真实 DSH / GitHub 截图，未在本轮重新采集；未取得「监控有内容」的参考图，行内状态按 GitHub Actions 列表 + 本稿 badge 推演。
+4）原型中的任务 / 目标 / Skill 文案取自当前任务面板真实数据，仅作视觉占位；实现必须读原 typed facts，不抄图中文案。
+5）上下文 Top-4 占比之和可能小于 100%（其余折叠），实现时按 <code>sharePercent</code> 原值显示，不做归一化。
+</div>
+<div class="note">自检：5 张真实 baseline、5 张原型渲染状态图、5 张真实参考截图；所有图片触发器 <code>data-morpheus-review-image</code> 与 <code>img src</code> 精确一致；每页唯一共享 lightbox；不设独立 reviewer；不把原型渲染图当作运行态验收。</div>
+</section>
+</main>
+</div>
+<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览"><div class="review-lightbox__dialog"><button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button><img class="review-lightbox__image" src="assets/story-s1.png" alt="设计稿图片预览"><p class="review-lightbox__caption"></p></div></dialog>
+<script>
+(function(){var dlg=document.getElementById('review-lightbox'),img=dlg.querySelector('.review-lightbox__image'),cap=dlg.querySelector('.review-lightbox__caption'),closeBtn=dlg.querySelector('.review-lightbox__close'),last=null;function open(btn){var src=btn.getAttribute('data-morpheus-review-image'),inner=btn.querySelector('img');if(!inner||inner.getAttribute('src')!==src)return;last=btn;img.src=src;img.alt=inner.getAttribute('alt')||'';var c=btn.getAttribute('data-caption')||'',s=btn.getAttribute('data-source')||'';cap.textContent=s?c+' · '+s:c;document.body.classList.add('lb-open');if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','');closeBtn.focus();}function close(){if(typeof dlg.close==='function'&&dlg.open)dlg.close();else dlg.removeAttribute('open');document.body.classList.remove('lb-open');if(last){last.focus();last=null;}}document.querySelectorAll('button.shot[data-morpheus-review-image]').forEach(function(btn){btn.addEventListener('click',function(e){e.preventDefault();open(btn);});btn.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();open(btn);}});});closeBtn.addEventListener('click',close);dlg.addEventListener('cancel',function(e){e.preventDefault();close();});dlg.addEventListener('click',function(e){if(e.target===dlg)close();});})();
+</script>
+</body>
+</html>
