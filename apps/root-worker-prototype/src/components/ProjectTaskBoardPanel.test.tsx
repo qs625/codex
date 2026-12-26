@@ -689,14 +689,14 @@ test("the list defaults to In progress and counts every status", () => {
   // Tabs render with their counts, and In progress is the selected one.
   assert.match(
     html,
-    /<button[^>]*aria-selected="true"[^>]*class="project-task-list-tab doing selected"/,
+    /<button id="project-task-tab-doing"[^>]*aria-selected="true"[^>]*class="ui-segmented__item">In progress<span class="ui-segmented__count">2<\/span>/,
   );
   assert.equal(
     (html.match(/aria-selected="false"/g) ?? []).length,
     2,
     "the other two tabs are not selected",
   );
-  assert.match(html, /project-task-list-tab-count">2</);
+  assert.match(html, /ui-segmented__count">2</);
   // Tabs and the list are wired as a real tablist/tabpanel pair.
   assert.match(html, /role="tabpanel"/);
   assert.match(html, /aria-labelledby="project-task-tab-doing"/);
@@ -716,7 +716,7 @@ test("the list falls back to the first non-empty tab when nothing is in progress
   const html = renderList(tasks);
   assert.match(
     html,
-    /<button[^>]*aria-selected="true"[^>]*class="project-task-list-tab todo selected"/,
+    /<button id="project-task-tab-todo"[^>]*aria-selected="true"[^>]*class="ui-segmented__item">To do<span class="ui-segmented__count">1<\/span>/,
   );
   assert.match(html, /data-task-id="a"/);
   assert.doesNotMatch(html, /data-task-id="b"/);
@@ -749,7 +749,7 @@ test("a remembered tab that empties out falls back to the first non-empty one", 
   const html = renderList(tasks, "doing");
   assert.match(
     html,
-    /<button[^>]*aria-selected="true"[^>]*class="project-task-list-tab todo selected"/,
+    /<button id="project-task-tab-todo"[^>]*aria-selected="true"[^>]*class="ui-segmented__item">To do<span class="ui-segmented__count">1<\/span>/,
   );
   assert.match(html, /data-task-id="a"/);
 });

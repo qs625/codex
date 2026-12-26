@@ -1,0 +1,662 @@
+/*
+ * Thread analysis panel (right rail "Thread Analysis").
+ *
+ * Token-only rules: every colour resolves from theme.css semantic tokens, so
+ * light and dark stay structurally identical without dark overrides. Loaded
+ * after styles.css / ui-primitives.css by RightPanel.tsx.
+ */
+
+.context-usage-panel.ta {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* Header: title + lifetime meta on one line. */
+.ta__head {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px 10px;
+}
+
+.ta__title {
+  flex: none;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.ta__meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Scroll body: one column of hairline-separated sections. */
+.context-usage-panel .ta__scroll {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0;
+  overflow-y: auto;
+  padding: 0 16px 20px;
+}
+
+.ta__sec {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ta__scroll > .ta__sec:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.ta__sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ta__sec-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+
+.ta__sec-metric {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ta__empty {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+/* Inline disclosure link (展开全文 / 查看全部 N 类). */
+.ta__link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.ta__link:hover {
+  text-decoration: underline;
+}
+
+.ta__link:focus-visible {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: var(--focus-o);
+}
+
+.ta__link-chevron {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+  border-left: 4px solid currentColor;
+  transform: rotate(90deg);
+  transition: transform 0.12s ease;
+}
+
+.ta__link[aria-expanded="true"] .ta__link-chevron {
+  transform: rotate(0deg);
+}
+
+/* 01 Goal */
+.ta__goal-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ta__goal-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ta__goal-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.ta__goal-objective {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ta__goal-objective.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.ta__goal-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ta__goal-error {
+  margin: 0;
+  color: var(--status-danger);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* 02 Context */
+.ta__ctx-value {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ta__ctx-track {
+  position: relative;
+  height: 6px;
+}
+
+.ta__ctx-bar {
+  display: flex;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--bg-raised-2);
+}
+
+.ta__ctx-seg {
+  flex: none;
+  height: 100%;
+  min-width: 0;
+}
+
+.ta__ctx-marker {
+  position: absolute;
+  top: -3px;
+  width: 1px;
+  height: 12px;
+  background: var(--text-tertiary);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.ta__ctx-threshold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ta__ctx-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.ta__ctx-top-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ta__ctx-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.ta__ctx-top-value {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ta__ctx-detail {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 20px;
+  min-width: 0;
+}
+
+.ta__ctx-detail-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.ta__ctx-detail-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ta__ctx-detail-value {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* 03 Tasks */
+.ta__sec-count {
+  margin-left: 6px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ta__sec-head .project-task-list-header-actions {
+  flex: none;
+}
+
+.ta__sec-head .project-task-action {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+}
+
+.ta__sec-head .project-task-action:hover {
+  background: var(--bg-hover);
+}
+
+.ta__task-tabs.ui-segmented {
+  display: flex;
+  width: 100%;
+}
+
+.ta__task-tabs .ui-segmented__item {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ta__task-tabs .ui-segmented__item .ui-segmented__count {
+  flex: none;
+}
+
+.context-usage-panel .ta__task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-top: 2px;
+}
+
+.context-usage-panel .ta__task-list > .project-task-card.compact {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  grid-template-areas:
+    "avatar actor"
+    "title title";
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  width: 100%;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.context-usage-panel .ta__task-list > .project-task-card.compact:first-child {
+  border-top: 0;
+}
+
+.context-usage-panel .ta__task-list > .project-task-card.compact:hover {
+  background: var(--bg-hover);
+}
+
+.context-usage-panel .ta__task-list > .project-task-card.compact:focus-visible {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: var(--focus-o);
+}
+
+.context-usage-panel .ta__task-list .project-task-card-avatar {
+  grid-area: avatar;
+  width: 18px;
+  height: 18px;
+}
+
+.context-usage-panel .ta__task-list .project-task-card-actor {
+  grid-area: actor;
+  min-width: 0;
+}
+
+.context-usage-panel .ta__task-list .project-task-card-actor-name {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.context-usage-panel .ta__task-list .project-task-card-title {
+  grid-area: title;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.context-usage-panel .ta__task-list .project-task-pager-button {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.context-usage-panel .ta__task-list .project-task-pager-button:hover {
+  background: var(--bg-hover);
+}
+
+.context-usage-panel .ta__task-list .project-task-pager-indicator {
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+/* 04 Monitors */
+.ta__mon {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ta__mon-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ta__mon-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ta__mon-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--status-idle);
+}
+
+.ta__mon-dot.command {
+  background: var(--ctx-inter-agent);
+}
+
+.ta__mon-dot.schedule {
+  background: var(--status-warning);
+}
+
+.ta__mon-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ta__mon-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.ta__mon-list > .ta__mon-row:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.ta__mon-row.clickable {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.ta__mon-row.clickable:hover,
+.ta__mon-row.clickable:focus-visible {
+  background: var(--bg-hover);
+}
+
+.ta__mon-row.clickable:focus-visible {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: var(--focus-o);
+}
+
+.ta__mon-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ta__mon-label {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ta__mono {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  font-weight: 500;
+}
+
+.ta__mon-detail,
+.ta__mon-event {
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ta__mon-status {
+  flex: none;
+  align-self: center;
+}
+
+/* 05 Skills */
+.ta__skill {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ta__skill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 3px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ta__skill-row:first-child {
+  border-top: 0;
+}
+
+.ta__skill-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ta__skill .skill-kind-badge {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* 06 Upcoming schedule (keeps the shared agenda markup, restyled in place). */
+.context-usage-panel.ta .schedule-agenda {
+  flex: none;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 0;
+}
+
+.context-usage-panel.ta .schedule-agenda-header {
+  padding: 2px 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.context-usage-panel.ta .schedule-agenda-header:hover {
+  background: var(--bg-hover);
+}
+
+.context-usage-panel.ta .schedule-agenda-header:focus-visible {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: var(--focus-o);
+}
+
+.context-usage-panel.ta .schedule-agenda-title {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.context-usage-panel.ta .schedule-agenda-header .schedule-agenda-chevron {
+  border-top-color: var(--text-secondary);
+}
+
+.context-usage-panel.ta .schedule-agenda-count {
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.context-usage-panel.ta .schedule-agenda-row {
+  padding: 5px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.context-usage-panel.ta .schedule-agenda-items > .schedule-agenda-row:first-child {
+  border-top: 0;
+}
+
+.context-usage-panel.ta .schedule-agenda-label {
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.context-usage-panel.ta .schedule-agenda-row time {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-usage-panel.ta .schedule-agenda-rule,
+.context-usage-panel.ta .schedule-agenda-timezone {
+  color: var(--text-tertiary);
+  font-size: 11px;
+}

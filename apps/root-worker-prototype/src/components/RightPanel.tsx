@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useReducer,
@@ -152,6 +153,8 @@ import { useI18n } from "../i18n/react";
 import { workspaceText } from "../i18n/catalogs/workspace";
 import { initText } from "../i18n/catalogs/initContext";
 import { filesText } from "../i18n/catalogs/files";
+import { Badge, Button } from "./ui";
+import type { ContextUsageAnalysis } from "../lib/contextUsage";
 import {
   formatGoalActionProgress,
   formatGoalStatus,
@@ -784,25 +787,51 @@ function ThreadAnalysisPanel({
     0,
   );
 
+  // Expansion state is panel-local: it resets whenever the selected thread
+  // changes, and is kept while the panel stays mounted for that thread.
+  const [expandedGoalThreadId, setExpandedGoalThreadId] = useState<
+    string | null
+  >(null);
+  const [expandedContextThreadId, setExpandedContextThreadId] = useState<
+    string | null
+  >(null);
+  const goalExpanded =
+    projectTaskThreadId != null && expandedGoalThreadId === projectTaskThreadId;
+  const contextExpanded =
+    projectTaskThreadId != null &&
+    expandedContextThreadId === projectTaskThreadId;
+
   return (
-    <div className="skills-panel context-usage-panel">
-      <header className="panel-content-header">
-        <div className="panel-content-copy">
-          <h2>{t("analysis")}</h2>
-          <span className="thread-analysis-metadata">
-            {t("lifetime", { duration: runtime.lifetimeLabel, count: runtime.compactionCount })}
-          </span>
-        </div>
+    <div className="skills-panel context-usage-panel ta">
+      <header className="ta__head">
+        <h2 className="ta__title">{t("analysis")}</h2>
+        <span className="ta__meta">
+          {t("lifetime", { duration: runtime.lifetimeLabel, count: runtime.compactionCount })}
+        </span>
       </header>
 
-      <div className="skills-scroll">
+      <div className="ta__scroll">
         <GoalDetailPanel
+          expanded={goalExpanded}
           goal={goal}
           action={goalAction}
           actionError={goalActionError}
           onCancel={onCancelGoal}
           onPause={onPauseGoal}
           onResume={onResumeGoal}
+          onToggleExpanded={() =>
+            setExpandedGoalThreadId(goalExpanded ? null : projectTaskThreadId)
+          }
+        />
+
+        <ContextUsageSection
+          contextUsage={contextUsage}
+          expanded={contextExpanded}
+          onToggleExpanded={() =>
+            setExpandedContextThreadId(
+              contextExpanded ? null : projectTaskThreadId,
+            )
+          }
         />
 
         <ProjectTaskListSection
@@ -814,103 +843,255 @@ function ThreadAnalysisPanel({
           onSendTaskMessage={onSendProjectTaskMessage}
         />
 
-        <section className="context-budget-card" aria-label={t("context")}>
-          <div className="context-budget-header">
-            <div>
-              <strong>
-                {contextUsage.hasBudgetData
-                  ? `${contextUsage.budgetUsedPercent}%`
-                  : t("unavailable")}
-              </strong>
-            </div>
-            <span className="context-budget-note">
-              {contextUsage.hasBudgetData
-                ? `${formatTokenCount(contextUsage.usedTokens)} / ${formatTokenCount(contextUsage.contextWindowTokens)}`
-                : t("waitingUsage")}
-            </span>
-          </div>
-          {contextUsage.hasBudgetData && contextUsage.compactTriggerTokens != null ? (
-            <p className="context-compact-threshold">
-              {t("compactAt", { tokens: formatTokenCount(contextUsage.compactTriggerTokens) })}
-            </p>
-          ) : null}
-        </section>
-
-        <section className="context-section-card">
-          <div className="context-section-header">
-            <h3 className="analysis-section-title">{t("monitors")}</h3>
-            <span className="context-inline-metric">
+        <section className="ta__sec ta__sec-monitors" aria-label={t("monitors")}>
+          <div className="ta__sec-head">
+            <h3 className="ta__sec-title">{t("monitors")}</h3>
+            <span className="ta__sec-metric">
               {t("monitorCount", { items: t("items", { count: displayedMonitorCount }), events: t("events", { count: displayedEventCount }) })}
             </span>
           </div>
 
-          <div className="monitor-section-list">
+          <div className="ta__mon">
             {displayedMonitorSections.map((section) => (
-              <div key={section.kind} className="monitor-section">
-                <div className="monitor-section-title">
-                  <span className={`monitor-kind-dot ${section.kind}`} />
+              <div key={section.kind} className="ta__mon-group">
+                <div className="ta__mon-group-title">
+                  <span className={`ta__mon-dot ${section.kind}`} aria-hidden="true" />
                   <span>{section.title}</span>
                 </div>
                 {section.monitors.length > 0 ? (
-                  <div className="monitor-list">
+                  <div className="ta__mon-list">
                     {section.monitors.map((monitor) =>
                       monitor.kind === "command" && !webRuntime ? (
                         <button
                           key={monitor.id}
                           type="button"
-                          className="monitor-row clickable"
+                          className="ta__mon-row clickable"
                           aria-label={t("openMonitor", { label: monitor.label })}
                           onClick={() => onFocusCommandMonitor(monitor)}
                         >
                           <MonitorRowContent monitor={monitor} />
                         </button>
                       ) : (
-                        <article key={monitor.id} className="monitor-row">
+                        <article key={monitor.id} className="ta__mon-row">
                           <MonitorRowContent monitor={monitor} />
                         </article>
                       ),
                     )}
                   </div>
                 ) : (
-                  <div className="monitor-empty">{section.emptyLabel}</div>
+                  <p className="ta__empty">{section.emptyLabel}</p>
                 )}
               </div>
             ))}
           </div>
         </section>
 
-        <section className="context-section-card">
-          <div className="context-section-header">
-            <h3 className="analysis-section-title">{t("skills")}</h3>
-            <span className="context-inline-metric">
+        <section className="ta__sec ta__sec-skills" aria-label={t("skills")}>
+          <div className="ta__sec-head">
+            <h3 className="ta__sec-title">{t("skills")}</h3>
+            <span className="ta__sec-metric">
               {contextUsage.loadedSkills} / {contextUsage.totalSkills}
             </span>
           </div>
 
           {contextUsage.loadedConcreteSkills.length > 0 ? (
-            <div className="context-skill-list">
+            <div className="ta__skill">
               {contextUsage.loadedConcreteSkills.map((skill) => (
                 <article
                   key={`${skill.kind}:${skill.path}:${skill.name}`}
-                  className="context-skill-row"
+                  className="ta__skill-row"
                 >
-                  <div className="context-skill-copy">
-                    <strong>{skill.name}</strong>
-                  </div>
+                  <span className="ta__skill-name" title={skill.name}>
+                    {skill.name}
+                  </span>
                   <SkillLoadBadge skill={skill} />
                 </article>
               ))}
             </div>
           ) : (
-            <div className="empty-card">
-              <p>{t("noSkills")}</p>
-            </div>
+            <p className="ta__empty">{t("noSkills")}</p>
           )}
         </section>
-        <ScheduleAgenda groups={monitors.scheduleAgenda} />
+        <ScheduleAgenda
+          groups={monitors.scheduleAgenda}
+          threadId={projectTaskThreadId}
+        />
       </div>
     </div>
   );
+}
+
+const CONTEXT_TOP_CATEGORY_COUNT = 4;
+
+/**
+ * Context window section: big percent, segmented bar (category shares from
+ * `sharePercent`, colours from the `--ctx-*` tokens), auto-compact marker, and
+ * a Top-4 summary that expands in place to every category (original order).
+ */
+export function ContextUsageSection({
+  contextUsage,
+  expanded,
+  onToggleExpanded,
+}: {
+  contextUsage: ContextUsageAnalysis;
+  expanded: boolean;
+  onToggleExpanded: () => void;
+}) {
+  const t = workspaceText();
+  const detailId = useId();
+  const hasBudget = contextUsage.hasBudgetData;
+  const categories = contextUsage.categories;
+  const topCategories = categories.slice(0, CONTEXT_TOP_CATEGORY_COUNT);
+  const markerPercent = contextCompactMarkerPercent(contextUsage);
+  const percentLabel = hasBudget
+    ? `${contextUsage.budgetUsedPercent}%`
+    : "—";
+
+  return (
+    <section className="ta__sec ta__sec-context" aria-label={t("context")}>
+      <div className="ta__sec-head">
+        <h3 className="ta__sec-title">{t("context")}</h3>
+        <span className="ta__sec-metric">
+          {hasBudget
+            ? `${formatTokenCount(contextUsage.usedTokens)} / ${formatTokenCount(contextUsage.contextWindowTokens)}`
+            : t("waitingUsage")}
+        </span>
+      </div>
+      <p className="ta__ctx-value">{percentLabel}</p>
+      {hasBudget ? (
+        <>
+          <div className="ta__ctx-track">
+            <div className="ta__ctx-bar" aria-hidden="true">
+              {categories.map((category) => (
+                <span
+                  key={category.id}
+                  className="ta__ctx-seg"
+                  style={{
+                    width: `${clampPercent(category.sharePercent)}%`,
+                    background: contextCategoryColor(category.id),
+                  }}
+                />
+              ))}
+            </div>
+            {markerPercent != null ? (
+              <span
+                className="ta__ctx-marker"
+                style={{ left: `${markerPercent}%` }}
+                aria-hidden="true"
+              />
+            ) : null}
+          </div>
+          <div className="ta__ctx-threshold">
+            <span>
+              {contextUsage.compactTriggerTokens != null
+                ? t("compactAt", { tokens: formatTokenCount(contextUsage.compactTriggerTokens) })
+                : ""}
+            </span>
+            {markerPercent != null ? (
+              <span>{Math.round(markerPercent)}%</span>
+            ) : null}
+          </div>
+          {topCategories.length > 0 ? (
+            <div className="ta__ctx-top">
+              {topCategories.map((category) => (
+                <span key={category.id} className="ta__ctx-top-item">
+                  <span
+                    className="ta__ctx-swatch"
+                    style={{ background: contextCategoryColor(category.id) }}
+                    aria-hidden="true"
+                  />
+                  <span>{category.label}</span>
+                  <span className="ta__ctx-top-value">
+                    {category.sharePercent}%
+                  </span>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {categories.length > 0 ? (
+            <>
+              <button
+                type="button"
+                className="ta__link"
+                aria-expanded={expanded}
+                aria-controls={detailId}
+                onClick={onToggleExpanded}
+              >
+                <span className="ta__link-chevron" aria-hidden="true" />
+                {expanded
+                  ? t("hideContextBreakdown")
+                  : t("showAllCategories", { count: categories.length })}
+              </button>
+              {expanded ? (
+                <div id={detailId} className="ta__ctx-detail">
+                  {categories.map((category) => (
+                    <span key={category.id} className="ta__ctx-detail-row">
+                      <span
+                        className="ta__ctx-swatch"
+                        style={{ background: contextCategoryColor(category.id) }}
+                        aria-hidden="true"
+                      />
+                      <span className="ta__ctx-detail-label" title={category.label}>
+                        {category.label}
+                      </span>
+                      <span className="ta__ctx-detail-value">
+                        {category.sharePercent}%
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </>
+      ) : (
+        <p className="ta__empty">{t("waitingUsageDetail")}</p>
+      )}
+    </section>
+  );
+}
+
+function clampPercent(value: number) {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, value));
+}
+
+function contextCompactMarkerPercent(contextUsage: ContextUsageAnalysis) {
+  const trigger = contextUsage.compactTriggerTokens;
+  const window = contextUsage.contextWindowTokens;
+  if (
+    trigger == null ||
+    window == null ||
+    !Number.isFinite(trigger) ||
+    !Number.isFinite(window) ||
+    window <= 0
+  ) {
+    return null;
+  }
+  return clampPercent((trigger / window) * 100);
+}
+
+const CONTEXT_CATEGORY_COLORS: Record<string, string> = {
+  compact: "var(--ctx-compact)",
+  skillsMetadata: "var(--ctx-skills-metadata)",
+  concreteSkills: "var(--ctx-concrete-skills)",
+  toolsMetadata: "var(--ctx-tools-metadata)",
+  toolCalls: "var(--ctx-tool-calls)",
+  fileWrites: "var(--ctx-file-writes)",
+  fileReads: "var(--ctx-file-reads)",
+  commands: "var(--ctx-commands)",
+  interAgent: "var(--ctx-inter-agent)",
+  searchMedia: "var(--ctx-search-media)",
+  otherTools: "var(--ctx-other-tools)",
+  userMessages: "var(--ctx-user-messages)",
+  llmMessages: "var(--ctx-llm-messages)",
+  reasoning: "var(--ctx-reasoning)",
+};
+
+function contextCategoryColor(categoryId: string) {
+  return CONTEXT_CATEGORY_COLORS[categoryId] ?? "var(--ctx-other-tools)";
 }
 
 function initContextSectionTypeLabel(type: string): string {
@@ -1916,26 +2097,66 @@ function yesNo(value: boolean): string {
 }
 
 function MonitorRowContent({ monitor }: { monitor: MonitorSummary }) {
+  const statusText = monitor.statusLabel ?? monitor.status;
   return (
     <>
-      <div className="monitor-row-main">
-        <strong title={monitor.label}>{monitor.label}</strong>
-        <span title={monitor.detail}>{monitor.detail}</span>
+      <div className="ta__mon-main">
+        <strong
+          className={`ta__mon-label${monitor.kind === "command" ? " ta__mono" : ""}`}
+          title={monitor.label}
+        >
+          {monitor.label}
+        </strong>
+        <span className="ta__mon-detail" title={monitor.detail}>
+          {monitor.detail}
+        </span>
         {shouldRenderMonitorLatestEvent(monitor) ? (
-          <span title={monitor.latestEvent ?? undefined}>
+          <span className="ta__mon-event" title={monitor.latestEvent ?? undefined}>
             {monitor.latestEvent}
           </span>
         ) : null}
       </div>
-      <span className={`monitor-status ${statusClassName(monitor.status)}`}>
-        {monitor.statusLabel ?? monitor.status}
-      </span>
+      <MonitorStatusBadge monitor={monitor} label={statusText} />
     </>
   );
 }
 
-function ScheduleAgenda({ groups }: { groups: ScheduleAgendaGroup[] }) {
+function MonitorStatusBadge({
+  monitor,
+  label,
+}: {
+  monitor: MonitorSummary;
+  label: string;
+}) {
+  const statusClass = statusClassName(monitor.status);
+  const variant =
+    statusClass === "running"
+      ? "ok"
+      : statusClass === "evented"
+        ? "accent"
+        : statusClass === "failed"
+          ? "danger"
+          : "default";
+  return (
+    <span className="ta__mon-status">
+      <Badge variant={variant}>{label}</Badge>
+    </span>
+  );
+}
+
+function ScheduleAgenda({
+  groups,
+  threadId,
+}: {
+  groups: ScheduleAgendaGroup[];
+  threadId: string | null;
+}) {
   const [collapsed, setCollapsed] = useState(false);
+  // Switching threads returns the agenda to its default (expanded) state; the
+  // toggle is remembered only while the same thread stays selected.
+  useEffect(() => {
+    setCollapsed(false);
+  }, [threadId]);
 
   if (groups.length === 0) {
     return null;
@@ -2014,36 +2235,52 @@ function shouldRenderMonitorLatestEvent(monitor: MonitorSummary) {
   return monitor.kind !== "command" && Boolean(monitor.latestEvent);
 }
 
-function GoalDetailPanel({
+export function GoalDetailPanel({
   action,
   actionError,
+  expanded,
   goal,
   onCancel,
   onPause,
   onResume,
+  onToggleExpanded,
 }: {
   action: GoalActionKind | null;
   actionError: string | null;
+  expanded: boolean;
   goal: ThreadGoal | null;
   onCancel: () => void;
   onPause: () => void;
   onResume: () => void;
+  onToggleExpanded: () => void;
 }) {
   const t = workspaceText();
   const primaryAction = getGoalPrimaryAction(goal, t);
+  const objectiveId = useId();
+  const statusDotClass = goal ? goalStatusDotClass(goal.status) : null;
 
   return (
-    <section className="context-section-card goal-detail-card">
-      <div className="context-section-header">
-        <div>
-          <h3 className="analysis-section-title">{t("goal")}</h3>
-          {goal ? <span className="context-inline-metric">{formatGoalStatus(goal.status, t)}</span> : null}
+    <section className="ta__sec ta__sec-goal" aria-label={t("goal")}>
+      <div className="ta__sec-head">
+        <div className="ta__goal-title">
+          <h3 className="ta__sec-title">{t("goal")}</h3>
+          {goal ? (
+            <span className="ta__goal-status">
+              {statusDotClass ? (
+                <span
+                  className={`ui-dot ${statusDotClass}`}
+                  aria-hidden="true"
+                />
+              ) : null}
+              {formatGoalStatus(goal.status, t)}
+            </span>
+          ) : null}
         </div>
-        <div className="goal-detail-actions">
+        <div className="ta__goal-actions">
           {primaryAction ? (
-            <button
-              type="button"
-              className="goal-detail-cancel goal-detail-primary-action"
+            <Button
+              size="sm"
+              variant="secondary"
               disabled={!!action}
               title={primaryAction.title}
               onClick={primaryAction.kind === "pause" ? onPause : onResume}
@@ -2051,37 +2288,65 @@ function GoalDetailPanel({
               {action === primaryAction.kind
                 ? formatGoalActionProgress(action, t)
                 : primaryAction.label}
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            className="goal-detail-cancel"
+          <Button
+            size="sm"
+            variant="ghost"
             disabled={!goal || !!action}
             title={goal ? t("cancelGoal") : t("noActiveGoal")}
             onClick={onCancel}
           >
             {action === "clear" ? t("cancelling") : t("cancel")}
-          </button>
+          </Button>
         </div>
       </div>
       {goal ? (
         <>
-          <p className="goal-detail-objective">{goal.objective}</p>
-          <div className="goal-detail-metrics">
+          <p
+            id={objectiveId}
+            className={`ta__goal-objective${expanded ? "" : " is-clamped"}`}
+          >
+            {goal.objective}
+          </p>
+          <button
+            type="button"
+            className="ta__link"
+            aria-expanded={expanded}
+            aria-controls={objectiveId}
+            onClick={onToggleExpanded}
+          >
+            <span className="ta__link-chevron" aria-hidden="true" />
+            {expanded ? t("collapseGoal") : t("expandGoal")}
+          </button>
+          <div className="ta__goal-metrics">
             <span>{formatGoalTokens(goal)}</span>
             <span>{formatGoalDuration(goal.timeUsedSeconds)}</span>
           </div>
         </>
       ) : (
-        <p className="goal-detail-empty">{t("noGoal")}</p>
+        <p className="ta__empty">{t("noGoal")}</p>
       )}
       {actionError ? (
-        <p className="goal-detail-error" role="status">
+        <p className="ta__goal-error" role="status">
           {t("goalError", { error: actionError })}
         </p>
       ) : null}
     </section>
   );
+}
+
+function goalStatusDotClass(status: ThreadGoal["status"]) {
+  switch (status) {
+    case "active":
+      return "ui-dot--run";
+    case "paused":
+      return "ui-dot--warn";
+    case "budgetLimited":
+      return "ui-dot--danger";
+    case "complete":
+      return "ui-dot--accent";
+  }
 }
 
 function formatGoalTokens(goal: ThreadGoal) {

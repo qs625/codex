@@ -8,7 +8,7 @@ import type {
   ThreadTokenUsage,
 } from "../types";
 
-type ContextUsageCategoryId =
+export type ContextUsageCategoryId =
   | "compact"
   | "skillsMetadata"
   | "concreteSkills"
@@ -24,7 +24,7 @@ type ContextUsageCategoryId =
   | "llmMessages"
   | "reasoning";
 
-type ContextUsageCategorySummary = {
+export type ContextUsageCategorySummary = {
   id: ContextUsageCategoryId;
   label: string;
   sharePercent: number;

@@ -11,6 +11,7 @@ import {
 import "./theme.css";
 import "./styles.css";
 import "./ui-primitives.css";
+import "./components/ThreadAnalysis.css";
 import "./lib/themePreference";
 
 const rootElement = document.getElementById("root");
