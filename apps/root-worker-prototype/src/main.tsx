@@ -8,7 +8,9 @@ import {
   installRootMountErrorFallback,
   rendererGenerationFromLocation,
 } from "./components/AppErrorBoundary";
+import "./theme.css";
 import "./styles.css";
+import "./lib/themePreference";
 
 const rootElement = document.getElementById("root");
 

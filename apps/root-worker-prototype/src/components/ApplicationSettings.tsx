@@ -9,15 +9,23 @@ import {
   updateTerminalDisplayPreferences, storeTerminalDisplayPreferences,
   resetTerminalDisplayPreferences, TERMINAL_FONT_FAMILIES,
 } from "../lib/terminalDisplayPreferences";
+import {
+  themeStore,
+  type ThemePreference,
+} from "../lib/themePreference";
 import { RefreshIcon } from "./icons";
 
 export function ApplicationSettings() {
   const { t, preference, unsaved } = useI18n("common");
   const { t: terminalT } = useI18n("terminal");
   const language = useRef<HTMLSelectElement>(null);
+  const theme = useRef<HTMLSelectElement>(null);
   const [terminal, setTerminal] = useState(currentTerminalDisplayPreferences);
+  const [themePreference, setThemePreference] = useState(themeStore.getSnapshot());
+  const [themeSaved, setThemeSaved] = useState(true);
   useEffect(() => { document.getElementById("config-application-heading")?.focus(); }, []);
   useEffect(() => subscribeTerminalDisplayPreferences(setTerminal), []);
+  useEffect(() => themeStore.subscribe(setThemePreference), []);
   function update(patch: Parameters<typeof updateTerminalDisplayPreferences>[1]) {
     storeTerminalDisplayPreferences(updateTerminalDisplayPreferences(terminal, patch));
   }
@@ -29,6 +37,14 @@ export function ApplicationSettings() {
       </select>
     </label>
     {unsaved && <div role="status">{t("unsaved")} <button className="config-open-file" type="button" title={configT("retryLanguage")} aria-label={configT("retryLanguage")} onClick={() => { if (localeStore.retry()) language.current?.focus(); }}><RefreshIcon /></button></div>}
+    <label className="config-application-field">{t("appearance")}
+      <select ref={theme} aria-label={t("appearance")} value={themePreference} onChange={(event) => setThemeSaved(themeStore.setPreference(event.target.value as ThemePreference))}>
+        <option value="system">{t("themeSystem")}</option>
+        <option value="light">{t("themeLight")}</option>
+        <option value="dark">{t("themeDark")}</option>
+      </select>
+    </label>
+    {!themeSaved && <div role="status">{t("themeUnsaved")} <button className="config-open-file" type="button" title={t("retryTheme")} aria-label={t("retryTheme")} onClick={() => { if (themeStore.retry()) { setThemeSaved(true); theme.current?.focus(); } }}><RefreshIcon /></button></div>}
     <div className="config-section-heading"><h3>{terminalT("display")}</h3>
       <button className="config-open-file" type="button" title={configT("resetTerminalDisplay")} aria-label={configT("resetTerminalDisplay")} onClick={() => resetTerminalDisplayPreferences()}><RefreshIcon /></button>
     </div>
