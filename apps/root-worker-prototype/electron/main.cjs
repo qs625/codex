@@ -6,6 +6,7 @@ const http = require("node:http");
 const { randomUUID } = require("node:crypto");
 const { errorMessage } = require("./errorMessage.cjs");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
+const { createMcpThreadTokenStore } = require("./mcpThreadTokens.cjs");
 const { agentRpcTimeoutOptions } = require("./agentRpcTimeouts.cjs");
 const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
 const { createUserInputBroker } = require("./userInputRequest.cjs");
@@ -524,6 +525,9 @@ const browserMcpAdapter = {
   // manage_project_tasks there, T69-32 step 7); the client server hides its
   // own twins for those threads. Local threads keep the client tools.
   isCloudThread: (threadId) => isKnownCloudThread(threadId),
+  isAcpThread: (threadId) =>
+    typeof browserMcpThreadTokens !== "undefined" &&
+    Boolean(browserMcpThreadTokens?.isAcpThread?.(threadId)),
   ownershipChanged: tab => {
     const panel = browserPanelForTab(tab);
     if (panel) captureBrowserWindowNavigation(panel);
@@ -651,12 +655,16 @@ const browserMcpAdapter = {
       agentRpcTimeoutOptions(request.method),
     );
   },
-  archiveAgentThread: (threadId) =>
-    appServerClient.request(
+  archiveAgentThread: (threadId) => {
+    if (typeof browserMcpServer !== "undefined") {
+      browserMcpServer.revokeThreadToken?.(threadId);
+    }
+    return appServerClient.request(
       "thread/archive",
       { threadId },
       agentRpcTimeoutOptions("thread/archive"),
-    ),
+    );
+  },
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
   // Client MCP `request_user_input`: broker the prompt to the renderer and
   // resolve with its answers. Nothing is persisted or derived from app-server.
@@ -702,8 +710,13 @@ const browserMcpAdapter = {
     }
   },
 };
+const browserMcpThreadTokens =
+  typeof createMcpThreadTokenStore === "function"
+    ? createMcpThreadTokenStore()
+    : null;
 const browserMcpTools = createBrowserMcpTools(browserMcpAdapter);
 const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
+  tokenStore: browserMcpThreadTokens,
   onSseConnect: (threadId) => {
     // A thread just became reachable: flush any schedule fires that could not
     // be delivered while it was disconnected (never dropped).
@@ -735,6 +748,8 @@ if (payloadLaunchClaim.ok) {
   )
     .then(async (computerUseEndpoint) => {
       const browserMcpUrl = await browserMcpServer.start();
+      const browserMcpAdminEnvironment =
+        browserMcpServer.getAdminEnvironment?.() ?? {};
       Object.assign(
         appServerClient.privateEnvironment,
         computerUseEndpoint?.url
@@ -745,6 +760,7 @@ if (payloadLaunchClaim.ok) {
             }
           : computerUseEndpoint,
         { MORPHEUS_BROWSER_MCP_URL: browserMcpUrl },
+        browserMcpAdminEnvironment,
       );
       return appServerClient.start();
     })
@@ -1334,8 +1350,11 @@ function resumeBrowserNavigationAfterQuitFailure() {
           browserMcpResume,
           proxyResume,
         ]);
+        const browserMcpAdminEnvironment =
+          browserMcpServer.getAdminEnvironment?.() ?? {};
         Object.assign(appServerClient.privateEnvironment, {
           ...(browserMcpUrl ? { MORPHEUS_BROWSER_MCP_URL: browserMcpUrl } : {}),
+          ...browserMcpAdminEnvironment,
           ...(computerUseEndpoint?.url
             ? {
                 MORPHEUS_COMPUTER_USE_HTTP_URL: computerUseEndpoint.url,
@@ -2210,6 +2229,7 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   await threadTransport.request(threadId, "thread/archive", { threadId });
   threadRuntimeById.delete(threadId);
   purgeSchedulesForThread(threadId);
+  browserMcpServer.revokeThreadToken?.(threadId);
   // Retire the client-owned identity too, or the archived agent keeps being
   // listed/addressable (`closed_at IS NULL`). The server archive cascades to the
   // subtree, so retire the client subtree as well. Idempotent: `close_agent`
@@ -2226,10 +2246,12 @@ ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
   for (const deletedThreadId of deletedThreadIds) {
     threadRuntimeById.delete(deletedThreadId);
     purgeSchedulesForThread(deletedThreadId);
+    browserMcpServer.revokeThreadToken?.(deletedThreadId);
     if (threadTransport.isRemoteThread(deletedThreadId)) {
       void remoteThreadRegistry.disconnect(deletedThreadId);
     }
   }
+  browserMcpServer.revokeThreadToken?.(threadId);
   // Always retire the requested thread too: `AlreadyDeleted` returns an empty
   // list, but its client identity (and its subtree) must still be closed (the
   // ghost-agent case).

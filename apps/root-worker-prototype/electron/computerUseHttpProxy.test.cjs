@@ -308,7 +308,13 @@ async function runMainStartupBlock({ computerUseHttpProxy }) {
         return {};
       },
     },
-    browserMcpServer: { start: async () => "http://127.0.0.1:5555/mcp" },
+    browserMcpServer: {
+      start: async () => "http://127.0.0.1:5555/mcp",
+      getAdminEnvironment: () => ({
+        MORPHEUS_BROWSER_MCP_INTERNAL_URL: "http://127.0.0.1:5555/internal/mcp-thread-token",
+        MORPHEUS_BROWSER_MCP_ADMIN_TOKEN: "b".repeat(64),
+      }),
+    },
     appServerClient: {
       privateEnvironment: {},
       start: async () => {},
@@ -335,6 +341,8 @@ test("main startup injects the stable proxy endpoint without starting the helper
   assert.equal(env[COMPUTER_USE_HTTP_URL_ENV], "http://127.0.0.1:4444/mcp");
   assert.equal(env[COMPUTER_USE_HTTP_TOKEN_ENV], PROXY_TOKEN);
   assert.equal(env.MORPHEUS_BROWSER_MCP_URL, "http://127.0.0.1:5555/mcp");
+  assert.equal(env.MORPHEUS_BROWSER_MCP_INTERNAL_URL, "http://127.0.0.1:5555/internal/mcp-thread-token");
+  assert.equal(env.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN, "b".repeat(64));
 });
 
 test("main startup keeps the disabled marker when no proxy exists", async () => {

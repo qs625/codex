@@ -377,12 +377,20 @@ test("actual main failed-quit resume restarts an app-server already stopped by t
         return new Promise((resolve) => { releaseRestart = () => resolve({ ok: true, reason }); });
       },
     },
-    browserMcpServer: { start: async () => "http://127.0.0.1:5555/mcp" },
+    browserMcpServer: {
+      start: async () => "http://127.0.0.1:5555/mcp",
+      getAdminEnvironment: () => ({
+        MORPHEUS_BROWSER_MCP_INTERNAL_URL: "http://127.0.0.1:5555/internal/mcp-thread-token",
+        MORPHEUS_BROWSER_MCP_ADMIN_TOKEN: "c".repeat(64),
+      }),
+    },
   });
   context.resumeBrowserNavigationAfterQuitFailure();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(restarts, 1);
   assert.equal(context.appServerClient.privateEnvironment.MORPHEUS_BROWSER_MCP_URL, "http://127.0.0.1:5555/mcp");
+  assert.equal(context.appServerClient.privateEnvironment.MORPHEUS_BROWSER_MCP_INTERNAL_URL, "http://127.0.0.1:5555/internal/mcp-thread-token");
+  assert.equal(context.appServerClient.privateEnvironment.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN, "c".repeat(64));
   assert.equal(proxyStarts, 1);
   assert.equal(context.appServerClient.privateEnvironment.MORPHEUS_COMPUTER_USE_HTTP_URL, "http://127.0.0.1:4444/mcp");
   releaseRestart();

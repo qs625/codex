@@ -566,6 +566,16 @@ const CLOUD_OWNED_TOOL_NAMES = new Set([
   PROJECT_TASK_TOOL_NAME,
   ...SCHEDULE_TOOLS.map((tool) => tool.name),
 ]);
+// ACP agents are ordinary MCP clients running under the Morpheus thread. They
+// have no ACP runtime push/restart path and must not create a parallel
+// subagent tree, so only the tools with a direct ACP meaning are exposed.
+const ACP_VISIBLE_TOOL_NAMES = new Set([
+  "browser",
+  PROJECT_TASK_TOOL_NAME,
+  ARTIFACT_TOOL_NAME,
+  REPLY_TOOL_NAME,
+  REQUEST_USER_INPUT_TOOL_NAME,
+]);
 
 function createBrowserMcpTools(adapter) {
   const busy = new Map();
@@ -659,18 +669,39 @@ function createBrowserMcpTools(adapter) {
       return false;
     }
   };
-  const toolsForThread = (threadId) =>
-    isCloudThread(threadId)
+  const isAcpThread = (threadId, context = null) => {
+    if (context?.kind === "acp") return true;
+    if (typeof threadId !== "string" || !threadId.trim()) return false;
+    try {
+      return Boolean(adapter.isAcpThread?.(threadId));
+    } catch {
+      return false;
+    }
+  };
+  const toolsForThread = (threadId, context = null) => {
+    if (isAcpThread(threadId, context)) {
+      return allTools.filter((tool) => ACP_VISIBLE_TOOL_NAMES.has(tool.name));
+    }
+    return isCloudThread(threadId)
       ? allTools.filter((tool) => !CLOUD_OWNED_TOOL_NAMES.has(tool.name))
       : allTools;
+  };
   return {
     tools: allTools,
     toolsForThread,
     cloudOwnedToolNames: CLOUD_OWNED_TOOL_NAMES,
+    acpVisibleToolNames: ACP_VISIBLE_TOOL_NAMES,
+    isAcpThread,
     // Main-only restore seam: never part of model arguments or renderer IPC.
     isOwned: tab => owners.get(tab) === tab.state.threadId && Boolean(tab.state.threadId),
     restoreOwnership: grantOwnership,
-    async callTool(toolName, input, { threadId, signal }) {
+    async callTool(toolName, input, { threadId, signal, kind }) {
+      if (isAcpThread(threadId, { kind }) && !ACP_VISIBLE_TOOL_NAMES.has(toolName)) {
+        fail(
+          "unknown_tool",
+          "This tool is not available for ACP threads.",
+        );
+      }
       if (CLOUD_OWNED_TOOL_NAMES.has(toolName) && isCloudThread(threadId)) {
         fail(
           "unknown_tool",

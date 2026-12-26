@@ -1,10 +1,14 @@
 "use strict";
 
 const http = require("node:http");
-const { randomUUID } = require("node:crypto");
+const { randomBytes, randomUUID, timingSafeEqual } = require("node:crypto");
 const { formatBrowserResponse } = require("./browserMcpResponse.cjs");
+const { createMcpThreadTokenStore } = require("./mcpThreadTokens.cjs");
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SESSION_HEADER = "Mcp-Session-Id";
+const INTERNAL_TOKEN_PATH = "/internal/mcp-thread-token";
+const INTERNAL_TOKEN_ENV = "MORPHEUS_BROWSER_MCP_INTERNAL_URL";
+const INTERNAL_ADMIN_TOKEN_ENV = "MORPHEUS_BROWSER_MCP_ADMIN_TOKEN";
 const SSE_HEARTBEAT_MS = 25_000;
 // A session binding lives in memory until its client sends DELETE. MCP
 // clients that crash or are killed never send DELETE, so bound sessions are
@@ -39,26 +43,35 @@ const CLIENT_INSTRUCTIONS_TASKS = " Project tasks: use manage_project_tasks to r
 const CLIENT_INSTRUCTIONS_REPLIES = " Replies: the `reply` tool is the only channel that delivers an answer for an inbound client input. Ordinary assistant text and tool calls are treated as your own thinking and are not shown as a reply, so after receiving a client input you must call `reply`. Feishu/Lark inputs are not answered here: call the lark MCP server's `lark_reply_message` with the inbound `message.id` instead.";
 const CLIENT_INSTRUCTIONS = CLIENT_INSTRUCTIONS_HEAD + CLIENT_INSTRUCTIONS_TASKS + CLIENT_INSTRUCTIONS_REPLIES;
 const CLOUD_INSTRUCTIONS = CLIENT_INSTRUCTIONS_HEAD + CLIENT_INSTRUCTIONS_REPLIES;
+const ACP_INSTRUCTIONS = CLIENT_INSTRUCTIONS_HEAD + " Project tasks: use manage_project_tasks to read or maintain the calling thread's project task board; statuses only move forward through todo -> doing -> done, and a decision is an overlay flag, not a fourth status. Replies: ordinary assistant text is the reply channel for ACP threads; do not duplicate the same content through `reply`. Use `reply` only for an explicit reply payload or artifact.";
 
-function createBrowserMcpServer({
-  tools,
-  toolsForThread,
-  instructions,
-  cloudInstructions,
-  callTool,
-  timeoutMs = 20_000,
-  toolCallTimeoutMs = TOOL_CALL_TIMEOUT_MS,
-  toolCallSlowWarnMs = TOOL_CALL_SLOW_WARN_MS,
-  toolCallTimeoutExempt = TOOL_CALL_TIMEOUT_EXEMPT,
-  warn = (...args) => console.warn(...args),
-  onSseConnect,
-  now = Date.now,
-  sessionTtlMs = SESSION_TTL_MS,
-  maxSessionBindings = MAX_SESSION_BINDINGS,
-}) {
+function createBrowserMcpServer(options = {}, legacyOptions = undefined) {
+  const {
+    tools,
+    toolsForThread,
+    instructions,
+    cloudInstructions,
+    acpInstructions,
+    callTool,
+    timeoutMs = 20_000,
+    toolCallTimeoutMs = TOOL_CALL_TIMEOUT_MS,
+    toolCallSlowWarnMs = TOOL_CALL_SLOW_WARN_MS,
+    toolCallTimeoutExempt = TOOL_CALL_TIMEOUT_EXEMPT,
+    warn = (...args) => console.warn(...args),
+    onSseConnect,
+    now = Date.now,
+    sessionTtlMs = SESSION_TTL_MS,
+    maxSessionBindings = MAX_SESSION_BINDINGS,
+    tokenStore = createMcpThreadTokenStore({ now }),
+  } = {
+    ...(options && typeof options === "object" ? options : {}),
+    ...(legacyOptions && typeof legacyOptions === "object" ? legacyOptions : {}),
+  };
   let server = null;
   let starting = null;
   let endpoint = null;
+  let internalEndpoint = null;
+  const adminToken = randomBytes(32).toString("hex");
   const pending = new Map();
   // sessionId -> { threadId, boundAt }, created at `initialize` from
   // `_meta.threadId`.
@@ -134,6 +147,127 @@ function createBrowserMcpServer({
     }
   }
 
+  function dropSessionsForThread(threadId) {
+    for (const [sessionId, binding] of sessionThreads) {
+      if (binding.threadId !== threadId) continue;
+      const live = sseSessions.get(sessionId);
+      unregisterSseSession(sessionId);
+      sessionThreads.delete(sessionId);
+      if (live && !live.destroyed && !live.writableEnded) {
+        try {
+          live.end();
+        } catch {
+          // The socket is closing anyway.
+        }
+      }
+    }
+  }
+
+  function bearerToken(req) {
+    const header = req.headers.authorization;
+    if (typeof header !== "string") return { present: false, token: null };
+    const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+    return { present: true, token: match?.[1] ?? null };
+  }
+
+  function authenticatedThread(req) {
+    const { present, token } = bearerToken(req);
+    if (!present) return { present: false, valid: true, entry: null };
+    if (!token) return { present: true, valid: false, entry: null };
+    const entry = tokenStore.resolveEntry(token);
+    if (!entry) return { present: true, valid: false, entry: null };
+    return { present: true, valid: true, entry };
+  }
+
+  function adminAuthorized(req) {
+    const header = req.headers.authorization;
+    if (typeof header !== "string") return false;
+    const provided = Buffer.from(header);
+    const expected = Buffer.from(`Bearer ${adminToken}`);
+    return (
+      provided.length === expected.length &&
+      timingSafeEqual(provided, expected)
+    );
+  }
+
+  function respondJson(res, status, payload, headers = {}) {
+    if (res.destroyed || res.writableEnded) return;
+    const body = JSON.stringify(payload);
+    res.writeHead(status, {
+      "Content-Type": "application/json",
+      ...headers,
+    });
+    res.end(body);
+  }
+
+  function respondUnauthorized(res) {
+    respondJson(res, 401, {
+      jsonrpc: "2.0",
+      id: null,
+      error: {
+        code: -32001,
+        message: "Invalid or missing MCP bearer token.",
+        data: { code: "invalid_token" },
+      },
+    });
+  }
+
+  function respondThreadMismatch(res, requestId) {
+    respondJson(res, 403, {
+      jsonrpc: "2.0",
+      id: requestId ?? null,
+      error: {
+        code: -32002,
+        message: "MCP bearer token does not match the requested thread.",
+        data: { code: "thread_mismatch" },
+      },
+    });
+  }
+
+  function resolveRequestIdentity(req, body, { requireSession = false } = {}) {
+    const auth = authenticatedThread(req);
+    if (!auth.valid) return { error: "invalid_token" };
+    const suppliedThreadId = body?.params?._meta?.threadId;
+    const hasSuppliedThreadId =
+      typeof suppliedThreadId === "string" && suppliedThreadId.trim().length > 0;
+    if (auth.present && hasSuppliedThreadId && suppliedThreadId !== auth.entry.threadId) {
+      return { error: "thread_mismatch" };
+    }
+    let sessionThreadId = null;
+    const sessionId = req.headers[SESSION_HEADER.toLowerCase()];
+    if (typeof sessionId === "string" && sessionId) {
+      sessionThreadId = sessionThreadIdFor(sessionId);
+      if (requireSession && !sessionThreadId) return { error: "unknown_session" };
+    }
+    if (auth.present && sessionThreadId && sessionThreadId !== auth.entry.threadId) {
+      return { error: "thread_mismatch" };
+    }
+    if (hasSuppliedThreadId && sessionThreadId && suppliedThreadId !== sessionThreadId) {
+      return { error: "thread_mismatch" };
+    }
+    const resolvedThreadId =
+      auth.entry?.threadId ?? suppliedThreadId ?? sessionThreadId ?? null;
+    const isAcp =
+      auth.entry?.kind === "acp" ||
+      (resolvedThreadId ? tokenStore.isAcpThread?.(resolvedThreadId) : false);
+    if (isAcp && !auth.present) return { error: "invalid_token" };
+    return {
+      threadId: resolvedThreadId,
+      kind: isAcp ? "acp" : auth.entry?.kind ?? null,
+      sessionId: typeof sessionId === "string" && sessionId ? sessionId : null,
+    };
+  }
+
+  function sessionThreadIdFor(sessionId) {
+    const binding = sessionThreads.get(sessionId);
+    if (!binding) return null;
+    if (now() - binding.boundAt >= sessionTtlMs && !sseSessions.has(sessionId)) {
+      sessionThreads.delete(sessionId);
+      return null;
+    }
+    return binding.threadId;
+  }
+
   // Push a JSON-RPC notification to every live SSE stream of `threadId`.
   // Returns true only if at least one stream accepted the write.
   function pushNotification(threadId, notification) {
@@ -172,12 +306,24 @@ function createBrowserMcpServer({
       res.writeHead(403).end();
       return;
     }
+    const auth = authenticatedThread(req);
+    if (!auth.valid) {
+      respondUnauthorized(res);
+      return;
+    }
+    const sessionId = req.headers[SESSION_HEADER.toLowerCase()];
+    if (auth.present && sessionId) {
+      const sessionThreadId = sessionThreadIdFor(sessionId);
+      if (sessionThreadId && sessionThreadId !== auth.entry.threadId) {
+        respondThreadMismatch(res, null);
+        return;
+      }
+    }
     const accept = req.headers.accept ?? "";
     if (!accept.includes("text/event-stream")) {
       res.writeHead(406).end();
       return;
     }
-    const sessionId = req.headers[SESSION_HEADER.toLowerCase()];
     if (typeof sessionId !== "string" || !sessionId) {
       // No session: nothing to bind the stream to.
       res.writeHead(400).end();
@@ -187,6 +333,10 @@ function createBrowserMcpServer({
     if (!threadId) {
       // Unknown/expired session: tell rmcp it cannot open a stream here.
       res.writeHead(404).end();
+      return;
+    }
+    if (auth.present && auth.entry.threadId !== threadId) {
+      respondThreadMismatch(res, null);
       return;
     }
     res.writeHead(200, {
@@ -227,10 +377,10 @@ function createBrowserMcpServer({
   // Tools/instructions a thread may see. A cloud thread hides the client-owned
   // schedule/task tools (the control-plane MCP owns them there); without a
   // per-thread resolver the full catalogue is published, exactly as before.
-  function toolsFor(threadId) {
+  function toolsFor(threadId, kind = null) {
     if (typeof toolsForThread === "function") {
       try {
-        const scoped = toolsForThread(threadId);
+        const scoped = toolsForThread(threadId, { kind });
         if (Array.isArray(scoped)) return scoped;
       } catch {
         // Fall through to the full list; listing must never fail the session.
@@ -239,14 +389,87 @@ function createBrowserMcpServer({
     return tools;
   }
 
-  function instructionsFor(threadId) {
-    if (typeof threadId === "string" && threadId.trim() && toolsFor(threadId).length !== tools.length) {
+  function instructionsFor(threadId, kind = null) {
+    const scoped = toolsFor(threadId, kind);
+    if (kind === "acp") {
+      return acpInstructions ?? ACP_INSTRUCTIONS;
+    }
+    if (typeof threadId === "string" && threadId.trim() && scoped.length !== tools.length) {
       return cloudInstructions ?? instructions ?? CLOUD_INSTRUCTIONS;
     }
     return instructions ?? CLIENT_INSTRUCTIONS;
   }
 
+  async function handleInternalTokenRequest(req, res) {
+    if (req.headers.origin !== undefined) {
+      res.writeHead(403).end();
+      return;
+    }
+    if (req.method !== "POST" && req.method !== "DELETE") {
+      res.writeHead(405, { Allow: "POST, DELETE" }).end();
+      return;
+    }
+    if (!adminAuthorized(req)) {
+      respondJson(res, 401, {
+        ok: false,
+        error: { code: "unauthorized", message: "Invalid MCP admin token." },
+      });
+      return;
+    }
+    if (req.method === "DELETE") {
+      const rawThreadId = req.headers["x-morpheus-thread-id"];
+      const threadId = typeof rawThreadId === "string" ? rawThreadId.trim() : "";
+      if (!threadId) {
+        respondJson(res, 400, {
+          ok: false,
+          error: { code: "invalid_request", message: "threadId is required." },
+        });
+        return;
+      }
+      tokenStore.revoke(threadId);
+      dropSessionsForThread(threadId);
+      respondJson(res, 200, { ok: true, threadId, revoked: true });
+      return;
+    }
+    if (req.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
+      res.writeHead(415).end();
+      return;
+    }
+    let body;
+    try {
+      let size = 0;
+      const chunks = [];
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 64 * 1024) {
+          res.writeHead(413).end();
+          return;
+        }
+        chunks.push(chunk);
+      }
+      body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
+    const threadId = typeof body?.threadId === "string" ? body.threadId.trim() : "";
+    if (!threadId) {
+      respondJson(res, 400, {
+        ok: false,
+        error: { code: "invalid_request", message: "threadId is required." },
+      });
+      return;
+    }
+    const kind = body?.kind === "acp" ? "acp" : "native";
+    const issued = tokenStore.issue(threadId, { kind });
+    respondJson(res, 200, issued);
+  }
+
   async function handle(req, res) {
+    if (req.url?.split("?", 1)[0] === INTERNAL_TOKEN_PATH) {
+      await handleInternalTokenRequest(req, res);
+      return;
+    }
     if (req.url !== "/mcp") {
       res.writeHead(404).end();
       return;
@@ -258,7 +481,23 @@ function createBrowserMcpServer({
     if (req.method === "DELETE") {
       // rmcp ends an MCP session with DELETE; drop the binding so
       // `sessionThreads` cannot grow without bound across reconnects.
+      if (req.headers.origin !== undefined) {
+        res.writeHead(403).end();
+        return;
+      }
+      const auth = authenticatedThread(req);
+      if (!auth.valid) {
+        respondUnauthorized(res);
+        return;
+      }
       const sessionId = req.headers[SESSION_HEADER.toLowerCase()];
+      if (auth.present && typeof sessionId === "string" && sessionId) {
+        const sessionThreadId = sessionThreadIdFor(sessionId);
+        if (sessionThreadId && sessionThreadId !== auth.entry.threadId) {
+          respondThreadMismatch(res, null);
+          return;
+        }
+      }
       if (typeof sessionId === "string" && sessionId) {
         const live = sseSessions.get(sessionId);
         // Unregister FIRST, while the session -> thread binding still exists, so
@@ -330,23 +569,20 @@ function createBrowserMcpServer({
       res.writeHead(400).end();
       return;
     }
-    // Calls have an owner supplied by Core's existing MCP request metadata.
-    const threadId = body.params?._meta?.threadId;
-    if (body.id == null) {
-      if (body.method === "notifications/cancelled") {
-        // Cancellation IDs are only unique per MCP client. A stateless server
-        // cannot attribute an unscoped cancellation to a different thread.
-        const key = JSON.stringify([threadId, body.params?.requestId]);
-        pending.get(key)?.abort();
-      }
-      res.writeHead(202).end();
+    const identity = resolveRequestIdentity(req, body);
+    if (identity.error === "invalid_token") {
+      respondUnauthorized(res);
       return;
     }
+    if (identity.error === "thread_mismatch") {
+      respondThreadMismatch(res, body.id);
+      return;
+    }
+    const threadId = identity.threadId;
     if (body.method === "initialize") {
-      // Bind the MCP session to the calling thread from `_meta.threadId`. The
-      // client's follow-up GET opens an SSE stream under this session id, which
-      // is the only liveness signal a server push trusts.
-      const initThreadId = body.params?._meta?.threadId;
+      // Bind the MCP session to the calling thread from the bearer token when
+      // present, otherwise from Core's `_meta.threadId`.
+      const initThreadId = threadId;
       const bound =
         typeof initThreadId === "string" && initThreadId.trim().length > 0;
       const candidateSessionId = bound ? randomUUID() : null;
@@ -366,9 +602,19 @@ function createBrowserMcpServer({
             ? body.params.protocolVersion : VERSIONS[0],
           capabilities: { tools: {} },
           serverInfo: { name: "morpheus-client", version: "1.0.0" },
-          instructions: instructionsFor(initThreadId),
+          instructions: instructionsFor(initThreadId, identity.kind),
         } }));
       }
+      return;
+    }
+    if (body.id == null) {
+      if (body.method === "notifications/cancelled") {
+        // Cancellation IDs are only unique per MCP client. A stateless server
+        // cannot attribute an unscoped cancellation to a different thread.
+        const key = JSON.stringify([threadId, body.params?.requestId]);
+        pending.get(key)?.abort();
+      }
+      res.writeHead(202).end();
       return;
     }
     if (body.method === "ping") {
@@ -378,14 +624,7 @@ function createBrowserMcpServer({
     if (body.method === "tools/list") {
       // `tools/list` carries no `_meta`; a session-bound client identifies the
       // thread through the Mcp-Session-Id header from `initialize`.
-      const sessionId = req.headers[SESSION_HEADER.toLowerCase()];
-      const listThreadId =
-        typeof threadId === "string" && threadId.trim()
-          ? threadId
-          : typeof sessionId === "string" && sessionId
-            ? sessionThreadId(sessionId)
-            : null;
-      reply({ result: { tools: toolsFor(listThreadId) } });
+      reply({ result: { tools: toolsFor(threadId, identity.kind) } });
       return;
     }
     if (body.method !== "tools/call") {
@@ -452,7 +691,7 @@ function createBrowserMcpServer({
     try {
       const value = await Promise.race([
         callTool(body.params?.name, body.params?.arguments ?? {}, {
-          threadId, signal: controller.signal,
+          threadId, signal: controller.signal, kind: identity.kind,
         }),
         aborted,
       ]);
@@ -492,7 +731,9 @@ function createBrowserMcpServer({
 
   return {
     start() {
-      if (endpoint) return Promise.resolve(endpoint);
+      if (endpoint) {
+        return Promise.resolve(endpoint);
+      }
       if (starting) return starting;
       server = http.createServer((req, res) => {
         void handle(req, res).catch(() => {
@@ -506,6 +747,7 @@ function createBrowserMcpServer({
         server.once("error", reject);
         server.listen(0, "127.0.0.1", () => {
           endpoint = `http://127.0.0.1:${server.address().port}/mcp`;
+          internalEndpoint = `http://127.0.0.1:${server.address().port}${INTERNAL_TOKEN_PATH}`;
           resolve(endpoint);
         });
       }).finally(() => { starting = null; });
@@ -532,8 +774,30 @@ function createBrowserMcpServer({
         await closing;
       }
       endpoint = null;
+      internalEndpoint = null;
       server = null;
     },
+    getInternalEndpoint() {
+      return internalEndpoint;
+    },
+    getAdminEnvironment() {
+      if (!internalEndpoint) return null;
+      return {
+        [INTERNAL_TOKEN_ENV]: internalEndpoint,
+        [INTERNAL_ADMIN_TOKEN_ENV]: adminToken,
+      };
+    },
+    getThreadToken(threadId) {
+      return tokenStore.issue(threadId, { kind: "native" }).token;
+    },
+    revokeThreadToken(threadId) {
+      tokenStore.revoke(threadId);
+      dropSessionsForThread(threadId);
+    },
+    issueThreadToken(threadId, options = {}) {
+      return tokenStore.issue(threadId, options);
+    },
+    tokenStore,
     // Delivery seam for the client schedule store. `pushMcpInput` returns true
     // only when the owning thread had a live SSE stream that accepted the frame.
     pushMcpInput,
