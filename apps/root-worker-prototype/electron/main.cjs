@@ -2016,12 +2016,16 @@ ipcMain.handle("codex:bootstrap", async () => {
   const listResult = await getBootstrapRuntimeRecovery().loadMetadata();
   const acpThreads = acpThreadService?.listCachedThreads?.() ?? [];
   const nativeIds = new Set((listResult.threads ?? []).map((thread) => thread.id));
+  const extraThreads = acpThreads
+    .filter((thread) => !nativeIds.has(thread.id))
+    .map((thread) => normalizeThread(thread));
+  for (const thread of extraThreads) {
+    registerThreadIdentity(getInterAgentStore(), thread, { deriveRoot: true });
+    rememberThreadIdentity(thread);
+  }
   return {
     workspace: defaultWorkspace,
-    threads: [
-      ...(listResult.threads ?? []),
-      ...acpThreads.filter((thread) => !nativeIds.has(thread.id)),
-    ],
+    threads: [...(listResult.threads ?? []), ...extraThreads],
     materializedSelfThreadId: listResult.materializedSelfThreadId,
     selfProjectThreadId: listResult.selfProjectThreadId,
     appServer: appServerClient.status,

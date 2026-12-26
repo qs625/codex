@@ -149,3 +149,45 @@ test("codex:createThread routes ACP providers to the ACP service and keeps nativ
   assert.equal(nativeResult.thread.id, "native-1");
   assert.equal(acpCalls.length, 2, "native providers keep the existing path");
 });
+
+test("codex:bootstrap merges cached ACP threads with normalization and identity registration", async () => {
+  const normalized = [];
+  const identities = [];
+  const handler = loadHandler("codex:bootstrap", {
+    defaultWorkspace: "/workspace",
+    getBootstrapRuntimeRecovery: () => ({
+      loadMetadata: async () => ({
+        threads: [{ id: "native-1" }, { id: "native-2" }],
+        materializedSelfThreadId: null,
+        selfProjectThreadId: "native-1",
+      }),
+    }),
+    acpThreadService: {
+      listCachedThreads: () => [
+        { id: "native-1", threadProviderKind: "acp" },
+        { id: "acp-1", threadProviderKind: "acp" },
+      ],
+    },
+    normalizeThread: (thread) => {
+      normalized.push(thread.id);
+      return { ...thread, normalized: true };
+    },
+    registerThreadIdentity: (store, thread, options) =>
+      identities.push({ store, threadId: thread.id, options }),
+    rememberThreadIdentity: (thread) => identities.push({ remembered: thread.id }),
+    getInterAgentStore: () => "store",
+    appServerClient: { status: { connected: true } },
+  });
+
+  const result = await handler({});
+  assert.deepEqual(normalized, ["acp-1"], "only non-native ACP threads are normalized");
+  assert.deepEqual(
+    plain(result.threads.map((thread) => thread.id)),
+    ["native-1", "native-2", "acp-1"],
+  );
+  assert.equal(result.threads[2].normalized, true);
+  assert.deepEqual(plain(identities), [
+    { store: "store", threadId: "acp-1", options: { deriveRoot: true } },
+    { remembered: "acp-1" },
+  ]);
+});
