@@ -184,6 +184,89 @@ test("rememberRemoteThread ignores empty and non-string ids", () => {
   assert.equal(router.isKnownRemoteThread(42), false);
 });
 
+test("ACP threads route every request to the ACP service and never to the local client", async () => {
+  const { calls, localClient, registry } = fakeClients();
+  const acpCalls = [];
+  const acpService = {
+    isAcpThread: (threadId) => threadId === "acp-1",
+    async request(method, params) {
+      acpCalls.push({ method, params });
+      return { acp: true };
+    },
+    async respondServerRequest(requestId, result) {
+      acpCalls.push({ method: "respond", requestId, result });
+    },
+    async rejectServerRequest(requestId, message) {
+      acpCalls.push({ method: "reject", requestId, message });
+    },
+  };
+  const router = createThreadTransportRouter({
+    localClient,
+    registry,
+    acpService: () => acpService,
+  });
+  assert.equal(router.isAcpThread("acp-1"), true);
+  assert.equal(router.isAcpThread("local-1"), false);
+  assert.equal(router.isAcpThread(null), false);
+
+  const response = await router.request("acp-1", "thread/read", {
+    threadId: "acp-1",
+  });
+  assert.deepEqual(response, { acp: true });
+  await router.respondToServerRequest("acp:acp-1:1", { decision: "accept" });
+  await router.rejectServerRequest("acp:acp-1:2", "no");
+  assert.deepEqual(acpCalls, [
+    { method: "thread/read", params: { threadId: "acp-1" } },
+    { method: "respond", requestId: "acp:acp-1:1", result: { decision: "accept" } },
+    { method: "reject", requestId: "acp:acp-1:2", message: "no" },
+  ]);
+  assert.equal(
+    calls.some((call) => call.kind === "local" || call.kind === "remote"),
+    false,
+  );
+});
+
+test("ACP service resolution is lazy and tolerates a null service", async () => {
+  const { calls, localClient, registry } = fakeClients();
+  let service = null;
+  const router = createThreadTransportRouter({
+    localClient,
+    registry,
+    acpService: () => service,
+  });
+  assert.equal(router.isAcpThread("acp-1"), false);
+  await router.request("local-1", "thread/read", { threadId: "local-1" });
+  assert.equal(calls.length, 1);
+
+  service = {
+    isAcpThread: (threadId) => threadId === "acp-1",
+    async request() {
+      return { from: "acp" };
+    },
+  };
+  assert.equal(router.isAcpThread("acp-1"), true);
+  assert.deepEqual(await router.request("acp-1", "thread/read", {}), {
+    from: "acp",
+  });
+});
+
+test("ACP routing wins over known-cloud rejection when a thread id is both", async () => {
+  const { calls, localClient, registry } = fakeClients();
+  const router = createThreadTransportRouter({
+    localClient,
+    registry,
+    acpService: () => ({
+      isAcpThread: (threadId) => threadId === "acp-1",
+      request: async () => ({ from: "acp" }),
+    }),
+  });
+  router.rememberRemoteThread("acp-1");
+  assert.deepEqual(await router.request("acp-1", "thread/read", {}), {
+    from: "acp",
+  });
+  assert.deepEqual(calls, []);
+});
+
 test("main.cjs routes thread RPCs through the thread transport and keeps local defaults", () => {
   const main = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
   // Thread-scoped RPCs must go through the router, not directly to the local

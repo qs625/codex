@@ -79,6 +79,8 @@ const { createCloudProvider } = require("./cloud/provider.cjs");
 const { RemoteAppServerClient } = require("./remoteAppServerClient.cjs");
 const { createRemoteThreadRegistry } = require("./remoteThreadRegistry.cjs");
 const { createThreadTransportRouter } = require("./threadTransport.cjs");
+const { createAcpProviderCatalog } = require("./acp/acpProviders.cjs");
+const { createAcpThreadService } = require("./acp/acpThreadService.cjs");
 const {
   createTerminalTransportRouter,
   terminalNotificationBelongsToPanel,
@@ -431,6 +433,9 @@ async function stopRootWorkerDirectChildrenOnce(reason) {
       error.code = "app-server-exit-unproven";
       throw error;
     }
+    await (typeof acpThreadService !== "undefined"
+      ? acpThreadService?.closeAll?.(reason)
+      : null);
     // Remote app-server sockets are not child processes; close them before the
     // process exits so sandbox connections are released promptly.
     await remoteThreadRegistry.closeAll(reason);
@@ -475,6 +480,7 @@ const cloudProvider = createCloudProvider({
   openExternal: (url) => shell.openExternal(url),
 });
 const cloudAuth = cloudProvider.auth;
+const acpProviderCatalog = createAcpProviderCatalog();
 const remoteThreadRegistry = createRemoteThreadRegistry({
   connectTicket: async (threadId) => {
     const ticket = await cloudProvider.connectTicket(threadId);
@@ -525,9 +531,11 @@ const remoteThreadRegistry = createRemoteThreadRegistry({
     handleRemoteTerminalConnectionChange(threadId, false);
   },
 });
+let acpThreadService = null;
 const threadTransport = createThreadTransportRouter({
   localClient: appServerClient,
   registry: remoteThreadRegistry,
+  acpService: () => acpThreadService,
 });
 // True for a cloud thread the client has seen at any point, even if its socket
 // is closed right now. Kept above the terminal router wiring so terminal
@@ -763,6 +771,28 @@ const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
       console.warn("[prototype] schedule pending flush skipped", errorMessage(error));
     }
   },
+});
+function emitAcpNotification(threadId, notification) {
+  const normalized = normalizeNotification(notification);
+  rememberRunConfigFromNotification(normalized);
+  routeTerminalNotification(normalized);
+  broadcast("codex:notification", normalized);
+}
+function emitAcpRequest(threadId, request) {
+  if (!hasLiveWindow()) {
+    void acpThreadService?.rejectServerRequest?.(request.id, "No renderer available");
+    return;
+  }
+  broadcast("codex:request", request);
+}
+acpThreadService = createAcpThreadService({
+  providers: acpProviderCatalog,
+  browserMcpServer,
+  cachePath: path.join(app.getPath("userData"), "acp-threads.json"),
+  emitNotification: emitAcpNotification,
+  emitRequest: emitAcpRequest,
+  hasLiveWindow,
+  warn: (...args) => console.warn(...args),
 });
 async function navigateBrowserMcpTab({ panel, tab }, url, signal) {
   signal.throwIfAborted();
@@ -1984,9 +2014,18 @@ function rendererRecoveryControllerForEvent(event) {
 
 ipcMain.handle("codex:bootstrap", async () => {
   const listResult = await getBootstrapRuntimeRecovery().loadMetadata();
+  const acpThreads = acpThreadService?.listCachedThreads?.() ?? [];
+  const nativeIds = new Set((listResult.threads ?? []).map((thread) => thread.id));
+  const extraThreads = acpThreads
+    .filter((thread) => !nativeIds.has(thread.id))
+    .map((thread) => normalizeThread(thread));
+  for (const thread of extraThreads) {
+    registerThreadIdentity(getInterAgentStore(), thread, { deriveRoot: true });
+    rememberThreadIdentity(thread);
+  }
   return {
     workspace: defaultWorkspace,
-    threads: listResult.threads,
+    threads: [...(listResult.threads ?? []), ...extraThreads],
     materializedSelfThreadId: listResult.materializedSelfThreadId,
     selfProjectThreadId: listResult.selfProjectThreadId,
     appServer: appServerClient.status,
@@ -2015,6 +2054,14 @@ ipcMain.handle("codex:bootstrap", async () => {
 // remote sandbox's catalog (its providers/credentials live there), not the
 // local stdio app-server's. Any other thread id keeps the local behavior.
 ipcMain.handle("codex:listModels", async (_event, threadId) => {
+  if (
+    typeof threadId === "string" &&
+    threadId &&
+    typeof threadTransport.isAcpThread === "function" &&
+    threadTransport.isAcpThread(threadId)
+  ) {
+    return { data: [] };
+  }
   if (
     typeof threadId === "string" &&
     threadId &&
@@ -2159,14 +2206,27 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   // (`expected unit`), so omit `params` entirely (JSON.stringify drops
   // undefined), matching the protocol's documented request shape.
   ["codex:logoutAccount", "account/logout", () => undefined],
-  [
-    "codex:listThreadProviders",
-    "threadProvider/list",
-    (cwd = defaultWorkspace) => ({ cwd }),
-  ],
 ].forEach(([channel, method, buildParams]) =>
   registerAppServerRequestHandler(channel, method, buildParams),
 );
+
+// The native app-server advertises the native runtime; ACP providers are
+// client-owned and merged in here so the new-thread form can offer both.
+ipcMain.handle("codex:listThreadProviders", async (_event, cwd = defaultWorkspace) => {
+  await ensureDefaultWorkspace();
+  const native = await appServerClient.request("threadProvider/list", { cwd });
+  const acp = acpProviderCatalog?.list?.() ?? [];
+  const seen = new Set();
+  const data = [];
+  for (const provider of [...(native?.data ?? []), ...acp]) {
+    if (!provider || typeof provider.id !== "string" || seen.has(provider.id)) {
+      continue;
+    }
+    seen.add(provider.id);
+    data.push(provider);
+  }
+  return { data };
+});
 
 ipcMain.handle("codex:selectProjectDirectory", async (event, defaultPath) => {
   const window = applicationWindowForEvent(windows, event);
@@ -2204,6 +2264,29 @@ ipcMain.handle("codex:createThread", async (_event, payload) => {
   const chatCompatCwd = buildChatCompatCwd(app.getPath("userData"));
   if (payload?.threadMode === "chat") {
     await fs.mkdir(chatCompatCwd, { recursive: true });
+  }
+  const requestedProvider =
+    typeof payload?.threadProvider === "string" ? payload.threadProvider.trim() : "";
+  if (requestedProvider && acpProviderCatalog?.has?.(requestedProvider)) {
+    const name = resolveInitialThreadName(payload);
+    const cwd = payload?.threadMode === "chat" ? chatCompatCwd : payload?.cwd;
+    const created = await acpThreadService.createThread({
+      ...payload,
+      ...(cwd ? { cwd } : {}),
+      name,
+    });
+    const runtime = {
+      model: created.thread.model ?? null,
+      modelProvider: created.thread.modelProvider ?? null,
+      reasoningEffort: created.thread.reasoningEffort ?? null,
+      serviceTier: created.thread.serviceTier ?? null,
+    };
+    rememberThreadRuntime(created.thread.id, runtime);
+    registerThreadIdentity(getInterAgentStore(), created.thread, {
+      deriveRoot: true,
+    });
+    rememberThreadIdentity(created.thread);
+    return { thread: normalizeThread(created.thread, runtime) };
   }
   const params = buildCreateThreadStartParams(payload, { chatCompatCwd });
   const start = await appServerClient.request("thread/start", params);
