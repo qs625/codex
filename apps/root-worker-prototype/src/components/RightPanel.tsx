@@ -332,7 +332,10 @@ export function RightPanel({
 }) {
   const { t } = useI18n("workspace");
   const gitController = useGitSnapshotController({ cwd: thread?.cwd ?? null });
-  const effectiveCollapsed = isCollapsed || collapseLocked;
+  // The App folds the panel itself (including the Config-tab lock), so this
+  // component only renders the fold it receives. `collapseLocked` stays a
+  // rail-interaction lock and no longer folds the panel a second time.
+  const effectiveCollapsed = isCollapsed;
   // Live Commands only lists running commands older than the exec_command wait
   // window, so the panel ticks a clock while a young command is still running
   // in the Thread analysis view. Without one the analysis keeps using its own

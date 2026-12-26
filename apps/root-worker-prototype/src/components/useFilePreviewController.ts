@@ -8,6 +8,7 @@ import {
 
 import { isHtmlFilePreview } from "../lib/filePreviewBrowser";
 import {
+  canRestoreProjectFilePreview,
   getProjectFilePreview,
   rememberProjectFilePreview,
   type FilePreviewMemoryByRootId,
@@ -97,6 +98,7 @@ export function useFilePreviewController({
     requestTokenRef.current += 1;
     backStackRef.current = [];
     forwardStackRef.current = [];
+    setError(null);
     setLoading(false);
   }, [rootId, threadId]);
 
@@ -104,14 +106,18 @@ export function useFilePreviewController({
     previewRef.current = preview;
   }, [preview]);
 
+  const restorePreview = canRestoreProjectFilePreview({
+    restoreActive,
+    loading,
+    error,
+  });
   useEffect(() => {
-    if (!restoreActive || loading) {
+    if (!restorePreview) {
       return;
     }
     setPreview(getProjectFilePreview(previewByRootId, rootId));
-    setError(null);
     setLoading(false);
-  }, [loading, previewByRootId, restoreActive, rootId]);
+  }, [restorePreview, previewByRootId, rootId]);
 
   const previewPath = preview?.path ?? null;
   const pollLspStatus = preview ? shouldPollLspStatus(preview.lsp) : false;

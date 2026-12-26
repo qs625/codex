@@ -4,7 +4,12 @@ import { isChatCompatCwd } from "../lib/chatCompat";
 import type { FilePanelView, FilePreview } from "../types";
 import { UiError } from "../lib/shared";
 import { filesText } from "../i18n/catalogs/files";
-import { patchFileKind, recordedPatchHunks, type RecordedFileChange } from "../lib/recordedFileChange";
+import {
+  patchFileKind,
+  recordedFileChangeTargetId,
+  recordedPatchHunks,
+  type RecordedFileChange,
+} from "../lib/recordedFileChange";
 import type { PatchHunk } from "../lib/unifiedPatch";
 
 type GitFileDiffSnapshot = Awaited<
@@ -41,7 +46,7 @@ export function recordedFileChangePreview(threadId: string, item: RecordedFileCh
     activate: true,
     loading: false,
     error: null,
-    targetId: `fileChange:${JSON.stringify([threadId, item.id])}`,
+    targetId: recordedFileChangeTargetId(threadId, item.id),
     title: `${path.split("/").at(-1)} · Patch`,
     subtitle: `${modeLabel} · ${path}`,
     diff: {

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { patchFileCounts, patchFileKind, recordedPatchDiff, type RecordedFileChange } from "./recordedFileChange";
+import {
+  dropRecordedPatchStatesForThreads,
+  patchFileCounts,
+  patchFileKind,
+  recordedFileChangeTargetId,
+  recordedPatchDiff,
+  recordedPatchTargetThreadId,
+  type RecordedFileChange,
+} from "./recordedFileChange";
 import { recordedFileChangePreview } from "../components/useGitDiffPreviewController";
 import { buildConversationCells } from "./conversationCompact";
 import type { ConversationEntry } from "../types";
@@ -15,6 +23,22 @@ test("raw add/delete counts preserve explicit empty and logical trailing LF", ()
     assert.deepEqual(patchFileCounts({ path: "a", kind: "delete", diff }), { added: 0, removed: n });
   }
   assert.equal(patchFileCounts({ path: "a", kind: "add" }), null);
+});
+
+test("recorded patch targets identify their owning thread and drop with it", () => {
+  const mine = recordedFileChangeTargetId("thread-a", "item-1");
+  const other = recordedFileChangeTargetId("thread-b", "item-1");
+  assert.equal(recordedPatchTargetThreadId(mine), "thread-a");
+  assert.equal(recordedPatchTargetThreadId("worktree:/repo:M:a.ts"), null);
+  assert.equal(recordedPatchTargetThreadId("fileChange:not-json"), null);
+  const states = { [mine]: 1, [other]: 2, worktree: 3 };
+  const next = dropRecordedPatchStatesForThreads(states, new Set(["thread-a"]));
+  assert.deepEqual(next, { [other]: 2, worktree: 3 });
+  assert.equal(
+    dropRecordedPatchStatesForThreads(states, new Set(["thread-c"])),
+    states,
+    "no removed thread leaves the map untouched",
+  );
 });
 
 const hunk = "@@ -1,2 +1,3 @@\n same\n-old\n+new\n+more\n";

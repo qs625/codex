@@ -6,6 +6,7 @@ import { ToolInspectorPanel } from "./ToolInspector";
 import ts from "typescript";
 import {
   ancestorOfType,
+  compactText,
   dynamicImportSpecifiers,
   findNodes,
   functionBody,
@@ -28,8 +29,8 @@ test("tool inspector is an independent workspace surface", () => {
   const rightPanelView = parseSourceFile(new URL("../lib/rightPanelView.ts", import.meta.url));
   const types = parseSourceFile(new URL("../types.ts", import.meta.url));
 
-  // The inspector renders in its own overlay layer, gated on the open flag and
-  // the resolved selection.
+  // The inspector renders in its own overlay layer, gated on the resolved
+  // selection: selection and open state are one derived flag.
   const inspectorPanels = jsxElements(app, "ToolInspectorPanel");
   assert.equal(inspectorPanels.length, 1, "single ToolInspectorPanel render site");
   const layer = ancestorOfType(
@@ -49,23 +50,34 @@ test("tool inspector is an independent workspace surface", () => {
   assert.ok(overlayCondition, "overlay is conditionally rendered");
   assert.equal(
     normalizeText(overlayCondition!.condition).replace(/\s+/g, ""),
-    "isToolInspectorOpen&&selectedToolInspectorItem",
+    "selectedToolInspectorItem",
   );
 
   // ... and the shell treats an open inspector as a modal (blocks other UI).
-  const busy = findNodes(app, ts.isBinaryExpression).filter(
-    (binary) =>
-      binary.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
-      binary.getText().includes("isToolInspectorOpen && selectedToolInspectorItem != null"),
+  const modalGuard = variableInitializer(app, "browserNativeModalOverlayActive");
+  assert.ok(
+    hasIdentifier(modalGuard, "isToolInspectorOpen"),
+    "the derived inspector-open flag is part of the shell's modal guard",
   );
-  assert.ok(busy.length >= 1, "inspector open is part of the shell's modal guard");
+  const derivedOpen = variableInitializer(app, "isToolInspectorOpen");
+  assert.equal(compactText(derivedOpen), "selectedToolInspectorItem!=null");
+  assert.equal(
+    findNodes(app, ts.isVariableDeclaration).some(
+      (declaration) =>
+        ts.isIdentifier(declaration.name) &&
+        declaration.name.text === "isToolInspectorOpen" &&
+        declaration.initializer?.getText().startsWith("useState") === true,
+    ),
+    false,
+    "no separate open/closed state can disagree with the selection",
+  );
 
   // Opening from a tool transaction captures the trigger and never touches the
   // right panel.
   const select = functionBody(app, "selectToolTransaction");
   const selectCalls = namedCalls(select, "setToolInspectorSelection");
   assert.equal(selectCalls.length, 1);
-  assert.equal(namedCalls(select, "setIsToolInspectorOpen")[0]?.arguments[0]?.getText(), "true");
+  assert.equal(namedCalls(select, "setIsToolInspectorOpen").length, 0);
   assert.ok(
     findNodes(select, ts.isBinaryExpression).some(
       (binary) =>
@@ -79,16 +91,33 @@ test("tool inspector is an independent workspace surface", () => {
   }
   assert.equal(hasIdentifier(select, "previousRightPanelView"), false);
 
-  // Closing flips the open flag, keeps the selection (focus restoration needs
-  // it), and never touches the right panel either.
+  // Closing clears the selection — which is the open state — and restores
+  // focus from the selection captured before the state reset.
   const close = functionBody(app, "closeToolInspector");
-  assert.equal(namedCalls(close, "setIsToolInspectorOpen")[0]?.arguments[0]?.getText(), "false");
-  assert.equal(namedCalls(close, "setToolInspectorSelection").length, 0);
+  assert.equal(namedCalls(close, "setIsToolInspectorOpen").length, 0);
+  assert.equal(namedCalls(close, "setToolInspectorSelection")[0]?.arguments[0]?.getText(), "null");
+  assert.ok(
+    findNodes(close, ts.isVariableDeclaration).some(
+      (declaration) =>
+        ts.isIdentifier(declaration.name) &&
+        declaration.name.text === "selection" &&
+        declaration.initializer?.getText() === "toolInspectorSelection",
+    ),
+    "focus restoration reads the selection before it is cleared",
+  );
   assert.ok(hasStringContaining(close, "data-tool-group-entry-ids"));
   for (const forbidden of ["setRightPanelView", "setIsRightPanelCollapsed"]) {
     assert.equal(namedCalls(close, forbidden).length, 0, `close must not call ${forbidden}`);
   }
   assert.equal(hasIdentifier(close, "previousRightPanelView"), false);
+
+  // Switching to an annotation inspector closes the tool inspector by clearing
+  // the one selection state; opening a tool closes the annotation inspector in
+  // the same way.
+  const inspectAnnotation = functionBody(app, "inspectAnnotationInput");
+  assert.equal(namedCalls(inspectAnnotation, "setToolInspectorSelection")[0]?.arguments[0]?.getText(), "null");
+  assert.equal(hasIdentifier(inspectAnnotation, "isToolInspectorOpen"), false);
+  assert.equal(namedCalls(select, "setAnnotationInspectorSelection")[0]?.arguments[0]?.getText(), "null");
 
   // The right panel and the typed view union know nothing about the inspector.
   assert.equal(hasIdentifier(rightPanel, "ToolInspector"), false);

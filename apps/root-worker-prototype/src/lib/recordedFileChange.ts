@@ -5,6 +5,42 @@ export type RecordedFileChange = Extract<ThreadItem, { type: "fileChange" }>;
 type RecordedPatchFile = RecordedFileChange["changes"][number];
 export type PatchCounts = { added: number; removed: number };
 
+const RECORDED_PATCH_TARGET_PREFIX = "fileChange:";
+
+/// Workspace diff target id for a recorded patch: one per (thread, item), so
+/// every file of one patch shares the preview.
+export function recordedFileChangeTargetId(threadId: string, itemId: string) {
+  return `${RECORDED_PATCH_TARGET_PREFIX}${JSON.stringify([threadId, itemId])}`;
+}
+
+/// The thread that owns a recorded-patch target id, or null for any other
+/// workspace diff target (worktree/commit diffs are not thread-scoped).
+export function recordedPatchTargetThreadId(targetId: string): string | null {
+  if (!targetId.startsWith(RECORDED_PATCH_TARGET_PREFIX)) return null;
+  try {
+    const parsed: unknown = JSON.parse(targetId.slice(RECORDED_PATCH_TARGET_PREFIX.length));
+    return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : null;
+  } catch {
+    return null;
+  }
+}
+
+/// Drops recorded-patch diff targets owned by removed threads, leaving other
+/// (non-thread-scoped) diff targets untouched.
+export function dropRecordedPatchStatesForThreads<T>(
+  states: Readonly<Record<string, T>>,
+  removedThreadIds: ReadonlySet<string>,
+): Record<string, T> {
+  let next: Record<string, T> | null = null;
+  for (const targetId of Object.keys(states)) {
+    const threadId = recordedPatchTargetThreadId(targetId);
+    if (threadId === null || !removedThreadIds.has(threadId)) continue;
+    if (!next) next = { ...states };
+    delete next[targetId];
+  }
+  return next ?? (states as Record<string, T>);
+}
+
 export function patchFileKind(file: RecordedPatchFile): "M" | "A" | "D" | "R" | "?" {
   if (file.kind === "add" || file.kind === "added") return "A";
   if (file.kind === "delete" || file.kind === "deleted") return "D";

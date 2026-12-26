@@ -173,7 +173,7 @@ export function usePanelResizeController() {
 
   useEffect(
     () => lifecycle.bind(window as PanelResizeEventTarget, document.body),
-    [lifecycle, viewportWidth],
+    [lifecycle],
   );
 
   useEffect(() => {
