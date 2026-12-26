@@ -298,9 +298,12 @@ pub(super) async fn start_session_mcp_runtime(
         std::mem::replace(&mut *manager_guard, mcp_connection_manager)
     };
     if previous_manager.has_servers() {
-        previous_manager
-            .shutdown(mcp_service::McpChildShutdownReason::ConfigRefresh)
-            .await;
+        shutdown_mcp_connection_runtime(
+            &mut previous_manager,
+            mcp_service::McpChildShutdownReason::ConfigRefresh,
+            "MCP bootstrap",
+        )
+        .await;
     }
     {
         let mut cancel_guard = sess.services.mcp_startup_cancellation_token.lock().await;

@@ -496,6 +496,7 @@ enum CompactCheckpointFailure {
     CellFlushPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify> },
     CellFlushSuccessPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify> },
     ShutdownAbortPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify>, fail: bool },
+    ShutdownAbortHang { entered: Arc<tokio::sync::Notify> },
 }
 
 async fn session_with_ordered_cache_store() -> (Arc<Session>, Arc<CacheCheckpointControl>, async_channel::Receiver<Event>) {
@@ -723,6 +724,13 @@ impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
                 return if *fail {
                     Err(thread_store_api::ThreadStoreError::Internal { message: "injected shutdown abort ambiguity".into() })
                 } else { Ok(()) };
+            }
+            if let CompactCheckpointFailure::ShutdownAbortHang { entered } = &self.failure
+                && items.iter().any(|item| matches!(item, RolloutItem::EventMsg(EventMsg::TurnAborted(_))))
+            {
+                entered.notify_one();
+                std::future::pending::<()>().await;
+                unreachable!("shutdown abort writer must be cancelled by the bounded wait");
             }
             if let CompactCheckpointFailure::CellAppendPause { entered, resume } = &self.failure
                 && items.iter().any(|item| matches!(item, RolloutItem::ResponseItem(

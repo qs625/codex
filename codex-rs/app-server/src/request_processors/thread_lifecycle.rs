@@ -580,6 +580,13 @@ pub(super) async fn ensure_listener_task_running(
         // `UnloadingState` holds a `has_connections` receiver; drop it before
         // asking the manager whether the entry is still observed.
         drop(unloading_state);
+        // If an idle unload is still pending, `unload_thread_without_subscribers`
+        // owns the thread state's teardown. Reclaiming it here would race ahead
+        // of a timed-out shutdown and recreate the state/session mismatch that
+        // the timeout path is required to preserve.
+        if pending_thread_unloads.lock().await.contains(&conversation_id) {
+            return;
+        }
         // A listener is the last owner of a thread entry once its connections
         // are gone; release it so idle or aborted threads do not pin entries.
         thread_state_manager
@@ -620,7 +627,6 @@ pub(super) async fn unload_thread_without_subscribers(
     outgoing
         .cancel_requests_for_thread(thread_id, /*error*/ None)
         .await;
-    thread_state_manager.remove_thread_state(thread_id).await;
 
     tokio::spawn(async move {
         match wait_for_thread_shutdown(&thread_lifecycle_runtime, thread_id).await {
@@ -631,8 +637,10 @@ pub(super) async fn unload_thread_without_subscribers(
                         .remove_thread(&thread_id.to_string())
                         .await;
                     pending_thread_unloads.lock().await.remove(&thread_id);
+                    thread_state_manager.remove_thread_state(thread_id).await;
                     return;
                 }
+                thread_state_manager.remove_thread_state(thread_id).await;
                 send_thread_closed_after_unload(
                     outgoing,
                     pending_thread_unloads,
@@ -647,7 +655,9 @@ pub(super) async fn unload_thread_without_subscribers(
             }
             ThreadShutdownResult::TimedOut => {
                 pending_thread_unloads.lock().await.remove(&thread_id);
-                warn!("thread {thread_id} shutdown timed out; leaving thread loaded");
+                warn!(
+                    "thread {thread_id} shutdown timed out; leaving thread loaded and preserving app-server thread state"
+                );
             }
         }
     });
@@ -1002,6 +1012,7 @@ mod tests {
     use super::*;
     use protocol::SessionId;
     use std::collections::VecDeque;
+    use std::sync::atomic::AtomicBool;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
     use protocol::protocol::Event;
@@ -1920,6 +1931,92 @@ mod tests {
         assert_eq!(runtime.listener_handle_calls.load(Ordering::SeqCst), 0);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn idle_unload_timeout_preserves_thread_state_and_clears_pending_flag() {
+        let thread_id = ThreadId::new();
+        let connection_id = ConnectionId(17);
+        let runtime = Arc::new(FakeListenerRuntime::new(Vec::new()));
+        runtime.lifecycle.set_shutdown_hangs(true);
+        let context = listener_test_context(runtime.clone(), thread_id, connection_id).await;
+        context
+            .thread_state_manager
+            .try_ensure_connection_subscribed_with_outcome(thread_id, connection_id)
+            .await;
+        let has_connections = context
+            .thread_state_manager
+            .subscribe_to_has_connections(thread_id)
+            .await
+            .expect("listener must observe has_connections");
+        context
+            .thread_state_manager
+            .unsubscribe_connection_from_thread(thread_id, connection_id)
+            .await;
+        context.pending_thread_unloads.lock().await.insert(thread_id);
+
+        unload_thread_without_subscribers(
+            context.thread_lifecycle_runtime.clone(),
+            context.outgoing.clone(),
+            context.pending_thread_unloads.clone(),
+            context.thread_state_manager.clone(),
+            context.thread_watch_manager.clone(),
+            thread_id,
+        )
+        .await;
+        assert!(
+            context
+                .thread_state_manager
+                .existing_thread_state(thread_id)
+                .await
+                .is_some(),
+            "listener ownership must keep app-server thread state before shutdown completes"
+        );
+        for _ in 0..100 {
+            if runtime.lifecycle.shutdown_started.load(Ordering::SeqCst) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            runtime.lifecycle.shutdown_started.load(Ordering::SeqCst),
+            "idle unload must start shutdown before the timeout is advanced"
+        );
+        tokio::time::advance(Duration::from_secs(11)).await;
+        for _ in 0..100 {
+            if !context
+                .pending_thread_unloads
+                .lock()
+                .await
+                .contains(&thread_id)
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !context
+                .pending_thread_unloads
+                .lock()
+                .await
+                .contains(&thread_id),
+            "timed-out idle unload must clear the pending flag"
+        );
+
+        assert!(
+            context
+                .thread_state_manager
+                .existing_thread_state(thread_id)
+                .await
+                .is_some(),
+            "a timed-out idle unload must keep app-server thread state"
+        );
+        assert_eq!(
+            context.thread_state_manager.thread_entry_count().await,
+            1,
+            "timed-out unload must not leave a reclaimed thread entry"
+        );
+        drop(has_connections);
+    }
+
     #[tokio::test]
     async fn listener_attach_second_identity_failure_rolls_back_subscription() {
         let thread_id = ThreadId::new();
@@ -1994,6 +2091,8 @@ mod tests {
         status: std::sync::Mutex<AgentStatus>,
         status_read_started: tokio::sync::Mutex<Option<oneshot::Sender<()>>>,
         status_read_release: tokio::sync::Mutex<Option<oneshot::Receiver<()>>>,
+        shutdown_started: AtomicBool,
+        shutdown_hangs: AtomicBool,
         active_event_subscriptions: Arc<thread_service_api::ActiveEventSubscriptionTracker>,
     }
 
@@ -2003,10 +2102,16 @@ mod tests {
                 status: std::sync::Mutex::new(status),
                 status_read_started: tokio::sync::Mutex::new(None),
                 status_read_release: tokio::sync::Mutex::new(None),
+                shutdown_started: AtomicBool::new(false),
+                shutdown_hangs: AtomicBool::new(false),
                 active_event_subscriptions: Arc::new(
                     thread_service_api::ActiveEventSubscriptionTracker::default(),
                 ),
             }
+        }
+
+        fn set_shutdown_hangs(&self, hangs: bool) {
+            self.shutdown_hangs.store(hangs, Ordering::SeqCst);
         }
     }
 
@@ -2025,7 +2130,13 @@ mod tests {
             &'a self,
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<String>> {
-            Box::pin(async { Ok(String::new()) })
+            Box::pin(async move {
+                self.shutdown_started.store(true, Ordering::SeqCst);
+                if self.shutdown_hangs.load(Ordering::SeqCst) {
+                    std::future::pending::<()>().await;
+                }
+                Ok(String::new())
+            })
         }
 
         fn remove_live_thread<'a>(

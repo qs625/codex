@@ -74,6 +74,12 @@ const SHUTDOWN_SETTLE_TIMEOUT_MS: u64 = 100;
 /// When the grace expires the task is aborted and the durable abort commit
 /// below still records the turn as interrupted.
 const SHUTDOWN_EXTERNAL_SETTLE_TIMEOUT_MS: u64 = 2_000;
+/// Upper bound on waiting for the durable shutdown abort writer to finish.
+///
+/// Rollout append/flush and event delivery are I/O-backed. Once the turn is
+/// already cancelled, a writer that never completes must surface a durable
+/// checkpoint failure instead of holding runtime teardown open forever.
+const SHUTDOWN_ABORT_COMMIT_TIMEOUT_MS: u64 = 2_000;
 
 /// The task retains both real joins across cancellation of a shutdown waiter.
 pub(crate) enum ShutdownTaskSettlement {
@@ -884,12 +890,27 @@ impl Session {
                     continue;
                 }
                 ShutdownTaskSettlement::AbortCommit(writer) => {
-                    match (&mut *writer).await {
-                        Ok(Ok(())) => {}
-                        result => {
+                    match tokio::time::timeout(
+                        Duration::from_millis(SHUTDOWN_ABORT_COMMIT_TIMEOUT_MS),
+                        &mut *writer,
+                    )
+                    .await
+                    {
+                        Ok(Ok(Ok(()))) => {}
+                        Ok(result) => {
                             task.shutdown_settlement = ShutdownTaskSettlement::Failed(
                                 format!("shutdown turn abort did not commit: {result:?}"),
                             );
+                            continue;
+                        }
+                        Err(_) => {
+                            let sub_id = &task.turn_context.sub_id;
+                            warn!(
+                                "task {sub_id} shutdown turn abort did not commit within {SHUTDOWN_ABORT_COMMIT_TIMEOUT_MS}ms; preserving failed settlement"
+                            );
+                            task.shutdown_settlement = ShutdownTaskSettlement::Failed(format!(
+                                "shutdown turn abort did not commit within {SHUTDOWN_ABORT_COMMIT_TIMEOUT_MS}ms"
+                            ));
                             continue;
                         }
                     }

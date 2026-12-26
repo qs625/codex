@@ -343,9 +343,12 @@ impl Session {
             let mut manager = self.services.mcp_connection_manager.write().await;
             std::mem::replace(&mut *manager, refreshed_manager)
         };
-        old_manager
-            .shutdown(mcp_service::McpChildShutdownReason::ConfigRefresh)
-            .await;
+        shutdown_mcp_connection_runtime(
+            &mut old_manager,
+            mcp_service::McpChildShutdownReason::ConfigRefresh,
+            "config refresh",
+        )
+        .await;
 
         // Publish the refreshed thresholds to the live scan task.
         let refreshed_config = self.get_config().await;
