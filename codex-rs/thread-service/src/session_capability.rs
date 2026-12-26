@@ -5,7 +5,6 @@ use crate::session::session::Session;
 use crate::session::session::approval_review_runtime_impl;
 use crate::session::session::approval_support_impl::permission_request_hook_payload;
 use crate::session::turn_context::TurnContext;
-use crate::tool_dispatch_trace::ToolDispatchTrace;
 use agent_runtime::BudgetLimitSteering;
 use agent_runtime::TerminalMetricEmission;
 use approval_service_api::ApprovalSessionCapability;
@@ -68,10 +67,8 @@ use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadDiscoveryContext;
 use thread_service_api::ThreadRuntimeCapability;
 use thread_service_api::ThreadTurnCapability;
-use thread_service_api::ToolSessionDispatchTrace;
 use thread_service_api::ToolTelemetryTags;
 use tokio::sync::oneshot;
-use tool_service_api::ToolCallSource;
 use tool_service_api::ToolName;
 use tool_service_api::ToolPayload;
 
@@ -551,25 +548,6 @@ impl ThreadContextCapability for Session {
         Box::pin(async move {
             self.record_tool_call_started().await;
         })
-    }
-
-    fn start_tool_dispatch_trace(
-        &self,
-        turn: &dyn ThreadTurnCapability,
-        call_id: &str,
-        tool_name: &ToolName,
-        source: &ToolCallSource,
-        payload: &ToolPayload,
-    ) -> Box<dyn ToolSessionDispatchTrace> {
-        Box::new(ToolDispatchTrace::start_parts(
-            self.conversation_id,
-            turn.rollout_turn_id(),
-            call_id,
-            tool_name,
-            source,
-            payload,
-            self.services.rollout_thread_trace.clone(),
-        ))
     }
 
     fn run_pre_tool_use_hooks_for_tool<'a>(

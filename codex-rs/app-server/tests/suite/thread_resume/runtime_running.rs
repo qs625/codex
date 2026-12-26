@@ -1153,3 +1153,131 @@ async fn thread_resume_can_skip_turns_when_thread_is_running() -> Result<()> {
 
     Ok(())
 }
+
+/// A running-thread resume must project the same effective initialization
+/// context into `thread.turns` as `thread/read`: the id reported by
+/// `thread/read` must resolve to a displayed InjectedContext item in the
+/// resume response, so the Init Context inspector does not show "context
+/// unavailable".
+#[tokio::test]
+async fn thread_resume_running_restores_effective_init_context_item() -> Result<()> {
+    let (complete_turn_tx, complete_turn_rx) = tokio::sync::oneshot::channel();
+    let (server, mut completions) = start_streaming_sse_server(vec![vec![
+        StreamingSseChunk {
+            gate: None,
+            body: responses::sse(vec![responses::ev_response_created("resp-1")]),
+        },
+        StreamingSseChunk {
+            gate: Some(complete_turn_rx),
+            body: responses::sse(vec![responses::ev_completed("resp-1")]),
+        },
+    ]])
+    .await;
+    let response_completed = completions.remove(0);
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), server.uri())?;
+
+    let mut primary = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, primary.initialize()).await??;
+
+    let start_id = primary
+        .send_thread_start_request(ThreadStartParams {
+            model: Some("mock-model".to_string()),
+            ..Default::default()
+        })
+        .await?;
+    let start_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        primary.read_stream_until_response_message(RequestId::Integer(start_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
+
+    let turn_start_id = primary
+        .send_turn_start_request(ThreadInputParams {
+            thread_id: thread.id.clone(),
+            input: vec![UserInput::Text {
+                text: "keep this turn running".to_string(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        primary.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
+    )
+    .await??;
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        primary.read_stream_until_notification_message("turn/started"),
+    )
+    .await??;
+
+    let mut secondary = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, secondary.initialize()).await??;
+
+    let read_id = secondary
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        secondary.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let ThreadReadResponse {
+        effective_init_context,
+        ..
+    } = to_response::<ThreadReadResponse>(read_resp)?;
+    let effective = effective_init_context.expect("running turn exposes effective init context");
+
+    let resume_id = secondary
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: thread.id.clone(),
+            ..Default::default()
+        })
+        .await?;
+    let resume_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        secondary.read_stream_until_response_message(RequestId::Integer(resume_id)),
+    )
+    .await??;
+    let ThreadResumeResponse {
+        thread: resumed_thread,
+        ..
+    } = to_response::<ThreadResumeResponse>(resume_resp)?;
+
+    let displayed = resumed_thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .filter_map(|item| match item {
+            ThreadItem::InjectedContext { id, sections, .. } if id == &effective.id => {
+                Some(sections.clone())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        displayed.len(),
+        1,
+        "running resume must restore the effective init context exactly once"
+    );
+    assert!(
+        !displayed[0].is_empty(),
+        "the restored effective init context must carry its durable sections"
+    );
+
+    let _ = complete_turn_tx.send(());
+    timeout(DEFAULT_READ_TIMEOUT, response_completed).await??;
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        primary.read_stream_until_notification_message("turn/completed"),
+    )
+    .await??;
+    server.shutdown().await;
+    Ok(())
+}

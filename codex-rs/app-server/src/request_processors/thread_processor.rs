@@ -37,6 +37,8 @@ pub(super) use close_agent_archive::spawn_close_agent_archive;
 pub(crate) mod turn_projection_cache;
 
 pub(crate) use self::listing::project_thread_from_runtime_snapshots;
+pub(crate) use self::listing::project_effective_init_context_for_history;
+pub(crate) use self::listing::restore_effective_init_context_for_turns;
 use self::listing::ThreadListTimings;
 #[cfg(test)]
 pub(crate) use self::listing::runtime_restart_history;

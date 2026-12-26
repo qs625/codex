@@ -60,6 +60,8 @@ use login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
 use utils_absolute_path::AbsolutePathBuf;
 use config_service::types::AuthCredentialsStoreMode;
 use core_test_support::responses;
+use core_test_support::streaming_sse::StreamingSseChunk;
+use core_test_support::streaming_sse::start_streaming_sse_server;
 use core_test_support::skip_if_no_network;
 use protocol::ThreadId;
 use protocol::config_types::Personality;

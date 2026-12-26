@@ -205,7 +205,7 @@ pub(super) fn latest_completed_or_last_turn_id(thread: &Thread) -> String {
         .unwrap_or_default()
 }
 
-fn empty_thread_context_usage() -> ThreadContextUsage {
+pub(super) fn empty_thread_context_usage() -> ThreadContextUsage {
     ThreadContextUsage {
         budget_tokens: None,
         budget_context_window: None,
