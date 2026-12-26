@@ -7,6 +7,7 @@ import type {
 } from "./terminalReplay.d.cts";
 
 export declare const MAX_TERMINAL_REPLAY_BYTES: number;
+export declare const MAX_DETACHED_TERMINAL_SESSIONS: number;
 
 export declare type TerminalOrigin = "user" | "model";
 export declare type TerminalTabStatus = "starting" | "running" | "exited" | "lost";
@@ -124,6 +125,19 @@ export declare function mergeTerminalSessions(
   sessions: TerminalSessionDescriptor[],
   threadId?: string | null,
 ): TerminalPanelState;
+export declare function activeUserResumeTokens(
+  tabs: TerminalPanelTab[],
+  resumeTokens: Map<string, string>,
+): string[];
+export declare function pruneInactiveUserResumeTokens(
+  tabs: TerminalPanelTab[],
+  resumeTokens: Map<string, string>,
+): void;
+export declare function pruneLostUserResumeTokens(
+  tabs: TerminalPanelTab[],
+  resumeTokens: Map<string, string>,
+  sessions: TerminalSessionDescriptor[],
+): void;
 export declare function addUserTerminal(
   state: TerminalPanelState,
   descriptor: TerminalSessionDescriptor,

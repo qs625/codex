@@ -12,6 +12,7 @@ export declare type TerminalPanelBucket = {
   error: string | null;
   buckets?: TerminalPanelBuckets<any>;
   fallbackRefreshScheduler?: { dispose?: () => void };
+  userTerminalResumeTokens?: Map<string, string>;
 };
 
 export declare type TerminalPanelBuckets<T extends TerminalPanelBucket> = {

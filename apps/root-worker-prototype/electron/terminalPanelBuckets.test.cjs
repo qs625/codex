@@ -129,6 +129,23 @@ test("dispose tears down every thread bucket scheduler", () => {
   buckets.get("thread-a");
   buckets.get("thread-b");
   buckets.get(null);
+  buckets.recordUserShellOwner("shell-a", "thread-a");
+  const a = buckets.get("thread-a");
+  a.userTerminalResumeTokens = new Map([["shell-a", "tok"]]);
+  addUserTerminal(a.state, {
+    sessionId: "user:shell-a",
+    generation: "shell-a",
+    origin: "user",
+    threadId: "thread-a",
+    commandItemId: null,
+    processId: "shell-a",
+    title: "",
+    cwd: "/repo",
+    canResize: true,
+    canWrite: true,
+    canTerminate: true,
+  });
+  closeTerminalTab(a.state, "user:shell-a");
 
   buckets.dispose();
 
@@ -138,6 +155,18 @@ test("dispose tears down every thread bucket scheduler", () => {
     [1, 1, 1],
   );
   assert.deepEqual(buckets.values(), []);
+  assert.equal(a.state.detachedSessionKeys.size, 0);
+  assert.equal(a.userTerminalResumeTokens.size, 0);
+
+  const fresh = buckets.get("thread-b");
+  const shell = {
+    origin: "user",
+    threadId: null,
+    processId: "shell-a",
+    generation: "shell-a",
+    sessionId: "user:shell-a",
+  };
+  assert.deepEqual(buckets.sessionsFor(fresh, [shell]), [shell]);
 });
 
 test("a window reuses its terminal buckets across create and write RPCs", () => {
@@ -326,4 +355,41 @@ test("a user shell stays in the thread that created it even when both panels lis
   buckets.recordUserShellOwner("", "thread-a");
   buckets.recordUserShellOwner(null, "thread-a");
   assert.deepEqual(buckets.sessionsFor(b, [shell]), []);
+});
+
+test("a user shell owner remains until its listing confirms the shell is gone", () => {
+  const { buckets } = bucketsFixture();
+  const a = buckets.get("thread-a");
+  const b = buckets.get("thread-b");
+  const shell = {
+    origin: "user",
+    threadId: null,
+    processId: "p-closed",
+    generation: "g1",
+    sessionId: "user:p-closed",
+  };
+  buckets.recordUserShellOwner("p-closed", "thread-a");
+  assert.deepEqual(buckets.sessionsFor(b, [shell]), []);
+  assert.deepEqual(buckets.sessionsFor(a, [shell]), [shell]);
+
+  assert.deepEqual(buckets.sessionsFor(a, []), []);
+  assert.deepEqual(buckets.sessionsFor(b, [shell]), [shell]);
+});
+
+test("sessionsFor prunes owners whose shells are no longer listed", () => {
+  const { buckets } = bucketsFixture();
+  const a = buckets.get("thread-a");
+  const b = buckets.get("thread-b");
+  const shell = {
+    origin: "user",
+    threadId: null,
+    processId: "p-gone",
+    generation: "g1",
+    sessionId: "user:p-gone",
+  };
+  buckets.recordUserShellOwner("p-gone", "thread-a");
+  assert.deepEqual(buckets.sessionsFor(b, [shell]), []);
+
+  assert.deepEqual(buckets.sessionsFor(a, []), []);
+  assert.deepEqual(buckets.sessionsFor(b, [shell]), [shell]);
 });

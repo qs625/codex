@@ -284,6 +284,7 @@ const { writePayloadFailureEvidence } = require("./runtimeLaunchState.cjs");
 const { applyRemoteDebuggingConfig } = require("./remoteDebugging.cjs");
 const { startRemoteDebuggingProxy } = require("./remoteDebuggingProxy.cjs");
 const {
+  activeUserResumeTokens,
   addUserTerminal,
   appendCommandOutputCache,
   appendTerminalOutput,
@@ -299,6 +300,8 @@ const {
   markTerminalTabsLostForThread,
   markTerminalExited,
   mergeTerminalSessions,
+  pruneInactiveUserResumeTokens,
+  pruneLostUserResumeTokens,
   isTerminalSessionDetached,
   isTerminalRelevantNotification,
   setTerminalTabSize,
@@ -2791,9 +2794,14 @@ ipcMain.handle("codex:terminal:close", async (event, tabId, threadId) => {
     threadId,
     tabId,
   );
+  const closingTab = panel.state.tabs.find((tab) => tab.id === tabId) ?? null;
   if (!closeTerminalTab(panel.state, tabId)) {
     throw new Error("Terminal tab not found");
   }
+  if (closingTab?.origin === "user") {
+    panel.userTerminalResumeTokens.delete(closingTab.processId);
+  }
+  pruneInactiveUserResumeTokens(panel.state.tabs, panel.userTerminalResumeTokens);
   sendTerminalPanelState(panel);
   return terminalPanelState(panel);
 });
@@ -3249,6 +3257,8 @@ function disposeWindowTerminalPanels(entry) {
   const panels = entry instanceof Map ? [...entry.values()] : [entry];
   for (const panel of panels) {
     panel?.fallbackRefreshScheduler?.dispose?.();
+    panel?.state?.detachedSessionKeys?.clear?.();
+    panel?.userTerminalResumeTokens?.clear?.();
   }
 }
 
@@ -3425,7 +3435,9 @@ function applyTerminalNotification(panel, notification, allowRefresh) {
     if (tab) {
       tab.generation = params.generation;
       tab.status = "running";
-      panel.userTerminalResumeTokens.set(tab.processId, params.resumeToken);
+      if (typeof params.resumeToken === "string" && params.resumeToken) {
+        panel.userTerminalResumeTokens.set(tab.processId, params.resumeToken);
+      }
       sendTerminalPanelState(panel);
     }
     return;
@@ -3484,6 +3496,7 @@ function applyTerminalNotification(panel, notification, allowRefresh) {
     );
     if (tab) {
       markTerminalExited(tab, params.exitCode);
+      panel.userTerminalResumeTokens.delete(tab.processId);
       sendTerminalPanelState(panel);
     }
     return;
@@ -3587,7 +3600,10 @@ async function refreshTerminalPanelSessions(panel, threadId = panel.threadId) {
     try {
       const response = await terminalRequest(threadId, "terminal/session/list", {
         threadId,
-        userResumeTokens: [...panel.userTerminalResumeTokens.values()],
+        userResumeTokens: activeUserResumeTokens(
+          panel.state.tabs,
+          panel.userTerminalResumeTokens,
+        ),
       });
       if (panel.threadId !== threadId) {
         return;
@@ -3595,7 +3611,13 @@ async function refreshTerminalPanelSessions(panel, threadId = panel.threadId) {
       const sessions = panel.buckets?.sessionsFor
         ? panel.buckets.sessionsFor(panel, response.data ?? [])
         : (response.data ?? []);
+      pruneInactiveUserResumeTokens(panel.state.tabs, panel.userTerminalResumeTokens);
       mergeTerminalSessions(panel.state, sessions, threadId);
+      pruneLostUserResumeTokens(
+        panel.state.tabs,
+        panel.userTerminalResumeTokens,
+        sessions,
+      );
       const pendingNotifications = panel.pendingNotifications.splice(0);
       for (const notification of pendingNotifications) {
         applyTerminalNotification(panel, notification, false);

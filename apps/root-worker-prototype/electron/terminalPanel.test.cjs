@@ -7,6 +7,7 @@ const terminalPanel = require("./terminalPanel.cjs");
 const terminalReplay = require("./terminalReplay.cjs");
 const {
   MAX_TERMINAL_REPLAY_BYTES,
+  MAX_DETACHED_TERMINAL_SESSIONS,
   addUserTerminal,
   appendCommandOutputCache,
   appendTerminalOutput,
@@ -24,6 +25,9 @@ const {
   markTerminalExited,
   markTerminalTabsLostForThread,
   mergeTerminalSessions,
+  activeUserResumeTokens,
+  pruneInactiveUserResumeTokens,
+  pruneLostUserResumeTokens,
   replayBufferFromDescriptor,
   setTerminalTabSize,
   selectTerminalTab,
@@ -1633,6 +1637,162 @@ test("closed read-only fallback detaches later live descriptor with different pr
     "thread",
   );
   assert.equal(state.tabs.length, 0);
+});
+
+test("detached tombstones stay through the next listing and are pruned once gone", () => {
+  const state = createTerminalPanelState();
+  const tab = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:closed",
+      generation: "closed",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "closed",
+    }),
+  );
+  const listed = descriptor({
+    sessionId: "user:closed",
+    generation: "closed",
+    origin: "user",
+    threadId: null,
+    commandItemId: null,
+    processId: "closed",
+  });
+
+  assert.equal(closeTerminalTab(state, tab.id), true);
+  mergeTerminalSessions(state, [listed], null);
+  assert.equal(state.tabs.length, 0);
+  assert.equal(state.detachedSessionKeys.size, 1);
+
+  mergeTerminalSessions(state, [], null);
+  assert.equal(state.detachedSessionKeys.size, 0);
+});
+
+test("detached tombstones are bounded", () => {
+  const state = createTerminalPanelState();
+  for (let index = 0; index < MAX_DETACHED_TERMINAL_SESSIONS + 20; index += 1) {
+    const tab = addUserTerminal(
+      state,
+      descriptor({
+        sessionId: `user:closed-${index}`,
+        generation: `closed-${index}`,
+        origin: "user",
+        threadId: null,
+        commandItemId: null,
+        processId: `closed-${index}`,
+      }),
+    );
+    closeTerminalTab(state, tab.id);
+  }
+
+  assert.equal(state.detachedSessionKeys.size, MAX_DETACHED_TERMINAL_SESSIONS);
+  assert.equal(
+    state.detachedSessionKeys.has(
+      terminalSessionKey({
+        origin: "user",
+        threadId: null,
+        processId: "closed-0",
+        generation: "closed-0",
+      }),
+    ),
+    false,
+  );
+});
+
+test("resume tokens follow active user tabs and drop exited or confirmed-gone sessions", () => {
+  const state = createTerminalPanelState();
+  const active = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:active",
+      generation: "active",
+      origin: "user",
+      threadId: "thread",
+      commandItemId: null,
+      processId: "active",
+    }),
+  );
+  const exited = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:exited",
+      generation: "exited",
+      origin: "user",
+      threadId: "thread",
+      commandItemId: null,
+      processId: "exited",
+    }),
+  );
+  const lost = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:lost",
+      generation: "lost",
+      origin: "user",
+      threadId: "thread",
+      commandItemId: null,
+      processId: "lost",
+    }),
+  );
+  const tokens = new Map([
+    [active.processId, "tok-active"],
+    [exited.processId, "tok-exited"],
+    [lost.processId, "tok-lost"],
+    ["closed", "tok-closed"],
+  ]);
+
+  markTerminalExited(exited, 0);
+  lost.status = "lost";
+
+  assert.deepEqual(activeUserResumeTokens(state.tabs, tokens), [
+    "tok-active",
+    "tok-lost",
+  ]);
+
+  pruneInactiveUserResumeTokens(state.tabs, tokens);
+  assert.deepEqual([...tokens.entries()], [
+    [active.processId, "tok-active"],
+    [lost.processId, "tok-lost"],
+  ]);
+
+  pruneLostUserResumeTokens(state.tabs, tokens, [lost]);
+  assert.equal(tokens.has(lost.processId), true);
+  pruneLostUserResumeTokens(state.tabs, tokens, []);
+  assert.deepEqual([...tokens.entries()], [[active.processId, "tok-active"]]);
+});
+
+test("electron main filters resume tokens and clears terminal state on close and dispose", () => {
+  const source = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.match(
+    source,
+    /userResumeTokens: activeUserResumeTokens\([\s\S]*panel\.state\.tabs[\s\S]*panel\.userTerminalResumeTokens/,
+  );
+  assert.match(
+    source,
+    /pruneLostUserResumeTokens\([\s\S]*panel\.state\.tabs[\s\S]*panel\.userTerminalResumeTokens/,
+  );
+
+  const closeStart = source.indexOf('ipcMain.handle("codex:terminal:close"');
+  const closeEnd = source.indexOf('ipcMain.handle("codex:terminal:write"', closeStart);
+  assert.ok(closeStart > 0 && closeEnd > closeStart);
+  const closeSource = source.slice(closeStart, closeEnd);
+  assert.match(
+    closeSource,
+    /panel\.userTerminalResumeTokens\.delete\(closingTab\.processId\)/,
+  );
+  assert.match(
+    closeSource,
+    /pruneInactiveUserResumeTokens\(panel\.state\.tabs, panel\.userTerminalResumeTokens\)/,
+  );
+
+  const disposeStart = source.indexOf("function disposeWindowTerminalPanels(");
+  const disposeEnd = source.indexOf("function terminalPanels()", disposeStart);
+  assert.ok(disposeStart > 0 && disposeEnd > disposeStart);
+  const disposeSource = source.slice(disposeStart, disposeEnd);
+  assert.match(disposeSource, /panel\?\.state\?\.detachedSessionKeys\?\.clear\?\.\(\)/);
+  assert.match(disposeSource, /panel\?\.userTerminalResumeTokens\?\.clear\?\.\(\)/);
 });
 
 test("live command session can match process id when descriptor lacks command item id", () => {

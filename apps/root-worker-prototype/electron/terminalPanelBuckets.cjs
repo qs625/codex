@@ -14,7 +14,6 @@ function createTerminalPanelBuckets({ createPanel, sessionKey }) {
   if (typeof createPanel !== "function") {
     throw new Error("createTerminalPanelBuckets requires createPanel");
   }
-  const keyOf = typeof sessionKey === "function" ? sessionKey : null;
   const buckets = new Map();
   // User shells are per app-server connection: the server reports their
   // thread id as null, so the client records which thread created each
@@ -70,7 +69,7 @@ function createTerminalPanelBuckets({ createPanel, sessionKey }) {
     if (!Array.isArray(sessions)) {
       return sessions;
     }
-    return sessions.filter((descriptor) => {
+    const filtered = sessions.filter((descriptor) => {
       if (ownedByOtherBucket(panel, descriptor)) {
         return false;
       }
@@ -81,6 +80,30 @@ function createTerminalPanelBuckets({ createPanel, sessionKey }) {
       }
       return true;
     });
+    const activeProcessIds = new Set();
+    for (const descriptor of sessions) {
+      if (
+        descriptor?.origin === "user" &&
+        typeof descriptor.processId === "string"
+      ) {
+        activeProcessIds.add(descriptor.processId);
+      }
+    }
+    for (const [processId, ownerKey] of [...userShellThreads]) {
+      if (
+        ownerKey !== terminalBucketKey(panel.threadId) ||
+        activeProcessIds.has(processId)
+      ) {
+        continue;
+      }
+      const tabStillPresent = panel.state.tabs.some(
+        (tab) => tab.origin === "user" && tab.processId === processId,
+      );
+      if (!tabStillPresent) {
+        userShellThreads.delete(processId);
+      }
+    }
+    return filtered;
   }
 
   function get(threadId) {
@@ -115,8 +138,11 @@ function createTerminalPanelBuckets({ createPanel, sessionKey }) {
   function dispose() {
     for (const panel of buckets.values()) {
       panel.fallbackRefreshScheduler?.dispose?.();
+      panel.state?.detachedSessionKeys?.clear?.();
+      panel.userTerminalResumeTokens?.clear?.();
     }
     buckets.clear();
+    userShellThreads.clear();
   }
 
   return {

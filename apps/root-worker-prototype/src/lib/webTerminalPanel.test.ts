@@ -208,6 +208,76 @@ test("write, resize and preferred size send the terminal RPCs with the tab targe
   assert.deepEqual(preferred!.params, { threadId: "t1", size: { rows: 40, cols: 120 } });
 });
 
+test("closed and exited user tabs stop contributing resume tokens to session listings", async () => {
+  const rpc = createFakeRpc();
+  let listedSessions: unknown[] = [];
+  rpc.request = (threadId, method, params) => {
+    rpc.calls.push({ threadId, method, params });
+    return Promise.resolve(
+      method === "terminal/session/list" ? { data: listedSessions } : {},
+    );
+  };
+  const panel = createWebTerminalPanel({ threadClient: rpc });
+  const first = await panel.create({ threadId: "t1" });
+  const firstTab = first.tabs[0];
+  panel.handleNotification({
+    threadId: "t1",
+    notification: {
+      method: "command/exec/started",
+      params: { processId: firstTab.processId, generation: "g1", resumeToken: "tok-1" },
+    },
+  });
+  const second = await panel.create({ threadId: "t1" });
+  const secondTab = second.tabs.find((tab) => tab.id !== firstTab.id)!;
+  panel.handleNotification({
+    threadId: "t1",
+    notification: {
+      method: "command/exec/started",
+      params: { processId: secondTab.processId, generation: "g2", resumeToken: "tok-2" },
+    },
+  });
+  listedSessions = [
+    userDescriptor({
+      sessionId: firstTab.sessionId,
+      generation: "g1",
+      processId: firstTab.processId,
+    }),
+    userDescriptor({
+      sessionId: secondTab.sessionId,
+      generation: "g2",
+      processId: secondTab.processId,
+    }),
+  ];
+
+  await panel.getState("t1");
+  const beforeClose = rpc.calls.filter((call) => call.method === "terminal/session/list").at(-1);
+  assert.deepEqual(beforeClose!.params.userResumeTokens, ["tok-1", "tok-2"]);
+
+  listedSessions = [
+    userDescriptor({
+      sessionId: secondTab.sessionId,
+      generation: "g2",
+      processId: secondTab.processId,
+    }),
+  ];
+  await panel.close(firstTab.id, "t1");
+  await panel.getState("t1");
+  const afterClose = rpc.calls.filter((call) => call.method === "terminal/session/list").at(-1);
+  assert.deepEqual(afterClose!.params.userResumeTokens, ["tok-2"]);
+
+  panel.handleNotification({
+    threadId: "t1",
+    notification: {
+      method: "command/exec/exited",
+      params: { processId: secondTab.processId, generation: "g2", exitCode: 0 },
+    },
+  });
+  listedSessions = [];
+  await panel.getState("t1");
+  const afterExit = rpc.calls.filter((call) => call.method === "terminal/session/list").at(-1);
+  assert.deepEqual(afterExit!.params.userResumeTokens, []);
+});
+
 test("a sequence gap requests a session refresh and replays queued notifications", async () => {
   const rpc = createFakeRpc();
   const events: WebTerminalEvent[] = [];
@@ -406,6 +476,35 @@ test("a closed connection marks live tabs lost and a reconnect refreshes them", 
   await new Promise((resolve) => setTimeout(resolve, 0));
   const refreshed = events.at(-1) as any;
   assert.equal(refreshed.state.error, null);
+});
+
+test("dispose clears terminal state retained by every thread bucket", async () => {
+  const rpc = createFakeRpc();
+  rpc.request = (threadId, method, params) => {
+    rpc.calls.push({ threadId, method, params });
+    return Promise.resolve(method === "terminal/session/list" ? { data: [] } : {});
+  };
+  const panel = createWebTerminalPanel({ threadClient: rpc });
+  const state = await panel.create({ threadId: "t1" });
+  const closedTab = state.tabs[0];
+  const created = await panel.create({ threadId: "t1" });
+  const activeTab = created.tabs.find((tab) => tab.id !== closedTab.id)!;
+  panel.handleNotification({
+    threadId: "t1",
+    notification: {
+      method: "command/exec/started",
+      params: { processId: activeTab.processId, generation: "g", resumeToken: "tok" },
+    },
+  });
+  await panel.close(closedTab.id, "t1");
+  const bucket = panel.panelForThread("t1") as any;
+  assert.equal(bucket.userTerminalResumeTokens.size, 1);
+  assert.ok(bucket.state.detachedSessionKeys.size > 0);
+
+  panel.dispose();
+
+  assert.equal(bucket.userTerminalResumeTokens.size, 0);
+  assert.equal(bucket.state.detachedSessionKeys.size, 0);
 });
 
 test("an RPC failure surfaces on the panel error instead of falling back", async () => {

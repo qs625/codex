@@ -51,6 +51,7 @@ export type SingleCenterEndpointResolverOptions = {
 
 /// Single-center resolver: every thread resolves to the same control-plane
 /// base URL. `serverId` is carried through for display/diagnostics only.
+/// Test-only export today; reserved for the T69-32 multi-server rollout.
 export function createSingleCenterEndpointResolver(
   options: SingleCenterEndpointResolverOptions,
 ): CloudEndpointResolver {
@@ -85,6 +86,7 @@ export type CloudServerGroup<T extends { serverId?: string | null }> = {
 
 /// Groups rows by their `serverId` (absent → `default`). `default` comes
 /// first, then the remaining ids sorted, so the order is deterministic.
+/// Test-only export today; reserved for the T69-32 multi-server rollout.
 export function groupCloudAgentRowsByServer<T extends { serverId?: string | null }>(
   rows: readonly T[],
 ): CloudServerGroup<T>[] {
@@ -108,12 +110,14 @@ export function groupCloudAgentRowsByServer<T extends { serverId?: string | null
 }
 
 /// The server id a row belongs to (`default` when the center omitted it).
+/// Test-only export today; reserved for the T69-32 multi-server rollout.
 export function serverIdForRow(row: Pick<CloudAgentRow, "serverId"> | null | undefined): string {
   return trimmed(row?.serverId) || DEFAULT_CLOUD_SERVER_ID;
 }
 
 /// The server id a `CloudServer` entry is keyed by (`serverId`, matching the
 /// control-plane `GET /api/servers` contract).
+/// Test-only export today; reserved for the T69-32 multi-server rollout.
 export function serverIdForServer(server: Pick<CloudServer, "serverId">): string {
   return trimmed(server.serverId);
 }
