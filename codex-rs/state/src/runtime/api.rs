@@ -186,6 +186,27 @@ impl ThreadStateRuntime for StateRuntime {
         })
     }
 
+    fn update_thread_metadata_atomic_with_followups<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<dyn FnOnce(Option<ThreadMetadata>) -> ThreadMetadata + Send + 'a>,
+        memory_mode: Option<&'a str>,
+        dynamic_tools: Option<&'a [DynamicToolSpec]>,
+        skills: Option<&'a [ThreadSkill]>,
+    ) -> StateApiFuture<'a, ()> {
+        Box::pin(async move {
+            StateRuntime::update_thread_metadata_atomic_with_followups(
+                self,
+                thread_id,
+                update,
+                memory_mode,
+                dynamic_tools,
+                skills,
+            )
+            .await
+        })
+    }
+
     fn update_thread_metadata_atomic_if<'a>(
         &'a self,
         thread_id: ThreadId,

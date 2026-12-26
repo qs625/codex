@@ -1,4 +1,3 @@
-use crate::RolloutRecorder;
 use crate::config::RolloutConfig;
 use crate::config::RolloutConfigView;
 use crate::list::Cursor;
@@ -42,15 +41,18 @@ const STARTUP_BACKFILL_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(test)]
 const STARTUP_BACKFILL_WAIT_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Minimum age a thread row must reach before a listing read may delete it
-/// when its rollout path is missing.
+/// Minimum age a thread row must reach before a listing read reports it as a
+/// stale rollout path.
 ///
 /// A brand-new thread inserts its metadata row before the rollout file is
 /// materialized, so a listing that races the live writer can observe a
-/// missing path for a row that is about to become valid. Only rows that are
-/// already old are treated as stale and removed from the database; recent
-/// rows are merely filtered out of this page.
-const STALE_ROLLOUT_PATH_DELETE_AGE: chrono::Duration = chrono::Duration::seconds(60);
+/// missing path for a row that is about to become valid. Recent rows are only
+/// filtered out of this page silently; older rows additionally emit a
+/// discrepancy log. Listing is a read path and never deletes the row: an
+/// `io::Error` from the existence probe (permissions, transient filesystem
+/// failures) is not proof the rollout is gone, and deleting here would also
+/// cascade into child tables.
+const STALE_ROLLOUT_PATH_AGE: chrono::Duration = chrono::Duration::seconds(60);
 
 /// Initialize the state runtime for thread state persistence.
 ///
@@ -323,32 +325,39 @@ pub async fn list_threads_db(
         Ok(mut page) => {
             if validate_rollout_paths {
                 let mut valid_items = Vec::with_capacity(page.items.len());
-                let stale_cutoff = Utc::now() - STALE_ROLLOUT_PATH_DELETE_AGE;
+                let stale_cutoff = Utc::now() - STALE_ROLLOUT_PATH_AGE;
                 for item in page.items {
-                    if tokio::fs::try_exists(&item.rollout_path)
-                        .await
-                        .unwrap_or(false)
-                    {
-                        valid_items.push(item);
-                    } else {
-                        warn!(
-                            "state db list_threads returned stale rollout path for thread {}: {}",
-                            item.id,
-                            item.rollout_path.display()
-                        );
-                        warn!("state db discrepancy during list_threads_db: stale_db_path_dropped");
-                        if item.updated_at < stale_cutoff {
-                            if let Err(err) = ctx.delete_thread(item.id).await {
+                    match tokio::fs::try_exists(&item.rollout_path).await {
+                        Ok(true) => valid_items.push(item),
+                        Ok(false) => {
+                            warn!(
+                                "state db list_threads returned stale rollout path for thread {}: {}",
+                                item.id,
+                                item.rollout_path.display()
+                            );
+                            warn!("state db discrepancy during list_threads_db: stale_db_path_dropped");
+                            if item.updated_at < stale_cutoff {
                                 warn!(
-                                    "state db list_threads failed to delete stale row for thread {}: {err}",
-                                    item.id
+                                    "state db list_threads kept stale row with missing rollout path for thread {} (updated_at {})",
+                                    item.id, item.updated_at
+                                );
+                            } else {
+                                warn!(
+                                    "state db list_threads kept recent row with missing rollout path for thread {} (updated_at {})",
+                                    item.id, item.updated_at
                                 );
                             }
-                        } else {
+                        }
+                        Err(err) => {
+                            // The existence probe failed; we cannot tell whether
+                            // the rollout is gone, so keep the row visible.
                             warn!(
-                                "state db list_threads kept recent row with missing rollout path for thread {} (updated_at {})",
-                                item.id, item.updated_at
+                                "state db list_threads could not inspect rollout path for thread {}: {}: {err}",
+                                item.id,
+                                item.rollout_path.display()
                             );
+                            warn!("state db discrepancy during list_threads_db: rollout_path_probe_failed");
+                            valid_items.push(item);
                         }
                     }
                 }
@@ -481,8 +490,10 @@ pub async fn reconcile_rollout(
         .await;
         return;
     }
-    let outcome =
-        match metadata::extract_metadata_from_rollout(rollout_path, default_provider).await {
+    let (outcome, followups) =
+        match metadata::extract_metadata_and_followups_from_rollout(rollout_path, default_provider)
+            .await
+        {
             Ok(outcome) => outcome,
             Err(err) => {
                 warn!(
@@ -505,6 +516,7 @@ pub async fn reconcile_rollout(
                 if let Some(existing_metadata) = existing.as_ref() {
                     metadata.prefer_existing_identity(existing_metadata);
                     metadata.prefer_existing_git_info(existing_metadata);
+                    metadata.prefer_existing_subscriptions(existing_metadata);
                     metadata.prefer_existing_reconciled_run_config(existing_metadata);
                 }
                 apply_archived_only(&mut metadata, archived_only);
@@ -520,33 +532,21 @@ pub async fn reconcile_rollout(
         );
         return;
     }
-    if let Ok(meta_line) = crate::list::read_session_meta_line(rollout_path).await {
+    if let Some(session_meta_id) = followups.session_meta_id {
         persist_dynamic_tools(
             Some(ctx),
-            meta_line.meta.id,
-            meta_line.meta.dynamic_tools.as_deref(),
+            session_meta_id,
+            followups.dynamic_tools.as_deref(),
             "reconcile_rollout",
         )
         .await;
-        if let Ok((items, _, _)) = RolloutRecorder::load_rollout_items(rollout_path).await {
-            let thread_skills = items.iter().rev().find_map(|item| match item {
-                RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadSkillsUpdated(event)) => {
-                    Some(event.skills.as_slice())
-                }
-                RolloutItem::SessionMeta(_)
-                | RolloutItem::TurnContext(_)
-                | RolloutItem::ResponseItem(_)
-                | RolloutItem::Compacted(_)
-                | RolloutItem::EventMsg(_) => None,
-            });
-            persist_thread_skills(
-                Some(ctx),
-                meta_line.meta.id,
-                thread_skills,
-                "reconcile_rollout",
-            )
-            .await;
-        }
+        persist_thread_skills(
+            Some(ctx),
+            session_meta_id,
+            followups.skills.as_deref(),
+            "reconcile_rollout",
+        )
+        .await;
     } else {
         warn!(
             "state db reconcile_rollout missing session meta {}",

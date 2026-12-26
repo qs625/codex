@@ -981,6 +981,8 @@ fn stored_thread_from_meta_line_with_skills(
         git_info: meta_line.git,
         approval_mode: AskForApproval::OnRequest,
         sandbox_policy: SandboxPolicy::new_read_only_policy(),
+        // `meta_line` carries no usage snapshot; the SQLite overlay (or the
+        // rollout history items) supplies token usage on the read paths.
         token_usage: None,
         first_user_message: None,
         thread_status: None,

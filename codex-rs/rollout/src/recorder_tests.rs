@@ -3634,7 +3634,7 @@ async fn list_threads_db_disabled_does_not_skip_paginated_items() -> std::io::Re
 }
 
 #[tokio::test]
-async fn list_threads_db_enabled_drops_missing_rollout_paths() -> std::io::Result<()> {
+async fn list_threads_db_enabled_filters_missing_rollout_paths_without_deleting_rows() -> std::io::Result<()> {
     let home = TempDir::new().expect("temp dir");
     let config = test_config(home.path());
 
@@ -3656,8 +3656,12 @@ async fn list_threads_db_enabled_drops_missing_rollout_paths() -> std::io::Resul
         .with_ymd_and_hms(2025, 1, 3, 13, 0, 0)
         .single()
         .expect("valid datetime");
-    let mut builder =
-        state::ThreadMetadataBuilder::new(thread_id, stale_path, created_at, SessionSource::Cli);
+    let mut builder = state::ThreadMetadataBuilder::new(
+        thread_id,
+        stale_path.clone(),
+        created_at,
+        SessionSource::Cli,
+    );
     builder.model_provider = Some(config.model_provider_id.clone());
     builder.cwd = home.path().to_path_buf();
     let mut metadata = builder.build(config.model_provider_id.as_str());
@@ -3688,7 +3692,10 @@ async fn list_threads_db_enabled_drops_missing_rollout_paths() -> std::io::Resul
         .find_rollout_path_by_id(thread_id, Some(false))
         .await
         .expect("state db lookup should succeed");
-    assert_eq!(stored_path, None);
+    // Listing is a read path: a missing rollout path filters the row out of
+    // this page but must never delete the metadata row (and cascade into
+    // child tables) on its own.
+    assert_eq!(stored_path, Some(stale_path));
     Ok(())
 }
 

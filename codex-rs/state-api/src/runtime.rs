@@ -124,6 +124,23 @@ pub trait ThreadStateRuntime: Send + Sync {
         update: Box<dyn FnOnce(Option<ThreadMetadata>) -> ThreadMetadata + Send + 'a>,
     ) -> StateApiFuture<'a, ()>;
 
+    /// Atomically read the current metadata, apply `update`, upsert the
+    /// result, and write the supplied follow-up rows in the same IMMEDIATE
+    /// transaction.
+    ///
+    /// `memory_mode`, `dynamic_tools`, and `skills` follow patch presence
+    /// semantics: `None` leaves the stored value untouched. The whole batch is
+    /// one transaction, so a failure in any follow-up row rolls the metadata
+    /// upsert back instead of leaving a partially updated thread.
+    fn update_thread_metadata_atomic_with_followups<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<dyn FnOnce(Option<ThreadMetadata>) -> ThreadMetadata + Send + 'a>,
+        memory_mode: Option<&'a str>,
+        dynamic_tools: Option<&'a [DynamicToolSpec]>,
+        skills: Option<&'a [ThreadSkill]>,
+    ) -> StateApiFuture<'a, ()>;
+
     /// Atomically read the current metadata and apply `update` in a single
     /// IMMEDIATE transaction. `update` receives the current row (if any) and
     /// returns `Some(metadata)` to upsert or `None` to skip the write.

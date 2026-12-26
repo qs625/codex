@@ -110,6 +110,29 @@ pub async fn extract_metadata_from_rollout(
     rollout_path: &Path,
     default_provider: &str,
 ) -> anyhow::Result<ExtractionOutcome> {
+    Ok(extract_metadata_and_followups_from_rollout(rollout_path, default_provider)
+        .await?
+        .0)
+}
+
+/// Follow-up rows derived from the same rollout scan as the metadata.
+pub struct RolloutFollowups {
+    /// Thread id carried by the first `session_meta` record, when present.
+    pub session_meta_id: Option<ThreadId>,
+    pub dynamic_tools: Option<Vec<protocol::dynamic_tools::DynamicToolSpec>>,
+    pub skills: Option<Vec<protocol::protocol::ThreadSkill>>,
+}
+
+/// Extract thread metadata and the follow-up rows that live alongside it in
+/// one rollout scan.
+///
+/// Reconcile callers need the metadata, the session-meta dynamic tools, and the
+/// latest `ThreadSkillsUpdated` event. Parsing the whole rollout once and
+/// deriving all three avoids scanning the same file three times.
+pub async fn extract_metadata_and_followups_from_rollout(
+    rollout_path: &Path,
+    default_provider: &str,
+) -> anyhow::Result<(ExtractionOutcome, RolloutFollowups)> {
     let readable_path = if rollout_path.is_dir() {
         crate::recorder::resolve_current_segment_path(rollout_path).await?
     } else {
@@ -136,17 +159,48 @@ pub async fn extract_metadata_from_rollout(
     if let Some(updated_at) = file_modified_time_utc(readable_path.as_path()).await {
         metadata.updated_at = updated_at;
     }
-    Ok(ExtractionOutcome {
-        metadata,
-        memory_mode: items.iter().rev().find_map(|item| match item {
-            RolloutItem::SessionMeta(meta_line) => meta_line.meta.memory_mode.clone(),
-            RolloutItem::ResponseItem(_)
-            | RolloutItem::Compacted(_)
-            | RolloutItem::TurnContext(_)
-            | RolloutItem::EventMsg(_) => None,
-        }),
-        parse_errors,
-    })
+    let dynamic_tools = items.iter().find_map(|item| match item {
+        RolloutItem::SessionMeta(meta_line) => meta_line.meta.dynamic_tools.clone(),
+        RolloutItem::ResponseItem(_)
+        | RolloutItem::Compacted(_)
+        | RolloutItem::TurnContext(_)
+        | RolloutItem::EventMsg(_) => None,
+    });
+    let session_meta_id = items.iter().find_map(|item| match item {
+        RolloutItem::SessionMeta(meta_line) => Some(meta_line.meta.id),
+        RolloutItem::ResponseItem(_)
+        | RolloutItem::Compacted(_)
+        | RolloutItem::TurnContext(_)
+        | RolloutItem::EventMsg(_) => None,
+    });
+    let skills = items.iter().rev().find_map(|item| match item {
+        RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadSkillsUpdated(event)) => {
+            Some(event.skills.clone())
+        }
+        RolloutItem::SessionMeta(_)
+        | RolloutItem::TurnContext(_)
+        | RolloutItem::ResponseItem(_)
+        | RolloutItem::Compacted(_)
+        | RolloutItem::EventMsg(_) => None,
+    });
+    Ok((
+        ExtractionOutcome {
+            metadata,
+            memory_mode: items.iter().rev().find_map(|item| match item {
+                RolloutItem::SessionMeta(meta_line) => meta_line.meta.memory_mode.clone(),
+                RolloutItem::ResponseItem(_)
+                | RolloutItem::Compacted(_)
+                | RolloutItem::TurnContext(_)
+                | RolloutItem::EventMsg(_) => None,
+            }),
+            parse_errors,
+        },
+        RolloutFollowups {
+            session_meta_id,
+            dynamic_tools,
+            skills,
+        },
+    ))
 }
 
 pub(crate) async fn backfill_sessions(
@@ -356,6 +410,7 @@ pub(crate) async fn backfill_sessions_with_lease(
                                 if let Some(existing_metadata) = existing.as_ref() {
                                     metadata.prefer_existing_identity(existing_metadata);
                                     metadata.prefer_existing_git_info(existing_metadata);
+                                    metadata.prefer_existing_subscriptions(existing_metadata);
                                     metadata
                                         .prefer_existing_reconciled_run_config(existing_metadata);
                                 }
