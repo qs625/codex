@@ -470,7 +470,11 @@ impl ThreadRequestProcessor {
             .await;
         let resume_result = {
             let lock_wait_started = timings.trace_enabled.then(std::time::Instant::now);
-            let _resume_guard = resume_lock.lock().await;
+            // T69-61: bounded like `turn/start`; a stuck resume holder must not
+            // wedge `thread/read` forever.
+            let thread_id = thread_uuid.to_string();
+            let _resume_guard =
+                acquire_thread_resume_lock(&resume_lock, &thread_id, "thread/read").await?;
             if let Some(started) = lock_wait_started {
                 timings.resume_lock_wait = Some(started.elapsed());
             }

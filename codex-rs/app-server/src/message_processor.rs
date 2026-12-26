@@ -36,6 +36,7 @@ use crate::request_processors::WindowsSandboxRequestProcessor;
 use crate::request_serialization::QueuedInitializedRequest;
 use crate::request_serialization::RequestSerializationQueueKey;
 use crate::request_serialization::RequestSerializationQueues;
+use crate::request_serialization::SERIALIZATION_QUEUE_WAIT_TIMEOUT;
 use crate::skills_watcher::SkillsWatcher;
 use crate::thread_state::ConnectionCapabilities;
 use crate::thread_state::HostLifecycleRegistrationError;
@@ -1245,6 +1246,16 @@ impl MessageProcessor {
         let thread_request_info_budget = Arc::clone(&session.thread_request_info_budget);
         let processor = Arc::clone(self);
         let span = request_context.span();
+        // T69-61: a request that waits too long in its serialization queue is
+        // answered with a typed timeout error instead of running. Keep the
+        // pieces the responder needs (it never touches the request future).
+        let timeout_processor = Arc::clone(self);
+        let timeout_request_id = connection_request_id.clone();
+        let timeout_method = serialization_scope
+            .as_ref()
+            .map(|_| codex_request.method())
+            .unwrap_or_default();
+        let timeout_scope = serialization_scope.clone();
         let request = QueuedInitializedRequest::new(
             rpc_gate,
             async move {
@@ -1327,12 +1338,35 @@ impl MessageProcessor {
 
         if let Some(scope) = serialization_scope {
             let (key, access) = RequestSerializationQueueKey::from_scope(connection_id, scope);
+            let request = request.with_timeout(
+                SERIALIZATION_QUEUE_WAIT_TIMEOUT,
+                async move {
+                    tracing::warn!(
+                        target: "app_server.performance",
+                        event = "serialization_queue_timeout",
+                        rpc_method = %timeout_method,
+                        scope = ?timeout_scope,
+                        wait_ms = SERIALIZATION_QUEUE_WAIT_TIMEOUT.as_secs_f64() * 1000.0,
+                        "serialized request timed out waiting in queue"
+                    );
+                    timeout_processor
+                        .outgoing
+                        .send_error(
+                            timeout_request_id,
+                            crate::request_processors::serialization_queue_timeout_error(
+                                &timeout_method,
+                                SERIALIZATION_QUEUE_WAIT_TIMEOUT,
+                            ),
+                        )
+                        .await;
+                },
+            );
             self.request_serialization_queues
                 .enqueue(key, access, request)
                 .await;
         } else {
             tokio::spawn(async move {
-                request.run().await;
+                request.run(std::time::Instant::now()).await;
             });
         }
         Ok(())

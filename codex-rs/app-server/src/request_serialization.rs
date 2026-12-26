@@ -5,6 +5,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
+use std::time::Instant;
 
 use app_server_protocol::ClientRequestSerializationScope;
 use futures::future::join_all;
@@ -15,6 +17,16 @@ use crate::connection_rpc_gate::ConnectionRpcGate;
 use crate::outgoing_message::ConnectionId;
 
 type BoxFutureUnit = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+
+/// T69-61: a serialized request must not wait forever behind an Exclusive
+/// holder that never finishes (one stuck `thread/input` used to block every
+/// later `thread/read`/`thread/input` on the same thread). A request that
+/// waited longer than this is dropped from the queue and answers with a typed
+/// timeout error instead of running.
+pub(crate) const SERIALIZATION_QUEUE_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Any queue wait at or above this is logged as a WARN so a wedged queue is
+/// visible before it times out.
+pub(crate) const SERIALIZATION_QUEUE_SLOW_WARN: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum RequestSerializationQueueKey {
@@ -107,6 +119,15 @@ impl RequestSerializationQueueKey {
 pub(crate) struct QueuedInitializedRequest {
     gate: Arc<ConnectionRpcGate>,
     future: BoxFutureUnit,
+    timeout: Option<QueuedRequestTimeout>,
+}
+
+/// Answer sent to the caller when its request waited longer than the queue
+/// timeout. Running it is gated like the request itself so a shutting-down
+/// connection is still skipped.
+struct QueuedRequestTimeout {
+    after: Duration,
+    on_timeout: BoxFutureUnit,
 }
 
 impl QueuedInitializedRequest {
@@ -117,18 +138,46 @@ impl QueuedInitializedRequest {
         Self {
             gate,
             future: Box::pin(future),
+            timeout: None,
         }
     }
 
-    pub(crate) async fn run(self) {
-        let Self { gate, future } = self;
-        gate.run(future).await;
+    /// Bound how long this request may sit in the serialization queue before it
+    /// runs. When the wait exceeds `after`, the queue runs `on_timeout` instead
+    /// of the request (the request never runs, so it has no side effects).
+    pub(crate) fn with_timeout(
+        mut self,
+        after: Duration,
+        on_timeout: impl Future<Output = ()> + Send + 'static,
+    ) -> Self {
+        self.timeout = Some(QueuedRequestTimeout {
+            after,
+            on_timeout: Box::pin(on_timeout),
+        });
+        self
+    }
+
+    pub(crate) async fn run(self, queued_at: Instant) {
+        let Self {
+            gate,
+            future,
+            timeout,
+        } = self;
+        match timeout {
+            Some(timeout) if queued_at.elapsed() >= timeout.after => {
+                gate.run(timeout.on_timeout).await;
+            }
+            _ => {
+                gate.run(future).await;
+            }
+        }
     }
 }
 
 struct QueuedSerializedRequest {
     access: RequestSerializationAccess,
     request: QueuedInitializedRequest,
+    queued_at: Instant,
 }
 
 struct SerializedRequestBatch {
@@ -136,11 +185,26 @@ struct SerializedRequestBatch {
 }
 
 impl SerializedRequestBatch {
-    async fn run(self) {
+    async fn run(self, key: &RequestSerializationQueueKey) {
+        let wait = self
+            .requests
+            .first()
+            .map(|request| request.queued_at.elapsed())
+            .unwrap_or_default();
+        if wait >= SERIALIZATION_QUEUE_SLOW_WARN {
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "serialized_request_queue_slow",
+                queue = ?key,
+                wait_ms = wait.as_secs_f64() * 1000.0,
+                batch_len = self.requests.len(),
+                "serialized request waited in queue"
+            );
+        }
         join_all(
             self.requests
                 .into_iter()
-                .map(|request| request.request.run()),
+                .map(|request| request.request.run(request.queued_at)),
         )
         .await;
     }
@@ -206,7 +270,11 @@ impl RequestSerializationQueues {
         access: RequestSerializationAccess,
         request: QueuedInitializedRequest,
     ) {
-        let request = QueuedSerializedRequest { access, request };
+        let request = QueuedSerializedRequest {
+            access,
+            request,
+            queued_at: Instant::now(),
+        };
         let should_spawn = {
             let mut queues = self.inner.lock().await;
             match queues.entry(key.clone()) {
@@ -244,7 +312,7 @@ impl RequestSerializationQueues {
                 }
             };
 
-            batch.run().await;
+            batch.run(&key).await;
         }
     }
 }
@@ -280,6 +348,7 @@ mod tests {
         QueuedSerializedRequest {
             access,
             request: QueuedInitializedRequest::new(gate(), async {}),
+            queued_at: Instant::now(),
         }
     }
 
@@ -815,5 +884,119 @@ mod tests {
             .await
             .expect("later read should start after the write")
             .expect("sender should be open");
+    }
+
+    #[tokio::test]
+    async fn request_that_waited_past_its_timeout_runs_only_the_timeout_answer() {
+        let queues = RequestSerializationQueues::default();
+        let key = RequestSerializationQueueKey::Global("test");
+        let (blocker_started_tx, blocker_started_rx) = oneshot::channel::<()>();
+        let (blocker_release_tx, blocker_release_rx) = oneshot::channel::<()>();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+
+        queues
+            .enqueue(
+                key.clone(),
+                RequestSerializationAccess::Exclusive,
+                QueuedInitializedRequest::new(gate(), async move {
+                    let _ = blocker_started_tx.send(());
+                    let _ = blocker_release_rx.await;
+                }),
+            )
+            .await;
+        timeout(queue_drain_timeout(), blocker_started_rx)
+            .await
+            .expect("blocker should start")
+            .expect("sender should be open");
+
+        let request_tx = tx.clone();
+        let timeout_tx = tx.clone();
+        queues
+            .enqueue(
+                key,
+                RequestSerializationAccess::Exclusive,
+                QueuedInitializedRequest::new(gate(), async move {
+                    request_tx.send("request").expect("receiver should be open");
+                })
+                .with_timeout(
+                    std::time::Duration::from_millis(/*millis*/ 20),
+                    async move {
+                        timeout_tx.send("timeout").expect("receiver should be open");
+                    },
+                ),
+            )
+            .await;
+
+        tokio::time::sleep(std::time::Duration::from_millis(/*millis*/ 50)).await;
+        blocker_release_tx
+            .send(())
+            .expect("blocker should still be waiting");
+
+        assert_eq!(
+            timeout(queue_drain_timeout(), rx.recv())
+                .await
+                .expect("timed out waiting for the queue to drain")
+                .expect("sender should be open"),
+            "timeout"
+        );
+        // The timed-out request never runs, so nothing else is sent.
+        assert!(
+            timeout(shutdown_wait_timeout(), rx.recv()).await.is_err(),
+            "a request that timed out must not run afterwards"
+        );
+    }
+
+    #[tokio::test]
+    async fn request_that_waited_within_its_timeout_still_runs() {
+        let queues = RequestSerializationQueues::default();
+        let key = RequestSerializationQueueKey::Global("test");
+        let (blocker_started_tx, blocker_started_rx) = oneshot::channel::<()>();
+        let (blocker_release_tx, blocker_release_rx) = oneshot::channel::<()>();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+
+        queues
+            .enqueue(
+                key.clone(),
+                RequestSerializationAccess::Exclusive,
+                QueuedInitializedRequest::new(gate(), async move {
+                    let _ = blocker_started_tx.send(());
+                    let _ = blocker_release_rx.await;
+                }),
+            )
+            .await;
+        timeout(queue_drain_timeout(), blocker_started_rx)
+            .await
+            .expect("blocker should start")
+            .expect("sender should be open");
+
+        let request_tx = tx.clone();
+        let timeout_tx = tx.clone();
+        queues
+            .enqueue(
+                key,
+                RequestSerializationAccess::Exclusive,
+                QueuedInitializedRequest::new(gate(), async move {
+                    request_tx.send("request").expect("receiver should be open");
+                })
+                .with_timeout(queue_drain_timeout(), async move {
+                    timeout_tx.send("timeout").expect("receiver should be open");
+                }),
+            )
+            .await;
+        blocker_release_tx
+            .send(())
+            .expect("blocker should still be waiting");
+
+        assert_eq!(
+            timeout(queue_drain_timeout(), rx.recv())
+                .await
+                .expect("timed out waiting for the queue to drain")
+                .expect("sender should be open"),
+            "request"
+        );
+        assert!(
+            timeout(shutdown_wait_timeout(), rx.recv()).await.is_err(),
+            "the timeout answer must not run when the request made the budget"
+        );
     }
 }
