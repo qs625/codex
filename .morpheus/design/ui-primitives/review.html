@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI 原语规范（UI Primitives）· review</title>
+<style>
+:root{--bg:#fafaf9;--line:rgba(0,0,0,.08);--line2:rgba(0,0,0,.14);--text:#1d1d1f;--muted:#78716c;--accent:#3b6ef5;--ok:#16a34a;--r:14px}
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:var(--bg);color:var(--text);font-family:"SF Pro Display","Segoe UI",sans-serif;font-size:14px;line-height:1.62;-webkit-font-smoothing:antialiased}
+.layout{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:22px 12px 32px;border-right:1px solid var(--line);background:rgba(250,250,249,.94)}
+nav.toc .brand{font-size:11px;letter-spacing:.04em;color:var(--muted);margin-bottom:14px;line-height:1.5}
+nav.toc ol{list-style:none;margin:0;padding:0}nav.toc li{margin:0 0 1px}
+nav.toc a{display:block;padding:5px 8px;border-radius:8px;color:var(--text);text-decoration:none;font-size:12.5px;line-height:1.4}
+nav.toc a:hover{background:rgba(0,0,0,.05)}nav.toc a .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:7px}
+nav.toc .sep{height:1px;background:var(--line);margin:10px 6px}
+main{padding:30px 38px 92px;max-width:1120px}
+section{scroll-margin-top:18px;padding-bottom:28px;margin-bottom:28px;border-bottom:1px solid var(--line)}section:last-of-type{border-bottom:0}
+h1{font-size:21px;line-height:1.35;margin:0 0 7px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:15.5px;margin:0 0 5px;font-weight:650}h2 .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:8px;font-weight:500}
+h3{font-size:12.5px;margin:16px 0 5px;font-weight:650;color:var(--muted);letter-spacing:.02em}
+p{margin:6px 0}p.sub,.lead{color:var(--muted);font-size:13px}.lead{margin-bottom:16px}
+figure{margin:12px 0 0}
+button.shot{display:block;width:100%;padding:0;margin:0;border:1px solid var(--line2);border-radius:var(--r);background:#fff;cursor:zoom-in;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+button.shot:hover{border-color:rgba(0,0,0,.24)}button.shot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.shot img{display:block;width:100%;height:auto}
+figcaption{font-size:12px;color:var(--muted);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap}
+.pair{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.label{font-size:11px;letter-spacing:.04em;color:var(--muted);margin:0 0 5px;font-weight:600}
+.note{border-left:2px solid var(--line2);padding:2px 0 2px 12px;color:var(--muted);font-size:13px;margin:12px 0}
+.refgap{border:1px dashed rgba(178,59,59,.4);border-radius:12px;padding:12px 14px;background:#fdf7f7;color:#7c3a3a;font-size:12.5px;line-height:1.55}.refgap b{display:block;margin-bottom:4px;font-size:12px}
+ul.tight{margin:5px 0;padding-left:18px}ul.tight li{margin:2px 0}
+code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:12px;background:rgba(0,0,0,.05);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;overflow-x:auto;font:12px/1.55 "SF Mono",ui-monospace,Menlo,monospace}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;font-size:12.5px;margin:9px 0}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:650;font-size:11.5px;letter-spacing:.02em}.tablewrap{overflow-x:auto}
+.refbox{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff}.stepmeta{font-size:12px;color:var(--muted);margin:0 0 8px}
+.sw-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.sw-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;font-size:11.5px;background:#fff;font-family:"SF Mono",ui-monospace,Menlo,monospace}
+.sw-chip i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(0,0,0,.18)}
+dialog.review-lightbox{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100vw;height:100vh;overflow:hidden}
+dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
+.review-lightbox__dialog{position:relative;width:96vw;height:94vh;max-width:96vw;max-height:94vh;margin:3vh auto;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.review-lightbox__image{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:10px;background:#fff}
+.review-lightbox__caption{color:rgba(255,255,255,.84);font-size:12.5px;margin-top:10px;text-align:center;max-width:90vw}
+.review-lightbox__close{position:absolute;top:-6px;right:-6px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(20,20,22,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer}
+.review-lightbox__close:focus-visible{outline:2px solid #fff;outline-offset:2px}body.lb-open{overflow:hidden}
+@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}nav.toc{position:sticky;top:0;height:auto;max-height:42vh;border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}main{padding:20px 16px 72px}.pair,.grid2{grid-template-columns:1fr}.review-lightbox__dialog{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0}.review-lightbox__image{border-radius:0}.review-lightbox__close{top:8px;right:8px;width:44px;height:44px}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="设计步骤目录">
+<div class="brand">UI 原语规范 · 唯一权威稿</div>
+<ol>
+<li><a href="#baseline"><span class="n">00</span>真实 baseline 与范围</a></li>
+<li><a href="#tokens"><span class="n">T</span>Token：沿用 + 新增</a></li>
+<li><a href="#button"><span class="n">01</span>Button 按钮</a></li>
+<li><a href="#iconbutton"><span class="n">02</span>IconButton 图标按钮</a></li>
+<li><a href="#select"><span class="n">03</span>Select 下拉选择</a></li>
+<li><a href="#toggle"><span class="n">04</span>Switch / Checkbox / Radio / Segmented</a></li>
+<li><a href="#tabs"><span class="n">05</span>Tabs 与 TabStrip</a></li>
+<li><a href="#menu"><span class="n">06</span>Menu 菜单</a></li>
+<li><a href="#input"><span class="n">07</span>Input / Textarea / Field</a></li>
+<li><a href="#badge"><span class="n">08</span>Badge / Chip / StatusDot</a></li>
+<li><a href="#row"><span class="n">09</span>HoverRow 行</a></li>
+<li><a href="#thread"><span class="n">10</span>Thread 分析：样式规范化</a></li>
+<li><a href="#map"><span class="n">M</span>迁移映射与分批</a></li>
+<li><a href="#contract"><span class="n">C</span>交互 contract</a></li>
+<li><a href="#accept"><span class="n">A</span>验收矩阵</a></li>
+<li><a href="#refs"><span class="n">G</span>参考与缺口</a></li>
+</ol>
+</nav>
+<main>
+<h1>UI 原语规范：一套 token，一组 <code>.ui-*</code> 类，浅色 / 深色同构</h1>
+<p class="lead">范围：只规范组件样式（token + Button / IconButton / Select / Switch / Checkbox / Radio / Segmented / Tabs / TabStrip / Menu / Input / Textarea / Field / Badge / Chip / StatusDot / HoverRow），浅色与深色各一套、每个状态一张图；Thread 分析面板只做样式规范化（token / 字号 / 间距 / 边框 / 行 hover），不改分区顺序、不折叠、不合并、不重排。不改 runtime、schema、协议、持久化与任何布局几何语义。颜色一律复用 <code>apps/root-worker-prototype/src/theme.css</code> 已存在的语义 token（深色主题 T69-41 已落地），本稿只补几何 / 状态 token 与 <code>.ui-*</code> 组件层。</p>
+<section id="baseline" data-review-status="self-checked">
+<h2><span class="n">00</span>真实 baseline 与范围</h2>
+<p class="sub">当前安装态客户端（<code>apps/root-worker-prototype/src</code>，1728×1085，<code>data-theme=system → dark</code>）已有 T69-41 落地的语义 token（<code>theme.css</code>），但组件样式仍各写各的：<code>styles.css</code> 10275 行里大量字面 hex / rgba，<code>ConfigWorkspace.css</code> 仍是浅色硬编码（<code>#fff</code>、<code>#f8f8f8</code>、<code>#155eef</code>），下拉用原生 <code>&lt;select&gt;</code>（4+3 处），tab 有三套外观（workspace 胶囊、terminal/browser 带边框卡片、Config 左侧竖排），行 hover 在左树 / 文件树 / 会话列表各自取值，Thread 分析各段字号 / 边框 / 间距不统一。本稿只做「样式规范化」：一套 token、一组 <code>.ui-*</code> 原语类，浅色 / 深色同构；不改布局、不改结构、不改 runtime。</p>
+<div class="pair">
+<figure><p class="label">Baseline · 当前深色整窗（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-full.png" data-caption="当前安装态深色整窗：左树、workspace tab strip（/self、Config、.gitignore + 末尾 +）、对话流、Thread 分析 + rail。" data-source="Morpheus 安装态 app-ui 截图 · 2026-12-26 · 3456×2170（2x）"><img src="assets/baseline-dark-full.png" alt="Morpheus 当前深色主题整窗真实截图"></button><figcaption><span>真实 baseline</span><span class="src">3456×2170</span></figcaption></figure>
+<figure><p class="label">Baseline · 当前浅色整窗（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-light-full.png" data-caption="上一版浅色整窗：同一布局、同一组件，颜色走浅色 token。" data-source="Morpheus 安装态 app-ui 截图 · 2026-12-25 · 1728×1085"><img src="assets/baseline-light-full.png" alt="Morpheus 浅色主题整窗真实截图"></button><figcaption><span>真实 baseline</span><span class="src">1728×1085</span></figcaption></figure>
+</div>
+<div class="grid2">
+<figure><p class="label">Baseline · 深色 Config「应用」（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-config.png" data-caption="Config → 应用：左侧竖排 section tab（选中蓝条 + 蓝底），右侧原生 select（语言、字体）与 input（字号、行高）、圆角卡片、蓝色主按钮。" data-source="Morpheus 安装态 app-ui 截图 · 2026-12-26 · 3456×2170"><img src="assets/baseline-dark-config.png" alt="Morpheus 深色 Config 应用页真实截图"></button><figcaption><span>真实 baseline</span><span class="src">3456×2170</span></figcaption></figure>
+<figure><p class="label">Baseline · 浅色 Config（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-light-config.png" data-caption="浅色 Config 历史截图：同一批原生 select 与 input，颜色来自 ConfigWorkspace.css 的硬编码浅色值。" data-source="Morpheus 安装态 app-ui 截图 · 2026-12-25 · 1810×2094"><img src="assets/baseline-light-config.png" alt="Morpheus 浅色 Config 页面真实截图"></button><figcaption><span>真实 baseline</span><span class="src">1810×2094</span></figcaption></figure>
+</div>
+<figure><p class="label">Baseline · workspace tab strip（真实截图裁剪）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-tabstrip.png" data-caption="workspace tab strip：/self（active，accent-soft + 运行点）、Config、.gitignore；+ 固定在条带最右端，而不是跟在最后一个 tab 后面。" data-source="安装态 app-ui 截图裁剪 · 2026-12-26 · 1990×120"><img src="assets/baseline-dark-tabstrip.png" alt="workspace tab strip 真实截图：胶囊 tab 与最右侧加号"></button><figcaption><span>真实 baseline</span><span class="src">1990×120</span></figcaption></figure>
+<div class="grid2">
+<figure><p class="label">Baseline · terminal tab（源码 fixture 截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-terminal-tabs.png" data-caption="Terminal：带边框圆角卡片式 tab（Shell / Shell 2，底部选中条），+ 固定最右；与 workspace 胶囊 tab 外观不同。" data-source="历史 fixture 截图 · terminal-remove-running-command/assets/baseline-source-fixture.png · 840×1765"><img src="assets/baseline-terminal-tabs.png" alt="Terminal 面板 tab 样式真实截图"></button><figcaption><span>真实 baseline</span><span class="src">840×1765</span></figcaption></figure>
+<figure><p class="label">Baseline · browser tab（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-browser-tabs.png" data-caption="Browser 面板：浏览器标签页是另一种带边框卡片（Cloud Agent、Morpheus），+ 在最右。" data-source="历史安装态截图 · global-visual-direction/assets/baseline-04-browser-panel.png · 3456×2170"><img src="assets/baseline-browser-tabs.png" alt="Browser 面板标签页样式真实截图"></button><figcaption><span>真实 baseline</span><span class="src">3456×2170</span></figcaption></figure>
+</div>
+<div class="grid2">
+<figure><p class="label">Baseline · 左栏树（真实截图裁剪）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-left.png" data-caption="左栏：本地/云端分段、/ root、self 树（选中行左侧蓝条 + 加粗）、对话列表、设置。" data-source="安装态 app-ui 截图裁剪 · 2026-12-26 · 520×2170"><img src="assets/baseline-dark-left.png" alt="左栏树与分段控件真实截图"></button><figcaption><span>真实 baseline</span><span class="src">520×2170</span></figcaption></figure>
+<figure><p class="label">Baseline · Thread 分析（真实截图裁剪）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-right.png" data-caption="Thread 分析整列：标题 + 时长、目标（徽标、长文、token/时间 chip）、任务（刷新 + 新建、三段 tab、卡片列表、分页）、上下文（85%、426.6K / 500K、自动 Compact 阈值、14 色图例）。" data-source="安装态 app-ui 截图裁剪 · 2026-12-26 · 966×2170"><img src="assets/baseline-dark-right.png" alt="Thread 分析面板整列真实截图"></button><figcaption><span>真实 baseline</span><span class="src">966×2170</span></figcaption></figure>
+</div>
+<h3>要解决的问题（只涉及样式）</h3>
+<ul class="tight">
+<li><b>颜色不成层</b>：<code>ConfigWorkspace.css</code> 的 <code>#fff / #f8f8f8 / #d9dce2 / #155eef / #f2f6fd</code> 与 <code>styles.css</code> 的 <code>rgba(28,25,23,.045)</code> 各写各的，深色靠覆盖块补丁；没有统一的 hover / active / selected / focus 配方。</li>
+<li><b>控件形态分裂</b>：原生 <code>&lt;select&gt;</code> 菜单由系统绘制（深色下样式与页面不匹配、无选中勾、无键盘高亮），tab 有三套外观，按钮有 <code>.config-open-file</code> / <code>.config-link</code> / <code>.ui-btn</code> 等十几种写法。</li>
+<li><b>行 hover 不一致</b>：<code>.tree-node-button</code>、<code>.chat-list-row-shell</code>、<code>.cwd-tree-button</code>、<code>.config-provider-option</code> 的 hover / selected 背景、圆角、左边条各不相同；行内操作显示条件也不一致。</li>
+<li><b>Thread 分析无统一节奏</b>：各段标题字号 10–16px、卡片圆角 14px 与无边框混用、chip / 徽标 / 按钮样式各异，导致「视觉乱」。</li>
+</ul>
+</section>
+
+<section id="tokens" data-review-status="self-checked">
+<h2><span class="n">T</span>Token：沿用 <code>theme.css</code> 语义色，只补几何与状态</h2>
+<p class="sub">颜色不新增语义，全部复用 <code>theme.css</code> 已有的 <code>--bg-* / --text-* / --border-* / --accent* / --status-* / --focus-ring / --shadow-popover</code>（浅色 <code>:root</code>，深色 <code>[data-theme=dark]</code>）。本稿只新增几何 token（圆角 / 高度 / 间距 / 焦点环）并固化四条状态配方；原语 CSS 只引用变量，不写字面 hex。</p>
+<div class="tablewrap"><table>
+<thead><tr><th>用途</th><th>token</th><th>浅色</th><th>深色</th></tr></thead>
+<tbody>
+<tr><td>表面</td><td><code>--bg-panel / --bg-main / --bg-sidebar / --bg-raised / --bg-raised-2 / --bg-input</code></td><td>#FCFBF9 / #FFF / #F4F1EC / #FFF / #F5F5F4 / #FFF</td><td>#18191B / #1B1C1F / #17181A / #232529 / #2A2C31 / #1B1D21</td></tr>
+<tr><td>文字</td><td><code>--text-primary / secondary / tertiary / on-accent</code></td><td>#171717 / #57534E / #78716C / #FFF</td><td>#ECECEE / #B4B7BE / #8A8E97 / #0B1220</td></tr>
+<tr><td>边框</td><td><code>--border-subtle / default / strong</code></td><td>.08 / .12 / .18 墨色</td><td>.07 / .10 / .18 白色</td></tr>
+<tr><td>强调</td><td><code>--accent / --accent-soft / --accent-text / --focus-ring</code></td><td>#2563EB / teal 12% / #0F766E / #3B6EF5</td><td>#6FA8FF / blue 16% / #9CC2FF / #6FA8FF</td></tr>
+<tr><td>状态</td><td><code>--status-running / warning / danger / idle</code>（+<code>-bg</code>）</td><td>#16A34A / #D97706 / #DC2626 / #A8A29E</td><td>#5CC98B / #F2B35C / #F87171 / #8A8E97</td></tr>
+<tr><td>浮层</td><td><code>--shadow-popover</code></td><td>0 18px 40px 墨 14%</td><td>0 18px 40px 黑 50%</td></tr>
+</tbody></table></div>
+<h3>新增几何 / 状态 token（写进 <code>theme.css</code> 的 <code>:root</code>，两主题共用）</h3>
+<div class="sw-row">
+<span class="sw-chip"><i style="background:#e8e8e8"></i>--radius-xs: 4px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--radius-sm: 6px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--radius-md: 8px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--radius-lg: 12px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--radius-pill: 999px</span>
+</div>
+<div class="sw-row">
+<span class="sw-chip"><i style="background:#e8e8e8"></i>--control-h-sm: 24px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--control-h-md: 28px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--control-h-lg: 32px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--row-h: 30px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--focus-w: 2px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--focus-o: 2px</span>
+</div>
+<div class="sw-row">
+<span class="sw-chip"><i style="background:#e8e8e8"></i>--space-1: 4px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--space-2: 8px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--space-3: 12px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--space-4: 16px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--text-xs: 11px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--text-sm: 12px</span><span class="sw-chip"><i style="background:#e8e8e8"></i>--text-md: 13px</span>
+</div>
+<h3>四条状态配方（所有 <code>.ui-*</code> 只允许用这四条，不再各自取 rgba）</h3>
+<pre><code>.ui-btn--secondary:hover, .ui-tab:hover, .ui-row:hover, .ui-menu__item:hover, .ui-segmented__item:hover, .ui-select__option:hover
+  → background: var(--bg-hover); color: var(--text-primary)          /* hover */
+
+.ui-btn--primary:active, .ui-icon-btn:active, .ui-row[aria-current="true"]
+  → background: var(--bg-active) / 按下时 primary 用 filter: brightness(.9)   /* active */
+
+.ui-select__option[aria-selected="true"], .ui-tab[aria-selected="true"], .ui-row[aria-current="true"]
+  → background: var(--accent-soft); color: var(--accent-text)        /* selected */
+.ui-row[aria-current="true"] 另加 box-shadow: inset 2px 0 0 var(--accent)  /* 行选中左条 */
+
+:focus-visible → outline: var(--focus-w) solid var(--focus-ring); outline-offset: var(--focus-o)
+[disabled] / [aria-disabled="true"] → opacity: .42; cursor: not-allowed; pointer-events: none</code></pre>
+<p class="note">对比度：深色 <code>--accent-text #9CC2FF</code> on <code>--accent-soft</code>（叠在 #18191B 上约 #23364E）≈ 6.3:1；<code>--text-primary</code> on <code>--bg-raised</code> ≈ 12:1；<code>--status-danger #F87171</code> on #18191B ≈ 5.9:1；浅色 <code>--accent-text #0F766E</code> on 白 ≈ 5.2:1。全部 ≥ 4.5:1。</p>
+</section>
+<section id="button" data-review-step="1" data-review-status="self-checked">
+<h2><span class="n">01</span>Button 按钮：五种语义 + 一档小号</h2>
+<p class="sub">所有文字按钮统一用 <code>.ui-btn</code>：高 28（小号 24）、圆角 6、字重 600 / 12px；primary 实心 <code>--accent</code> + <code>--text-on-accent</code>，secondary 描边 <code>--border-default</code> + <code>--bg-raised</code>，ghost 无底，danger 红字描边；hover / active / focus-visible / disabled 只走 T 节四条配方。替换现有 <code>.config-open-file</code>、<code>.config-link</code>、<code>.goal-detail-cancel</code>、<code>.preview-edit-action</code> 等各自为政的按钮。</p>
+<div class="grid2">
+<figure><p class="label">Button · 浅色（全部状态）</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-btn-light.png" data-caption="浅色 Button：primary / secondary / ghost / danger 四行的 default、hover、active、focus-visible、disabled，加 small 尺寸。" data-source="HTML 原语渲染截图 · 本稿 .ui-btn CSS · 1280×392 · 非运行态"><img src="assets/prim-btn-light.png" alt="浅色按钮原语状态网格：primary、secondary、ghost、danger 与各自 hover、focus、disabled"></button><figcaption><span>原语状态图</span><span class="src">1280×392</span></figcaption></figure>
+<figure><p class="label">Button · 深色（全部状态）</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-btn-dark.png" data-caption="深色 Button：同结构，primary 用 #6FA8FF + 深字 #0B1220，secondary 用 #232529 + 白 10% 边框。" data-source="HTML 原语渲染截图 · 本稿 .ui-btn CSS · 1280×392 · 非运行态"><img src="assets/prim-btn-dark.png" alt="深色按钮原语状态网格"></button><figcaption><span>原语状态图</span><span class="src">1280×392</span></figcaption></figure>
+</div>
+<div class="refbox"><h3>参考 · Claude 设置里的按钮（深色）</h3>
+<button type="button" class="shot" data-morpheus-review-image="assets/ref-claude-controls.png" data-caption="Claude 设置右列：Manage / 开关 / Until quit 下拉，控件统一高度与圆角，次级操作是「比底色亮一档的填充按钮」，无描边。" data-source="真实参考截图 · 本机 Claude.app Settings → Code · 2026-12-26 · 520×490"><img src="assets/ref-claude-controls.png" alt="Claude 设置右列控件参考截图：开关、下拉与 Manage 按钮"></button>
+<p class="stepmeta"><b>采用：</b>次级操作统一为「填充底（比面板亮一档）+ 无描边」，控件同高（28）、同圆角；主操作才用强调色实心。<br><b>拒绝：</b>按钮用胶囊形（Claude 的 Manage 是圆角矩形 8px，与输入框一致）；不给每个按钮单独配色。</p></div>
+<pre><code>.ui-btn{height:var(--control-h-md);padding:0 10px;border-radius:var(--radius-sm);font:600 12px/1 inherit;gap:6px}
+.ui-btn--sm{height:var(--control-h-sm);padding:0 8px;border-radius:var(--radius-xs);font-size:11.5px}
+.ui-btn--primary{background:var(--accent);color:var(--text-on-accent)}
+.ui-btn--secondary{background:var(--bg-raised);border:1px solid var(--border-default);color:var(--text-primary)}
+.ui-btn--ghost{background:transparent;color:var(--text-secondary)}
+.ui-btn--danger{background:transparent;border:1px solid var(--border-default);color:var(--status-danger)}
+/* hover / active / focus / disabled：见 T 节四条配方 */</code></pre>
+</section>
+
+<section id="iconbutton" data-review-step="2" data-review-status="self-checked">
+<h2><span class="n">02</span>IconButton：28px 圆胶囊，hover 才有底</h2>
+<p class="sub">图标按钮统一 <code>.ui-icon-btn</code>：28×28、<code>--radius-pill</code>、无边框、默认透明 + <code>--text-secondary</code>；hover <code>--bg-hover</code> + <code>--text-primary</code>，active <code>--bg-active</code>，开启态 <code>.ui-icon-btn--on</code> = <code>--accent-soft</code> + <code>--accent-text</code>，危险操作 hover 用 <code>--status-danger</code> 14% 底。替换 <code>.tree-config-button</code> / <code>.tree-delete-button</code> / <code>.chat-config-button</code> / <code>.preview-lsp-button</code> / <code>.git-icon-button</code> / 刷新按钮。</p>
+<div class="grid2">
+<figure><p class="label">IconButton · 浅色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-iconbtn-light.png" data-caption="浅色 IconButton：default、hover、active、focus-visible、on（开启）、danger hover、disabled。" data-source="HTML 原语渲染截图 · 本稿 .ui-icon-btn CSS · 1280×202 · 非运行态"><img src="assets/prim-iconbtn-light.png" alt="浅色图标按钮状态：默认、悬停、按下、焦点、开启、危险悬停、禁用"></button><figcaption><span>原语状态图</span><span class="src">1280×202</span></figcaption></figure>
+<figure><p class="label">IconButton · 深色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-iconbtn-dark.png" data-caption="深色 IconButton：hover 白 6% 底，on 为蓝 16% 底 + #9CC2FF 图标。" data-source="HTML 原语渲染截图 · 本稿 .ui-icon-btn CSS · 1280×202 · 非运行态"><img src="assets/prim-iconbtn-dark.png" alt="深色图标按钮状态"></button><figcaption><span>原语状态图</span><span class="src">1280×202</span></figcaption></figure>
+</div>
+<pre><code>.ui-icon-btn{width:28px;height:28px;border-radius:var(--radius-pill);background:transparent;color:var(--text-secondary)}
+.ui-icon-btn:hover{background:var(--bg-hover);color:var(--text-primary)}
+.ui-icon-btn:active{background:var(--bg-active)}
+.ui-icon-btn--on{background:var(--accent-soft);color:var(--accent-text)}
+.ui-icon-btn--danger:hover{background:color-mix(in srgb,var(--status-danger) 14%,transparent);color:var(--status-danger)}</code></pre>
+<p class="note">规则：行内 / 标题栏图标一律 28 圆胶囊；toolbar 密集处允许 24 但仍是 <code>--radius-pill</code>；图标 14px（<code>currentColor</code> 描边 1.6）。</p>
+</section>
+
+<section id="select" data-review-step="3" data-review-status="self-checked">
+<h2><span class="n">03</span>Select：自绘 trigger + 浮层菜单，替换原生 <code>&lt;select&gt;</code></h2>
+<p class="sub">原生 <code>&lt;select&gt;</code> 由系统绘制（深色下菜单、hover、选中项都不受 token 控制，也没有勾选标记）。改为 <code>.ui-select</code>：trigger 高 32、圆角 8、<code>--bg-input</code> + <code>--border-default</code>，右侧 chevron 展开时旋转 180°；展开菜单浮在下方 4px，<code>--bg-raised</code> + <code>--border-default</code> + <code>--shadow-popover</code>，圆角 12；选项高 28，hover <code>--bg-hover</code>，选中项 <code>--accent-soft</code> + <code>--accent-text</code> + 右侧勾，禁用项 42% 不透明。键盘：↑↓ 移动 active、Enter 选中、Esc 关闭并还原焦点、Home/End 首尾、输入字符跳转。用于 Config 的 4 个字段 select + ApplicationSettings 的 3 个 select（语言 / 外观 / 字体）+ provider 选择。</p>
+<div class="grid2">
+<figure><p class="label">Select · 浅色（default / hover / focus / disabled）</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-select-light.png" data-caption="浅色 Select trigger 四态：默认白底描边、hover 浅灰、focus-visible 蓝环、disabled 42%。" data-source="HTML 原语渲染截图 · 本稿 .ui-select CSS · 1280×352 · 非运行态"><img src="assets/prim-select-light.png" alt="浅色下拉选择触发器状态"></button><figcaption><span>原语状态图</span><span class="src">1280×352</span></figcaption></figure>
+<figure><p class="label">Select · 深色（default / hover / focus / disabled）</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-select-dark.png" data-caption="深色 Select trigger 四态：底 #1B1D21、hover 白 6%、focus 蓝环、disabled 42%。" data-source="HTML 原语渲染截图 · 本稿 .ui-select CSS · 1280×354 · 非运行态"><img src="assets/prim-select-dark.png" alt="深色下拉选择触发器状态"></button><figcaption><span>原语状态图</span><span class="src">1280×354</span></figcaption></figure>
+<figure><p class="label">Select 展开菜单 · 浅色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-select-open-light.png" data-caption="浅色展开：trigger 高亮（accent 边 + 1px 环、chevron 翻转），菜单中「中」为悬停项、「高」为选中项（accent-soft + 勾）、「超高」禁用。" data-source="HTML 原语渲染截图 · 本稿 .ui-select CSS · 1280×518 · 非运行态"><img src="assets/prim-select-open-light.png" alt="浅色下拉选择展开菜单：悬停项、选中项带勾、禁用项"></button><figcaption><span>原语状态图</span><span class="src">1280×518</span></figcaption></figure>
+<figure><p class="label">Select 展开菜单 · 深色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-select-open-dark.png" data-caption="深色展开：菜单 #232529 + 阴影，悬停白 6%，选中项蓝 16% 底 + #9CC2FF 字 + 勾。" data-source="HTML 原语渲染截图 · 本稿 .ui-select CSS · 1280×652 · 非运行态"><img src="assets/prim-select-open-dark.png" alt="深色下拉选择展开菜单"></button><figcaption><span>原语状态图</span><span class="src">1280×652</span></figcaption></figure>
+</div>
+<div class="refbox"><h3>参考 · Claude 设置的下拉（深色）</h3>
+<button type="button" class="shot" data-morpheus-review-image="assets/ref-claude-controls.png" data-caption="Claude 设置右列：「Until quit」下拉是比面板亮一档的填充胶囊（圆角 8）、右端 chevron，无描边；与开关、Manage 按钮右对齐成列。" data-source="真实参考截图 · 本机 Claude.app Settings → Code · 2026-12-26 · 520×490"><img src="assets/ref-claude-controls.png" alt="Claude 设置下拉与开关参考截图"></button>
+<p class="stepmeta"><b>采用：</b>trigger 不靠描边也能看清——深色下 <code>--bg-input</code> 比面板略亮 + 1px <code>--border-default</code> 双保险；右对齐成列、宽度固定 248；chevron 细线。<br><b>拒绝：</b>展开菜单用原生 <code>&lt;select&gt;</code> 的 OS 弹层（无法控制选中勾与深色）；Claude 的 trigger 无 hover 态，本稿补 <code>--bg-hover</code>。</p></div>
+<pre><code>&lt;div class="ui-select"&gt;
+  &lt;button class="ui-select__trigger" aria-haspopup="listbox" aria-expanded="false"&gt;
+    &lt;span class="ui-select__value"&gt;中&lt;/span&gt;&lt;span class="ui-select__chev"&gt;▾&lt;/span&gt;
+  &lt;/button&gt;
+  &lt;ul class="ui-select__menu" role="listbox"&gt;
+    &lt;li class="ui-select__option" role="option" aria-selected="true"&gt;高 &lt;span class="ui-select__check"&gt;✓&lt;/span&gt;&lt;/li&gt;
+  &lt;/ul&gt;
+&lt;/div&gt;
+/* trigger: 32 / radius 8 / --bg-input / --border-default；[aria-expanded=true] border --accent + 1px 环
+   menu: --bg-raised / --border-default / --shadow-popover / radius 12 / padding 4
+   option: 28 / radius 6；hover --bg-hover；[aria-selected] --accent-soft + --accent-text + 勾 */</code></pre>
+</section>
+
+<section id="toggle" data-review-step="4" data-review-status="self-checked">
+<h2><span class="n">04</span>Switch / Checkbox / Radio / Segmented</h2>
+<p class="sub">开关 <code>.ui-switch</code>（<code>role="switch"</code> + <code>aria-checked</code>，32×18 轨道、14 圆点，关 = <code>--border-strong</code> 轨道，开 = <code>--accent</code> 轨道）；复选 / 单选 <code>.ui-check</code>（16 方框 / 16 圆，选中 <code>--accent</code>）；分段控件 <code>.ui-segmented</code>（<code>role="tablist"</code>，外底 <code>--bg-raised-2</code>、选中项 <code>--bg-raised</code> + 细阴影）。Segmented 直接用于 Thread 分析的「待处理 / 处理中 / 处理完」与 Config 的「用户 / 工作区」切换。</p>
+<div class="grid2">
+<figure><p class="label">Switch / Checkbox / Radio / Segmented · 浅色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-toggle-light.png" data-caption="浅色开关 off / hover / on / on-hover / focus-visible / disabled；checkbox 三态 + disabled；radio 选中；segmented 选中 + 悬停。" data-source="HTML 原语渲染截图 · 本稿 .ui-switch / .ui-check / .ui-segmented CSS · 1280×358 · 非运行态"><img src="assets/prim-toggle-light.png" alt="浅色开关、复选框、单选框与分段控件状态"></button><figcaption><span>原语状态图</span><span class="src">1280×358</span></figcaption></figure>
+<figure><p class="label">Switch / Checkbox / Radio / Segmented · 深色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-toggle-dark.png" data-caption="深色开关：开 = #6FA8FF 轨道 + 白圆点；checkbox 选中 = #6FA8FF 底 + #0B1220 勾；segmented 选中项 #232529。" data-source="HTML 原语渲染截图 · 本稿 .ui-switch / .ui-check / .ui-segmented CSS · 1280×356 · 非运行态"><img src="assets/prim-toggle-dark.png" alt="深色开关、复选框、单选框与分段控件状态"></button><figcaption><span>原语状态图</span><span class="src">1280×356</span></figcaption></figure>
+</div>
+<div class="refbox"><h3>参考 · Claude 设置的开关与嵌套子项（深色）</h3>
+<button type="button" class="shot" data-morpheus-review-image="assets/ref-claude-settings.png" data-caption="Claude 设置：开关在右列统一右对齐（开 = 亮轨道 + 白点，关 = 灰轨道 + 白点）；「Strict sandbox mode」作为父开关的子项缩进且关闭态更暗。" data-source="真实参考截图 · 本机 Claude.app Settings → Code · 2026-12-26 · 1670×1540"><img src="assets/ref-claude-settings.png" alt="Claude 设置面板参考截图：开关、下拉、按钮的列对齐"></button>
+<p class="stepmeta"><b>采用：</b>开关轨道短（约 32×18）、圆点大且始终白色；父子依赖用缩进 + 降低父项禁用时的子项不透明度；每行「标签 + 说明」在左、控件在右。<br><b>拒绝：</b>Claude 的开启轨道是灰色（不靠颜色区分开/关），本稿按 Morpheus 既有约定用 <code>--accent</code> 表示开。</p></div>
+<pre><code>&lt;button class="ui-switch" role="switch" aria-checked="true"&gt;
+  &lt;span class="ui-switch__track"&gt;&lt;span class="ui-switch__thumb"&gt;&lt;/span&gt;&lt;/span&gt;
+&lt;/button&gt;
+&lt;label class="ui-check"&gt;&lt;input type="checkbox"&gt;&lt;span class="ui-check__box"&gt;✓&lt;/span&gt;启用&lt;/label&gt;
+&lt;div class="ui-segmented" role="tablist"&gt;
+  &lt;button class="ui-segmented__item" role="tab" aria-selected="true"&gt;处理中 &lt;span class="ui-segmented__count"&gt;9&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+<p class="note">无障碍：Switch 用原生 <code>&lt;button role="switch"&gt;</code>；Checkbox / Radio 保留原生 <code>&lt;input&gt;</code> 只做视觉替换（<code>opacity:0</code> + 兄弟 span），保证表单语义；Segmented 用 <code>role="tablist"</code> 与 ←→ 切换。</p>
+</section>
+
+<section id="tabs" data-review-step="5" data-review-status="self-checked">
+<h2><span class="n">05</span>Tabs 与 TabStrip：一套胶囊 tab，+ 跟随最后一个 tab</h2>
+<p class="sub">workspace tab、terminal tab、browser tab 统一成同一颗 <code>.ui-tab</code> 胶囊：高 28、<code>--radius-pill</code>、默认 <code>--bg-hover</code> 底 + <code>--text-secondary</code>，hover <code>--bg-active</code> + <code>--text-primary</code>，选中 <code>--accent-soft</code> + <code>--accent-text</code> + 1px accent 28% 内环；可选 7px 状态点（运行 <code>--status-running</code>，空闲 <code>--status-idle</code>）与 18px 关闭按钮（仅选中 / hover / focus-within 显示）。<code>.ui-tabstrip</code> 内 tab 列表与 <code>.ui-icon-btn</code> 加号紧邻，加号**不再固定到条带最右端**，而是跟在最后一个 tab 右侧；列表横向滚动时加号保持可见。Config 左侧竖排导航保留方向，但改用同一套 token（选中 <code>--accent-soft</code> + 左侧 2px accent 条 + <code>--accent-text</code>）。</p>
+<div class="grid2">
+<figure><p class="label">Tabs / TabStrip · 浅色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-tabs-light.png" data-caption="浅色 tab：default、hover、selected、selected + 运行点、无关闭；下方 tab strip 中 /self、Config、.gitignore 之后紧跟加号。" data-source="HTML 原语渲染截图 · 本稿 .ui-tab / .ui-tabstrip CSS · 1440×320 · 非运行态"><img src="assets/prim-tabs-light.png" alt="浅色标签页与 tab strip 状态，加号跟在最后一个 tab 后"></button><figcaption><span>原语状态图</span><span class="src">1440×320</span></figcaption></figure>
+<figure><p class="label">Tabs / TabStrip · 深色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-tabs-dark.png" data-caption="深色 tab：选中项蓝 16% 底 + #9CC2FF 字；tab strip 底 #17181A；加号为圆胶囊 28。" data-source="HTML 原语渲染截图 · 本稿 .ui-tab / .ui-tabstrip CSS · 1440×320 · 非运行态"><img src="assets/prim-tabs-dark.png" alt="深色标签页与 tab strip 状态"></button><figcaption><span>原语状态图</span><span class="src">1440×320</span></figcaption></figure>
+</div>
+<div class="refbox"><h3>参考 · Claude 设置左侧导航的选中 / hover（深色）</h3>
+<button type="button" class="shot" data-morpheus-review-image="assets/ref-claude-nav.png" data-caption="Claude 设置左栏：分组间细线分隔，选中项（Code）为整行填充的圆角块（比面板亮一档），hover 同样用填充块，图标 + 文字同色。" data-source="真实参考截图 · 本机 Claude.app Settings → Code 左栏 · 2026-12-26 · 400×940"><img src="assets/ref-claude-nav.png" alt="Claude 设置左侧导航参考截图：分组、选中填充块"></button>
+<p class="stepmeta"><b>采用：</b>hover 与选中都只改「背景 + 文字色」，不加下划线、不加边框；选中态在深色下只比 hover 再亮一档 / 换强调色，避免粗描边。<br><b>拒绝：</b>Claude 导航是左对齐列表，不适用于横向 tab strip；本稿横向 tab 沿用 Morpheus 现有胶囊形。</p></div>
+<pre><code>&lt;div class="ui-tabstrip"&gt;
+  &lt;div class="ui-tabstrip__list"&gt;
+    &lt;button class="ui-tab" aria-selected="true"&gt;&lt;span class="ui-tab__dot ui-tab__dot--run"&gt;&lt;/span&gt;
+      &lt;span class="ui-tab__label"&gt;/self&lt;/span&gt;&lt;span class="ui-tab__close"&gt;×&lt;/span&gt;&lt;/button&gt;
+    &lt;button class="ui-tab" aria-selected="false"&gt;…&lt;/button&gt;
+    &lt;button class="ui-icon-btn ui-tabstrip__add" aria-label="添加工作区标签页"&gt;+&lt;/button&gt;  &lt;!-- 跟随最后一个 tab --&gt;
+  &lt;/div&gt;
+&lt;/div&gt;
+/* .ui-tabstrip__list{display:flex;gap:6px;flex:0 1 auto;overflow-x:auto}
+   .ui-tabstrip__add{flex:none}  —— 不再是 margin-left:auto */</code></pre>
+<p class="note">与 T69-57 对齐：terminal（<code>.browser-tab-shell.terminal-tab-shell</code>）与 browser（<code>.browser-tab-shell</code>）删除「带边框卡片 + 底部选中条」外观，改用 <code>.ui-tab</code>；加号从 <code>grid-template-columns: 1fr 28px</code> 的独立列改为列表内最后一项。</p>
+</section>
+
+<section id="menu" data-review-step="6" data-review-status="self-checked">
+<h2><span class="n">06</span>Menu：浮层菜单统一为 12 圆角 + 28 行高</h2>
+<p class="sub">下拉菜单 / 右键菜单 / 工作区加号菜单统一 <code>.ui-menu</code>：<code>--bg-raised</code> + <code>--border-default</code> + <code>--shadow-popover</code>、圆角 12、内边距 4；每项高 28、圆角 6、左侧 14px 图标 + 文字、右侧快捷键 <code>--text-tertiary</code>；hover / 键盘 active 用 <code>--bg-hover</code>；危险项红字 + 红色 12% hover 底；分隔线 <code>--border-subtle</code>。用于 <code>.workspace-tab-add-menu</code>、<code>.config-provider-delete-button</code> 的确认菜单与 rail 更多菜单。</p>
+<div class="grid2">
+<figure><p class="label">Menu · 浅色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-menu-light.png" data-caption="浅色菜单：图标 + 文字 + 快捷键，第二项为 hover 高亮，分隔线后是红色危险项。" data-source="HTML 原语渲染截图 · 本稿 .ui-menu CSS · 1280×410 · 非运行态"><img src="assets/prim-menu-light.png" alt="浅色菜单原语状态"></button><figcaption><span>原语状态图</span><span class="src">1280×410</span></figcaption></figure>
+<figure><p class="label">Menu · 深色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-menu-dark.png" data-caption="深色菜单：#232529 浮层 + 深阴影，hover 白 6%，危险项 #F87171。" data-source="HTML 原语渲染截图 · 本稿 .ui-menu CSS · 1280×408 · 非运行态"><img src="assets/prim-menu-dark.png" alt="深色菜单原语状态"></button><figcaption><span>原语状态图</span><span class="src">1280×408</span></figcaption></figure>
+</div>
+<pre><code>&lt;ul class="ui-menu" role="menu"&gt;
+  &lt;li class="ui-menu__item" role="menuitem"&gt;…&lt;span class="ui-menu__shortcut"&gt;⌘C&lt;/span&gt;&lt;/li&gt;
+  &lt;li class="ui-menu__sep" role="separator"&gt;&lt;/li&gt;
+  &lt;li class="ui-menu__item ui-menu__item--danger" role="menuitem"&gt;删除线程&lt;/li&gt;
+&lt;/ul&gt;
+/* 键盘：↑↓ 移动 data-active，Enter 触发，Esc 关闭并还原焦点；打开时焦点进第一项 */</code></pre>
+</section>
+
+<section id="input" data-review-step="7" data-review-status="self-checked">
+<h2><span class="n">07</span>Input / Textarea / Field：同一描边、同一焦点环</h2>
+<p class="sub"><code>.ui-input</code> 高 32、圆角 8、<code>--bg-input</code> + <code>--border-default</code>；hover <code>--border-strong</code>，focus <code>--accent</code> 边 + 1px 环，<code>aria-invalid="true"</code> 用 <code>--status-danger</code>，disabled 50% 底 <code>--bg-raised-2</code>。字段布局 <code>.ui-field</code> 固定 128px 标签列 + 控件列 + 右侧来源说明（与现有 <code>.config-workspace-field</code> 一致）；错误信息用 <code>--status-danger</code> 11px，提示用 <code>--text-tertiary</code>。用于 Config 全部 input / textarea / number 与 ApplicationSettings。</p>
+<div class="grid2">
+<figure><p class="label">Input / Textarea · 浅色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-input-light.png" data-caption="浅色 Input：default、hover、focus（带提示）、error（红边 + 错误文案）、disabled；下方 textarea 带提示。" data-source="HTML 原语渲染截图 · 本稿 .ui-input / .ui-field CSS · 1280×1120 · 非运行态"><img src="assets/prim-input-light.png" alt="浅色输入框与文本域状态"></button><figcaption><span>原语状态图</span><span class="src">1280×1120</span></figcaption></figure>
+<figure><p class="label">Input / Textarea · 深色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-input-dark.png" data-caption="深色 Input：底 #1B1D21、focus 蓝边 + 蓝环、error #F87171 边与文案、disabled 50%。" data-source="HTML 原语渲染截图 · 本稿 .ui-input / .ui-field CSS · 1280×1122 · 非运行态"><img src="assets/prim-input-dark.png" alt="深色输入框与文本域状态"></button><figcaption><span>原语状态图</span><span class="src">1280×1122</span></figcaption></figure>
+</div>
+<div class="refbox"><h3>参考 · VS Code 设置的输入框（深色）</h3>
+<button type="button" class="shot" data-morpheus-review-image="assets/ref-vscode-settings.png" data-caption="VS Code 深色设置：数字输入框与下拉均为「比面板亮一档的填充 + 1px 淡边」，focus 用 1px 蓝边；设置项 = 标题 + 说明 + 控件。" data-source="真实参考截图 · 原归档 config-workspace-tab/assets/reference-vscode-settings-user.png · 1280×720"><img src="assets/ref-vscode-settings.png" alt="VS Code 深色设置页参考截图"></button>
+<p class="stepmeta"><b>采用：</b>输入 / 下拉 / textarea 同高同圆角同边框；说明文字在标题下方，控件另起一行；focus 环始终可见。<br><b>拒绝：</b>VS Code 的设置项全宽单列布局（Morpheus Config 保持 128px 标签列 + 248 控件列）。</p></div>
+<pre><code>.ui-input{height:var(--control-h-lg);padding:0 10px;border-radius:var(--radius-md);border:1px solid var(--border-default);background:var(--bg-input)}
+.ui-input:hover{border-color:var(--border-strong)}
+.ui-input:focus{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);outline:none}
+.ui-input[aria-invalid="true"]{border-color:var(--status-danger);box-shadow:0 0 0 1px var(--status-danger)}
+.ui-textarea{min-height:64px;padding:8px 10px;line-height:1.45;resize:vertical}
+.ui-field{display:grid;grid-template-columns:128px minmax(0,1fr);gap:4px 12px}</code></pre>
+</section>
+
+<section id="badge" data-review-step="8" data-review-status="self-checked">
+<h2><span class="n">08</span>Badge / Chip / StatusDot</h2>
+<p class="sub">状态徽标 <code>.ui-badge</code>（18 高、圆角 4、10.5px/600，变体 accent / ok / warn / danger 取 <code>--status-*-bg</code> + <code>--status-*</code>）；可点/信息 chip <code>.ui-chip</code>（22 高胶囊、<code>--bg-raised</code> + <code>--border-subtle</code>，用于 Thread 分析的 token / 时间 / 命令）；状态点 <code>.ui-dot</code>（7px，run / warn / danger / accent / idle）。三者只做一种高度、一种字重，不再用不同颜色和边框区分。</p>
+<div class="grid2">
+<figure><p class="label">Badge / Chip / StatusDot · 浅色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-badge-light.png" data-caption="浅色：五种 badge、四种 chip（运行 / 编号 / 待审批 / 空闲）、五种状态点。" data-source="HTML 原语渲染截图 · 本稿 .ui-badge / .ui-chip / .ui-dot CSS · 1280×262 · 非运行态"><img src="assets/prim-badge-light.png" alt="浅色徽标、chip 与状态点"></button><figcaption><span>原语状态图</span><span class="src">1280×262</span></figcaption></figure>
+<figure><p class="label">Badge / Chip / StatusDot · 深色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-badge-dark.png" data-caption="深色：badge 用深色状态底（#17251C / #2A2317 / #2A1A1A / #1B2633）配提亮状态色。" data-source="HTML 原语渲染截图 · 本稿 .ui-badge / .ui-chip / .ui-dot CSS · 1280×262 · 非运行态"><img src="assets/prim-badge-dark.png" alt="深色徽标、chip 与状态点"></button><figcaption><span>原语状态图</span><span class="src">1280×262</span></figcaption></figure>
+</div>
+<pre><code>&lt;span class="ui-badge ui-badge--ok"&gt;&lt;span class="ui-dot ui-dot--run"&gt;&lt;/span&gt;目标进行中&lt;/span&gt;
+&lt;span class="ui-chip"&gt;49.5M tokens&lt;/span&gt;
+&lt;span class="ui-dot ui-dot--warn"&gt;&lt;/span&gt;   /* 待决策 */</code></pre>
+</section>
+
+<section id="row" data-review-step="9" data-review-status="self-checked">
+<h2><span class="n">09</span>HoverRow：左树 / 文件树 / 会话列表 / Config 列表同一套行</h2>
+<p class="sub">所有可点击行用 <code>.ui-row</code>：高 30、圆角 6、左右 8 内边距、默认透明 + <code>--text-secondary</code>；hover <code>--bg-hover</code> + <code>--text-primary</code>；当前项 <code>.ui-row[aria-current="true"]</code> = <code>--bg-active</code> + <code>--text-primary</code> + 600 + 左侧 2px <code>--accent</code> 内条（<code>box-shadow: inset 2px 0 0</code>）；行内操作 <code>.ui-row__actions</code> 只在 hover / focus-within 出现（22px 图标按钮），键盘聚焦时同样显示；缩进沿用 18px 步长。用于 <code>.tree-node-button</code>、<code>.chat-list-row-shell</code>、<code>.cwd-tree-button</code>、<code>.config-provider-option</code>、<code>.config-resource-row</code>、<code>.git-commit-file-row</code>。</p>
+<div class="grid2">
+<figure><p class="label">HoverRow · 浅色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-row-light.png" data-caption="浅色行：self 选中（左条 + 加粗 + 抬升底）、owner_dev_3 hover（露出设置/删除）、文件树 styles.css hover；其余为 default。" data-source="HTML 原语渲染截图 · 本稿 .ui-row CSS · 942×742 · 非运行态"><img src="assets/prim-row-light.png" alt="浅色行原语：选中行、悬停行、行内操作"></button><figcaption><span>原语状态图</span><span class="src">942×742</span></figcaption></figure>
+<figure><p class="label">HoverRow · 深色</p><button type="button" class="shot" data-morpheus-review-image="assets/prim-row-dark.png" data-caption="深色行：hover 白 6%，选中白 9% + 2px #6FA8FF 左条 + 加粗；行内操作 hover 才出现。" data-source="HTML 原语渲染截图 · 本稿 .ui-row CSS · 942×742 · 非运行态"><img src="assets/prim-row-dark.png" alt="深色行原语：选中行、悬停行、行内操作"></button><figcaption><span>原语状态图</span><span class="src">942×742</span></figcaption></figure>
+</div>
+<div class="refbox"><h3>参考 · GitHub 文件树的选中与 hover（浅色）</h3>
+<button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 仓库文件树：行高一致、选中行整行浅灰填充、无边框，目录用 caret 缩进。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-github-tree.png · 2880×1800"><img src="assets/ref-github-tree.png" alt="GitHub 文件树参考截图：行选中与缩进"></button>
+<p class="stepmeta"><b>采用：</b>选中行整行填充、不加边框、缩进步长固定；行内操作右侧对齐。<br><b>拒绝：</b>GitHub 用左侧竖线 + 加粗图标做树结构；Morpheus 保持自己的 1px 连接线与状态点。</p></div>
+<pre><code>&lt;div class="ui-row" aria-current="true"&gt;
+  &lt;span class="ui-dot ui-dot--run"&gt;&lt;/span&gt;
+  &lt;span class="ui-row__name"&gt;self&lt;/span&gt;
+  &lt;span class="ui-row__actions"&gt;&lt;button class="ui-row__act"&gt;⚙&lt;/button&gt;&lt;button class="ui-row__act ui-row__act--danger"&gt;🗑&lt;/button&gt;&lt;/span&gt;
+&lt;/div&gt;
+.ui-row{min-height:var(--row-h);padding:0 8px;border-radius:var(--radius-sm);color:var(--text-secondary)}
+.ui-row:hover{background:var(--bg-hover);color:var(--text-primary)}
+.ui-row[aria-current="true"]{background:var(--bg-active);color:var(--text-primary);font-weight:600;box-shadow:inset 2px 0 0 var(--accent)}
+.ui-row__actions{display:none}.ui-row:hover .ui-row__actions,.ui-row:focus-within .ui-row__actions{display:inline-flex}</code></pre>
+</section>
+<section id="thread" data-review-step="10" data-review-status="self-checked">
+<h2><span class="n">10</span>Thread 分析：只做样式规范化，不改分区与顺序</h2>
+<p class="sub">保留现有结构：标题 + 时长 → 目标（徽标 / 长文 / token 与时间）→ 任务（刷新 + 新建、三段 tab、卡片列表、分页）→ 上下文（百分比、进度条、426.6K / 500K、自动 Compact 阈值、14 色图例）。只统一样式：标题 15/600，元信息 11 <code>--text-tertiary</code> 等宽数字；分区之间用 1px <code>--border-subtle</code> 上边线 + 12px 上留白（不再混用无边框与 14px 卡片）；按钮换 <code>.ui-btn--sm</code>（暂停 = secondary、取消 = ghost、新建任务 = secondary）与 <code>.ui-icon-btn</code>（刷新）；任务三段 tab 用 <code>.ui-segmented</code>；卡片圆角 12 + <code>--bg-raised</code> + 1px <code>--border-subtle</code>，hover 仅提边框与底（<code>--border-default</code> / <code>--bg-raised-2</code>）；token / 时间换 <code>.ui-chip</code>；上下文百分比 13/650 等宽，进度条 4px <code>--accent</code>，图例 2 列 10.5px <code>--text-tertiary</code>。不折叠、不合并、不换序、不改文案。</p>
+<div class="pair">
+<figure><p class="label">Before · 当前深色 Thread 分析（真实截图裁剪）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-right-top.png" data-caption="当前：目标区有独立「目标进行中」小标题与描边胶囊按钮（暂停 / 取消），token 与时间是两个大胶囊；任务区「新建任务」描边按钮、三段 tab 各自圆角、卡片 14px 圆角无统一内边距。" data-source="安装态 app-ui 截图裁剪 · 2026-12-26 · 966×1500"><img src="assets/baseline-dark-right-top.png" alt="当前 Thread 分析上半部分真实截图：目标与任务"></button><figcaption><span>真实 baseline</span><span class="src">966×1500</span></figcaption></figure>
+<figure><p class="label">After · 样式规范化（深色，HTML 原型渲染）</p><button type="button" class="shot" data-morpheus-review-image="assets/thread-after-dark.png" data-caption="规范化后：同结构、同顺序；分区用 1px 上边线 + 12px 留白；暂停/取消/新建任务为 .ui-btn--sm，刷新为 .ui-icon-btn，三段 tab 为 .ui-segmented，卡片 .ta__card（圆角 12、--bg-raised、1px 边框），token/时间为 .ui-chip。" data-source="HTML 原型渲染截图 · 本稿 .ta__* + .ui-* CSS · 942×1972 · 非运行态"><img src="assets/thread-after-dark.png" alt="Thread 分析样式规范化后的深色原型：目标、任务、上下文三段"></button><figcaption><span>状态图</span><span class="src">942×1972</span></figcaption></figure>
+</div>
+<div class="pair">
+<figure><p class="label">Before · 当前上下文区（真实截图裁剪）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-right-bottom.png" data-caption="当前上下文区：87% 与 436.1K / 500K 左右分列，进度条在下方，自动 Compact 阈值 450K 作为大号文字，14 色图例单列长列表。" data-source="安装态 app-ui 截图裁剪 · 2026-12-26 · 966×820"><img src="assets/baseline-dark-right-bottom.png" alt="当前 Thread 分析上下文区真实截图"></button><figcaption><span>真实 baseline</span><span class="src">966×820</span></figcaption></figure>
+<figure><p class="label">After · 上下文区（浅色，HTML 原型渲染）</p><button type="button" class="shot" data-morpheus-review-image="assets/thread-after-light.png" data-caption="规范化后（浅色同构）：85% 右对齐 13/650 等宽；进度条 4px --accent；426.6K / 500K 与阈值 11px --text-tertiary；图例 2 列 10.5px，色块 7px 圆角 2px。" data-source="HTML 原型渲染截图 · 本稿 .ta__* CSS · 942×1972 · 非运行态"><img src="assets/thread-after-light.png" alt="Thread 分析样式规范化后的浅色原型"></button><figcaption><span>状态图</span><span class="src">942×1972</span></figcaption></figure>
+</div>
+<pre><code>.ta__title{font:600 15px/1.35 inherit;letter-spacing:-.005em}
+.ta__meta,.ta__count,.ta__ctxnote,.ta__threshold{font-size:11px;color:var(--text-tertiary);font-variant-numeric:tabular-nums}
+.ta__sec{padding:12px 0 2px;border-top:1px solid var(--border-subtle);margin-top:10px}   /* 第一段无上边线 */
+.ta__card{padding:9px 10px;border:1px solid var(--border-subtle);border-radius:var(--radius-lg);background:var(--bg-raised)}
+.ta__card:hover{border-color:var(--border-default);background:var(--bg-raised-2)}
+.ta__ctxhead b{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+.ta__bar{height:4px;border-radius:999px;background:var(--bg-raised-2)} .ta__bar i{background:var(--accent)}
+.ta__legend{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;font-size:10.5px;color:var(--text-tertiary)}</code></pre>
+<p class="note">现有 <code>.context-section-card / .context-budget-card / .analysis-section-title / .thread-analysis-metadata</code> 保留类名，只把字面值换成上述 token 与字号；不改 <code>RightPanel.tsx</code> 的分区渲染顺序与文案。</p>
+</section>
+
+<section id="map" data-review-status="self-checked">
+<h2><span class="n">M</span>迁移映射：现有 class → 原语 / 目标 token</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>现有 class / 元素</th><th>位置</th><th>目标原语</th><th>替换的硬编码</th></tr></thead>
+<tbody>
+<tr><td><code>.config-workspace button</code>（含 <code>.config-open-file</code>、<code>.config-provider-delete-button</code>）</td><td>ConfigWorkspace.css</td><td><code>.ui-btn--secondary</code>（图标按钮用 <code>.ui-icon-btn</code>）</td><td><code>#f8f8f8 / #d9dce2 / border-radius:4px</code></td></tr>
+<tr><td><code>.config-link</code>、<code>.config-account-text-button</code></td><td>ConfigWorkspace.css / ConfigAccount.tsx</td><td><code>.ui-btn--ghost.ui-btn--sm</code></td><td><code>#155eef</code></td></tr>
+<tr><td><code>.config-workspace select</code>（4 处）+ ApplicationSettings 3 处 <code>&lt;select&gt;</code></td><td>ConfigWorkspace.tsx / ApplicationSettings.tsx</td><td><code>.ui-select</code>（自绘 trigger + listbox）</td><td><code>#d3d9e3 / #fff / 原生系统弹层</code></td></tr>
+<tr><td><code>.config-workspace input, textarea</code>、<code>.config-application-field</code></td><td>ConfigWorkspace.css</td><td><code>.ui-input</code> / <code>.ui-textarea</code> / <code>.ui-field</code></td><td><code>#d3d9e3 / #fff / padding 5px 7px</code></td></tr>
+<tr><td><code>.config-workspace-nav [role="tab"]</code></td><td>ConfigWorkspaceSectionTabs.tsx</td><td>保留竖排；token 换 <code>--accent-soft</code> + 2px <code>--accent</code> + <code>--accent-text</code></td><td><code>#155eef / #f2f6fd / #e7e9ed</code></td></tr>
+<tr><td><code>.config-provider-option</code>、<code>.config-resource-row</code></td><td>ConfigWorkspace.tsx</td><td><code>.ui-row</code>（<code>aria-current</code> 代替 <code>aria-pressed</code> 的视觉态）</td><td>各写各的 hover / 选中底</td></tr>
+<tr><td><code>.config-workspace-field</code> 标签 / 来源 / 错误</td><td>ConfigWorkspace.css</td><td><code>.ui-field</code>（128px 标签列不变）</td><td><code>#b42318 / #666</code> → <code>--status-danger / --text-tertiary</code></td></tr>
+<tr><td><code>.workspace-tab</code>、<code>.workspace-tab-close</code>、<code>.workspace-tab-add-button</code></td><td>styles.css 202–300</td><td><code>.ui-tab</code> / <code>.ui-tab__close</code> / <code>.ui-icon-btn.ui-tabstrip__add</code></td><td><code>rgba(28,25,23,.045/.075)</code>、teal 选中 → <code>--accent-soft</code></td></tr>
+<tr><td><code>.workspace-tab-add-button</code> 固定最右（margin/order）</td><td>Panels.tsx / App.tsx</td><td>移入 <code>.ui-tabstrip__list</code> 最后一项</td><td>—（与 T69-57 同步）</td></tr>
+<tr><td><code>.browser-tab-shell</code>、<code>.browser-tab-close</code>、<code>.browser-new-tab-button</code></td><td>BrowserPanel.tsx / styles.css 5802+</td><td><code>.ui-tab</code>（带状态点）</td><td>边框卡片 + 底部 2px 选中条</td></tr>
+<tr><td><code>.terminal-tab-shell</code>、<code>.terminal-tab-dot</code></td><td>TerminalPanel.tsx / styles.css 6245+</td><td><code>.ui-tab</code>（dot 用 <code>.ui-tab__dot--run</code>）</td><td>边框卡片 + 底部选中条</td></tr>
+<tr><td><code>.workspace-tab-add-menu</code>、<code>.workspace-tab-add-menu-item</code></td><td>styles.css 298+</td><td><code>.ui-menu</code> / <code>.ui-menu__item</code></td><td>自写圆角 / hover</td></tr>
+<tr><td><code>.tree-node-button</code>、<code>.tree-config-button</code>、<code>.tree-delete-button</code></td><td>AgentTree.tsx / styles.css 1370–1545</td><td><code>.ui-row</code> + <code>.ui-row__actions</code> / <code>.ui-icon-btn</code></td><td><code>rgba(28,25,23,.05/.08)</code></td></tr>
+<tr><td><code>.chat-list-row-shell</code>、<code>.chat-config-button</code>、<code>.chat-delete-button</code></td><td>styles.css 1250–1370</td><td><code>.ui-row</code> + <code>.ui-row__actions</code></td><td><code>rgba(28,25,23,.05)</code></td></tr>
+<tr><td><code>.cwd-tree-button</code>、<code>.cwd-tree-row</code>、<code>.git-commit-file-row</code></td><td>RightPanel.tsx / styles.css 6420+</td><td><code>.ui-row</code>（缩进 18px 步长）</td><td>文件树各自 hover</td></tr>
+<tr><td><code>.goal-detail-cancel</code>、<code>.goal-detail-primary-action</code></td><td>RightPanel.tsx</td><td><code>.ui-btn--secondary.ui-btn--sm</code> / <code>.ui-btn--ghost.ui-btn--sm</code></td><td>独立 padding / 圆角</td></tr>
+<tr><td><code>.context-budget-card</code>、<code>.context-section-card</code>、<code>.analysis-section-title</code>、<code>.thread-analysis-metadata</code></td><td>RightPanel.tsx / styles.css 5311+ 6508+</td><td><code>.ta__sec</code> / <code>.ta__name</code> / <code>.ta__meta</code>（保留旧类名 alias）</td><td>10–16px 混排、14px 圆角卡片</td></tr>
+<tr><td><code>.inter-agent-inspect</code>、<code>.input-fact-inspect</code>（「检查消息 / 显示完整消息」）</td><td>Conversation.tsx</td><td><code>.ui-btn--ghost.ui-btn--sm</code>（与 T69-56 合并）</td><td>蓝色文字链接</td></tr>
+</tbody></table></div>
+<h3>分批（每批独立可回归，不跨批依赖）</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>批次</th><th>内容</th><th>影响文件</th><th>回归风险 / 处理</th></tr></thead>
+<tbody>
+<tr><td>P1</td><td>新增几何 token + 新建 <code>ui-primitives.css</code>（<code>.ui-*</code> 全套，浅 / 深同构），暂不改任何组件</td><td><code>theme.css</code>（追加 <code>:root</code> 变量）、新 <code>ui-primitives.css</code>、<code>main.tsx</code> 引入</td><td>零视觉变化；纯新增</td></tr>
+<tr><td>P2</td><td>Config + ApplicationSettings：select → <code>.ui-select</code>，input / textarea → <code>.ui-input</code>，按钮 → <code>.ui-btn</code>，导航 tab token 化</td><td><code>ConfigWorkspace.tsx/.css</code>、<code>ApplicationSettings.tsx</code>、<code>ConfigAccount.tsx</code>、新增 <code>ui/Select.tsx</code>、<code>ui/Button.tsx</code></td><td><code>ConfigWorkspace.*.browser-regression.ts</code> 依赖 <code>select</code> 选择器与 <code>#config-field-*</code> id → 组件保留相同 <code>id</code> / <code>aria-label</code>；回归脚本若用 <code>selectOption</code> 需改点选项</td></tr>
+<tr><td>P3</td><td>TabStrip 统一：workspace / terminal / browser 三处 tab 换 <code>.ui-tab</code>，加号移入列表末尾（与 T69-57 同批或其后）</td><td><code>Panels.tsx</code>、<code>App.tsx</code>、<code>TerminalPanel.tsx</code>、<code>BrowserPanel.tsx</code>、<code>styles.css</code></td><td><code>.browser-tab-shell</code> / <code>.terminal-tab-shell</code> 类名被回归脚本引用 → 保留旧类名作为 alias 或同步更新脚本；拖拽排序（<code>.dragging</code>）与 close 按钮只在 active/hover 显示的逻辑保持</td></tr>
+<tr><td>P4</td><td>HoverRow 统一：左树、会话列表、文件树、Config 列表、git 文件行</td><td><code>AgentTree.tsx</code>、<code>RightPanel.tsx</code>、<code>ConfigWorkspace.tsx</code>、<code>styles.css</code></td><td>树连接线 <code>.tree-node::before</code> 与缩进 <code>--tree-depth-step: 18px</code> 保留；行高 34 → 30 会改变左栏列表总高，需确认（本稿按 30 统一，见 C）</td></tr>
+<tr><td>P5</td><td>Thread 分析样式规范化 + 对话流「检查消息 / 显示完整消息」按钮化（与 T69-56 合并）</td><td><code>RightPanel.tsx</code>、<code>styles.css</code> 6508+、<code>Conversation.tsx</code></td><td>不改 <code>RightPanel</code> 分区顺序与文案；旧类名保留 alias；<code>thread-analysis-hierarchy</code> 的既有验收点不受影响</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="contract" data-review-status="self-checked">
+<h2><span class="n">C</span>交互 contract</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>原语</th><th>键盘 / 焦点</th><th>状态与反馈</th><th>无障碍</th></tr></thead>
+<tbody>
+<tr><td>Button</td><td>Tab 聚焦；Enter / Space 触发；focus-visible 2px <code>--focus-ring</code> + 2px offset</td><td>hover / active / disabled（<code>disabled</code> 或 <code>aria-disabled</code>，42% 不透明，不响应点击）</td><td>文字按钮有可读名称；图标按钮必须有 <code>aria-label</code></td></tr>
+<tr><td>IconButton</td><td>同上；行内图标在行 focus-within 时出现并可 Tab 到达</td><td>默认透明；hover / active / on（<code>--accent-soft</code>）；danger hover 红</td><td>28×28 命中区；<code>aria-pressed</code> 用于开关型（如 rail 按钮）</td></tr>
+<tr><td>Select</td><td>Enter / Space / ↓ 打开；↑↓ 移动 <code>data-active</code>；Enter 选中并关闭；Esc 关闭并把焦点还给 trigger；Home / End；输入字符跳转；Tab 离开即关闭</td><td>trigger <code>aria-expanded</code>；选中项 <code>aria-selected</code> + 勾；禁用项 <code>aria-disabled</code>；点外部关闭；菜单超出视口时向上翻转</td><td><code>role="listbox" / "option"</code>，<code>aria-activedescendant</code> 指向 active 项；trigger 保留原 <code>id</code> 与 <code>aria-label</code></td></tr>
+<tr><td>Switch</td><td>Tab 聚焦；Space / Enter 切换</td><td><code>aria-checked</code> 切换；父开关关闭时子项 <code>disabled</code></td><td>原生 <code>&lt;button role="switch"&gt;</code>；带可见文字标签或 <code>aria-label</code></td></tr>
+<tr><td>Checkbox / Radio</td><td>Tab 聚焦；Space 切换；Radio 组内 ←→ 切换</td><td>选中 = <code>--accent</code> 底 + 勾 / 圆点；disabled 42%</td><td>保留原生 <code>&lt;input&gt;</code>（视觉隐藏但可聚焦），<code>name</code> 分组</td></tr>
+<tr><td>Segmented</td><td>←→ 在段间移动并切换；Tab 只停在选中段（roving tabindex）</td><td><code>aria-selected</code>；段内计数 <code>--text-tertiary</code></td><td><code>role="tablist"</code> + <code>role="tab"</code>；关联面板 <code>aria-controls</code></td></tr>
+<tr><td>Tabs / TabStrip</td><td>Tab 聚焦 tab 与 close；Enter / Space 激活；close 有独立 <code>aria-label</code>；加号在列表末尾可 Tab 到达</td><td>hover 提亮；selected 用 <code>--accent-soft</code>；close 只在 selected / hover / focus-within 显示（保持现有行为）；拖拽 <code>.dragging</code> 58%</td><td>tab 用 <code>aria-selected</code>；tab list 可横向滚动，加号不随滚动消失（<code>position:sticky</code> 或独立列）</td></tr>
+<tr><td>Menu</td><td>打开后焦点进第一项；↑↓ / Home / End 移动 <code>data-active</code>；Enter 触发；Esc 关闭并还原焦点；字母键跳转</td><td>hover 与 active 同一 <code>--bg-hover</code>；危险项红；分隔线不可聚焦</td><td><code>role="menu" / "menuitem"</code>，<code>aria-disabled</code> 用于不可用项</td></tr>
+<tr><td>Input / Textarea / Field</td><td>Tab 进入；Enter 提交（单行）/ 换行（多行）；Esc 还原草稿（若该字段有草稿语义）</td><td>focus 蓝边 + 1px 环；<code>aria-invalid</code> 红边 + 错误文案；disabled 50%；placeholder 用 <code>--text-tertiary</code></td><td><code>&lt;label for&gt;</code> 绑定；错误 <code>aria-describedby</code>；错误同时有文字不只靠颜色</td></tr>
+<tr><td>Badge / Chip / StatusDot</td><td>不可聚焦（纯展示）；Chip 若可点则按 Button 规则</td><td>状态点颜色 + 文字标签冗余（不单靠颜色）</td><td>装饰性点 <code>aria-hidden="true"</code>；状态文字随附</td></tr>
+<tr><td>HoverRow</td><td>行可 Tab 聚焦；Enter / Space 激活；行内操作在 focus-within 时出现且可 Tab 到达</td><td>hover <code>--bg-hover</code>；<code>aria-current="true"</code> 选中（左条 + 加粗 + <code>--bg-active</code>）；删除按钮 danger hover</td><td>树行 <code>role="treeitem" aria-selected</code>；行内按钮各自 <code>aria-label</code>；行高 30 保持 28+ 命中区</td></tr>
+</tbody></table></div>
+<p class="note">响应式：<code>&lt;900px</code> 时 Config 左侧导航改为顶部横向（现有 <code>@container configPane</code> 行为不变，只换 token）；TabStrip 横向滚动、加号保持可见；Select 菜单宽度 ≥ trigger 且不超出视口；Thread 分析保持单列 471 宽（窄窗时随面板宽度收缩，卡片内文字 line-clamp 3）。</p>
+</section>
+
+<section id="accept" data-review-status="self-checked">
+<h2><span class="n">A</span>验收矩阵</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>#</th><th>验收项</th><th>方式</th><th>对应</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>浅 / 深切换下所有 <code>.ui-*</code> 原语只随 token 变化，无残留字面 hex；新增 token 只在 <code>:root</code> 定义一次</td><td>样式检查 + 截图</td><td>T</td></tr>
+<tr><td>2</td><td>Button 五变体 × default / hover / active / focus-visible / disabled 与状态图一致，primary 深色对比 ≥ 4.5:1</td><td>截图 + 对比度</td><td>01</td></tr>
+<tr><td>3</td><td>IconButton 28 圆胶囊，hover 才有底；行内操作只在 hover / focus-within 出现</td><td>安装态交互</td><td>02 / 09</td></tr>
+<tr><td>4</td><td>Config 与 ApplicationSettings 中不再有原生 <code>&lt;select&gt;</code>；<code>.ui-select</code> 支持 ↑↓ / Enter / Esc / Home / End / 输入跳转，选中项带勾，禁用项不可选</td><td>安装态键盘走查</td><td>03 / C</td></tr>
+<tr><td>5</td><td>Switch / Checkbox / Radio / Segmented 状态与状态图一致；Switch 可用 Space 切换并更新 <code>aria-checked</code></td><td>安装态交互</td><td>04</td></tr>
+<tr><td>6</td><td>workspace / terminal / browser 三处 tab 外观一致（胶囊、同高同圆角）；加号跟在最后一个 tab 后，不固定最右；列表滚动时加号仍可见</td><td>安装态截图</td><td>05</td></tr>
+<tr><td>7</td><td>Menu 圆角 12 / 行高 28 / hover 与键盘 active 一致；危险项红</td><td>安装态截图</td><td>06</td></tr>
+<tr><td>8</td><td>Input / Textarea：focus 蓝边 + 环、error 红边 + 文案、disabled 50%，标签列 128 不变</td><td>安装态截图</td><td>07</td></tr>
+<tr><td>9</td><td>左树 / 会话列表 / 文件树 / Config 列表的 hover 背景、selected 左条与加粗、圆角、行高一致</td><td>截图 + 样式检查</td><td>09</td></tr>
+<tr><td>10</td><td>Thread 分析：分区顺序 / 文案 / 折叠行为与 baseline 完全一致，仅字号、边框、间距、卡片圆角、按钮与 chip 样式变化</td><td>前后截图对比</td><td>10</td></tr>
+<tr><td>11</td><td>既有回归（<code>ConfigWorkspace.*.browser-regression.ts</code>、<code>Conversation.browser-regression.ts</code>）通过，或仅在选择器变化处同步更新</td><td>测试</td><td>M</td></tr>
+<tr><td>12</td><td>浅色模式除规范化改动外无意外变化；深色下所有文字 ≥ 4.5:1，focus 环 ≥ 3:1</td><td>截图 + 对比度</td><td>T / C</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="refs" data-review-status="self-checked">
+<h2><span class="n">G</span>参考与缺口</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>参考</th><th>真实来源</th><th>采用</th><th>拒绝</th></tr></thead>
+<tbody>
+<tr><td>Claude 设置面板（深色，整体）</td><td><code>ref-claude-settings.png</code> · 本机 Claude.app Settings → Code</td><td>开关右对齐成列、父子项缩进、分组细线、行说明弱化</td><td>灰轨道开关（不靠颜色区分开 / 关）</td></tr>
+<tr><td>Claude 设置右列控件</td><td><code>ref-claude-controls.png</code></td><td>下拉 = 比面板亮一档的填充 + 右端 chevron、无描边；次级按钮 = 填充底无描边；控件同高同圆角</td><td>trigger 无 hover 态（本稿补 <code>--bg-hover</code>）</td></tr>
+<tr><td>Claude 设置左侧导航</td><td><code>ref-claude-nav.png</code></td><td>选中 / hover 只改背景 + 文字，不加下划线或边框</td><td>左侧竖排布局（Morpheus 横向 tab 保持胶囊）</td></tr>
+<tr><td>VS Code 深色设置</td><td><code>ref-vscode-settings.png</code>（原归档）</td><td>输入框填充 + 淡边、focus 蓝边、说明在标题下</td><td>全宽单列设置项</td></tr>
+<tr><td>GitHub 文件树</td><td><code>ref-github-tree.png</code>（原归档）</td><td>选中行整行浅填充、无边框、固定缩进步长</td><td>左侧竖线树结构</td></tr>
+</tbody></table></div>
+<div class="refgap"><b>证据缺口与残余风险</b>
+1）<code>prim-*.png</code>（22 张）与 <code>thread-after-*.png</code>（2 张）是<b>本稿 HTML/CSS 原语原型的浏览器渲染截图</b>（Playwright + Chrome headless，2x），不是运行中的 Morpheus 安装态截图；实现后需在真实 UI 中按状态重放验收。真实 baseline 为 10 张：<code>baseline-dark-full / -config / -left / -right / -right-top / -right-bottom / -tabstrip</code>（2026-12-26 安装态 app-ui 截图及裁剪）、<code>baseline-light-full / -config</code>（2026-12-25）、<code>baseline-terminal-tabs / baseline-browser-tabs</code>（历史 fixture / 安装态截图，来源已标）。
+2）Claude 参考来自本机 <code>Claude.app</code> 的 Settings → Code 页面（2026-12-26 截取）；<b>未取得 Claude 下拉菜单展开态</b>（未展开系统菜单），因此 Select 的菜单（选中勾 / hover / 禁用项）是按 Claude trigger 外观 + Morpheus token 推演的，无展开态参考图。
+3）Thread 分析只做样式规范化，不改结构；「视觉乱」中的信息层级问题（分区多、图例长）本次不处理，如需折叠 / 合并另开设计。
+4）行高统一为 30（当前左树 34、会话行 34）会让左栏列表略变密，属视觉变化而非结构变化，需在 P4 确认；如要零高度变化可把 <code>--row-h</code> 设为 34。
+5）<code>.ui-select</code> 替换原生 <code>&lt;select&gt;</code> 后，依赖 <code>selectOption</code> 的 browser regression 脚本需要同步更新（P2 风险已列）。
+6）<code>ConfigWorkspace.css</code> 的 <code>@container configPane</code> 窄屏规则与 <code>theme.css</code> 的深色覆盖块在实现时需同步清理，避免新旧两套并存。
+</div>
+<div class="note">自检：11 张真实 baseline、24 张原型渲染图（22 原语状态 + 2 Thread after）、5 张真实参考截图；所有图片触发器 <code>data-morpheus-review-image</code> 与 <code>img src</code> 精确一致；每页唯一共享 lightbox；不设独立 reviewer；不把原型渲染图当作运行态验收。</div>
+</section>
+</main>
+</div>
+<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览"><div class="review-lightbox__dialog"><button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button><img class="review-lightbox__image" src="assets/prim-btn-dark.png" alt="设计稿图片预览"><p class="review-lightbox__caption"></p></div></dialog>
+<script>
+(function(){var dlg=document.getElementById('review-lightbox'),img=dlg.querySelector('.review-lightbox__image'),cap=dlg.querySelector('.review-lightbox__caption'),closeBtn=dlg.querySelector('.review-lightbox__close'),last=null;function open(btn){var src=btn.getAttribute('data-morpheus-review-image'),inner=btn.querySelector('img');if(!inner||inner.getAttribute('src')!==src)return;last=btn;img.src=src;img.alt=inner.getAttribute('alt')||'';var c=btn.getAttribute('data-caption')||'',s=btn.getAttribute('data-source')||'';cap.textContent=s?c+' · '+s:c;document.body.classList.add('lb-open');if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','');closeBtn.focus();}function close(){if(typeof dlg.close==='function'&&dlg.open)dlg.close();else dlg.removeAttribute('open');document.body.classList.remove('lb-open');if(last){last.focus();last=null;}}document.querySelectorAll('button.shot[data-morpheus-review-image]').forEach(function(btn){btn.addEventListener('click',function(e){e.preventDefault();open(btn);});btn.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();open(btn);}});});closeBtn.addEventListener('click',close);dlg.addEventListener('cancel',function(e){e.preventDefault();close();});dlg.addEventListener('click',function(e){if(e.target===dlg)close();});})();
+</script>
+</body>
+</html>
