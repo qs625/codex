@@ -963,6 +963,55 @@ test("ordinary user messages, inter-agent messages, and reply rows never fold", 
   );
 });
 
+test("ACP assistant text stays visible while native agent prose still folds", () => {
+  const item = {
+    type: "agentMessage" as const,
+    id: "msg-acp-reply",
+    text: "Codex ACP 已接入成功。",
+    phase: null,
+    memoryCitation: null,
+  };
+  const userItem = {
+    type: "userMessage" as const,
+    id: "user-acp-1",
+    content: [{ type: "text" as const, text: "测试 ACP" }],
+  };
+  const acpThread: Thread = {
+    ...makeThread([userItem, item]),
+    threadProviderId: "codex-acp",
+    threadProviderKind: "acp",
+  };
+
+  const acpState = buildConversationState(acpThread);
+  const acpReply = acpState.entries.find((entry) => entry.id === item.id);
+  assert.equal(acpReply?.replyRow, true);
+  assert.equal(
+    acpState.entries.filter((entry) => entry.id === userItem.id).length,
+    1,
+    "the ACP prompt must project exactly one input row",
+  );
+  assert.deepEqual(
+    foldConversationActivity(acpState.cells, { threadStreaming: false })
+      .map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [
+      ["mcpInput", ["user-acp-1"]],
+      ["message", ["msg-acp-reply"]],
+    ],
+  );
+
+  const nativeState = buildConversationState(makeThread([userItem, item]));
+  const nativeReply = nativeState.entries.find((entry) => entry.id === item.id);
+  assert.equal(nativeReply?.replyRow, undefined);
+  assert.deepEqual(
+    foldConversationActivity(nativeState.cells, { threadStreaming: false })
+      .map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [
+      ["mcpInput", ["user-acp-1"]],
+      ["activityFold", ["msg-acp-reply"]],
+    ],
+  );
+});
+
 test("legacy source=lark reply still replays as a delivered card", () => {
   const replyCall = (overrides: Partial<Record<string, unknown>> = {}) => ({
     type: "mcpToolCall" as const,

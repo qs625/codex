@@ -1094,7 +1094,9 @@ export type ConversationEntry = {
   /// Marks an agent message projected from a successful `reply` to a client
   /// input. This is the agent's explicit reply to the user, so it renders as a
   /// visible message row and never folds into the activity block. No inbound
-  /// input id is shown.
+  /// input id is shown. ACP threads also mark ordinary assistant text with this
+  /// flag because ACP delivers its final answer as `agent_message_chunk`, not
+  /// through the browser MCP `reply` tool.
   replyRow?: boolean;
 };
 

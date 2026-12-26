@@ -25,6 +25,7 @@ import {
 } from "../../electron/artifactTool.cjs";
 import {
   createClockTimeFormatter,
+  getThreadProviderKind,
   isCommittedContextCompactionItem,
   retainCommittedCompactionHeadAndContinuation,
   timestampMsFromSeconds,
@@ -132,6 +133,7 @@ export function buildConversationState(
   const formatClockTime = (seconds: number) =>
     (clock ??= createClockTimeFormatter(presentationLocale))(seconds);
   const author = conversationAgentPath(thread);
+  const acpThread = getThreadProviderKind(thread) === "acp";
   const canReusePrevious =
     previous?.threadId === thread.id && previous.author === author
       && previous.presentationLocale === presentationLocale;
@@ -285,6 +287,7 @@ export function buildConversationState(
               inputSourceById,
               larkSourceByMessageId,
               threadId: thread.id,
+              acpThread,
               suppressLegacyChildCompletion:
                 displayItem.type === "collabAgentMessage" &&
                 displayItem.operation === "childCompletion" &&
@@ -735,6 +738,7 @@ function buildConversationItemEntries(
     inputSourceById = new Map(),
     larkSourceByMessageId = new Map(),
     threadId = "",
+    acpThread = false,
     suppressLegacyChildCompletion = false,
   }: {
     author: string;
@@ -743,6 +747,7 @@ function buildConversationItemEntries(
     inputSourceById?: Map<string, InputSourceEntry>;
     larkSourceByMessageId?: Map<string, InputSourceEntry>;
     threadId?: string;
+    acpThread?: boolean;
     suppressLegacyChildCompletion?: boolean;
   },
 ): ConversationEntry[] {
@@ -771,6 +776,7 @@ function buildConversationItemEntries(
         ...(witness ? { [outputWitness]: witness } : {}),
         timestamp,
         attachments: [],
+        ...(acpThread ? { replyRow: true } : {}),
       },
     ];
   }
