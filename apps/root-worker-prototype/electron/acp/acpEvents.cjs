@@ -121,7 +121,6 @@ function createAcpEventProjector({
   const toolStates = new Map();
   const messageStates = new Map();
   const planStates = new Map();
-  const userMessageStates = new Map();
   const replay = {
     active: false,
     mode: null,
@@ -561,17 +560,12 @@ function createAcpEventProjector({
 
   function handlePlan(update) {
     const turn = ensureTurn();
-    const expected = Array.isArray(update.entries)
-      ? update.entries
-      : Array.isArray(update.plan)
-        ? update.plan
-        : null;
-    if (!expected) return;
     const entries = Array.isArray(update.entries)
       ? update.entries
       : Array.isArray(update.plan)
         ? update.plan
-        : [];
+        : null;
+    if (!entries) return;
     const text = entries
       .map((entry) => {
         if (typeof entry === "string") return entry;
@@ -752,7 +746,6 @@ function createAcpEventProjector({
     toolStates.clear();
     messageStates.clear();
     planStates.clear();
-    userMessageStates.clear();
     const existingTurns = Array.isArray(existingThread?.turns)
       ? existingThread.turns
       : completedTurns;
@@ -803,7 +796,6 @@ function createAcpEventProjector({
     toolStates.clear();
     messageStates.clear();
     planStates.clear();
-    userMessageStates.clear();
     currentTurn = null;
     livePromptUserItem = false;
     const turn = ensureTurn();

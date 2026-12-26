@@ -18,7 +18,7 @@ function tempDir() {
 }
 
 function fakeMcpServer() {
-  const calls = { issued: [], revoked: [] };
+  const calls = { issued: [], revoked: [], forgotten: [] };
   return {
     calls,
     issueThreadToken(threadId, options) {
@@ -27,6 +27,10 @@ function fakeMcpServer() {
     },
     revokeThreadToken(threadId) {
       calls.revoked.push(threadId);
+    },
+    forgetThreadKind(threadId) {
+      calls.forgotten.push(threadId);
+      return true;
     },
     getEndpoint() {
       return "http://127.0.0.1:4321/mcp";
@@ -548,5 +552,81 @@ test("resolved adapter dirs are prepended to the child PATH", async () => {
   );
   assert.equal(calls[0].env.NO_BROWSER, "1");
   assert.ok(created.thread.id.startsWith("acp-"));
+  await service.closeAll();
+});
+
+test("createThread tolerates a non-string name without throwing", async () => {
+  const { service, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+    name: 123,
+  });
+  assert.equal(created.thread.id.startsWith("acp-"), true);
+  assert.equal(created.thread.name, null);
+  await service.closeAll();
+});
+
+test("concurrent closeThread calls run one session/close and one cache write", async () => {
+  const { service, dir, cachePath } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const state = service.stateFor(created.thread.id);
+  const requests = [];
+  const originalRequest = state.client.request;
+  state.client.request = async (...args) => {
+    requests.push(args[0]);
+    return originalRequest(...args);
+  };
+  const [first, second] = await Promise.all([
+    service.closeThread(created.thread.id, { reason: "close" }),
+    service.closeThread(created.thread.id, { reason: "close" }),
+  ]);
+  assert.deepEqual(first, { ok: true });
+  assert.deepEqual(second, { ok: true });
+  assert.equal(
+    requests.filter((method) => method === "session/close").length,
+    1,
+    "a concurrent close must not send session/close twice",
+  );
+  assert.equal(fs.existsSync(cachePath), true);
+});
+
+test("idle timer does not re-arm while the thread is closing", async () => {
+  const { service, dir } = makeService({ idleMs: 20 });
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const threadId = created.thread.id;
+  const state = service.stateFor(threadId);
+  state.closing = true;
+  // A read while closing must not arm a fresh idle timer.
+  await service.readThread(threadId);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  // The state is still present (closing was set directly, not via closeThread)
+  // but the timer must not have fired closeThread on it.
+  assert.equal(service.stateFor(threadId), state);
+  state.closing = false;
+  await service.closeAll();
+});
+
+test("archive and delete forget the thread kind so the id can be reused as native", async () => {
+  const { service, mcp, dir } = makeService();
+  const archived = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  await service.archiveThread(archived.thread.id);
+  assert.equal(mcp.calls.forgotten.includes(archived.thread.id), true);
+
+  const deleted = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  await service.deleteThread(deleted.thread.id);
+  assert.equal(mcp.calls.forgotten.includes(deleted.thread.id), true);
   await service.closeAll();
 });

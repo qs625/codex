@@ -797,6 +797,9 @@ function createBrowserMcpServer(options = {}, legacyOptions = undefined) {
     issueThreadToken(threadId, options = {}) {
       return tokenStore.issue(threadId, options);
     },
+    forgetThreadKind(threadId) {
+      return tokenStore.forgetThreadKind(threadId);
+    },
     tokenStore,
     // Delivery seam for the client schedule store. `pushMcpInput` returns true
     // only when the owning thread had a live SSE stream that accepted the frame.

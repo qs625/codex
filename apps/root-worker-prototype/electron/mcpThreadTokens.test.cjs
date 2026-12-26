@@ -67,3 +67,17 @@ test("rejects empty thread ids and defaults unknown kinds to native", () => {
   assert.equal(issued.kind, "native");
   assert.equal(store.isAcpThread("thread-A"), false);
 });
+
+test("forgetThreadKind clears the remembered ACP kind after revoke so the id can be reused as native", () => {
+  const store = createMcpThreadTokenStore();
+  store.issue("thread-A", { kind: "acp" });
+  store.revoke("thread-A");
+  // revoke alone keeps the kind so a revoked ACP thread cannot fall back to native.
+  assert.equal(store.isAcpThread("thread-A"), true);
+  assert.equal(store.forgetThreadKind("thread-A"), true);
+  assert.equal(store.isAcpThread("thread-A"), false);
+  assert.equal(store.forgetThreadKind("thread-A"), false);
+  const native = store.issue("thread-A", { kind: "native" });
+  assert.equal(native.kind, "native");
+  assert.equal(store.isAcpThread("thread-A"), false);
+});

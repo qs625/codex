@@ -199,10 +199,10 @@ function createAcpThreadService({
   }
   const cache = readCache();
   const threads = new Map();
-  const sessionsByAcpId = new Map();
   const pendingPermissions = new Map();
   const activePrompts = new Map();
   const idleTimers = new Map();
+  const closingThreads = new Map();
   let permissionSequence = 0;
   let cacheWriteScheduled = false;
 
@@ -263,11 +263,18 @@ function createAcpThreadService({
   }
 
   function idleTouch(threadId) {
+    // Never arm a timer for a thread that is already closing or gone: the
+    // close path awaits `session/close` and would otherwise be re-armed by a
+    // concurrent read/permission touch and leak a timer past teardown.
+    if (!threads.has(threadId)) return;
+    if (stateFor(threadId)?.closing) return;
     const existing = idleTimers.get(threadId);
     if (existing) clearTimeout(existing);
     if (!idleMs || idleMs <= 0) return;
     const timer = setTimeout(() => {
       idleTimers.delete(threadId);
+      const state = stateFor(threadId);
+      if (!state || state.closing) return;
       void closeThread(threadId, { reason: "idle" });
     }, idleMs);
     timer.unref?.();
@@ -440,7 +447,6 @@ function createAcpThreadService({
       }),
       activeTurnId: null,
       closing: false,
-      busy: false,
     };
 
     const inheritedEnv = { ...process.env };
@@ -465,8 +471,8 @@ function createAcpThreadService({
           syncThreadFromProjector(state);
         }
       },
-      onPermissionRequest: ({ id, params }) => {
-        return handlePermissionRequest(state, id, params);
+      onPermissionRequest: ({ params }) => {
+        return handlePermissionRequest(state, params);
       },
       onUnexpectedRequest: () => {},
       onExit: (facts) => {
@@ -510,7 +516,6 @@ function createAcpThreadService({
   }
 
   function registerSession(state) {
-    if (state.sessionId) sessionsByAcpId.set(state.sessionId, state.threadId);
     threads.set(state.threadId, state);
     state.thread.sessionId = state.sessionId ?? state.thread.sessionId;
     state.thread.runtimeSessionId = state.thread.sessionId;
@@ -529,24 +534,23 @@ function createAcpThreadService({
     }
     if (projector.title) state.thread.name = projector.title;
     if (projector.usage) {
-      state.thread.tokenUsage = {
-        total: {
-          totalTokens: projector.usage.used,
-          inputTokens: projector.usage.used,
-          cachedInputTokens: 0,
-          outputTokens: 0,
-          reasoningOutputTokens: 0,
-        },
-        last: {
-          totalTokens: projector.usage.used,
-          inputTokens: projector.usage.used,
-          cachedInputTokens: 0,
-          outputTokens: 0,
-          reasoningOutputTokens: 0,
-        },
-        modelContextWindow: projector.usage.size,
-      };
+      state.thread.tokenUsage = tokenUsageFromProjectorUsage(projector.usage);
     }
+  }
+
+  function tokenUsageFromProjectorUsage(usage) {
+    const breakdown = {
+      totalTokens: usage.used,
+      inputTokens: usage.used,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      reasoningOutputTokens: 0,
+    };
+    return {
+      total: { ...breakdown },
+      last: { ...breakdown },
+      modelContextWindow: usage.size,
+    };
   }
 
   function saveThreadCache(state) {
@@ -561,28 +565,12 @@ function createAcpThreadService({
       preview: state.thread.preview ?? "",
       turns: state.thread.turns ?? [],
       tokenUsage: state.projector.usage
-        ? {
-            total: {
-              totalTokens: state.projector.usage.used,
-              inputTokens: state.projector.usage.used,
-              cachedInputTokens: 0,
-              outputTokens: 0,
-              reasoningOutputTokens: 0,
-            },
-            last: {
-              totalTokens: state.projector.usage.used,
-              inputTokens: state.projector.usage.used,
-              cachedInputTokens: 0,
-              outputTokens: 0,
-              reasoningOutputTokens: 0,
-            },
-            modelContextWindow: state.projector.usage.size,
-          }
+        ? tokenUsageFromProjectorUsage(state.projector.usage)
         : null,
     });
   }
 
-  function permissionApprovalRequest(state, acpRequestId, params) {
+  function permissionApprovalRequest(state, params) {
     const requestId = `acp:${state.threadId}:${++permissionSequence}`;
     const toolCall = readObject(params.toolCall);
     const options = Array.isArray(params.options) ? params.options : [];
@@ -634,9 +622,7 @@ function createAcpThreadService({
     }
     const pending = {
       requestId,
-      acpRequestId,
       threadId: state.threadId,
-      sessionId: state.sessionId ?? params.sessionId ?? null,
       options,
       createdAt: nowMs(now),
     };
@@ -644,13 +630,13 @@ function createAcpThreadService({
     return request;
   }
 
-  function handlePermissionRequest(state, acpRequestId, params) {
+  function handlePermissionRequest(state, params) {
     return new Promise((resolve) => {
       if (!hasLiveWindow()) {
         resolve({ outcome: { outcome: "cancelled" } });
         return;
       }
-      const request = permissionApprovalRequest(state, acpRequestId, params);
+      const request = permissionApprovalRequest(state, params);
       const pending = pendingPermissions.get(request.id);
       pending.resolve = resolve;
       pending.cancelled = false;
@@ -875,28 +861,29 @@ function createAcpThreadService({
         ? payload.cwd.trim()
         : process.cwd();
     const threadId = `acp-${randomUUID()}`;
+    const requestedName =
+      typeof payload.name === "string" && payload.name.trim()
+        ? payload.name.trim()
+        : null;
     const state = createAdapterState({
       threadId,
       provider,
       cwd,
     });
-    state.thread.name =
-      typeof payload.name === "string" && payload.name.trim()
-        ? payload.name.trim()
-        : null;
+    state.thread.name = requestedName;
     await createSession(state, { resumed: false });
-    if (typeof payload.name === "string" && payload.name.trim()) {
+    if (requestedName) {
       try {
         await state.client.request(
           "session/set_title",
-          { sessionId: state.sessionId, title: payload.name.trim() },
+          { sessionId: state.sessionId, title: requestedName },
           { timeoutMs: state.client.limits.resumeMs, phase: "session/set_title" },
         );
       } catch {
         // Older adapters may not expose session/set_title.
       }
     }
-    state.thread.name = payload.name?.trim() || state.projector.title || null;
+    state.thread.name = requestedName || state.projector.title || null;
     state.thread.lifecycleStatus = {
       type: "final",
       result: { type: "completed" },
@@ -948,7 +935,6 @@ function createAcpThreadService({
     if (prompt.length === 0) {
       throw acpError("acp_invalid_arguments", "sendInput requires non-empty input");
     }
-    const promptId = randomUUID();
     const started = state.projector.beginPrompt({
       userText: textFromPrompt(prompt),
       resumed: false,
@@ -966,7 +952,10 @@ function createAcpThreadService({
         },
       },
     );
-    const active = { promptId, promise: promptPromise };
+    // Identity token for this in-flight prompt: the map only needs to tell
+    // "is this still the active prompt for the thread?" so the promise chain
+    // does not re-enter after a newer prompt took over.
+    const active = { threadId };
     activePrompts.set(threadId, active);
     idleTouch(threadId);
     void promptPromise
@@ -1065,51 +1054,63 @@ function createAcpThreadService({
   }
 
   async function closeThread(threadId, { reason = "close" } = {}) {
-    const state = stateFor(threadId);
+    // One teardown per thread: a concurrent close (idle timer + user action)
+    // must not send `session/close` or rewrite the cache twice.
+    const inFlight = closingThreads.get(threadId);
+    if (inFlight) return inFlight;
     clearIdle(threadId);
     browserMcpServer?.revokeThreadToken?.(threadId);
+    const state = stateFor(threadId);
     if (!state) return { ok: true };
-    state.closing = true;
-    for (const pending of [...pendingPermissions.values()]) {
-      if (pending.threadId !== threadId) continue;
-      pendingPermissions.delete(pending.requestId);
-      try {
-        pending.resolve({ outcome: { outcome: "cancelled" } });
-      } catch {
-        // Ignore.
-      }
-      emitNotification(threadId, {
-        method: "serverRequest/resolved",
-        params: { threadId, requestId: pending.requestId },
-      });
-    }
-    if (state.client) {
-      try {
-        if (state.sessionId) {
-          await state.client.request(
-            "session/close",
-            { sessionId: state.sessionId },
-            { timeoutMs: state.client.limits.closeMs, phase: "session/close" },
-          );
+    const closePromise = (async () => {
+      state.closing = true;
+      for (const pending of [...pendingPermissions.values()]) {
+        if (pending.threadId !== threadId) continue;
+        pendingPermissions.delete(pending.requestId);
+        try {
+          pending.resolve({ outcome: { outcome: "cancelled" } });
+        } catch {
+          // Ignore.
         }
-      } catch {
-        // Best-effort.
+        emitNotification(threadId, {
+          method: "serverRequest/resolved",
+          params: { threadId, requestId: pending.requestId },
+        });
       }
-      await state.client.close({ sendSessionClose: false }).catch(() => {});
+      if (state.client) {
+        try {
+          if (state.sessionId) {
+            await state.client.request(
+              "session/close",
+              { sessionId: state.sessionId },
+              { timeoutMs: state.client.limits.closeMs, phase: "session/close" },
+            );
+          }
+        } catch {
+          // Best-effort.
+        }
+        await state.client.close({ sendSessionClose: false }).catch(() => {});
+      }
+      threads.delete(threadId);
+      activePrompts.delete(threadId);
+      saveThreadCache(state);
+      if (reason === "archive" || reason === "delete") {
+        removeCacheEntry(threadId);
+      }
+      return { ok: true };
+    })();
+    closingThreads.set(threadId, closePromise);
+    try {
+      return await closePromise;
+    } finally {
+      closingThreads.delete(threadId);
     }
-    if (state.sessionId) sessionsByAcpId.delete(state.sessionId);
-    threads.delete(threadId);
-    activePrompts.delete(threadId);
-    saveThreadCache(state);
-    if (reason === "archive" || reason === "delete") {
-      removeCacheEntry(threadId);
-    }
-    return { ok: true };
   }
 
   async function archiveThread(threadId) {
     browserMcpServer?.revokeThreadToken?.(threadId);
     await closeThread(threadId, { reason: "archive" });
+    browserMcpServer?.forgetThreadKind?.(threadId);
     emitNotification(threadId, {
       method: "thread/archived",
       params: { threadId },
@@ -1121,6 +1122,7 @@ function createAcpThreadService({
     browserMcpServer?.revokeThreadToken?.(threadId);
     await closeThread(threadId, { reason: "delete" });
     removeCacheEntry(threadId);
+    browserMcpServer?.forgetThreadKind?.(threadId);
     return { deletedThreadIds: [threadId] };
   }
 
