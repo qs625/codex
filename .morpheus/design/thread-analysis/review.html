@@ -69,31 +69,31 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <h2><span class="n">00</span>真实 baseline 与问题</h2>
 <p class="sub">基线：安装态 Capsule 106（<code>d9ac7f48c6</code>），2026-12-27 01:20–01:35 app-ui 截图。右栏宽 471 CSS px（942 @2x）。</p>
 <div class="pair">
-<figure><p class="label">Before · 深色整屏（右栏为 Thread 分析）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-full.png" data-caption="当前深色：目标 / 任务 / 上下文 / 监控 / Skill 五个等权块，每块都是 14px 圆角卡片，上下文 14 色图例单列占满整屏。" data-source="安装态 app-ui 截图 · 2026-12-27 01:20 · Capsule 106 · 3040×1960"><img src="assets/baseline-dark-full.png" alt="当前深色 Morpheus 整屏，右栏是 Thread 分析面板"></button><figcaption><span>真实 baseline</span><span>3040×1960</span></figcaption></figure>
-<figure><p class="label">Before · 右栏裁剪（深色）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-panel.png" data-caption="目标区 token / 时间是大胶囊，任务是 14px 圆角大卡，上下文只有 85% 与大号阈值文字，图例 14 项在底部。" data-source="安装态 app-ui 截图右栏裁剪 · 2026-12-27 01:21 · 942×1960"><img src="assets/baseline-dark-panel.png" alt="当前深色 Thread 分析面板：目标、任务、上下文、监控、Skill"></button><figcaption><span>真实 baseline</span><span>942×1960</span></figcaption></figure>
+<figure><p class="label">Before · 深色整屏（右栏为 Thread 分析）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-full.png" data-caption="当前深色：目标 / 任务 / 上下文 / 监控 / Skill 五个等权块，每块都是 14px 圆角卡片，上下文图例（14 项）单列占满整屏。" data-source="安装态 app-ui 截图 · 2026-12-27 01:20 · Capsule 106 · 3040×1960"><img src="assets/baseline-dark-full.png" alt="当前深色 Morpheus 整屏，右栏是 Thread 分析面板"></button><figcaption><span>真实 baseline</span><span>3040×1960</span></figcaption></figure>
+<figure><p class="label">Before · 右栏裁剪（深色）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-dark-panel.png" data-caption="目标区 token / 时间是大胶囊，任务是 14px 圆角大卡，上下文只有 85% 与大号阈值文字，图例（基线 14 项）在底部。" data-source="安装态 app-ui 截图右栏裁剪 · 2026-12-27 01:21 · 942×1960"><img src="assets/baseline-dark-panel.png" alt="当前深色 Thread 分析面板：目标、任务、上下文、监控、Skill"></button><figcaption><span>真实 baseline</span><span>942×1960</span></figcaption></figure>
 </div>
 <div class="pair">
 <figure><p class="label">Before · 浅色上下文区（滚动到底）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-light-context.png" data-caption="浅色同一结构：85% 左对齐、426.6K / 500K 在下方、自动 Compact 阈值单独一行大字，14 色图例两列但每项只有色点与名字，没有占比。" data-source="安装态 app-ui 截图右栏裁剪 · 2026-12-27 01:31 · 942×1960"><img src="assets/baseline-light-context.png" alt="当前浅色 Thread 分析上下文区与图例"></button><figcaption><span>真实 baseline</span><span>942×1960</span></figcaption></figure>
 <figure><p class="label">Before · 浅色整屏</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-light-full.png" data-caption="浅色整屏，右栏同一面板；整屏用于核对右栏与主栏的视觉密度对比。" data-source="安装态 app-ui 截图 · 2026-12-27 01:27 · 3040×1960"><img src="assets/baseline-light-full.png" alt="当前浅色 Morpheus 整屏，右栏是 Thread 分析面板"></button><figcaption><span>真实 baseline</span><span>3040×1960</span></figcaption></figure>
 </div>
-<p class="note"><b>问题：</b>① 每个分区都是一张卡片，分区之间没有优先级，滚动一屏看不到全貌；② 上下文只有「85% + 两个数 + 阈值」，看不到用量由什么组成，而 14 色图例既占满屏又不给占比；③ 任务卡每条 4–6 行，10 条就要翻 2 页；④ 监控 / Skill 空态各占一张卡片；⑤ 深色下部分文字仍用浅色写死的字面色（<code>#171717</code> / <code>#78716c</code>），靠 theme.css 覆盖兜底。</p>
+<p class="note"><b>问题：</b>① 每个分区都是一张卡片，分区之间没有优先级，滚动一屏看不到全貌；② 上下文只有「85% + 两个数 + 阈值」，看不到用量由什么组成，而 图例既占满屏又不给占比；③ 任务卡每条 4–6 行，10 条就要翻 2 页；④ 监控 / Skill 空态各占一张卡片；⑤ 深色下部分文字仍用浅色写死的字面色（<code>#171717</code> / <code>#78716c</code>），靠 theme.css 覆盖兜底。</p>
 </section>
 
 <section id="step-01" data-review-step="01" data-review-status="self-checked">
 <h2><span class="n">01</span>默认打开：标题行 + 三段摘要 + 紧凑任务行</h2>
-<p class="sub">打开 Thread 分析（用户动作：右栏点「Thread 分析」）。上下文升到目标之后、任务之前，作为首屏第二块；14 色图例默认收起为 Top-4 占比 + 「查看全部 13 类」；任务卡改为无边框行（头像 + 负责人 + 2 行标题），一屏可见 4–5 条。</p>
+<p class="sub">打开 Thread 分析（用户动作：右栏点「Thread 分析」）。上下文升到目标之后、任务之前，作为首屏第二块；图例默认收起为 Top-4 占比 + 「查看全部 N 类」；任务卡改为无边框行（头像 + 负责人 + 2 行标题），一屏可见 4–5 条。</p>
 <div class="pair">
 <figure><p class="label">After · 默认态（深色，HTML 原型渲染）</p><button type="button" class="shot" data-morpheus-review-image="assets/story-s1.png" data-caption="默认态：标题行 + 时长/压缩次数；目标 3 行截断 + 展开全文；上下文 51% + 258.3K / 500K + 分段条 + 阈值刻度 + Top-4；任务行列表。" data-source="本稿 HTML/CSS 原型渲染（Playwright + Chrome headless，2x，复用 theme.css token 与 ui-primitives.css）· 942×1878 · 非运行态"><img src="assets/story-s1.png" alt="重构后的 Thread 分析默认态深色：目标、上下文摘要、任务行列表、监控、Skill"></button><figcaption><span>状态图</span><span>942×1878</span></figcaption></figure>
 <figure><p class="label">参考 · DSH turn 详情（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/ref-dsh-turn-details.png" data-caption="采用：状态与数值用紧凑单行呈现（用时 / 用量 / 模型在一行内），弱化标签、数字右对齐；拒绝它的浮层气泡形态。" data-source="DSH 真实 turn 详情截图 · 1280×720（归档自 queue-pending-input/assets）"><img src="assets/ref-dsh-turn-details.png" alt="真实 DSH turn 详情截图，状态行与用量数字紧凑排列"></button><figcaption><span>参考 App</span><span>1280×720</span></figcaption></figure>
 </div>
-<p class="note">下一步：点「查看全部 13 类」看完整上下文构成；点任务行进入该任务详情；点命令监控行跳转 Terminal。</p>
+<p class="note">下一步：点「查看全部 N 类」看完整上下文构成；点任务行进入该任务详情；点命令监控行跳转 Terminal。</p>
 </section>
 
 <section id="step-02" data-review-step="02" data-review-status="self-checked">
-<h2><span class="n">02</span>展开上下文明细：13 类按占比排序，带数值</h2>
-<p class="sub">用户动作：点「查看全部 13 类」。分段条下方原地展开 2 列明细（色块 + 类别名 + 百分比，右对齐），按钮变为「收起明细」；其它分区位置不变。</p>
+<h2><span class="n">02</span>展开上下文明细：全部类别带占比，按原顺序</h2>
+<p class="sub">用户动作：点「查看全部 N 类」。分段条下方原地展开 2 列明细（色块 + 类别名 + 百分比，右对齐），按钮变为「收起明细」；其它分区位置不变。</p>
 <div class="pair">
-<figure><p class="label">After · 上下文展开（深色）</p><button type="button" class="shot" data-morpheus-review-image="assets/story-s2.png" data-caption="展开后：每个类别有色块、名称与占比（替代原 14 色无数字图例）；占比口径沿用 contextUsage.categories 的 sharePercent，不新增数据。" data-source="本稿 HTML/CSS 原型渲染 · 942×2154 · 非运行态"><img src="assets/story-s2.png" alt="上下文明细展开后的 Thread 分析深色状态"></button><figcaption><span>状态图</span><span>942×2154</span></figcaption></figure>
+<figure><p class="label">After · 上下文展开（深色）</p><button type="button" class="shot" data-morpheus-review-image="assets/story-s2.png" data-caption="展开后：每个类别有色块、名称与占比（替代原无数字图例）；N = contextUsage.categories.length（有 tool 分桶时 13、无分桶时 14），顺序沿用 categories 原顺序，占比取 sharePercent，不新增数据。" data-source="本稿 HTML/CSS 原型渲染 · 942×2154 · 非运行态"><img src="assets/story-s2.png" alt="上下文明细展开后的 Thread 分析深色状态"></button><figcaption><span>状态图</span><span>942×2154</span></figcaption></figure>
 <figure><p class="label">参考 · DSH 缓存计数详情（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/ref-dsh-cache-details.png" data-caption="采用：标签在左、数值右对齐的明细表；拒绝它的浮层定位与展开动画。" data-source="DSH 既有 GLM5.3 历史 composer 用量详情截图 · 1280×720（归档自 request-cache-hit-rate/assets）"><img src="assets/ref-dsh-cache-details.png" alt="真实 DSH 用量详情浮层，标签与数值右对齐"></button><figcaption><span>参考 App</span><span>1280×720</span></figcaption></figure>
 </div>
 </section>
@@ -148,7 +148,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <tbody>
 <tr><td><code>.context-usage-panel &gt; .panel-content-header</code></td><td><code>.ta__head</code>（标题 16/600 + 元信息 11 同行）</td><td>时长 / 压缩次数移到标题右侧同一行，窄时省略号</td></tr>
 <tr><td><code>GoalDetailPanel</code>（<code>.goal-detail-card</code>）</td><td>分区 1 <code>.ta__sec</code></td><td>状态从独立小标题改为 <code>.ui-dot--run</code> + 文案；正文 3 行截断 + <code>aria-expanded</code> 按钮；token / 时长从胶囊改为 11px 数字行</td></tr>
-<tr><td><code>.context-budget-card</code></td><td>分区 2（上下文）</td><td>百分比 20/650；6px 分段条用 <code>categories[].sharePercent</code> 与 <code>--ctx-*</code> 颜色；阈值刻度按比例定位；Top-4 + 展开全部 13 类（<code>categories</code> 顺序不变）</td></tr>
+<tr><td><code>.context-budget-card</code></td><td>分区 2（上下文）</td><td>百分比 20/650；6px 分段条用 <code>categories[].sharePercent</code> 与 <code>--ctx-*</code> 颜色；阈值刻度按比例定位；Top-4 + 展开全部 N 类（<code>categories</code> 顺序不变）</td></tr>
 <tr><td><code>ProjectTaskListSection</code>（<code>.project-task-card</code>）</td><td>分区 3 <code>.ta__list</code></td><td>卡片改行：18px 头像 + 负责人 + 2 行标题；tab 用 <code>.ui-segmented</code>；分页与详情不变；保留 <code>data-task-id</code></td></tr>
 <tr><td><code>.monitor-section-list</code></td><td>分区 4 两组 <code>.ta__mon</code></td><td>命令行等宽 <code>ui-monospace</code>；状态徽标 <code>.ui-badge--ok</code> / <code>.ui-badge</code>；空态一句话</td></tr>
 <tr><td><code>.context-skill-list</code></td><td>分区 5 <code>.ta__skill</code></td><td>行高 26px，<code>.skill-kind-badge</code> 内容不变（Explicit · N）</td></tr>
@@ -163,7 +163,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <thead><tr><th>#</th><th>验收项</th><th>验证方式</th><th>状态图</th></tr></thead>
 <tbody>
 <tr><td>1</td><td>默认态一屏内可见 标题 / 目标 / 上下文 / 任务前 4 行 / 监控入口</td><td>安装态 1440×900 截图对照 story-s1</td><td>01</td></tr>
-<tr><td>2</td><td>上下文 Top-4 占比之和与展开后 13 类一致，数值取自 <code>sharePercent</code></td><td>单测 + 截图对照 story-s2</td><td>02</td></tr>
+<tr><td>2</td><td>上下文 Top-4 占比之和与展开后全部类别一致，数值取自 <code>sharePercent</code></td><td>单测 + 截图对照 story-s2</td><td>02</td></tr>
 <tr><td>3</td><td>目标超过 3 行截断、可展开收起；暂停 / 取消可用性与基线一致</td><td>单测 + 截图对照 story-s3</td><td>03</td></tr>
 <tr><td>4</td><td>任务 tab / 分页 / 详情 / 新建任务 / 刷新 行为不变</td><td><code>RightPanel.test.tsx</code> 现有用例 + 手动</td><td>01</td></tr>
 <tr><td>5</td><td>命令监控行点击仍跳 Terminal；web runtime 下不可点</td><td>单测 <code>onFocusCommandMonitor</code></td><td>04</td></tr>
