@@ -64,6 +64,35 @@ test("codex:listThreadProviders merges native and ACP providers without duplicat
   ]);
 });
 
+test("codex:listThreadProviders still returns ACP providers when app-server is unavailable", async () => {
+  const handler = loadHandler("codex:listThreadProviders", {
+    defaultWorkspace: "/workspace",
+    ensureDefaultWorkspace: async () => {},
+    appServerClient: {
+      async request() {
+        const error = new Error("app-server is not running");
+        error.code = "app_server_not_running";
+        throw error;
+      },
+    },
+    acpProviderCatalog: {
+      list: () => [
+        { id: "codex-acp", displayName: "Codex ACP", available: true },
+        { id: "claude-acp", displayName: "Claude ACP", available: false },
+      ],
+    },
+    console: { warn: () => {} },
+  });
+
+  const result = await handler({}, "/project");
+  assert.deepEqual(plain(result), {
+    data: [
+      { id: "codex-acp", displayName: "Codex ACP", available: true },
+      { id: "claude-acp", displayName: "Claude ACP", available: false },
+    ],
+  });
+});
+
 test("codex:createThread routes ACP providers to the ACP service and keeps native behavior", async () => {
   const acpCalls = [];
   const nativeCalls = [];

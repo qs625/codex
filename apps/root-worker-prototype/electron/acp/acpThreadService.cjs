@@ -7,6 +7,7 @@ const { randomUUID } = require("node:crypto");
 const { createAcpClient, acpError } = require("./acpClient.cjs");
 const { createAcpEventProjector } = require("./acpEvents.cjs");
 const { createAcpProviderCatalog } = require("./acpProviders.cjs");
+const { prependExecutableDirsToEnv } = require("./acpExecutable.cjs");
 
 const CACHE_VERSION = 1;
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
@@ -177,7 +178,10 @@ function formatToolCallForApproval(toolCall = {}) {
 }
 
 function createAcpThreadService({
-  providers = createAcpProviderCatalog(),
+  resolver,
+  providers = resolver
+    ? createAcpProviderCatalog({ resolver })
+    : createAcpProviderCatalog(),
   browserMcpServer,
   cachePath,
   emitNotification = () => {},
@@ -446,10 +450,13 @@ function createAcpThreadService({
       command: providerAdapter.command,
       args: providerAdapter.args,
       cwd,
-      env: {
-        ...inheritedEnv,
-        ...providerAdapter.env,
-      },
+      env: prependExecutableDirsToEnv(
+        {
+          ...inheritedEnv,
+          ...providerAdapter.env,
+        },
+        providerAdapter.resolvedDirs ?? [],
+      ),
       secrets: [browserMcpServer?.getAdminEnvironment?.()?.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN],
       spawnImpl,
       onNotification: (params) => {
@@ -831,7 +838,7 @@ function createAcpThreadService({
     }
     if (provider.available === false) {
       throw acpError(
-        "acp_provider_unavailable",
+        provider.unavailableCode || "acp_provider_unavailable",
         provider.unavailableReason || "ACP provider is unavailable",
       );
     }
@@ -859,7 +866,7 @@ function createAcpThreadService({
     }
     if (provider.available === false) {
       throw acpError(
-        "acp_provider_unavailable",
+        provider.unavailableCode || "acp_provider_unavailable",
         provider.unavailableReason || `${provider.displayName} is unavailable`,
       );
     }
@@ -1154,6 +1161,8 @@ function createAcpThreadService({
         return { goal: null };
       case "thread/goal/clear":
         return { cleared: false };
+      case "thread/compact/start":
+        return { ok: true, skipped: true };
       default:
         throw acpError(
           "acp_unsupported",

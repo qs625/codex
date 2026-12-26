@@ -1,5 +1,11 @@
 "use strict";
 
+const path = require("node:path");
+const {
+  adapterNotFoundMessage,
+  createAcpExecutableResolver,
+} = require("./acpExecutable.cjs");
+
 const CLAUDE_DISALLOWED_TOOLS = [
   "Agent",
   "Task",
@@ -56,7 +62,11 @@ function capabilities(overrides = {}) {
   };
 }
 
-function defaultProviders({ env = process.env, platform = process.platform } = {}) {
+function defaultProviders({
+  env = process.env,
+  platform = process.platform,
+  resolver = createAcpExecutableResolver({ env, platform }),
+} = {}) {
   const codexOverride = env.MORPHEUS_ACP_CODEX_COMMAND;
   const claudeOverride = env.MORPHEUS_ACP_CLAUDE_COMMAND;
   const traexOverride = env.MORPHEUS_ACP_TRAEX_COMMAND;
@@ -68,19 +78,110 @@ function defaultProviders({ env = process.env, platform = process.platform } = {
     Boolean(env.CLAUDE_CODE_CREDENTIALS_FILE) ||
     Boolean(env.HOME);
 
+  function resolveNpxAdapter() {
+    const resolved = resolver.resolveNpx();
+    if (!resolved) return null;
+    return {
+      command: resolved.command,
+      argsPrefix: resolved.argsPrefix,
+      resolvedDirs: resolved.dirs,
+      resolvedSource: resolved.source,
+    };
+  }
+
+  function resolveBinaryAdapter(commandName) {
+    const resolved = resolver.resolve(commandName);
+    if (!resolved) return null;
+    return {
+      command: resolved.path,
+      argsPrefix: [],
+      resolvedDirs: [resolved.dir],
+      resolvedSource: resolved.source,
+    };
+  }
+
+  function overrideAdapter(commandName) {
+    const isPath = commandName.includes("/") || commandName.includes("\\");
+    const dirs = isPath
+      ? [path.dirname(commandName)]
+      : (() => {
+          const resolved = resolver.resolve(commandName);
+          return resolved ? [resolved.dir] : [];
+        })();
+    return {
+      command: commandName,
+      argsPrefix: [],
+      resolvedDirs: dirs,
+      resolvedSource: "override",
+    };
+  }
+
+  const codexAdapter = codexOverride
+    ? overrideAdapter(codexOverride)
+    : resolveNpxAdapter();
+  const codexUnavailableReason = codexAdapter
+    ? null
+    : adapterNotFoundMessage({
+        binaryName: "npx",
+        overrideEnvVar: "MORPHEUS_ACP_CODEX_COMMAND",
+      });
+
+  const claudeAdapter = claudeOverride
+    ? overrideAdapter(claudeOverride)
+    : resolveNpxAdapter();
+  const claudeAuthUnavailableReason = claudeAuthReady || env.MORPHEUS_ACP_CLAUDE_ASSUME_AUTH === "1"
+    ? null
+    : "Claude Code credentials were not found. Sign in to Claude Code or set ANTHROPIC_API_KEY before creating a Claude ACP thread.";
+  const claudeAdapterUnavailableReason = claudeAdapter
+    ? null
+    : adapterNotFoundMessage({
+        binaryName: "npx",
+        overrideEnvVar: "MORPHEUS_ACP_CLAUDE_COMMAND",
+      });
+  const claudeUnavailableReason =
+    claudeAuthUnavailableReason && claudeAdapterUnavailableReason
+      ? `${claudeAuthUnavailableReason} ${claudeAdapterUnavailableReason}`
+      : claudeAuthUnavailableReason || claudeAdapterUnavailableReason;
+
+  const traexCommandName =
+    traexOverride ||
+    (platform === "win32" ? "traex.exe" : "traex");
+  const traexAdapter = traexOverride
+    ? overrideAdapter(traexOverride)
+    : resolveBinaryAdapter(traexCommandName);
+  const traexDisabledReason = traexEnabled
+    ? null
+    : "Traex ACP is disabled by default because its adapter starts in bypass_permissions and does not request approval for in-workspace writes. Enable MORPHEUS_ACP_TRAEX_ENABLED=1 to opt in; only plan mode is exposed.";
+  const traexMissingReason = traexAdapter
+    ? null
+    : adapterNotFoundMessage({
+        binaryName: traexCommandName,
+        overrideEnvVar: "MORPHEUS_ACP_TRAEX_COMMAND",
+      });
+  const traexUnavailableReason =
+    traexDisabledReason && traexMissingReason
+      ? `${traexDisabledReason} ${traexMissingReason}`
+      : traexDisabledReason || traexMissingReason;
+
   return [
     {
       id: "codex-acp",
       displayName: "Codex",
       kind: "acp",
       description: "Run Codex through the Agent Client Protocol.",
-      available: true,
-      unavailableReason: null,
+      available: Boolean(codexAdapter),
+      unavailableCode: codexAdapter ? null : "acp_adapter_not_found",
+      unavailableReason: codexUnavailableReason,
       modelSelection: { mode: "providerDefault", modelProviders: [] },
       capabilities: capabilities(),
       adapter: {
-        command: codexOverride || "npx",
-        args: codexOverride ? [] : ["-y", "@agentclientprotocol/codex-acp"],
+        command: codexAdapter?.command ?? "npx",
+        args: [
+          ...(codexAdapter?.argsPrefix ?? []),
+          ...(codexOverride ? [] : ["-y", "@agentclientprotocol/codex-acp"]),
+        ],
+        resolvedDirs: codexAdapter?.resolvedDirs ?? [],
+        resolvedSource: codexAdapter?.resolvedSource ?? null,
         env: {
           NO_BROWSER: "1",
           CODEX_CONFIG,
@@ -95,18 +196,23 @@ function defaultProviders({ env = process.env, platform = process.platform } = {
       displayName: "Claude",
       kind: "acp",
       description: "Run Claude Code through the Agent Client Protocol.",
-      available: claudeAuthReady || env.MORPHEUS_ACP_CLAUDE_ASSUME_AUTH === "1",
-      unavailableReason:
-        claudeAuthReady || env.MORPHEUS_ACP_CLAUDE_ASSUME_AUTH === "1"
-          ? null
-          : "Claude Code credentials were not found. Sign in to Claude Code or set ANTHROPIC_API_KEY before creating a Claude ACP thread.",
+      available: Boolean(claudeAdapter) && Boolean(claudeAuthReady || env.MORPHEUS_ACP_CLAUDE_ASSUME_AUTH === "1"),
+      unavailableCode: claudeAuthReady || env.MORPHEUS_ACP_CLAUDE_ASSUME_AUTH === "1"
+        ? (claudeAdapter ? null : "acp_adapter_not_found")
+        : "acp_provider_unavailable",
+      unavailableReason: claudeUnavailableReason,
       modelSelection: { mode: "providerDefault", modelProviders: [] },
       capabilities: capabilities(),
       adapter: {
-        command: claudeOverride || "npx",
-        args: claudeOverride
-          ? []
-          : ["-y", "@agentclientprotocol/claude-agent-acp"],
+        command: claudeAdapter?.command ?? "npx",
+        args: [
+          ...(claudeAdapter?.argsPrefix ?? []),
+          ...(claudeOverride
+            ? []
+            : ["-y", "@agentclientprotocol/claude-agent-acp"]),
+        ],
+        resolvedDirs: claudeAdapter?.resolvedDirs ?? [],
+        resolvedSource: claudeAdapter?.resolvedSource ?? null,
         env: {
           NO_BROWSER: "1",
         },
@@ -126,17 +232,17 @@ function defaultProviders({ env = process.env, platform = process.platform } = {
       displayName: "Traex",
       kind: "acp",
       description: "Run Traex through the Agent Client Protocol (plan mode only).",
-      available: traexEnabled,
-      unavailableReason: traexEnabled
-        ? null
-        : "Traex ACP is disabled by default because its adapter starts in bypass_permissions and does not request approval for in-workspace writes. Enable MORPHEUS_ACP_TRAEX_ENABLED=1 to opt in; only plan mode is exposed.",
+      available: Boolean(traexAdapter) && traexEnabled,
+      unavailableCode: traexEnabled
+        ? (traexAdapter ? null : "acp_adapter_not_found")
+        : "acp_provider_unavailable",
+      unavailableReason: traexUnavailableReason,
       modelSelection: { mode: "providerDefault", modelProviders: [] },
       capabilities: capabilities({ restoreSnapshot: false }),
       adapter: {
-        command:
-          traexOverride ||
-          (platform === "win32" ? "traex.exe" : "traex"),
+        command: traexAdapter?.command ?? traexCommandName,
         args: [
+          ...(traexAdapter?.argsPrefix ?? []),
           "acp",
           "serve",
           ...TRAEX_DISALLOWED_TOOLS.flatMap((tool) => [
@@ -148,6 +254,8 @@ function defaultProviders({ env = process.env, platform = process.platform } = {
           "--disable",
           "multi_agent_v2",
         ],
+        resolvedDirs: traexAdapter?.resolvedDirs ?? [],
+        resolvedSource: traexAdapter?.resolvedSource ?? null,
         env: {
           NO_BROWSER: "1",
         },
@@ -173,8 +281,12 @@ function publicDescriptor(provider) {
   };
 }
 
-function createAcpProviderCatalog({ env = process.env, platform = process.platform } = {}) {
-  const providers = defaultProviders({ env, platform });
+function createAcpProviderCatalog({
+  env = process.env,
+  platform = process.platform,
+  resolver,
+} = {}) {
+  const providers = defaultProviders({ env, platform, resolver });
   const byId = new Map(providers.map((provider) => [provider.id, provider]));
 
   return {

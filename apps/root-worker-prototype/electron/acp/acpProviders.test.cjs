@@ -10,15 +10,41 @@ const {
   publicDescriptor,
 } = require("./acpProviders.cjs");
 
+function stubResolver({ npx = null, binaries = {} } = {}) {
+  return {
+    resolve(name) {
+      return binaries[name] ?? null;
+    },
+    resolveNpx() {
+      return npx;
+    },
+  };
+}
+
+const NPX_RESOLVED = {
+  kind: "npx",
+  command: "/opt/homebrew/bin/npx",
+  argsPrefix: [],
+  dirs: ["/opt/homebrew/bin"],
+  nodePath: "/opt/homebrew/bin/node",
+  source: "candidate",
+};
+
 test("default providers expose Codex, Claude and a disabled Traex", () => {
-  const providers = defaultProviders({ env: {}, platform: "darwin" });
+  const providers = defaultProviders({
+    env: {},
+    platform: "darwin",
+    resolver: stubResolver({ npx: NPX_RESOLVED }),
+  });
   const byId = new Map(providers.map((provider) => [provider.id, provider]));
   assert.deepEqual([...byId.keys()], ["codex-acp", "claude-acp", "traex-acp"]);
 
   const codex = byId.get("codex-acp");
   assert.equal(codex.kind, "acp");
   assert.equal(codex.available, true);
-  assert.equal(codex.adapter.command, "npx");
+  assert.equal(codex.adapter.command, "/opt/homebrew/bin/npx");
+  assert.deepEqual(codex.adapter.resolvedDirs, ["/opt/homebrew/bin"]);
+  assert.equal(codex.adapter.resolvedSource, "candidate");
   assert.deepEqual(codex.adapter.args, ["-y", "@agentclientprotocol/codex-acp"]);
   assert.equal(codex.adapter.defaultMode, "workspace-write");
   assert.equal(codex.adapter.env.CODEX_CONFIG, CODEX_CONFIG);
@@ -55,6 +81,15 @@ test("environment overrides configure adapter commands and Traex opt-in", () => 
       ANTHROPIC_API_KEY: "test-key",
     },
     platform: "win32",
+    resolver: stubResolver({
+      binaries: {
+        "traex.exe": {
+          path: "/opt/traex/traex.exe",
+          dir: "/opt/traex",
+          source: "candidate",
+        },
+      },
+    }),
   });
   const byId = new Map(providers.map((provider) => [provider.id, provider]));
   assert.equal(byId.get("codex-acp").adapter.command, "/opt/codex-acp");
@@ -62,27 +97,82 @@ test("environment overrides configure adapter commands and Traex opt-in", () => 
   assert.equal(byId.get("claude-acp").adapter.command, "/opt/claude-acp");
   assert.equal(byId.get("claude-acp").available, true);
   assert.equal(byId.get("traex-acp").available, true);
-  assert.equal(byId.get("traex-acp").adapter.command, "traex.exe");
+  assert.equal(byId.get("traex-acp").adapter.command, "/opt/traex/traex.exe");
+  assert.deepEqual(byId.get("traex-acp").adapter.resolvedDirs, ["/opt/traex"]);
 });
 
 test("Claude availability reflects auth evidence", () => {
-  const withoutHome = defaultProviders({ env: {}, platform: "darwin" });
+  const withoutHome = defaultProviders({
+    env: {},
+    platform: "darwin",
+    resolver: stubResolver({ npx: NPX_RESOLVED }),
+  });
   const claudeWithoutHome = withoutHome.find((p) => p.id === "claude-acp");
   assert.equal(claudeWithoutHome.available, false);
   assert.match(claudeWithoutHome.unavailableReason, /credentials/i);
+  assert.equal(claudeWithoutHome.unavailableCode, "acp_provider_unavailable");
 
   const withKey = defaultProviders({
     env: { ANTHROPIC_API_KEY: "k" },
     platform: "darwin",
+    resolver: stubResolver({ npx: NPX_RESOLVED }),
   }).find((p) => p.id === "claude-acp");
   assert.equal(withKey.available, true);
   assert.equal(withKey.unavailableReason, null);
 });
 
+test("missing adapters mark providers unavailable with an actionable reason", () => {
+  const providers = defaultProviders({
+    env: { ANTHROPIC_API_KEY: "k", MORPHEUS_ACP_TRAEX_ENABLED: "1" },
+    platform: "darwin",
+    resolver: stubResolver(),
+  });
+  const byId = new Map(providers.map((provider) => [provider.id, provider]));
+  for (const id of ["codex-acp", "claude-acp", "traex-acp"]) {
+    const provider = byId.get(id);
+    assert.equal(provider.available, false, `${id} must be unavailable`);
+    assert.equal(provider.unavailableCode, "acp_adapter_not_found");
+    assert.match(provider.unavailableReason, /MORPHEUS_ACP_/);
+  }
+  assert.equal(
+    publicDescriptor(byId.get("codex-acp")).unavailableReason,
+    byId.get("codex-acp").unavailableReason,
+  );
+});
+
+test("node + npx-cli fallback prepends the npx-cli path to adapter args", () => {
+  const providers = defaultProviders({
+    env: {},
+    platform: "darwin",
+    resolver: stubResolver({
+      npx: {
+        kind: "node-npx-cli",
+        command: "/opt/node/bin/node",
+        argsPrefix: ["/opt/node/lib/node_modules/npm/bin/npx-cli.js"],
+        dirs: ["/opt/node/bin"],
+        nodePath: "/opt/node/bin/node",
+        source: "candidate+npx-cli",
+      },
+    }),
+  });
+  const codex = providers.find((p) => p.id === "codex-acp");
+  assert.equal(codex.adapter.command, "/opt/node/bin/node");
+  assert.deepEqual(codex.adapter.args, [
+    "/opt/node/lib/node_modules/npm/bin/npx-cli.js",
+    "-y",
+    "@agentclientprotocol/codex-acp",
+  ]);
+  assert.deepEqual(codex.adapter.resolvedDirs, ["/opt/node/bin"]);
+});
+
 test("publicDescriptor omits adapter internals", () => {
-  const provider = defaultProviders({ env: {} })[0];
+  const provider = defaultProviders({
+    env: {},
+    resolver: stubResolver({ npx: NPX_RESOLVED }),
+  })[0];
   const descriptor = publicDescriptor(provider);
   assert.equal(descriptor.adapter, undefined);
+  assert.equal(descriptor.unavailableCode, undefined);
   assert.equal(descriptor.id, "codex-acp");
   assert.equal(descriptor.kind, "acp");
   assert.equal(descriptor.capabilities.startThread, true);
@@ -90,7 +180,10 @@ test("publicDescriptor omits adapter internals", () => {
 });
 
 test("catalog lists public descriptors and resolves providers by id", () => {
-  const catalog = createAcpProviderCatalog({ env: {} });
+  const catalog = createAcpProviderCatalog({
+    env: {},
+    resolver: stubResolver({ npx: NPX_RESOLVED }),
+  });
   const listed = catalog.list();
   assert.equal(listed.length, 3);
   assert.equal(listed.every((entry) => entry.adapter === undefined), true);
