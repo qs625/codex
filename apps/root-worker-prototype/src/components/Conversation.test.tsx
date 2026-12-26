@@ -348,7 +348,7 @@ test("mcp input cluster shows right-aligned source header, body, and attachments
   assert.doesNotMatch(markup, /role="button"/);
 });
 
-test("mcp input cluster renders client source as You without an icon", () => {
+test("mcp input cluster renders client source as You with the user avatar", () => {
   const markup = renderToStaticMarkup(
     <McpInputClusterRow
       entries={[
@@ -369,8 +369,34 @@ test("mcp input cluster renders client source as You without an icon", () => {
     />,
   );
   assert.match(markup, /data-mcp-input-kind="client"/);
+  assert.match(markup, /mcp-input-row-client/);
+  assert.match(markup, /<div class="message-avatar user"><svg/);
   assert.match(markup, />You</);
   assert.doesNotMatch(markup, /mcp-input-source-icon/);
+});
+
+test("external mcp input clusters keep no avatar", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-external-avatar",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "hello from lark",
+          timestamp: "09:00",
+          attachments: [],
+          mcpInput: {
+            serverName: "lark",
+            source: { kind: "external_app", label: "飞书" },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.match(markup, /data-mcp-input-kind="external_app"/);
+  assert.doesNotMatch(markup, /message-avatar/);
 });
 
 test("mcp input cluster shows lark chat/thread chips and audit data attributes", () => {
@@ -569,8 +595,6 @@ test("activity fold renders a collapsed header with count and in-progress state"
       inProgress
       isOpen={false}
       onToggleOpen={() => {}}
-      isToolOpen={false}
-      onToolToggleOpen={() => {}}
       selectedToolEntryId={null}
       inspectableToolTransactionIds={undefined}
       isToolInspectorOpen={false}
@@ -618,8 +642,6 @@ test("activity fold chevron points down when expanded", () => {
       inProgress={false}
       isOpen
       onToggleOpen={() => {}}
-      isToolOpen={false}
-      onToolToggleOpen={() => {}}
       selectedToolEntryId={null}
       inspectableToolTransactionIds={undefined}
       isToolInspectorOpen={false}
@@ -670,8 +692,6 @@ test("activity fold renders an agent message child cell as a message row", () =>
       inProgress={false}
       isOpen
       onToggleOpen={() => {}}
-      isToolOpen={false}
-      onToolToggleOpen={() => {}}
       selectedToolEntryId={null}
       inspectableToolTransactionIds={undefined}
       isToolInspectorOpen={false}
@@ -704,6 +724,18 @@ test("inbound input cluster is narrower than ordinary user messages", () => {
   assertCssDeclarations(css, ".mcp-input-row.mcp-input-row-user .mcp-input-main", {
     flex: "0 1 62%",
   });
+  assertCssDeclarations(css, ".mcp-input-row.mcp-input-row-client .mcp-input-main", {
+    flex: "1",
+  });
+  assertCssDeclarations(css, ".mcp-input-row.mcp-input-row-client .mcp-input-head", {
+    "align-items": "baseline",
+    gap: "16px",
+    "margin-bottom": "8px",
+  });
+  assertCssDeclarations(css, ".mcp-input-row.mcp-input-row-client .mcp-input-source", {
+    "font-size": "15px",
+    "font-weight": "700",
+  });
   assertCssDeclarations(css, ".message-row-user .message-main", { flex: "1" });
   // Narrow screens keep the smaller basis too.
   const narrow = css.filter(
@@ -715,6 +747,15 @@ test("inbound input cluster is narrower than ordinary user messages", () => {
   assert.ok(
     narrow.some((rule) => (rule.declarations.get("flex-basis") ?? "").startsWith("min(78%,")),
     "narrow screens keep the smaller basis",
+  );
+  const narrowClient = css.filter(
+    (rule) =>
+      rule.media?.includes("max-width: 720px") &&
+      rule.selector === ".mcp-input-row.mcp-input-row-client .mcp-input-main",
+  );
+  assert.ok(
+    narrowClient.some((rule) => rule.declarations.get("flex-basis") === "auto"),
+    "narrow screens keep the client main column at flex: 1",
   );
 });
 

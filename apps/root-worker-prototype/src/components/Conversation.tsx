@@ -112,8 +112,6 @@ type ActivityFoldRowProps = {
   inProgress: boolean;
   isOpen: boolean;
   onToggleOpen: (open: boolean) => void;
-  isToolOpen: boolean;
-  onToolToggleOpen: (open: boolean) => void;
   selectedToolEntryId: string | null;
   inspectableToolTransactionIds: ReadonlySet<string> | undefined;
   isToolInspectorOpen: boolean;
@@ -2191,12 +2189,13 @@ export const ContextRow = memo(function ContextRow({
 }, areContextRowPropsEqual);
 
 /**
- * All inbound inputs render on the right. The cluster shares the user-message
- * row-reverse alignment and 16px radius, but has no avatar and keeps its own
- * narrower main column. Consecutive same-source inputs are merged upstream
- * into one cell, so this row shows a single source header followed by the
- * stack of bubbles. `input_id` is never shown inline; it stays as
- * `data-mcp-input-id` for provenance and accessibility.
+ * All inbound inputs render on the right. Client inputs mirror ordinary user
+ * messages (visible 42px avatar, flex:1 main column) while external/unknown
+ * sources keep the narrower 62% column without an avatar. Consecutive
+ * same-source inputs are merged upstream into one cell, so this row shows a
+ * single source header followed by the stack of bubbles. `input_id` is never
+ * shown inline; it stays as `data-mcp-input-id` for provenance and
+ * accessibility.
  */
 export const McpInputClusterRow = memo(function McpInputClusterRow({
   entries,
@@ -2209,10 +2208,11 @@ export const McpInputClusterRow = memo(function McpInputClusterRow({
   const heading = mcpInputClusterHeading(kind, label, lark);
   const icon = mcpInputClusterIcon(kind);
   const firstTimestamp = first?.timestamp ?? "";
+  const isClient = kind === "client";
 
   return (
     <article
-      className="mcp-input-row mcp-input-row-user message-row-user"
+      className={`mcp-input-row mcp-input-row-user message-row-user${isClient ? " mcp-input-row-client" : ""}`}
       data-conversation-row="mcp-input"
       data-conversation-entry-ids={entries.map((entry) => entry.id).join(" ")}
       data-mcp-input-kind={kind ?? "unknown"}
@@ -2221,6 +2221,11 @@ export const McpInputClusterRow = memo(function McpInputClusterRow({
       data-lark-thread-id={lark?.threadId ?? undefined}
       data-lark-sender-type={lark?.senderType ?? undefined}
     >
+      {isClient ? (
+        <div className="message-avatar user">
+          <UserIcon />
+        </div>
+      ) : null}
       <div className="message-main mcp-input-main">
         <div className="message-head mcp-input-head">
           <strong className="mcp-input-source">
@@ -2394,8 +2399,6 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
   inProgress,
   isOpen,
   onToggleOpen,
-  isToolOpen,
-  onToolToggleOpen,
   selectedToolEntryId,
   inspectableToolTransactionIds,
   isToolInspectorOpen,
@@ -2409,6 +2412,19 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
   const { t: tConversation } = useI18n("conversation");
   const headerRef = useRef<HTMLButtonElement>(null);
   const bodyId = `activity-fold-${useId()}`;
+  const [toolOpenOverrides, setToolOpenOverrides] = useState<
+    ReadonlyMap<string, boolean>
+  >(() => new Map());
+  const handleToolToggleOpen = (cellId: string, open: boolean) => {
+    setToolOpenOverrides((current) => {
+      if (current.get(cellId) === open) {
+        return current;
+      }
+      const next = new Map(current);
+      next.set(cellId, open);
+      return next;
+    });
+  };
   const count = entries.length;
   const firstTimestamp = entries[0]?.timestamp ?? "";
   const title = inProgress
@@ -2448,8 +2464,8 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
               <ToolRow
                 key={cell.id}
                 entries={cell.entries}
-                isOpen={isToolOpen}
-                onToggleOpen={onToolToggleOpen}
+                isOpen={toolOpenOverrides.get(cell.id) ?? false}
+                onToggleOpen={(open) => handleToolToggleOpen(cell.id, open)}
                 selectedEntryId={selectedToolEntryId}
                 inspectableEntryIds={inspectableToolTransactionIds}
                 isInspectorOpen={isToolInspectorOpen}

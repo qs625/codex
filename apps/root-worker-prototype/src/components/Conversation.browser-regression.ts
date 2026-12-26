@@ -389,6 +389,9 @@ test("user message rows mirror assistant columns with visible avatars", { timeou
         userBubble: '[data-conversation-entry-ids="alignment-user"] .message-bubble',
         mcpRow: '[data-conversation-entry-ids="alignment-mcp"]',
         mcpMain: '[data-conversation-entry-ids="alignment-mcp"] .mcp-input-main',
+        clientRow: '[data-conversation-entry-ids="alignment-client"]',
+        clientAvatar: '[data-conversation-entry-ids="alignment-client"] .message-avatar',
+        clientMain: '[data-conversation-entry-ids="alignment-client"] .mcp-input-main',
       };
       const result: Record<string, {
         left: number;
@@ -439,6 +442,15 @@ test("user message rows mirror assistant columns with visible avatars", { timeou
       const mcpRow = geometry.mcpRow as {
         left: number; right: number; width: number; visible: boolean;
       };
+      const clientRow = geometry.clientRow as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const clientAvatar = geometry.clientAvatar as {
+        left: number; right: number; width: number; visible: boolean;
+      };
+      const clientMain = geometry.clientMain as {
+        left: number; right: number; width: number; visible: boolean;
+      };
       const viewportWidth = geometry.viewportWidth as number;
       assert.ok(userAvatar.visible, `${width}: user avatar must be visible`);
       assert.ok(agentAvatar.visible, `${width}: assistant avatar must be visible`);
@@ -463,8 +475,20 @@ test("user message rows mirror assistant columns with visible avatars", { timeou
         `${width}: inbound input cluster keeps its narrower geometry`);
       assert.ok(Math.abs(mcpMain.right - mcpRow.right) <= 1,
         `${width}: inbound input cluster stays right-aligned`);
+      assert.ok(clientAvatar.visible, `${width}: client avatar must be visible`);
+      assert.ok(Math.abs(clientAvatar.width - agentAvatar.width) <= 1,
+        `${width}: client avatar must match the ordinary avatar size`);
+      assert.ok(Math.abs(clientAvatar.right - clientRow.right) <= 1,
+        `${width}: client avatar must sit on the far right`);
+      assert.ok(Math.abs(clientMain.width - userMain.width) <= 1,
+        `${width}: client input main column must mirror the user main column`);
+      assert.ok(Math.abs(clientMain.left - userMain.left) <= 1,
+        `${width}: client input main column must share the user left edge`);
+      assert.ok(Math.abs(clientAvatar.left - (clientMain.right + 14)) <= 1,
+        `${width}: client main/avatar gap must stay 14px`);
       assert.ok(userMain.right <= viewportWidth);
       assert.ok(mcpMain.right <= viewportWidth);
+      assert.ok(clientMain.right <= viewportWidth);
     };
 
     await assertAligned(1500);
@@ -474,6 +498,50 @@ test("user message rows mirror assistant columns with visible avatars", { timeou
     await page.setViewportSize({ width: 400, height: 850 });
     await settleConversationLayout(page);
     await assertAligned(400);
+  } finally {
+    await Promise.allSettled([
+      ...(browser ? [browser.close()] : []),
+      ...(server ? [server.close()] : []),
+    ]);
+  }
+});
+
+test("activity fold child tool groups expand independently", { timeout: 45_000 }, async () => {
+  let server: ViteDevServer | null = null;
+  let browser: Browser | null = null;
+  try {
+    server = await createServer({ root: appRoot, logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address !== "string");
+    browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
+    const page = await browser.newPage({ viewport: { width: 1500, height: 850 } });
+    await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/conversationLayoutHarness.html?fold-child`);
+    const foldHeader = page.locator('[data-conversation-row="activity-fold"] .fold-head');
+    await foldHeader.waitFor();
+    await settleConversationLayout(page);
+
+    const first = page.locator('[data-tool-group-entry-ids="fold-tool-1"]');
+    const second = page.locator('[data-tool-group-entry-ids="fold-tool-2"]');
+    assert.equal(await foldHeader.getAttribute("aria-expanded"), "false");
+    await foldHeader.click();
+    await settleConversationLayout(page);
+    assert.equal(await foldHeader.getAttribute("aria-expanded"), "true");
+    assert.equal(await first.getAttribute("aria-expanded"), "false");
+    assert.equal(await second.getAttribute("aria-expanded"), "false");
+
+    await first.click();
+    await settleConversationLayout(page);
+    assert.equal(await first.getAttribute("aria-expanded"), "true");
+    assert.equal(await second.getAttribute("aria-expanded"), "false");
+
+    await foldHeader.click();
+    await settleConversationLayout(page);
+    assert.equal(await foldHeader.getAttribute("aria-expanded"), "false");
+    await foldHeader.click();
+    await settleConversationLayout(page);
+    assert.equal(await first.getAttribute("aria-expanded"), "true");
+    assert.equal(await second.getAttribute("aria-expanded"), "false");
   } finally {
     await Promise.allSettled([
       ...(browser ? [browser.close()] : []),

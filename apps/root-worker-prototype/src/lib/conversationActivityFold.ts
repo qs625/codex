@@ -1,13 +1,13 @@
 import type { ConversationCell } from "../types";
 
 /// The agent's own "thinking" that collapses under the outer "N activities"
-/// block: tool groups, patches, command activity, and ordinary agent prose
-/// (which is not a reply to the user). Inbound inputs, explicit reply rows,
-/// artifacts, compactions, injected context, actual inter-agent communication,
-/// and system rows (recovery/error banners, plan, goal, review mode, web
-/// search, …) stay visible so users keep seeing runtime health signals, the
-/// replies the agent explicitly chose to send, and cross-agent messages while
-/// the block is collapsed.
+/// block: tool groups, patches, and ordinary agent prose (which is not a reply
+/// to the user). Inbound inputs, explicit reply rows, artifacts, compactions,
+/// injected context, actual inter-agent communication, and system rows
+/// (recovery/error banners, plan, goal, review mode, web search, command
+/// failure/exit facts, …) stay visible so users keep seeing runtime health
+/// signals, the replies the agent explicitly chose to send, and cross-agent
+/// messages while the block is collapsed.
 function isActivityCell(cell: ConversationCell): boolean {
   // Reply result cards, explicit reply rows, and actual inter-agent messages
   // (`interAgent` presentation: collabAgentMessage / collabAgentStatusUpdate /
@@ -39,11 +39,10 @@ function isActivityCell(cell: ConversationCell): boolean {
       cell.entries.every((entry) => entry.role === "agent")
     );
   }
-  // Only command activity rows fold; other `event` rows are system notices.
-  return (
-    cell.kind === "event" &&
-    cell.entries.some((entry) => entry.inputFact?.kind === "command")
-  );
+  // Event rows are system notices (including command failure/exit facts that
+  // survive display filtering); keep them first-class and visible so they also
+  // split surrounding tool runs into separate activity folds.
+  return false;
 }
 
 /// Fold id anchored on the segment's first cell, which is stable while the tail
@@ -53,12 +52,12 @@ function foldCellId(cells: ConversationCell[]): string {
 }
 
 /**
- * Collapse each run of consecutive agent-thinking cells (tool groups, command
- * activity, and ordinary agent prose) into one `activityFold` cell, splitting
- * only at visible rows (inputs, replies, artifacts, inter-agent messages, and
- * system notices). Each fold keeps its child cells so the renderer can mount
- * the existing `ToolRow`/`EventRow`/`MessageRow` unchanged once expanded. A
- * single-item run still folds.
+ * Collapse each run of consecutive agent-thinking cells (tool groups and
+ * ordinary agent prose) into one `activityFold` cell, splitting only at visible
+ * rows (inputs, replies, artifacts, inter-agent messages, and system notices).
+ * Each fold keeps its child cells so the renderer can mount the existing
+ * `ToolRow`/`EventRow`/`MessageRow` unchanged once expanded. A single-item run
+ * still folds.
  *
  * This runs on top of `buildConversationCells` and does not change its grouping.
  * `inProgress` marks a run that ends at the tail while the thread is still

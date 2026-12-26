@@ -1753,6 +1753,114 @@ test("system event rows (recovery) are not folded as activity", () => {
   assert.equal(folded[0]?.id, "rec-1");
 });
 
+test("command failure/exit event rows stay visible and split surrounding tool runs", () => {
+  const tool = (id: string) => ({
+    id,
+    kind: "tool" as const,
+    author: "agent",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    toolName: "exec",
+    toolStatus: "completed" as const,
+  });
+  const commandEvent = (id: string, title: string) => ({
+    id,
+    kind: "event" as const,
+    author: "system",
+    role: "system" as const,
+    text: title,
+    timestamp: "",
+    attachments: [],
+    inputFact: {
+      kind: "command" as const,
+      title,
+      detail: null,
+      status: "failed" as const,
+      inspectItemId: "call-1",
+    },
+  });
+  const cells = buildConversationCells([
+    tool("t1"),
+    tool("t2"),
+    commandEvent("failed-1", "Command failed"),
+    tool("t3"),
+    tool("t4"),
+  ]);
+  const folded = foldConversationActivity(cells, { threadStreaming: false });
+  assert.deepEqual(
+    folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [
+      ["activityFold", ["t1", "t2"]],
+      ["event", ["failed-1"]],
+      ["activityFold", ["t3", "t4"]],
+    ],
+  );
+});
+
+test("filtered command output/completed rows stay hidden while failed rows split tool folds", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const command = (id: string) => ({
+      type: "commandExecution" as const,
+      id,
+      command: "pnpm test",
+      cwd: "/tmp/project",
+      status: "completed" as const,
+      aggregatedOutput: null,
+      exitCode: 0,
+      durationMs: 10,
+    });
+    const cellNotification = (
+      id: string,
+      status: "output" | "completed" | "failed",
+    ) => ({
+      type: "codeModeCellNotification" as const,
+      id,
+      originTurnId: "turn-1",
+      originCallId: "call-1",
+      cellId: id,
+      status,
+      content: [{ type: "output_text" as const, text: `${status} output` }],
+    });
+    const entries = buildConversationState(
+      makeThread([
+        command("c1"),
+        command("c2"),
+        cellNotification("n-output", "output"),
+        cellNotification("n-completed", "completed"),
+        cellNotification("n-failed", "failed"),
+        command("c3"),
+        command("c4"),
+      ]),
+    ).entries;
+    const visible = filterConversationCellsForDisplay(
+      buildConversationCells(entries),
+    );
+    assert.deepEqual(
+      visible.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+      [
+        ["tool", ["c1", "c2"]],
+        ["event", ["n-failed"]],
+        ["tool", ["c3", "c4"]],
+      ],
+    );
+    const folded = foldConversationActivity(visible, { threadStreaming: false });
+    assert.deepEqual(
+      folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+      [
+        ["activityFold", ["c1", "c2"]],
+        ["event", ["n-failed"]],
+        ["activityFold", ["c3", "c4"]],
+      ],
+    );
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
 test("compaction summary agent message stays visible, not folded", () => {
   const summary = {
     id: "compact-1:summary",

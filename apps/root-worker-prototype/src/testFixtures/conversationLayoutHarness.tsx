@@ -113,7 +113,62 @@ function alignmentCells(): ConversationCell[] {
         },
       }],
     },
+    {
+      id: "alignment-client",
+      kind: "mcpInput",
+      entries: [{
+        ...entry("alignment-client", "mcpInput"),
+        role: "system",
+        author: "You",
+        text: "Client input geometry check.",
+        mcpInput: {
+          serverName: "client",
+          source: { kind: "client" },
+        },
+      }],
+    },
   ];
+}
+
+function foldChildCells(): ConversationCell[] {
+  const tool = (id: string): ConversationCell => ({
+    id,
+    kind: "tool",
+    entries: [entry(id)],
+  });
+  const first = tool("fold-tool-1");
+  const second = tool("fold-tool-2");
+  return [{
+    id: "fold:first",
+    kind: "activityFold",
+    entries: [...first.entries, ...second.entries],
+    activityFold: { cells: [first, second], inProgress: false },
+  }];
+}
+
+function FoldChildFixture() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => setReady(true), []);
+  const cells = useMemo(foldChildCells, []);
+  return (
+    <div className="conversation-panel" style={{ height: 760, width: "100%" }}>
+      <div ref={containerRef} className="conversation-scroll">
+        {ready && (
+          <ConversationVirtualList
+            cells={cells}
+            conversationKey="fold-child"
+            containerRef={containerRef}
+            focusedItem={null}
+            onOpenLocalFile={() => {}}
+            onOpenArtifactUrl={() => {}}
+            searchCurrentCellId={null}
+            searchMatchCellIds={new Set()}
+          />
+        )}
+      </div>
+    </div>
+  );
 }
 
 function AlignmentFixture() {
@@ -276,6 +331,8 @@ createRoot(document.getElementById("root")!).render(
     <RowRenderCountFixture />
   ) : new URLSearchParams(location.search).has("alignment") ? (
     <AlignmentFixture />
+  ) : new URLSearchParams(location.search).has("fold-child") ? (
+    <FoldChildFixture />
   ) : (
     <Harness />
   ),

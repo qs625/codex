@@ -7964,16 +7964,32 @@ button.input-fact-content {
   margin-top: 18px;
 }
 
-/* Inbound inputs sit on the right like the user's own messages. The cluster
-   shares the row-reverse direction and 16px radius, but has no avatar and keeps
-   its own narrower main column; only the source header differs. `.mcp-input-row`
-   also joins the flex row group above so `flex-direction`/`flex-basis` apply. */
+/* Inbound inputs sit on the right like the user's own messages. Client inputs
+   mirror ordinary user messages (42px avatar + flex:1 main column); external
+   sources keep the narrower 62% column without an avatar. `.mcp-input-row` also
+   joins the flex row group above so `flex-direction`/`flex-basis` apply. */
 .mcp-input-row.mcp-input-row-user {
   flex-direction: row-reverse;
 }
 
 .mcp-input-row.mcp-input-row-user .mcp-input-main {
   flex: 0 1 62%;
+}
+
+.mcp-input-row.mcp-input-row-client .mcp-input-main {
+  flex: 1;
+}
+
+.mcp-input-row.mcp-input-row-client .mcp-input-head {
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.mcp-input-row.mcp-input-row-client .mcp-input-source {
+  color: inherit;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 .mcp-input-main {
@@ -8282,6 +8298,10 @@ button.input-fact-content {
 @media (max-width: 720px) {
   .mcp-input-row.mcp-input-row-user .mcp-input-main {
     flex-basis: min(78%, calc(100% - 56px));
+  }
+
+  .mcp-input-row.mcp-input-row-client .mcp-input-main {
+    flex-basis: auto;
   }
 }
 
