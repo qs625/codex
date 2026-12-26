@@ -1272,3 +1272,224 @@ test("reply on client input rejects malformed content types instead of reporting
     await server.stop();
   }
 });
+
+test("every client-owned tools/call is bounded by the total tool timeout", async () => {
+  const calls = [];
+  const server = createBrowserMcpServer({
+    tools: [{ name: "followup_task", inputSchema: { type: "object" } }],
+    callTool: async (name, _args, { signal }) => {
+      calls.push(name);
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { code: "cancelled" })), { once: true });
+      });
+    },
+    timeoutMs: 50,
+    toolCallTimeoutMs: 60,
+  });
+  const endpoint = await server.start();
+  try {
+    const reply = await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "followup_task", arguments: {}, _meta: { threadId: "A" } },
+      }),
+    })).json();
+    assert.deepEqual(calls, ["followup_task"]);
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "timeout");
+    assert.match(reply.result.structuredContent.error.message, /may still complete on the app-server/);
+    assert.match(reply.result.structuredContent.error.message, /check its result before retrying/);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("request_user_input opts out of the total tool timeout and waits for the answer", async () => {
+  let release;
+  const answered = new Promise((resolve) => { release = resolve; });
+  const server = createBrowserMcpServer({
+    tools: [{ name: "request_user_input", inputSchema: { type: "object" } }],
+    callTool: async () => {
+      const answers = await answered;
+      return { mcpResult: { isError: false, content: [{ type: "text", text: JSON.stringify(answers) }], structuredContent: answers } };
+    },
+    toolCallTimeoutMs: 40,
+  });
+  const endpoint = await server.start();
+  try {
+    const pending = fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "request_user_input", arguments: {}, _meta: { threadId: "A" } },
+      }),
+    }).then((res) => res.json());
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    release({ answers: { q: { answers: ["yes"] } } });
+    const reply = await pending;
+    assert.equal(reply.result.isError, false);
+    assert.deepEqual(reply.result.structuredContent, { answers: { q: { answers: ["yes"] } } });
+  } finally {
+    await server.stop();
+  }
+});
+
+test("a tools/call slower than the slow threshold logs a WARN with tool, thread and elapsed time", async () => {
+  const warnings = [];
+  let clock = 1_000;
+  const server = createBrowserMcpServer({
+    tools: [{ name: "manage_project_tasks", inputSchema: { type: "object" } }],
+    callTool: async () => {
+      clock += 12_000;
+      return { mcpResult: { isError: false, content: [], structuredContent: { ok: true } } };
+    },
+    now: () => clock,
+    toolCallSlowWarnMs: 10_000,
+    warn: (...args) => warnings.push(args.join(" ")),
+  });
+  const endpoint = await server.start();
+  try {
+    const reply = await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "manage_project_tasks", arguments: { action: "list" }, _meta: { threadId: "thread-A" } },
+      }),
+    })).json();
+    assert.equal(reply.result.isError, false);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /slow tools\/call tool=manage_project_tasks threadId=thread-A elapsedMs=12000/);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("a fast tools/call does not log a slow WARN", async () => {
+  const warnings = [];
+  const server = createBrowserMcpServer({
+    tools: [{ name: "schedule_list", inputSchema: { type: "object" } }],
+    callTool: async () => ({ mcpResult: { isError: false, content: [], structuredContent: {} } }),
+    toolCallSlowWarnMs: 10_000,
+    warn: (...args) => warnings.push(args.join(" ")),
+  });
+  const endpoint = await server.start();
+  try {
+    await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "schedule_list", arguments: {}, _meta: { threadId: "thread-A" } },
+      }),
+    })).json();
+    assert.deepEqual(warnings, []);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("the total tool-call timeout leaves the shorter browser operation timeout in place", async () => {
+  const server = createBrowserMcpServer({
+    tools: [{ name: "browser", inputSchema: { type: "object" } }],
+    callTool: async (_name, _args, { signal }) => new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(Object.assign(new Error("cancelled"), { code: "cancelled" })), { once: true });
+    }),
+    timeoutMs: 30,
+    toolCallTimeoutMs: 5_000,
+  });
+  const endpoint = await server.start();
+  try {
+    const started = Date.now();
+    const reply = await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "browser", arguments: { action: "snapshot" }, _meta: { threadId: "A" } },
+      }),
+    })).json();
+    assert.ok(Date.now() - started < 1_000, "browser timeout must still win");
+    assert.equal(reply.result.structuredContent.error.code, "timeout");
+    assert.match(reply.result.structuredContent.error.message, /Browser operation timed out/);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("main.cjs bounds the client-owned agent RPCs with a timeout and never auto-retries them", () => {
+  const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  assert.match(source, /agentRpcTimeoutOptions\("thread\/list"\)/);
+  assert.match(source, /agentRpcTimeoutOptions\("thread\/start"\)/);
+  assert.match(source, /agentRpcTimeoutOptions\(request\.method\)/);
+  assert.match(source, /agentRpcTimeoutOptions\("thread\/archive"\)/);
+  const timeouts = require("./agentRpcTimeouts.cjs");
+  assert.ok(timeouts.AGENT_RPC_TIMEOUT_MS >= 30_000 && timeouts.AGENT_RPC_TIMEOUT_MS <= 60_000);
+  assert.match(timeouts.agentRpcTimeoutMessage("thread/input"), /may still be processed/);
+  assert.match(timeouts.agentRpcTimeoutMessage("thread/input"), /Check the result before retrying/);
+});
+
+test("main adapter bounds thread/input, thread/archive, thread/start and thread/list RPCs", async () => {
+  const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("const browserMcpAdapter = {");
+  const end = source.indexOf("const browserMcpServer =", start);
+  const { agentRpcTimeoutOptions } = require("./agentRpcTimeouts.cjs");
+  const requests = [];
+  const listCalls = [];
+  const appServerClient = {
+    async request(method, params, options) {
+      requests.push({ method, params, options });
+      return { thread: { id: "child-1", cwd: "/tmp" } };
+    },
+  };
+  const adapter = vm.runInNewContext(`${source.slice(start, end)} browserMcpTools`, {
+    fatalPayloadExitRequested: false,
+    createBrowserMcpTools: (value) => value,
+    browserPanelsByWindowId: new Map(),
+    windows: [],
+    rendererThreadContextByWindowId: new Map(),
+    browserPanelForWindow: () => ({ window: null, tabs: [], activeTabId: null }),
+    createBrowserPanelTab: async () => ({}),
+    navigateBrowserMcpTab: async () => {},
+    getProjectTaskStore: () => null,
+    threadCwdById: new Map(),
+    threadAgentPathById: new Map(),
+    broadcastProjectTasksChanged: () => {},
+    userInputBroker: { request: async () => ({}) },
+    appServerClient,
+    agentRpcTimeoutOptions,
+    listAllThreads: async (_client, _normalize, options) => {
+      listCalls.push(options);
+      return [{ id: "t1" }];
+    },
+    normalizeThread: (thread) => thread,
+    rememberThreadIdentities: () => {},
+    rememberThreadCwd: () => {},
+    pendingAgentSpawnThreadIds: new Set(),
+    buildThreadInputRequest: ({ threadId, input }) => ({ method: "thread/input", params: { threadId, input: [input] } }),
+    buildCreateThreadStartParams: () => ({ threadMode: "project" }),
+    buildChatCompatCwd: () => "/tmp/chat",
+    normalizePathValue: (value) => value,
+    app: { getPath: () => "/tmp/userData" },
+    getInterAgentStore: () => null,
+    getScheduleStore: () => null,
+    broadcast: () => {},
+    threadAgentPath: () => null,
+  });
+  await adapter.sendAgentInput("thread-1", { type: "text", text: "hi" });
+  await adapter.archiveAgentThread("thread-1");
+  await adapter.startAgentThread({ cwd: "/repo" });
+  await adapter.listThreadsForAgents();
+  assert.deepEqual(requests.map((entry) => entry.method), ["thread/input", "thread/archive", "thread/start"]);
+  for (const entry of requests) {
+    assert.equal(entry.options.timeoutMs, agentRpcTimeoutOptions(entry.method).timeoutMs);
+    assert.match(entry.options.timeoutMessage, /may still be processed/);
+    assert.match(entry.options.timeoutMessage, /Check the result before retrying/);
+  }
+  assert.equal(listCalls.length, 1);
+  assert.equal(listCalls[0].requestOptions.timeoutMs, agentRpcTimeoutOptions("thread/list").timeoutMs);
+  assert.match(listCalls[0].requestOptions.timeoutMessage, /thread\/list timed out/);
+});

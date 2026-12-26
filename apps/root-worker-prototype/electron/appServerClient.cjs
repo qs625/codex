@@ -374,8 +374,8 @@ class AppServerClient extends EventEmitter {
     sharedRejectPendingRequests(this, error);
   }
 
-  async request(method, params) {
-    return sharedRequest(this, method, params);
+  async request(method, params, options) {
+    return sharedRequest(this, method, params, options);
   }
 
   async notify(method, params) {
@@ -555,9 +555,10 @@ class AppServerClient extends EventEmitter {
     this.child.stdin.write(`${JSON.stringify(message)}\n`);
   }
 
-  sendRequest(method, params) {
+  sendRequest(method, params, options = {}) {
     return sharedSendRequest(this, method, params, {
       removePendingOnWriteError: true,
+      ...options,
     });
   }
 

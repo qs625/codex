@@ -6,6 +6,7 @@ const http = require("node:http");
 const { randomUUID } = require("node:crypto");
 const { errorMessage } = require("./errorMessage.cjs");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
+const { agentRpcTimeoutOptions } = require("./agentRpcTimeouts.cjs");
 const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
 const { createUserInputBroker } = require("./userInputRequest.cjs");
 const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./browserPanelPersistence.cjs");
@@ -581,7 +582,9 @@ const browserMcpAdapter = {
   // from app-server. The adapter is the only seam between them.
   interAgentStore: () => getInterAgentStore(),
   listThreadsForAgents: async () => {
-    const threads = await listAllThreads(appServerClient, normalizeThread);
+    const threads = await listAllThreads(appServerClient, normalizeThread, {
+      requestOptions: agentRpcTimeoutOptions("thread/list"),
+    });
     rememberThreadIdentities(threads);
     return threads;
   },
@@ -589,7 +592,11 @@ const browserMcpAdapter = {
     const params = buildCreateThreadStartParams(payload, {
       chatCompatCwd: buildChatCompatCwd(app.getPath("userData")),
     });
-    const start = await appServerClient.request("thread/start", params);
+    const start = await appServerClient.request(
+      "thread/start",
+      params,
+      agentRpcTimeoutOptions("thread/start"),
+    );
     // A spawned child gets its identity from `spawn_agent` (allocatePath +
     // attachThread); do not derive a root path for it here.
     rememberThreadCwd(start.thread?.id, normalizePathValue(start.thread?.cwd));
@@ -635,9 +642,18 @@ const browserMcpAdapter = {
   // persists the @agent envelope instead of a plain user message.
   sendAgentInput: (threadId, input) => {
     const request = buildThreadInputRequest({ threadId, input });
-    return appServerClient.request(request.method, request.params);
+    return appServerClient.request(
+      request.method,
+      request.params,
+      agentRpcTimeoutOptions(request.method),
+    );
   },
-  archiveAgentThread: (threadId) => appServerClient.request("thread/archive", { threadId }),
+  archiveAgentThread: (threadId) =>
+    appServerClient.request(
+      "thread/archive",
+      { threadId },
+      agentRpcTimeoutOptions("thread/archive"),
+    ),
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
   // Client MCP `request_user_input`: broker the prompt to the renderer and
   // resolve with its answers. Nothing is persisted or derived from app-server.

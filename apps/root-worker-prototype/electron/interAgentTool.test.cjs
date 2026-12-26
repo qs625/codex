@@ -604,3 +604,85 @@ test("a relative target from another tree is rejected", async () => {
   assert.equal(result.isError, true);
   assert.equal(result.structuredContent.error.code, "target_not_found");
 });
+
+test("followup_task reports a typed timeout and never retries the input", async () => {
+  const { deps, store, sent } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  let calls = 0;
+  const timedOutDeps = {
+    ...deps,
+    sendInput: async () => {
+      calls += 1;
+      const error = new Error("thread/input timed out after 45s; the request may still be processed. Check the result before retrying.");
+      error.code = "timeout";
+      error.timedOut = true;
+      throw error;
+    },
+  };
+  const result = await executeInterAgentTool(
+    "followup_task",
+    { target: "/self/worker", content: [{ type: "text", text: "again" }] },
+    timedOutDeps,
+  );
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error.code, "timeout");
+  assert.match(result.structuredContent.error.message, /Check the result before retrying/);
+  // Exactly one attempt: a timeout must never duplicate the delivery.
+  assert.equal(calls, 1);
+  assert.ok(store.getByPath("/self/worker"));
+});
+
+test("spawn_agent reports a typed timeout when thread/start times out and releases the name", async () => {
+  const { deps, store } = makeDeps({
+    deps: {
+      startThread: async () => {
+        const error = new Error("thread/start timed out after 45s; the request may still be processed.");
+        error.code = "timeout";
+        throw error;
+      },
+    },
+  });
+  const result = await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error.code, "timeout");
+  assert.equal(store.getByPath("/self/worker"), null);
+});
+
+test("list_agents and read_agent report a typed timeout when thread/list times out", async () => {
+  const timeout = () => {
+    const error = new Error("thread/list timed out after 45s; the request may still be processed.");
+    error.code = "timeout";
+    throw error;
+  };
+  const { deps } = makeDeps({ deps: { threads: async () => timeout() } });
+  const listed = await executeInterAgentTool("list_agents", {}, deps);
+  assert.equal(listed.isError, true);
+  assert.equal(listed.structuredContent.error.code, "timeout");
+  const { deps: deps2, store } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps2);
+  const read = await executeInterAgentTool(
+    "read_agent",
+    { target: "/self/worker" },
+    { ...deps2, threads: async () => timeout() },
+  );
+  assert.equal(read.isError, true);
+  assert.equal(read.structuredContent.error.code, "timeout");
+  assert.ok(store.getByPath("/self/worker"));
+});
+
+test("close_agent reports a typed timeout when thread/archive times out and keeps the agent open", async () => {
+  const { deps, store } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  const timedOutDeps = {
+    ...deps,
+    archiveThread: async () => {
+      const error = new Error("thread/archive timed out after 45s; the request may still be processed.");
+      error.code = "timeout";
+      throw error;
+    },
+  };
+  const closed = await executeInterAgentTool("close_agent", { target: "/self/worker" }, timedOutDeps);
+  assert.equal(closed.isError, true);
+  assert.equal(closed.structuredContent.error.code, "timeout");
+  assert.equal(store.getByPath("/self/worker").closedAt, null);
+});

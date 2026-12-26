@@ -213,8 +213,8 @@ class RemoteAppServerClient extends EventEmitter {
     return { ok: true };
   }
 
-  async request(method, params) {
-    return sharedRequest(this, method, params);
+  async request(method, params, options) {
+    return sharedRequest(this, method, params, options);
   }
 
   async notify(method, params) {
@@ -281,9 +281,10 @@ class RemoteAppServerClient extends EventEmitter {
     socket.send(JSON.stringify(message));
   }
 
-  sendRequest(method, params) {
+  sendRequest(method, params, options = {}) {
     return sharedSendRequest(this, method, params, {
       removePendingOnWriteError: true,
+      ...options,
     });
   }
 
