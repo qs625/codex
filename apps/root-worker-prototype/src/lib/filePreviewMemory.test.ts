@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  canRestoreProjectFilePreview,
   getProjectFilePreview,
   rememberProjectFilePreview,
   shouldRestoreProjectFilePreview,
@@ -54,6 +55,32 @@ test("leaves preview memory unchanged without a project root", () => {
   assert.equal(
     rememberProjectFilePreview(memory, null, makePreview("/tmp/ignored.ts")),
     memory,
+  );
+});
+
+test("a failed preview load keeps its error instead of restoring a remembered preview", () => {
+  // Default: active preview panel, idle, no error -> restore runs.
+  assert.equal(
+    canRestoreProjectFilePreview({ restoreActive: true, loading: false, error: null }),
+    true,
+  );
+  // The load failure sets an error and clears loading. That state must not
+  // restore: otherwise the remembered preview replaces the failure message.
+  assert.equal(
+    canRestoreProjectFilePreview({
+      restoreActive: true,
+      loading: false,
+      error: "ENOENT: no such file",
+    }),
+    false,
+  );
+  assert.equal(
+    canRestoreProjectFilePreview({ restoreActive: false, loading: false, error: null }),
+    false,
+  );
+  assert.equal(
+    canRestoreProjectFilePreview({ restoreActive: true, loading: true, error: null }),
+    false,
   );
 });
 

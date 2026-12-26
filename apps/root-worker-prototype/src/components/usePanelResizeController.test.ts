@@ -130,7 +130,7 @@ test("unbind mirrors unmount cleanup and removes every global listener", () => {
   }
 });
 
-test("viewport generation cleanup ends active drag before rebinding", () => {
+test("unbind ends an active drag and a rebind starts from a clean lifecycle", () => {
   const harness = createHarness();
   const unbindFirstGeneration = harness.bind();
   harness.lifecycle.beginResize("right", 500, harness.pointerTarget, 11);
@@ -183,12 +183,14 @@ test("App delegates resize lifecycle while retaining layout consumption", () => 
   assert.ok(desktopGrid, "desktop grid template consumes sidebarWidth/rightPanelWidth");
   assert.ok(desktopGrid!.initializer.getText().includes("rightPanelWidth"));
 
-  // The controller binds the lifecycle to the window keyed on viewport width.
+  // The controller binds the lifecycle once per lifecycle object. Viewport
+  // changes are handled by the clamp effect below; re-binding on resize would
+  // run the bind cleanup (finishResize) and cancel an in-flight drag.
   const bindEffect = namedCalls(controller, "useEffect").find((call) =>
     call.arguments[0]?.getText().includes("lifecycle.bind(window"),
   );
   assert.ok(bindEffect, "controller binds the lifecycle in an effect");
-  assert.equal(bindEffect!.arguments[1]?.getText().replace(/\s+/g, ""), "[lifecycle,viewportWidth]");
+  assert.equal(bindEffect!.arguments[1]?.getText().replace(/\s+/g, ""), "[lifecycle]");
 
   // Latest widths are mirrored into refs exactly once each.
   for (const name of ["viewportWidth", "sidebarWidth", "rightPanelWidth"]) {

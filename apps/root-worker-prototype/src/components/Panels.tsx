@@ -92,7 +92,7 @@ import type {
   ConversationAnnotationDraft,
 } from "../lib/browserAnnotation";
 import { isAppDomAnnotationDraft } from "../lib/browserAnnotation";
-import type { ComposerDraft } from "../lib/composerDraft";
+import { hasComposerContent, type ComposerDraft } from "../lib/composerDraft";
 import {
   buildComposerSlashSuggestions,
   getActiveComposerSlashQuery,
@@ -786,22 +786,6 @@ type NewThreadFormProps = {
   workspacePath: string;
 };
 
-function hasComposerContent(
-  draft: string,
-  draftImages: readonly unknown[],
-  draftFiles: readonly unknown[],
-  draftSkills: readonly unknown[],
-  draftAnnotations: readonly unknown[],
-) {
-  return Boolean(
-    draft.trim() ||
-      draftImages.length > 0 ||
-      draftFiles.length > 0 ||
-      draftSkills.length > 0 ||
-      draftAnnotations.length > 0,
-  );
-}
-
 export function NewThreadDialog({
   existingProjectPaths,
   onCancel,
@@ -896,8 +880,8 @@ export function NewThreadPopover({
   const hasSeededWorkspacePathRef = useRef(Boolean(workspacePath.trim()));
   const hasManualThreadStartParamsRef = useRef(false);
   const trimmedProjectPath = projectPath.trim();
-  const defaultThreadStartParams =
-    defaultNewThreadStartParams(trimmedProjectPath);
+  // defaultNewThreadStartParams trims internally.
+  const defaultThreadStartParams = defaultNewThreadStartParams(projectPath);
   const trimmedTaskName = taskName.trim();
   const pathPreview = trimmedTaskName ? `/${trimmedTaskName}` : "";
   const scopedThreadProviders = resolveNewThreadProjectScopedOptions({
@@ -982,19 +966,19 @@ export function NewThreadPopover({
   useEffect(() => {
     if (
       !hasSeededWorkspacePathRef.current &&
-      !projectPath.trim() &&
+      !trimmedProjectPath &&
       workspacePath.trim()
     ) {
       hasSeededWorkspacePathRef.current = true;
       setProjectPath(workspacePath);
     }
-  }, [projectPath, workspacePath]);
+  }, [projectPath, trimmedProjectPath, workspacePath]);
 
   useEffect(() => {
     const nextParams = resolveNewThreadStartParamsForProject({
       currentTaskName: taskName,
       hasManualThreadStartParams: hasManualThreadStartParamsRef.current,
-      projectPath: trimmedProjectPath,
+      projectPath,
     });
     if (nextParams.taskName !== taskName) {
       setTaskName(nextParams.taskName);
@@ -1721,13 +1705,7 @@ function ConversationPanelImpl({
     skills: draftSkills,
     annotations: draftAnnotations = [],
   } = composerDraft;
-  const hasDraftContent = hasComposerContent(
-    draft,
-    draftImages,
-    draftFiles,
-    draftSkills,
-    draftAnnotations,
-  );
+  const hasDraftContent = hasComposerContent(composerDraft);
   const activeTurnId = getInterruptibleTurn(selectedThread)?.id ?? null;
   // Only a live backoff countdown counts as a retry wait. The retry row stays
   // in `waiting` for the rest of the turn (until turn/completed), so keying the

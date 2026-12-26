@@ -154,7 +154,7 @@ test("App delegates only skills and no longer exposes workflows", () => {
       .filter(ts.isPropertyAssignment)
       .map((property) => [property.name.getText(), property.initializer.getText().replace(/\s+/g, "")]),
   );
-  assert.equal(configProps.get("cwd"), "selectedCloudThread?null:(selectedThread?.cwd??null)");
+  assert.equal(configProps.get("cwd"), "selectedLocalProjectCwd");
   assert.equal(configProps.get("selectionKey"), "selectedThreadId");
 
   // skills/changed only refreshes skills.

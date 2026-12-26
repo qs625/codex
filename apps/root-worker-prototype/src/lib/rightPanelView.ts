@@ -166,8 +166,9 @@ export function resolveRightPanelTabClick({
 
 /**
  * Whether a runtime offers this rail view. The web client drops the local-only
- * views (preview/git/browser/terminal) instead of rendering rail buttons that
- * cannot work without the Electron bridge.
+ * views (preview/git/browser) instead of rendering rail buttons that cannot
+ * work without the Electron bridge; the terminal, Thread analysis and Init
+ * Context views read the cloud thread over its app-server WebSocket.
  */
 export function isRightPanelViewAvailable(
   view: RightPanelView,

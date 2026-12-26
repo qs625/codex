@@ -3248,7 +3248,7 @@ test("browser native view hides under app overlays and restores with measured bo
   );
   const modalScope = {
     isSelfCommandOpen: false, isCreatingChatThread: false,
-    isToolInspectorOpen: false, selectedToolInspectorItem: null,
+    isToolInspectorOpen: false,
     selectedAnnotationInspectorEntry: null, appAnnotation: { overlayActive: false },
     workspaceAddMenuOpen: true, annotationEnabled: true,
   };
@@ -3261,9 +3261,7 @@ test("browser native view hides under app overlays and restores with measured bo
   }
   assert.equal(overlayActive({ selectedAnnotationInspectorEntry: {} }), true);
   assert.equal(overlayActive({ appAnnotation: { overlayActive: true } }), true);
-  assert.equal(overlayActive({ isToolInspectorOpen: true }), false, "no inspector item");
-  assert.equal(overlayActive({ selectedToolInspectorItem: {} }), false, "closed inspector");
-  assert.equal(overlayActive({ isToolInspectorOpen: true, selectedToolInspectorItem: {} }), true);
+  assert.equal(overlayActive({ isToolInspectorOpen: true }), true);
   assert.match(
     appSource,
     /variant="workspace"[\s\S]*nativeOverlayActive=\{browserNativeModalOverlayActive\}[\s\S]*nativePreviewOverlayActive=\{workspaceAddMenuOpen\}/,
@@ -3790,6 +3788,7 @@ test("collapsed browser panel keeps rail and omits browser content", () => {
 
 test("config workspace locks the right panel folded and disables the rail", () => {
   const markup = renderRightPanel(makeThread([]), "browser", {
+    isCollapsed: true,
     collapseLocked: true,
   });
 
@@ -3797,6 +3796,17 @@ test("config workspace locks the right panel folded and disables the rail", () =
   assert.match(markup, /<button[^>]*disabled=""[^>]*aria-label="Browser"/);
   assert.doesNotMatch(markup, /Browser URL/);
   assert.doesNotMatch(markup, /Open a page in the right panel/);
+});
+
+test("the rail lock disables interaction without folding the panel a second time", () => {
+  // The App folds the panel (Config lock included) and passes one collapsed
+  // flag; RightPanel must not re-felt the fold from its own lock.
+  const markup = renderRightPanel(makeThread([]), "browser", {
+    isCollapsed: false,
+    collapseLocked: true,
+  });
+  assert.doesNotMatch(markup, /right-panel collapsed/);
+  assert.match(markup, /<button[^>]*disabled=""[^>]*aria-label="Browser"/);
 });
 
 test("RightPanel handles locked return drops and command monitor focus without expanding", () => {
@@ -4322,7 +4332,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /title: displayPath\.split\("\/"\)\.filter\(Boolean\)\.at\(-1\) \?\? displayPath/,
     /kind: "terminal",[\s\S]*title: "Terminal"/,
     /filePanelView="preview"/,
-    /useFileTreeController\(\{[\s\S]*cwd: selectedCloudThread \? null : \(selectedThread\?\.cwd \?\? null\),[\s\S]*previewActive: rightPanelView === "preview"[\s\S]*threadId: selectedThreadId/,
+    /useFileTreeController\(\{[\s\S]*cwd: selectedLocalProjectCwd,[\s\S]*previewActive: rightPanelView === "preview"[\s\S]*threadId: selectedThreadId/,
     /function handleOpenTreeFile\(target: string\) \{[\s\S]*openFilePathInWorkspace\(target\)/,
     /if \(rightPanelView === "preview"\) \{[\s\S]*setRightPanelView\("skills"\)/,
     /activeWorkspaceTab\?\.kind !== "file"/,

@@ -10,6 +10,7 @@ import {
   namedCalls,
   parseSourceFile,
   statePairs,
+  variableInitializer,
 } from "../test/tsxSource";
 import ts from "typescript";
 
@@ -152,12 +153,33 @@ test("committed identity changes invalidate before restore without a thread fenc
   assert.ok(effectText.includes("forwardStackRef.current=[]"), "clears forward stack");
   assert.equal(compactText(layoutEffect!.arguments[1]!), "[rootId,threadId]");
 
-  // Restoring a preview is gated on the active flag and not loading.
+  // Restoring a preview is gated on the active flag and not loading, and — the
+  // important part — on the absence of a load error: a failed load clears
+  // `loading`, which must not re-enter the restore effect and wipe the message.
   const restoreEffect = namedCalls(controller, "useEffect").find((call) =>
     compactText(call.arguments[0]!).includes("getProjectFilePreview"),
   );
   assert.ok(restoreEffect, "restore effect");
-  assert.ok(compactText(restoreEffect!.arguments[0]!).includes("if(!restoreActive||loading)"));
+  assert.ok(compactText(restoreEffect!.arguments[0]!).includes("if(!restorePreview)"));
+  assert.equal(
+    compactText(restoreEffect!.arguments[1]!),
+    "[restorePreview,previewByRootId,rootId]",
+    "restore no longer reacts to the loading flag",
+  );
+  const restoreGate = variableInitializer(controller, "restorePreview");
+  const gateCall = namedCalls(restoreGate, "canRestoreProjectFilePreview")[0];
+  assert.ok(gateCall, "restorePreview goes through canRestoreProjectFilePreview");
+  assert.equal(
+    compactText(gateCall!.arguments[0]!),
+    "{restoreActive,loading,error,}",
+  );
+  // The error teardown lives on the committed root change instead, so a new
+  // root still clears the previous project's failure before restoring.
+  assert.ok(effectText.includes("setError(null)"), "root change clears the previous error");
+  assert.ok(
+    compactText(layoutEffect!.arguments[1]!).includes("rootId"),
+    "error reset is tied to the root/thread identity effect",
+  );
 });
 
 test("LSP polling and symbol history retain cleanup and ordering contracts", () => {

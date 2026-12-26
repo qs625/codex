@@ -8,6 +8,7 @@ import {
   clearComposerDraft,
   consumeSubmittedComposerDraft,
   getComposerDraft,
+  hasComposerContent,
   isClearComposerCommand,
   isCompactComposerCommand,
   parseGoalComposerCommand,
@@ -810,4 +811,17 @@ test("parses empty goal objective as invalid command", () => {
       }
     }
   } finally { localeStore.setPreference(previousLocale); }
+});
+
+test("hasComposerContent treats whitespace-only text as empty and any attachment as content", () => {
+  const empty: ComposerDraft = { text: "   \n", skills: [], images: [] };
+  assert.equal(hasComposerContent(empty), false);
+  assert.equal(hasComposerContent({ ...empty, text: " hi " }), true);
+  assert.equal(hasComposerContent({ ...empty, images: [makeImage("a")] }), true);
+  assert.equal(
+    hasComposerContent({ ...empty, skills: [{ name: "review", path: "skills/review.md" }] }),
+    true,
+  );
+  assert.equal(hasComposerContent({ ...empty, files: [makeImage("file") as never] }), true);
+  assert.equal(hasComposerContent({ ...empty, annotations: [{ id: "a" } as never] }), true);
 });

@@ -777,5 +777,3 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
     panelForThread,
   };
 }
-
-export type WebTerminalPanelController = ReturnType<typeof createWebTerminalPanel>;

@@ -292,6 +292,19 @@ export function isClearComposerCommand(draft: ComposerDraft) {
   );
 }
 
+/// Shared emptiness check: trailing whitespace alone is not content.
+export function hasComposerContent(
+  draft: Pick<ComposerDraft, "text" | "images" | "files" | "skills" | "annotations">,
+) {
+  return (
+    draft.text.trim().length > 0 ||
+    draft.images.length > 0 ||
+    draft.skills.length > 0 ||
+    (draft.files?.length ?? 0) > 0 ||
+    (draft.annotations?.length ?? 0) > 0
+  );
+}
+
 export function isCompactComposerCommand(draft: ComposerDraft) {
   return (
     draft.text.trim() === "/compact" &&

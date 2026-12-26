@@ -34,6 +34,7 @@ import type { RetryRowState } from "./components/RetryStatusCard";
 import { recordedFileChangePreview } from "./components/useGitDiffPreviewController";
 import type { OpenRecordedPatch } from "./components/FileChangeRow";
 import { canRetainRecordedPatchOrigin, restoreRecordedPatchOrigin } from "./lib/recordedPatchReturn";
+import { dropRecordedPatchStatesForThreads } from "./lib/recordedFileChange";
 import {
   BrowserPanel,
   type BrowserWorkspaceTabDescriptor,
@@ -108,6 +109,7 @@ import {
   clearComposerDraft,
   consumeSubmittedComposerDraft,
   getComposerDraft,
+  hasComposerContent,
   isClearComposerCommand,
   isCompactComposerCommand,
   parseGoalComposerCommand,
@@ -955,7 +957,6 @@ function App() {
     threadId: string;
     itemId: string;
   } | null>(null);
-  const [isToolInspectorOpen, setIsToolInspectorOpen] = useState(false);
   const toolInspectorTriggerRef = useRef<HTMLElement | null>(null);
   const [annotationInspectorSelection, setAnnotationInspectorSelection] =
     useState<{ threadId: string; entryId: string } | null>(null);
@@ -1180,6 +1181,11 @@ function App() {
   const selectedThreadWorkspaceTabId = selectedThread
     ? conversationWorkspaceTabId(selectedThread.id)
     : null;
+  // Local project cwd for the selected thread: a cloud thread lives in a
+  // sandbox, so its (empty) local cwd must not drive local project resources.
+  const selectedLocalProjectCwd = selectedCloudThread
+    ? null
+    : (selectedThread?.cwd ?? null);
   const visibleWorkspaceTabId = resolveActiveWorkspaceTabId(
     workspaceTabs,
     activeWorkspaceTabId,
@@ -1188,7 +1194,11 @@ function App() {
   const activeWorkspaceTab =
     workspaceTabs.find((tab) => tab.id === visibleWorkspaceTabId) ?? null;
   const isConfigWorkspaceTabActive = activeWorkspaceTab?.kind === "config";
-  isConfigWorkspaceTabActiveRef.current = isConfigWorkspaceTabActive;
+  // Written after commit so the render phase stays pure; `setIsRightPanelCollapsed`
+  // only runs from handlers and effects, which always see the committed value.
+  useLayoutEffect(() => {
+    isConfigWorkspaceTabActiveRef.current = isConfigWorkspaceTabActive;
+  }, [isConfigWorkspaceTabActive]);
   // Every right-panel view is bound to the selected thread; with no thread
   // selected the panel folds to its rail and thread-scoped views stay hidden.
   const effectiveRightPanelCollapsed = resolveRightPanelCollapsed(
@@ -1200,9 +1210,7 @@ function App() {
     availableSkills,
     refreshSkills: refreshAvailableSkills,
   } = useProjectResourcesController({
-    // Cloud threads live in a sandbox; local skills under their (empty) cwd
-    // are not a local project resource.
-    cwd: selectedCloudThread ? null : (selectedThread?.cwd ?? null),
+    cwd: selectedLocalProjectCwd,
     onInitialError: (resourceError) => setError(toErrorMessage(resourceError)),
     selectionKey: selectedThreadId,
   });
@@ -1562,7 +1570,10 @@ function App() {
       handleStreamEvent(payload as NotificationEnvelope);
     });
     return unsubscribe;
-  }, [selectedThread?.cwd, selectedThreadId]);
+    // Only the selected thread id is read from render state; the handler
+    // reaches every other live fact through refs, so a thread object update
+    // (cwd unchanged) no longer tears down and re-adds the subscription.
+  }, [selectedThreadId]);
 
   const {
     entriesByPath: fileTreeEntriesByPath,
@@ -1573,7 +1584,7 @@ function App() {
     toggleDirectory: handleToggleTreeDirectory,
   } = useFileTreeController({
     collapsed: effectiveRightPanelCollapsed,
-    cwd: selectedCloudThread ? null : (selectedThread?.cwd ?? null),
+    cwd: selectedLocalProjectCwd,
     formatError: toErrorMessage,
     previewActive: rightPanelView === "preview",
     threadId: selectedThreadId,
@@ -1622,7 +1633,6 @@ function App() {
   }, []);
   useEffect(() => {
     setToolInspectorSelection(null);
-    setIsToolInspectorOpen(false);
     toolInspectorTriggerRef.current = null;
     setAnnotationInspectorSelection(null);
     annotationInspectorTriggerRef.current = null;
@@ -1678,6 +1688,10 @@ function App() {
       toolInspectorSelection.itemId,
     );
   }, [selectedThread, toolInspectorSelection]);
+  // A tool inspector is open exactly when the selected thread still has the
+  // inspected item. One derived flag replaces a second open/closed state that
+  // could disagree with the selection.
+  const isToolInspectorOpen = selectedToolInspectorItem != null;
   const selectedAnnotationInspectorEntry = useMemo(() => {
     if (
       !selectedThread ||
@@ -1727,7 +1741,6 @@ function App() {
       })
     ) {
       setToolInspectorSelection(null);
-      setIsToolInspectorOpen(false);
       toolInspectorTriggerRef.current = null;
     }
   }, [
@@ -2453,6 +2466,9 @@ function App() {
     }
     removeApprovalRequestThreads(threadIdSet);
     removeUserInputRequestThreads(threadIdSet);
+    setGitDiffWorkspaceStateById((current) =>
+      dropRecordedPatchStatesForThreads(current, threadIdSet),
+    );
     setThreads((current) => {
       const next = current.filter((thread) => !threadIdSet.has(thread.id));
       const pickSelection = options.pickSelection;
@@ -2773,11 +2789,7 @@ function App() {
     const draftToSend = getComposerDraft(composerDraftsRef.current, threadId);
     if (
       !threadId ||
-      (!draftToSend.text.trim() &&
-        draftToSend.images.length === 0 &&
-        (draftToSend.files?.length ?? 0) === 0 &&
-        draftToSend.skills.length === 0 &&
-        (draftToSend.annotations?.length ?? 0) === 0)
+      !hasComposerContent(draftToSend)
     ) {
       return;
     }
@@ -3763,7 +3775,9 @@ function App() {
         const action = cloudThreadHydrationAllowed(selectedThreadId)
           ? decideThreadSelectionAction({
               selectedThreadId,
-              hasLocalThread: Boolean(selectedThread),
+              hasLocalThread: threadsRef.current.some(
+                (thread) => thread.id === selectedThreadId,
+              ),
               isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
               isSubscribed: subscribedThreadIdsRef.current.has(selectedThreadId),
               isLoading: loadingThreadIdsRef.current.has(selectedThreadId),
@@ -4776,7 +4790,6 @@ function App() {
     toolInspectorTriggerRef.current = trigger;
     setAnnotationInspectorSelection(null);
     setToolInspectorSelection(selection);
-    setIsToolInspectorOpen(true);
   }
 
   function inspectAnnotationInput(entryId: string, trigger: HTMLElement) {
@@ -4790,7 +4803,8 @@ function App() {
       return;
     }
     annotationInspectorTriggerRef.current = trigger;
-    setIsToolInspectorOpen(false);
+    setToolInspectorSelection(null);
+    toolInspectorTriggerRef.current = null;
     setAnnotationInspectorSelection({
       threadId: selectedThread.id,
       entryId,
@@ -4815,7 +4829,7 @@ function App() {
     if (!selection) {
       return;
     }
-    setIsToolInspectorOpen(false);
+    setToolInspectorSelection(null);
     window.requestAnimationFrame(() => {
       const isVisibleFocusTarget = (
         element: HTMLElement | null | undefined,
@@ -5340,7 +5354,7 @@ function App() {
   const browserNativeModalOverlayActive =
     isSelfCommandOpen ||
     isCreatingChatThread ||
-    (isToolInspectorOpen && selectedToolInspectorItem != null) ||
+    isToolInspectorOpen ||
     selectedAnnotationInspectorEntry != null ||
     appAnnotation.overlayActive;
 
@@ -6040,7 +6054,7 @@ function App() {
                 inspectableToolTransactionIds={
                   inspectableToolTransactionIds
                 }
-                isToolInspectorOpen={isToolInspectorOpen}
+                isToolInspectorOpen={selectedToolInspectorItem != null}
                 onStopTurn={onStopTurnStable}
                 selectedThread={selectedThread}
                 selectedThreadId={selectedThreadId}
@@ -6292,7 +6306,7 @@ function App() {
             cloudThreadIds={cloudThreadIds}
           />
         </Suspense>
-        {isToolInspectorOpen && selectedToolInspectorItem ? (
+        {selectedToolInspectorItem ? (
           <div className="tool-inspector-layer">
             <Suspense
               fallback={
