@@ -16,6 +16,7 @@
 //   to a local app-server — the web client has none).
 
 import {
+  activeUserResumeTokens,
   addUserTerminal,
   appendCommandOutputCache,
   appendTerminalOutput,
@@ -32,6 +33,8 @@ import {
   markTerminalExited,
   markTerminalTabsLostForThread,
   mergeTerminalSessions,
+  pruneInactiveUserResumeTokens,
+  pruneLostUserResumeTokens,
   selectTerminalTab,
   setTerminalTabSize,
   terminalPanelSnapshot,
@@ -340,6 +343,7 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
       );
       if (tab) {
         markTerminalExited(tab, params.exitCode);
+        panel.userTerminalResumeTokens.delete(tab.processId);
         sendSnapshot(panel);
       }
       return;
@@ -436,7 +440,10 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
       try {
         const response = (await requestForThread(threadId, "terminal/session/list", {
           threadId,
-          userResumeTokens: [...panel.userTerminalResumeTokens.values()],
+          userResumeTokens: activeUserResumeTokens(
+            panel.state.tabs,
+            panel.userTerminalResumeTokens,
+          ),
         })) as { data?: TerminalSessionDescriptor[] } | null;
         if (panel.threadId !== threadId) {
           return false;
@@ -444,7 +451,13 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
         const sessions = panel.buckets?.sessionsFor
           ? (panel.buckets.sessionsFor(panel, response?.data ?? []) as TerminalSessionDescriptor[])
           : (response?.data ?? []);
+        pruneInactiveUserResumeTokens(panel.state.tabs, panel.userTerminalResumeTokens);
         mergeTerminalSessions(panel.state, sessions, threadId);
+        pruneLostUserResumeTokens(
+          panel.state.tabs,
+          panel.userTerminalResumeTokens,
+          sessions,
+        );
         const pending = panel.pendingNotifications.splice(0);
         for (const notification of pending) {
           applyNotification(panel, notification, false);
@@ -613,9 +626,14 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
 
   function close(tabId: string, threadId?: string | null) {
     const panel = panelForTab(threadId, tabId);
+    const closingTab = panel.state.tabs.find((tab) => tab.id === tabId) ?? null;
     if (!closeTerminalTab(panel.state, tabId)) {
       return Promise.reject(new Error("Terminal tab not found"));
     }
+    if (closingTab?.origin === "user") {
+      panel.userTerminalResumeTokens.delete(closingTab.processId);
+    }
+    pruneInactiveUserResumeTokens(panel.state.tabs, panel.userTerminalResumeTokens);
     sendSnapshot(panel);
     return Promise.resolve(panelState(panel));
   }

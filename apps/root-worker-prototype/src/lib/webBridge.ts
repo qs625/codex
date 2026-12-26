@@ -95,8 +95,6 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
 
   const listeners = new Set<(payload: any) => void>();
   const terminalListeners = new Set<(event: WebTerminalEvent) => void>();
-  const userInputRequestListeners = new Set<(payload: any) => void>();
-  const userInputResolvedListeners = new Set<(payload: any) => void>();
 
   function broadcast(payload: any) {
     for (const listener of [...listeners]) {
@@ -478,14 +476,8 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     subscribeBrowserState: () => () => {},
     subscribeBrowserAnnotation: () => () => {},
     subscribeReviewImagePreview: () => () => {},
-    subscribeUserInputRequests: (listener: (payload: any) => void) => {
-      userInputRequestListeners.add(listener);
-      return () => userInputRequestListeners.delete(listener);
-    },
-    subscribeUserInputResolved: (listener: (payload: any) => void) => {
-      userInputResolvedListeners.add(listener);
-      return () => userInputResolvedListeners.delete(listener);
-    },
+    subscribeUserInputRequests: (_listener: (payload: any) => void) => () => {},
+    subscribeUserInputResolved: (_listener: (payload: any) => void) => () => {},
     respondUserInputRequest: async () => ({ ok: false, code: "unavailable_in_web" }),
     cancelUserInputRequest: async () => ({ ok: false, code: "unavailable_in_web" }),
     startAccountLogin: async () => unavailable("startAccountLogin"),

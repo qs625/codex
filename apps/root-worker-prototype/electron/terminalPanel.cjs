@@ -15,6 +15,7 @@ const {
 } = terminalReplay;
 
 const DEFAULT_TERMINAL_REFRESH_COOLDOWN_MS = 250;
+const MAX_DETACHED_TERMINAL_SESSIONS = 512;
 
 function createTerminalPanelState(commandOutputCache = new Map()) {
   return {
@@ -189,9 +190,17 @@ function isTerminalRelevantNotification(notification) {
 
 function mergeTerminalSessions(state, sessions, threadId = null) {
   const activeKeys = new Set();
+  const retainedDetachedKeys = new Set();
   const tabIndex = indexTerminalTabsForSessionMerge(state.tabs);
   for (const descriptor of sessions) {
     const key = terminalSessionKey(descriptor);
+    const commandItemKey = terminalCommandItemKey(descriptor);
+    if (state.detachedSessionKeys.has(key)) {
+      retainedDetachedKeys.add(key);
+    }
+    if (commandItemKey && state.detachedSessionKeys.has(commandItemKey)) {
+      retainedDetachedKeys.add(commandItemKey);
+    }
     activeKeys.add(key);
     if (isTerminalSessionDetached(state, descriptor)) {
       continue;
@@ -222,6 +231,14 @@ function mergeTerminalSessions(state, sessions, threadId = null) {
       !activeKeys.has(terminalSessionKey(tab))
     ) {
       tab.status = "lost";
+    }
+  }
+  for (const key of [...state.detachedSessionKeys]) {
+    if (retainedDetachedKeys.has(key)) {
+      continue;
+    }
+    if (detachedKeyBelongsToListingScope(key, threadId)) {
+      state.detachedSessionKeys.delete(key);
     }
   }
   if (
@@ -624,10 +641,95 @@ function terminalCommandLookupKey(threadId, commandItemId) {
 }
 
 function recordDetachedTerminalSession(state, value) {
-  state.detachedSessionKeys.add(terminalSessionKey(value));
-  const commandItemKey = terminalCommandItemKey(value);
-  if (commandItemKey) {
-    state.detachedSessionKeys.add(commandItemKey);
+  rememberDetachedTerminalKey(state, terminalSessionKey(value));
+  rememberDetachedTerminalKey(state, terminalCommandItemKey(value));
+}
+
+function rememberDetachedTerminalKey(state, key) {
+  if (typeof key !== "string" || !key) {
+    return;
+  }
+  state.detachedSessionKeys.delete(key);
+  state.detachedSessionKeys.add(key);
+  while (state.detachedSessionKeys.size > MAX_DETACHED_TERMINAL_SESSIONS) {
+    const oldest = state.detachedSessionKeys.values().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    state.detachedSessionKeys.delete(oldest);
+  }
+}
+
+function detachedKeyBelongsToListingScope(key, threadId) {
+  if (typeof key !== "string" || !key) {
+    return false;
+  }
+  if (key.startsWith("user:")) {
+    return true;
+  }
+  if (typeof threadId !== "string" || !threadId) {
+    return false;
+  }
+  return (
+    key.startsWith(`model:${threadId}:`) ||
+    key.startsWith(`model-command:${threadId}:`)
+  );
+}
+
+function activeUserResumeTokens(tabs, resumeTokens) {
+  if (!(resumeTokens instanceof Map)) {
+    return [];
+  }
+  const activeProcessIds = new Set();
+  for (const tab of Array.isArray(tabs) ? tabs : []) {
+    if (tab?.origin === "user" && tab.status !== "exited") {
+      activeProcessIds.add(tab.processId);
+    }
+  }
+  const tokens = [];
+  for (const [processId, token] of resumeTokens) {
+    if (activeProcessIds.has(processId)) {
+      tokens.push(token);
+    }
+  }
+  return tokens;
+}
+
+function pruneInactiveUserResumeTokens(tabs, resumeTokens) {
+  if (!(resumeTokens instanceof Map)) {
+    return;
+  }
+  const activeProcessIds = new Set();
+  for (const tab of Array.isArray(tabs) ? tabs : []) {
+    if (tab?.origin === "user" && tab.status !== "exited") {
+      activeProcessIds.add(tab.processId);
+    }
+  }
+  for (const processId of [...resumeTokens.keys()]) {
+    if (!activeProcessIds.has(processId)) {
+      resumeTokens.delete(processId);
+    }
+  }
+}
+
+function pruneLostUserResumeTokens(tabs, resumeTokens, sessions) {
+  if (!(resumeTokens instanceof Map) || !Array.isArray(tabs)) {
+    return;
+  }
+  const listedProcessIds = new Set();
+  for (const descriptor of Array.isArray(sessions) ? sessions : []) {
+    if (descriptor?.origin === "user" && typeof descriptor.processId === "string") {
+      listedProcessIds.add(descriptor.processId);
+    }
+  }
+  for (const tab of tabs) {
+    if (
+      tab?.origin === "user" &&
+      tab.status === "lost" &&
+      !listedProcessIds.has(tab.processId)
+    ) {
+      resumeTokens.delete(tab.processId);
+    }
   }
 }
 
@@ -685,7 +787,9 @@ function normalizeTerminalSizeDescriptor(size) {
 }
 
 module.exports = {
+  MAX_DETACHED_TERMINAL_SESSIONS,
   MAX_TERMINAL_REPLAY_BYTES,
+  activeUserResumeTokens,
   addUserTerminal,
   appendCommandOutputCache,
   appendTerminalOutput,
@@ -702,6 +806,8 @@ module.exports = {
   markTerminalTabsLostForThread,
   markTerminalExited,
   mergeTerminalSessions,
+  pruneInactiveUserResumeTokens,
+  pruneLostUserResumeTokens,
   liveCommandSessionForTerminalFocus,
   replayBufferFromDescriptor,
   setTerminalTabSize,
