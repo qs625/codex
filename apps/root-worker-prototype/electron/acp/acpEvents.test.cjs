@@ -239,6 +239,66 @@ test("session/load replay dedupes existing turns and appends replayed items once
   assert.equal(projector.turnsSnapshot()[0].items.length, 2);
 });
 
+test("session/load replay dedupes user text whose cached id differs from the adapter message id", () => {
+  const { projector } = makeProjector();
+  projector.setExistingTurns([
+    {
+      id: "acp-turn-1",
+      items: [
+        {
+          type: "userMessage",
+          id: "acp-user-client-generated",
+          content: [{ type: "text", text: "earlier question" }],
+        },
+      ],
+    },
+  ]);
+  projector.beginReplay({ mode: "load" });
+  update(projector, "user_message_chunk", {
+    messageId: "adapter-user-id",
+    content: { type: "text", text: "earlier " },
+  });
+  update(projector, "user_message_chunk", {
+    messageId: "adapter-user-id",
+    content: { type: "text", text: "question" },
+  });
+  projector.endReplay({ finalize: false });
+  const turns = projector.turnsSnapshot();
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].items.length, 1, "replayed user text must not duplicate the cached message");
+});
+
+test("session/load replay keeps a new user message that only shares a prefix with a cached one", () => {
+  const { projector } = makeProjector();
+  projector.setExistingTurns([
+    {
+      id: "acp-turn-1",
+      items: [
+        {
+          type: "userMessage",
+          id: "acp-user-client-generated",
+          content: [{ type: "text", text: "earlier question" }],
+        },
+      ],
+    },
+  ]);
+  projector.beginReplay({ mode: "load" });
+  update(projector, "user_message_chunk", {
+    messageId: "adapter-user-2",
+    content: { type: "text", text: "earlier question " },
+  });
+  update(projector, "user_message_chunk", {
+    messageId: "adapter-user-2",
+    content: { type: "text", text: "and a follow-up" },
+  });
+  projector.endReplay({ finalize: false });
+  const turns = projector.turnsSnapshot();
+  const userItems = turns.flatMap((turn) =>
+    turn.items.filter((item) => item.type === "userMessage"),
+  );
+  assert.equal(userItems.length, 2, "distinct replayed user text must be preserved");
+});
+
 test("interrupt stop reason maps to interrupted and failed prompts to failed", () => {
   const { projector } = makeProjector();
   projector.beginPrompt({ userText: "cancel me" });

@@ -89,6 +89,9 @@ function createAcpEventProjector({
     skipMessageIds: new Set(),
     skipReasoningIds: new Set(),
     sawCurrentTool: new Map(),
+    userTextCandidates: [],
+    userReplayMessageId: null,
+    userReplayBuffer: "",
   };
   let sessionId = null;
   let title = null;
@@ -286,6 +289,23 @@ function createAcpEventProjector({
     });
   }
 
+  function flushReplayedUserMessage() {
+    const messageId = replay.userReplayMessageId;
+    const text = replay.userReplayBuffer;
+    replay.userReplayMessageId = null;
+    replay.userReplayBuffer = "";
+    if (!messageId || !text) return;
+    // Cached user items use client-generated ids while `session/load` replays
+    // with adapter message ids, so ids alone cannot dedupe. Compare the full
+    // replayed text against cached user messages instead of prefixes.
+    if (replay.userTextCandidates.includes(text.trim())) {
+      return;
+    }
+    const state = ensureMessage(messageId, "user");
+    emitMessageDelta(state, text);
+    completeMessage(state);
+  }
+
   function handleChunk(update, kind) {
     const messageId =
       typeof update.messageId === "string" && update.messageId
@@ -323,7 +343,21 @@ function createAcpEventProjector({
       return;
     }
     if (kind === "user") {
-      if (replay.active && messageId && replay.skipMessageIds.has(`user:${messageId}`)) {
+      if (replay.active) {
+        if (messageId && replay.skipMessageIds.has(`user:${messageId}`)) {
+          return;
+        }
+        if (!messageId) {
+          const state = ensureMessage(null, "user");
+          emitMessageDelta(state, text);
+          return;
+        }
+        if (replay.userReplayMessageId !== messageId) {
+          flushReplayedUserMessage();
+          replay.userReplayMessageId = messageId;
+          replay.userReplayBuffer = "";
+        }
+        replay.userReplayBuffer += text;
         return;
       }
       if (!replay.active && livePromptUserItem) {
@@ -681,6 +715,9 @@ function createAcpEventProjector({
     replay.skipMessageIds.clear();
     replay.skipReasoningIds.clear();
     replay.sawCurrentTool.clear();
+    replay.userTextCandidates = [];
+    replay.userReplayMessageId = null;
+    replay.userReplayBuffer = "";
     toolStates.clear();
     messageStates.clear();
     planStates.clear();
@@ -693,6 +730,8 @@ function createAcpEventProjector({
         if (!item || typeof item.id !== "string" || !item.id) continue;
         if (item.type === "userMessage") {
           replay.skipMessageIds.add(`user:${item.id}`);
+          const text = contentText(item.content).trim();
+          if (text) replay.userTextCandidates.push(text);
         } else if (item.type === "agentMessage") {
           replay.skipMessageIds.add(`agent:${item.id}`);
         } else if (item.type === "reasoning") {
@@ -709,6 +748,10 @@ function createAcpEventProjector({
   function endReplay({ finalize = false, error = null } = {}) {
     replay.active = false;
     replay.mode = null;
+    flushReplayedUserMessage();
+    replay.userTextCandidates = [];
+    replay.userReplayMessageId = null;
+    replay.userReplayBuffer = "";
     for (const state of messageStates.values()) {
       if (state.kind === "user" && state.started && !state.completed) {
         completeMessage(state);
