@@ -630,6 +630,10 @@ pub struct ThreadMetadataPatch {
     )]
     pub applied_base_instructions: ClearableField<String>,
     /// Optional canonical agent path.
+    ///
+    /// Reserved: the local store does not persist this field yet (the
+    /// `threads` table has no `agent_path` column and every read path returns
+    /// `None`), so setting it in a patch is currently a no-op.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -655,6 +659,10 @@ pub struct ThreadMetadataPatch {
     /// Thread memory behavior.
     pub memory_mode: Option<MemoryMode>,
     /// Dynamic tools available to this thread.
+    ///
+    /// Dynamic tools are defined at thread start and persisted insert-if-absent
+    /// by position: re-sending an existing position is a no-op and only new
+    /// positions are appended.
     pub dynamic_tools: Option<Vec<DynamicToolSpec>>,
     /// Persisted event subscriptions to restore when the thread runtime resumes.
     pub subscriptions: Option<Vec<PersistedSubscription>>,
