@@ -435,3 +435,77 @@ test("explicit lifecycle status survives later session updates", () => {
     result: { type: "completed" },
   });
 });
+
+test("session/load replay keeps tool updates for tools first seen during replay", () => {
+  const { projector, notifications } = makeProjector();
+  projector.beginReplay({ mode: "load" });
+  update(projector, "tool_call", {
+    toolCallId: "new-tool-1",
+    kind: "execute",
+    title: "ls",
+    status: "in_progress",
+    rawInput: { command: "ls -la" },
+  });
+  update(projector, "tool_call_update", {
+    toolCallId: "new-tool-1",
+    status: "completed",
+    content: [{ type: "content", content: { type: "text", text: "file.txt" } }],
+  });
+  projector.endReplay({ finalize: false });
+  const items = projector
+    .turnsSnapshot()
+    .flatMap((turn) => turn.items)
+    .filter((item) => item.id === "new-tool-1");
+  assert.equal(items.length, 1, "the replayed-new tool must appear exactly once");
+  assert.equal(items[0].status, "completed");
+  assert.equal(items[0].aggregatedOutput, "file.txt");
+  assert.equal(items[0].exitCode, 0);
+  assert.equal(
+    notifications.some(
+      (notification) =>
+        notification.method === "item/completed" &&
+        notification.params?.item?.id === "new-tool-1",
+    ),
+    true,
+    "the tool completion must be emitted",
+  );
+});
+
+test("session/load replay still skips tools that already exist in the cached history", () => {
+  const { projector } = makeProjector();
+  projector.setExistingTurns([
+    {
+      id: "acp-turn-1",
+      items: [
+        {
+          type: "commandExecution",
+          id: "old-tool-1",
+          command: "echo hi",
+          status: "completed",
+          aggregatedOutput: "hi",
+        },
+      ],
+    },
+  ]);
+  projector.beginReplay({ mode: "load" });
+  update(projector, "tool_call", {
+    toolCallId: "old-tool-1",
+    kind: "execute",
+    title: "echo hi",
+    status: "in_progress",
+    rawInput: { command: "echo hi" },
+  });
+  update(projector, "tool_call_update", {
+    toolCallId: "old-tool-1",
+    status: "completed",
+    content: [{ type: "content", content: { type: "text", text: "hi" } }],
+  });
+  projector.endReplay({ finalize: false });
+  const items = projector
+    .turnsSnapshot()
+    .flatMap((turn) => turn.items)
+    .filter((item) => item.id === "old-tool-1");
+  assert.equal(items.length, 1, "existing cached tool must not be duplicated");
+  assert.equal(items[0].status, "completed");
+  assert.equal(items[0].aggregatedOutput, "hi");
+});

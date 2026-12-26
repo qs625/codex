@@ -125,9 +125,15 @@ function createAcpEventProjector({
     active: false,
     mode: null,
     skipToolIds: new Set(),
+    // Tool ids that already exist in the cached history: their replayed
+    // `tool_call`/`tool_call_update` events are skipped entirely.
+    existingToolIds: new Set(),
+    // Tool ids for which this replay already applied a `tool_call`: a
+    // duplicated `tool_call` for the same id is skipped, but later
+    // `tool_call_update` events for a replayed-new tool must still apply.
+    replayToolCallIds: new Set(),
     skipMessageIds: new Set(),
     skipReasoningIds: new Set(),
-    sawCurrentTool: new Map(),
     userTextCandidates: [],
     userReplayMessageId: null,
     userReplayBuffer: "",
@@ -683,11 +689,18 @@ function createAcpEventProjector({
           typeof update.toolCallId === "string" && update.toolCallId
             ? update.toolCallId
             : null;
-        if (id && replay.active && replay.skipToolIds.has(id)) {
-          break;
+        if (id && replay.active) {
+          // Only tools that already exist in the cached history are skipped
+          // wholesale. A tool that first appears during this replay must be
+          // projected (and its later `tool_call_update` events applied), or it
+          // would stay stuck at `inProgress` forever.
+          if (replay.skipToolIds.has(id) || replay.existingToolIds.has(id)) {
+            replay.skipToolIds.add(id);
+            break;
+          }
+          if (replay.replayToolCallIds.has(id)) break;
+          replay.replayToolCallIds.add(id);
         }
-        if (id && replay.active) replay.skipToolIds.add(id);
-        if (id && replay.active) replay.sawCurrentTool.set(id, false);
         applyToolUpdate(update, true);
         break;
       }
@@ -699,13 +712,7 @@ function createAcpEventProjector({
         if (!id) break;
         if (replay.active) {
           if (replay.skipToolIds.has(id)) break;
-          if (replay.sawCurrentTool.get(id) === false) {
-            replay.sawCurrentTool.set(id, true);
-          } else {
-            replay.skipToolIds.add(id);
-            break;
-          }
-          applyToolUpdate(update, true);
+          applyToolUpdate(update, !toolStates.has(id));
           break;
         }
         applyToolUpdate(update, !toolStates.has(id));
@@ -737,9 +744,10 @@ function createAcpEventProjector({
     replay.active = true;
     replay.mode = mode;
     replay.skipToolIds.clear();
+    replay.existingToolIds.clear();
+    replay.replayToolCallIds.clear();
     replay.skipMessageIds.clear();
     replay.skipReasoningIds.clear();
-    replay.sawCurrentTool.clear();
     replay.userTextCandidates = [];
     replay.userReplayMessageId = null;
     replay.userReplayBuffer = "";
@@ -764,6 +772,7 @@ function createAcpEventProjector({
           }
         } else {
           replay.skipToolIds.add(item.id);
+          replay.existingToolIds.add(item.id);
         }
       }
     }
@@ -776,6 +785,7 @@ function createAcpEventProjector({
     replay.userTextCandidates = [];
     replay.userReplayMessageId = null;
     replay.userReplayBuffer = "";
+    replay.replayToolCallIds.clear();
     for (const state of messageStates.values()) {
       if (state.kind === "user" && state.started && !state.completed) {
         completeMessage(state);
@@ -790,9 +800,10 @@ function createAcpEventProjector({
     replay.active = false;
     replay.mode = mode;
     replay.skipToolIds.clear();
+    replay.existingToolIds.clear();
+    replay.replayToolCallIds.clear();
     replay.skipMessageIds.clear();
     replay.skipReasoningIds.clear();
-    replay.sawCurrentTool.clear();
     toolStates.clear();
     messageStates.clear();
     planStates.clear();
