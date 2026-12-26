@@ -258,3 +258,14 @@ test("interrupt stop reason maps to interrupted and failed prompts to failed", (
   assert.equal(failed.error.message, "boom");
   assert.equal(projector.lifecycleStatus.type, "systemError");
 });
+
+test("explicit lifecycle status survives later session updates", () => {
+  const { projector } = makeProjector();
+  assert.equal(projector.lifecycleStatus.type, "initializing");
+  projector.lifecycleStatus = { type: "final", result: { type: "completed" } };
+  update(projector, "usage_update", { used: 10, size: 100 });
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "final",
+    result: { type: "completed" },
+  });
+});

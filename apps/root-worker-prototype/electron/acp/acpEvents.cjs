@@ -838,6 +838,9 @@ function createAcpEventProjector({
     set sessionId(value) {
       sessionId = value ?? null;
     },
+    set lifecycleStatus(value) {
+      threadStatus = value ?? { type: "final", result: { type: "completed" } };
+    },
     get title() {
       return title;
     },

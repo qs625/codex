@@ -794,6 +794,14 @@ function createAcpThreadService({
       }
     }
     registerSession(state);
+    // A freshly created/resumed session is idle until a prompt starts. Pin
+    // the projector status so later metadata updates cannot revert the
+    // thread from completed back to initializing.
+    state.projector.lifecycleStatus = {
+      type: "final",
+      result: { type: "completed" },
+    };
+    syncThreadFromProjector(state);
     saveThreadCache(state);
     return result;
   }
