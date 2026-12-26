@@ -135,6 +135,12 @@ test("resolveRightPanelCollapsed keeps the user's state for a selected thread", 
   assert.equal(resolveRightPanelCollapsed(true, true), true);
 });
 
+test("resolveRightPanelCollapsed forces the panel folded while Config is active", () => {
+  assert.equal(resolveRightPanelCollapsed(false, true, true), true);
+  assert.equal(resolveRightPanelCollapsed(true, true, true), true);
+  assert.equal(resolveRightPanelCollapsed(false, false, true), true);
+});
+
 test("web runtime only offers the cloud-backed right panel views", () => {
   // Thread analysis, Init Context and the terminal read the cloud thread over
   // its app-server WebSocket; the local-only views need the Electron bridge.

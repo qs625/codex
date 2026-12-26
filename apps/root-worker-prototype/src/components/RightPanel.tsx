@@ -68,6 +68,7 @@ import {
   isRightPanelViewAvailable,
   resolveRightPanelTabClick,
 } from "../lib/rightPanelView";
+import { useResolvedTheme } from "../lib/themePreference";
 import { ProjectTaskListSection } from "./ProjectTaskBoardPanel";
 import { useLiveCommandNowMs } from "./useLiveCommandNowMs";
 import { hasYoungRunningCommandExecution } from "../lib/activeCommands";
@@ -185,6 +186,7 @@ export function RightPanel({
   onGitDiffPreviewChange,
   availableSkillCount,
   isCollapsed,
+  collapseLocked = false,
   onNavigateToSymbol,
   onOpenPreviewExternally,
   onOpenPreviewInBrowser,
@@ -251,6 +253,7 @@ export function RightPanel({
   onGitDiffPreviewChange?: (state: GitDiffPreviewState) => void;
   availableSkillCount: number;
   isCollapsed: boolean;
+  collapseLocked?: boolean;
   onNavigateToSymbol: (
     destination: FileLocation,
     sourceLocation: FileLocation,
@@ -329,13 +332,14 @@ export function RightPanel({
 }) {
   const { t } = useI18n("workspace");
   const gitController = useGitSnapshotController({ cwd: thread?.cwd ?? null });
+  const effectiveCollapsed = isCollapsed || collapseLocked;
   // Live Commands only lists running commands older than the exec_command wait
   // window, so the panel ticks a clock while a young command is still running
   // in the Thread analysis view. Without one the analysis keeps using its own
   // fresh `now` (so the schedule agenda is unaffected).
   const liveCommandClockEnabled =
     activeView === "skills" &&
-    !isCollapsed &&
+    !effectiveCollapsed &&
     hasYoungRunningCommandExecution(thread, Date.now());
   const liveCommandNowMs = useLiveCommandNowMs(liveCommandClockEnabled);
   const threadAnalysis = useMemo(
@@ -405,6 +409,9 @@ export function RightPanel({
   });
 
   const focusCommandMonitor = (monitor: MonitorSummary) => {
+    if (collapseLocked) {
+      return;
+    }
     if (onFocusCommandMonitor) {
       onFocusCommandMonitor(monitor);
       return;
@@ -447,6 +454,10 @@ export function RightPanel({
     event: DragEvent<HTMLButtonElement>,
     view: RightPanelView,
   ) {
+    if (collapseLocked) {
+      event.preventDefault();
+      return;
+    }
     const kind = workspaceObjectKindForView(view);
     if (!kind) {
       event.preventDefault();
@@ -475,6 +486,9 @@ export function RightPanel({
   function handleWorkspaceObjectReturnDragOver(
     event: DragEvent<HTMLElement>,
   ) {
+    if (collapseLocked) {
+      return;
+    }
     if (!hasWorkspaceObjectDragData(event.dataTransfer)) {
       return;
     }
@@ -486,6 +500,9 @@ export function RightPanel({
     event: DragEvent<HTMLElement>,
     view: RightPanelView | null,
   ) {
+    if (collapseLocked) {
+      return;
+    }
     const payload = getReturnableWorkspaceObject(event, view);
     if (!payload) {
       return;
@@ -499,10 +516,10 @@ export function RightPanel({
 
   return (
     <aside
-      className={`right-panel ${isCollapsed ? "collapsed" : ""}${activeView === "context-inspector" ? " init-context-active" : ""}`}
+      className={`right-panel ${effectiveCollapsed ? "collapsed" : ""}${activeView === "context-inspector" ? " init-context-active" : ""}`}
     >
       <div className="right-panel-body">
-        {!isCollapsed ? (
+        {!effectiveCollapsed ? (
           <div
             className="right-panel-content"
             onDragOver={(event) =>
@@ -655,7 +672,8 @@ export function RightPanel({
             <button
               key={item.view}
               type="button"
-              draggable={workspaceObjectKindForView(item.view) != null}
+              disabled={collapseLocked}
+              draggable={!collapseLocked && workspaceObjectKindForView(item.view) != null}
               className={`panel-rail-button ${
                 item.view === activeView ? "active" : ""
               }`}
@@ -667,6 +685,9 @@ export function RightPanel({
               onBlur={() => setContextTooltipVisible(false)}
               onKeyDown={(event) => { if (event.key === "Escape") setContextTooltipVisible(false); }}
               onDoubleClick={() => {
+                if (collapseLocked) {
+                  return;
+                }
                 const kind = workspaceObjectKindForView(item.view);
                 if (kind) {
                   onOpenWorkspaceObject?.(kind);
@@ -682,10 +703,13 @@ export function RightPanel({
                 handleWorkspaceObjectReturnDrop(event, item.view)
               }
               onClick={() => {
+                if (collapseLocked) {
+                  return;
+                }
                 const next = resolveRightPanelTabClick({
                   activeView,
                   clickedView: item.view,
-                  isCollapsed,
+                  isCollapsed: effectiveCollapsed,
                 });
                 if (item.view === "terminal") {
                   setTerminalPanelFocusRequestToken((current) => current + 1);
@@ -3269,6 +3293,8 @@ export function FilePreviewPanel({
   thread: Thread | null;
 }) {
   const { t } = useI18n("files");
+  const resolvedTheme = useResolvedTheme();
+  const monacoTheme = resolvedTheme === "dark" ? "vs-dark" : "vs";
   const gitDiffErrorText = gitDiffPreviewError === null ? null : displayUiError(gitDiffPreviewError);
   const savePreviewDraftRef = useRef<() => void>(() => {});
   const previewRenderMode = filePreviewRenderMode(preview);
@@ -3648,7 +3674,7 @@ export function FilePreviewPanel({
                       wordWrap: "on",
                     }}
                     path={preview.path}
-                    theme="vs"
+                    theme={monacoTheme}
                     value={previewDraft}
                   />
                 </div>
@@ -3671,6 +3697,8 @@ export function GitDiffPreviewPanel({
   loading: boolean;
 }) {
   const { t } = useI18n("files");
+  const resolvedTheme = useResolvedTheme();
+  const monacoTheme = resolvedTheme === "dark" ? "vs-dark" : "vs";
   const errorText = error === null ? null : displayUiError(error);
   if (loading) {
     return <div className="preview-empty">{t("loadingGitDiff")}</div>;
@@ -3757,7 +3785,7 @@ export function GitDiffPreviewPanel({
                 wordWrap: "off",
               }}
               path={`git-diff:${diff.path ?? "unknown"}`}
-              theme="vs"
+              theme={monacoTheme}
               value={diff.unifiedDiff}
             />
           ) : null}
@@ -3784,7 +3812,7 @@ export function GitDiffPreviewPanel({
               scrollBeyondLastLine: false,
               wordWrap: "on",
             }}
-            theme="vs"
+            theme={monacoTheme}
           />
         </div>
       )}

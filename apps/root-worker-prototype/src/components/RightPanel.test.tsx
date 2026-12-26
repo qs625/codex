@@ -16,6 +16,7 @@ import {
   functionBody,
   jsxElements,
   jsxPropExpression,
+  jsxStringProp,
   namedCalls,
   normalizeText,
   objectLiteralProps,
@@ -1283,6 +1284,7 @@ function renderRightPanel(
     fileTreeLoadingPath?: string | null;
     expandedTreeDirectories?: string[];
     isCollapsed?: boolean;
+    collapseLocked?: boolean;
     modelContextWindowOverride?: number | null;
     preview?: FilePreview | null;
     previewError?: string | null;
@@ -1331,6 +1333,7 @@ function renderRightPanel(
       availableSkillCount={0}
       workspaceTabsEnabled={options?.workspaceTabsEnabled ?? false}
       isCollapsed={options?.isCollapsed ?? false}
+      collapseLocked={options?.collapseLocked ?? false}
       expandedTreeDirectories={options?.expandedTreeDirectories ?? []}
       fileTreeEntriesByPath={options?.fileTreeEntriesByPath ?? {}}
       fileTreeErrorsByPath={options?.fileTreeErrorsByPath ?? {}}
@@ -2793,6 +2796,7 @@ test("return drag expands the target panel but only concrete IDs close and focus
       const panel = loadProductionBindings(rightPanelSource, [
         "workspaceObjectKindForView", "getReturnableWorkspaceObject", "handleWorkspaceObjectReturnDrop",
       ], {
+        collapseLocked: false,
         preview: null,
         readWorkspaceObjectDragData,
         onSetActiveView: (view: string) => actions.push(["panel-view", view]),
@@ -3784,6 +3788,88 @@ test("collapsed browser panel keeps rail and omits browser content", () => {
   assert.doesNotMatch(markup, /Open a page in the right panel/);
 });
 
+test("config workspace locks the right panel folded and disables the rail", () => {
+  const markup = renderRightPanel(makeThread([]), "browser", {
+    collapseLocked: true,
+  });
+
+  assert.match(markup, /right-panel collapsed/);
+  assert.match(markup, /<button[^>]*disabled=""[^>]*aria-label="Browser"/);
+  assert.doesNotMatch(markup, /Browser URL/);
+  assert.doesNotMatch(markup, /Open a page in the right panel/);
+});
+
+test("RightPanel handles locked return drops and command monitor focus without expanding", () => {
+  const rightPanelSource = readRawSource("rightPanel");
+  const panel = loadProductionBindings(rightPanelSource, [
+    "workspaceObjectKindForView",
+    "getReturnableWorkspaceObject",
+    "handleWorkspaceObjectReturnDragOver",
+    "handleWorkspaceObjectReturnDrop",
+  ], {
+    collapseLocked: true,
+    preview: null,
+    readWorkspaceObjectDragData,
+    onSetActiveView: () => {
+      throw new Error("locked panel must not switch views");
+    },
+    onSetCollapsed: () => {
+      throw new Error("locked panel must not expand");
+    },
+    onReturnWorkspaceObject: () => {
+      throw new Error("locked panel must not return objects");
+    },
+  });
+  let prevented = false;
+  panel.handleWorkspaceObjectReturnDragOver({
+    dataTransfer: { getData: () => JSON.stringify({ kind: "browser", browserTabId: "browser-1" }) },
+    preventDefault: () => { prevented = true; },
+  });
+  assert.equal(prevented, false);
+  panel.handleWorkspaceObjectReturnDrop({
+    dataTransfer: { getData: () => JSON.stringify({ kind: "browser", browserTabId: "browser-1" }) },
+    preventDefault: () => { prevented = true; },
+    stopPropagation: () => {},
+  }, null);
+  assert.equal(prevented, false);
+});
+
+test("RightPanel derives Monaco theme from the resolved theme", () => {
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const themes = jsxElements(rightPanel, "Editor").concat(
+    jsxElements(rightPanel, "DiffEditor"),
+  );
+
+  assert.ok(
+    namedCalls(rightPanel, "useResolvedTheme").length >= 2,
+    "preview and git diff panels subscribe to the resolved theme",
+  );
+  assert.equal(themes.length, 3);
+  for (const theme of themes) {
+    assert.equal(
+      jsxPropExpression(theme, "theme")?.getText(),
+      "monacoTheme",
+      "every Monaco editor receives the resolved Monaco theme",
+    );
+  }
+  const monacoThemes = findNodes(rightPanel, ts.isVariableDeclaration)
+    .filter(
+      (declaration) =>
+        ts.isIdentifier(declaration.name) && declaration.name.text === "monacoTheme",
+    );
+  assert.equal(monacoThemes.length, 2);
+  for (const declaration of monacoThemes) {
+    assert.ok(declaration.initializer, "monacoTheme has an initializer");
+    assert.equal(
+      compactText(declaration.initializer),
+      'resolvedTheme==="dark"?"vs-dark":"vs"',
+    );
+  }
+  for (const theme of themes) {
+    assert.equal(jsxStringProp(theme, "theme"), undefined);
+  }
+});
+
 test("renders thread goal details in thread analysis", () => {
   const markup = renderWithElectronGitDiffBridge(
     <RightPanel
@@ -4372,7 +4458,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   ]);
   assertMatches(rightPanelSource, [
     /type WorkspaceOpenableRightPanelObject/,
-    /draggable=\{workspaceObjectKindForView\(item\.view\) != null\}/,
+    /draggable=\{!collapseLocked && workspaceObjectKindForView\(item\.view\) != null\}/,
     /writeWorkspaceObjectDragData\(event\.dataTransfer, kind\)/,
     /onOpenWorkspaceObject\?\.\(kind\)/,
     /hasWorkspaceObjectDragData\(event\.dataTransfer\)/,
@@ -7360,7 +7446,11 @@ test("right panel folds while no thread is selected and reuses the stored state 
   assert.equal(resolve.length, 1, "effectiveRightPanelCollapsed derives from resolveRightPanelCollapsed");
   assert.deepEqual(
     resolve[0]!.arguments.map((argument) => normalizeText(argument)),
-    ["isRightPanelCollapsed", "selectedThread !== null"],
+    [
+      "isRightPanelCollapsed",
+      "selectedThread !== null",
+      "isConfigWorkspaceTabActive",
+    ],
   );
 
   // The panel receives the derived fold, and the grid's right column follows it.
@@ -7370,6 +7460,25 @@ test("right panel folds while no thread is selected and reuses the stored state 
     jsxPropExpression(rightPanels[0]!, "isCollapsed")?.getText(),
     "effectiveRightPanelCollapsed",
   );
+  assert.equal(
+    jsxPropExpression(rightPanels[0]!, "collapseLocked")?.getText(),
+    "isConfigWorkspaceTabActive",
+  );
+  const activeConfigTab = variableInitializer(app, "isConfigWorkspaceTabActive");
+  assert.equal(compactText(activeConfigTab), 'activeWorkspaceTab?.kind==="config"');
+  const collapseSetter = findNodes(
+    app,
+    (node): node is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(node) &&
+      node.name?.text === "setIsRightPanelCollapsed",
+  )[0];
+  assert.ok(collapseSetter?.body, "setIsRightPanelCollapsed is a function declaration");
+  const configGuard = findIfStatement(
+    collapseSetter!.body!,
+    (statement) => compactText(statement.expression) === "isConfigWorkspaceTabActiveRef.current",
+  );
+  assert.ok(configGuard, "Config tab active state blocks persisted collapse changes");
+  assert.equal(compactText(configGuard!.thenStatement), "{return;}");
   const widthProperty = findNodes(app, ts.isPropertyAssignment).find(
     (property) => ts.isStringLiteral(property.name) && property.name.text === "--right-panel-width",
   );
@@ -7382,7 +7491,7 @@ test("right panel folds while no thread is selected and reuses the stored state 
   // The stored collapse flag is only toggled for an actual selected thread;
   // the no-thread fold is derived, never persisted.
   const unfoldIf = findIfStatement(app, (statement) =>
-    normalizeText(statement.expression).replace(/\s+/g, "") ===
+    compactText(statement.expression) ===
       "effectiveRightPanelCollapsed&&selectedThread!==null",
   );
   assert.ok(unfoldIf, "resizer drag only persists an unfold for a selected thread");
