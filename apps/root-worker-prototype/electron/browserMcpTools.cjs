@@ -558,6 +558,15 @@ function pageOperation(operation, args) {
   return { performed: true };
 }
 
+// Tools whose single owner for a cloud thread is the control-plane MCP
+// (`/mcp`, T69-25): the center persists schedules and the project task board,
+// so a cloud sandbox must not also see the client-owned twins (same names,
+// different store and trigger source). Local threads keep them (client SQLite).
+const CLOUD_OWNED_TOOL_NAMES = new Set([
+  PROJECT_TASK_TOOL_NAME,
+  ...SCHEDULE_TOOLS.map((tool) => tool.name),
+]);
+
 function createBrowserMcpTools(adapter) {
   const busy = new Map();
   // Capability marker only: lifecycle and enumeration remain panel.tabs-owned.
@@ -628,21 +637,46 @@ function createBrowserMcpTools(adapter) {
     // existing shape.
     ...(tab.appUi === true ? { type: APP_UI_TAB_TYPE } : {}),
   });
+  const allTools = [
+    browserTool,
+    projectTaskTool,
+    ...INTER_AGENT_TOOL_SPECS,
+    artifactTool,
+    replyTool,
+    ...SCHEDULE_TOOLS,
+    requestRuntimeRestartTool,
+    requestUserInputTool,
+  ];
+  // A cloud thread's app-server runs in a sandbox that already gets the
+  // control-plane MCP, so the client-owned schedule/task tools are hidden for
+  // it (and refused if a stale client still calls them). Local threads keep
+  // the full list; an unknown thread id stays local.
+  const isCloudThread = (threadId) => {
+    if (typeof threadId !== "string" || !threadId.trim()) return false;
+    try {
+      return Boolean(adapter.isCloudThread?.(threadId));
+    } catch {
+      return false;
+    }
+  };
+  const toolsForThread = (threadId) =>
+    isCloudThread(threadId)
+      ? allTools.filter((tool) => !CLOUD_OWNED_TOOL_NAMES.has(tool.name))
+      : allTools;
   return {
-    tools: [
-      browserTool,
-      projectTaskTool,
-      ...INTER_AGENT_TOOL_SPECS,
-      artifactTool,
-      replyTool,
-      ...SCHEDULE_TOOLS,
-      requestRuntimeRestartTool,
-      requestUserInputTool,
-    ],
+    tools: allTools,
+    toolsForThread,
+    cloudOwnedToolNames: CLOUD_OWNED_TOOL_NAMES,
     // Main-only restore seam: never part of model arguments or renderer IPC.
     isOwned: tab => owners.get(tab) === tab.state.threadId && Boolean(tab.state.threadId),
     restoreOwnership: grantOwnership,
     async callTool(toolName, input, { threadId, signal }) {
+      if (CLOUD_OWNED_TOOL_NAMES.has(toolName) && isCloudThread(threadId)) {
+        fail(
+          "unknown_tool",
+          "This tool is provided by the control-plane MCP for cloud threads.",
+        );
+      }
       if (toolName === PROJECT_TASK_TOOL_NAME) {
         return callProjectTaskTool(input, { threadId, adapter });
       }

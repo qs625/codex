@@ -324,6 +324,99 @@ test("tools/list publishes browser, manage_project_tasks, inter-agent, publish_a
   }
 });
 
+test("cloud threads hide the client-owned schedule and task tools; local threads keep them", async () => {
+  const cloudThreads = new Set(["cloud-1"]);
+  const { tools, store } = makeProjectTaskTools({
+    isCloudThread: (threadId) => cloudThreads.has(threadId),
+  });
+  assert.deepEqual(
+    tools.cloudOwnedToolNames,
+    new Set(["manage_project_tasks", "schedule_subscribe", "schedule_unsubscribe", "schedule_list"]),
+  );
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  const cloudOwned = ["manage_project_tasks", "schedule_subscribe", "schedule_unsubscribe", "schedule_list"];
+  try {
+    // tools/list names the thread through _meta.threadId when present.
+    const cloudList = (await post(endpoint, {
+      id: 1, method: "tools/list", params: { _meta: { threadId: "cloud-1" } },
+    })).result.tools.map((tool) => tool.name);
+    for (const name of cloudOwned) {
+      assert.equal(cloudList.includes(name), false, `cloud thread must not see ${name}: ${cloudList}`);
+    }
+    assert.ok(cloudList.includes("browser"));
+    assert.ok(cloudList.includes("reply"));
+    assert.ok(cloudList.includes("spawn_agent"));
+
+    const localList = (await post(endpoint, {
+      id: 2, method: "tools/list", params: { _meta: { threadId: "local-1" } },
+    })).result.tools.map((tool) => tool.name);
+    for (const name of cloudOwned) {
+      assert.ok(localList.includes(name), `local thread must keep ${name}: ${localList}`);
+    }
+
+    // A session-bound client (no per-request _meta) resolves the thread from
+    // the Mcp-Session-Id header returned by initialize.
+    const initRes = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 3, method: "initialize",
+        params: { protocolVersion: "2025-06-18", _meta: { threadId: "cloud-1" } },
+      }),
+    });
+    const init = await initRes.json();
+    assert.equal(init.result.instructions.includes("manage_project_tasks"), false);
+    assert.equal(init.result.instructions.includes("schedule_subscribe"), false);
+    assert.match(init.result.instructions, /`reply` tool is the only channel/);
+    const sessionId = initRes.headers.get("mcp-session-id");
+    assert.ok(sessionId);
+    const sessionList = (await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "Mcp-Session-Id": sessionId },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list" }),
+    })).json()).result.tools.map((tool) => tool.name);
+    assert.equal(sessionList.includes("manage_project_tasks"), false);
+    assert.equal(sessionList.includes("schedule_list"), false);
+
+    // A local session keeps the full list and the local instructions.
+    const localInitRes = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 5, method: "initialize",
+        params: { protocolVersion: "2025-06-18", _meta: { threadId: "local-1" } },
+      }),
+    });
+    const localInit = await localInitRes.json();
+    assert.match(localInit.result.instructions, /manage_project_tasks/);
+    assert.match(localInit.result.instructions, /schedule_subscribe/);
+    const localSessionId = localInitRes.headers.get("mcp-session-id");
+    const localSessionList = (await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "Mcp-Session-Id": localSessionId },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 6, method: "tools/list" }),
+    })).json()).result.tools.map((tool) => tool.name);
+    assert.ok(localSessionList.includes("manage_project_tasks"));
+    assert.ok(localSessionList.includes("schedule_list"));
+
+    // A stale client calling a cloud-owned tool on a cloud thread is refused
+    // without touching the local store.
+    for (const name of cloudOwned) {
+      const reply = await post(endpoint, {
+        id: 7, method: "tools/call",
+        params: { name, arguments: {}, _meta: { threadId: "cloud-1" } },
+      });
+      assert.equal(reply.result.isError, true, `${name}: ${JSON.stringify(reply)}`);
+      assert.equal(reply.result.structuredContent.error.code, "unknown_tool");
+    }
+    assert.equal(store.getSnapshot("/proj").tasks.length, 0);
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
 test("MCP create lands a task and broadcasts once", async () => {
   const { tools, store, broadcasts } = makeProjectTaskTools();
   const { server, post } = startTaskServer(tools);
