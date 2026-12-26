@@ -77,6 +77,70 @@ function cellsForThread(thread: string): ConversationCell[] {
   ];
 }
 
+function alignmentCells(): ConversationCell[] {
+  return [
+    {
+      id: "alignment-agent",
+      kind: "message",
+      entries: [{
+        ...entry("alignment-agent", "message"),
+        role: "agent",
+        author: "Codex",
+        text: "Assistant column geometry check.",
+      }],
+    },
+    {
+      id: "alignment-user",
+      kind: "message",
+      entries: [{
+        ...entry("alignment-user", "message"),
+        role: "user",
+        author: "You",
+        text: "User message ".repeat(40),
+      }],
+    },
+    {
+      id: "alignment-mcp",
+      kind: "mcpInput",
+      entries: [{
+        ...entry("alignment-mcp", "mcpInput"),
+        role: "system",
+        author: "system",
+        text: "Inbound input geometry check.",
+        mcpInput: {
+          serverName: "lark",
+          source: { kind: "external_app", label: "Lark" },
+        },
+      }],
+    },
+  ];
+}
+
+function AlignmentFixture() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => setReady(true), []);
+  const cells = useMemo(alignmentCells, []);
+  return (
+    <div className="conversation-panel" style={{ height: 760, width: "100%" }}>
+      <div ref={containerRef} className="conversation-scroll">
+        {ready && (
+          <ConversationVirtualList
+            cells={cells}
+            conversationKey="alignment"
+            containerRef={containerRef}
+            focusedItem={null}
+            onOpenLocalFile={() => {}}
+            onOpenArtifactUrl={() => {}}
+            searchCurrentCellId={null}
+            searchMatchCellIds={new Set()}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Harness() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
@@ -210,6 +274,8 @@ createRoot(document.getElementById("root")!).render(
     <SummaryFixture />
   ) : new URLSearchParams(location.search).has("row-render-count") ? (
     <RowRenderCountFixture />
+  ) : new URLSearchParams(location.search).has("alignment") ? (
+    <AlignmentFixture />
   ) : (
     <Harness />
   ),

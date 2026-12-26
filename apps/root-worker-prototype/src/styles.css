@@ -2956,12 +2956,8 @@ button.input-fact-content {
   flex-direction: row-reverse;
 }
 
-.message-row-user .message-avatar {
-  display: none;
-}
-
 .message-row-user .message-main {
-  flex: 0 1 76%;
+  flex: 1;
 }
 
 .message-row-user .message-head,
@@ -2998,16 +2994,22 @@ button.input-fact-content {
   font-size: 13px;
 }
 
+.message-row .message-time,
 .message-row-user .message-user-time,
-.inter-agent-message .inter-agent-time {
+.inter-agent-message .inter-agent-time,
+.mcp-input-time {
   opacity: 0;
   transition: opacity 140ms ease;
 }
 
+.message-row:hover .message-time,
+.message-row:focus-within .message-time,
 .message-row-user:hover .message-user-time,
 .message-row-user:focus-within .message-user-time,
 .inter-agent-message:hover .inter-agent-time,
-.inter-agent-message:focus-within .inter-agent-time {
+.inter-agent-message:focus-within .inter-agent-time,
+.mcp-input-row:hover .mcp-input-time,
+.mcp-input-row:focus-within .mcp-input-time {
   opacity: 1;
 }
 
@@ -3037,12 +3039,6 @@ button.input-fact-content {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-}
-
-@media (max-width: 720px) {
-  .message-row-user .message-main {
-    flex-basis: min(90%, calc(100% - 56px));
-  }
 }
 
 .markdown-content {
@@ -3661,7 +3657,6 @@ button.input-fact-content {
 }
 
 @media (max-width: 520px) {
-  .message-row-user .message-main,
   .inter-agent-message-incoming .inter-agent-message-main {
     flex-basis: calc(100% - 12px);
     max-width: calc(100% - 12px);
@@ -7970,9 +7965,9 @@ button.input-fact-content {
 }
 
 /* Inbound inputs sit on the right like the user's own messages. The cluster
-   reuses `.message-row-user` geometry (row-reverse, no avatar, narrower main,
-   16px radius); only the source header differs. `.mcp-input-row` also joins the
-   flex row group above so `flex-direction`/`flex-basis` actually apply. */
+   shares the row-reverse direction and 16px radius, but has no avatar and keeps
+   its own narrower main column; only the source header differs. `.mcp-input-row`
+   also joins the flex row group above so `flex-direction`/`flex-basis` apply. */
 .mcp-input-row.mcp-input-row-user {
   flex-direction: row-reverse;
 }
