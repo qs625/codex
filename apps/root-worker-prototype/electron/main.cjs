@@ -2214,7 +2214,15 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
 // client-owned and merged in here so the new-thread form can offer both.
 ipcMain.handle("codex:listThreadProviders", async (_event, cwd = defaultWorkspace) => {
   await ensureDefaultWorkspace();
-  const native = await appServerClient.request("threadProvider/list", { cwd });
+  let native = null;
+  try {
+    native = await appServerClient.request("threadProvider/list", { cwd });
+  } catch (error) {
+    console.warn(
+      "[acp] native thread provider listing failed; returning ACP providers only",
+      error?.message ?? error,
+    );
+  }
   const acp = acpProviderCatalog?.list?.() ?? [];
   const seen = new Set();
   const data = [];

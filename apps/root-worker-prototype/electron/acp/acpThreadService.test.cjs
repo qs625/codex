@@ -418,8 +418,12 @@ test("thread/list, model/list, goal and unsupported methods answer on the ACP ro
     await service.request("thread/goal/clear", { threadId: created.thread.id }),
     { cleared: false },
   );
+  assert.deepEqual(
+    await service.request("thread/compact/start", { threadId: created.thread.id }),
+    { ok: true, skipped: true },
+  );
   await assert.rejects(
-    service.request("thread/compact/start", { threadId: created.thread.id }),
+    service.request("thread/rollback", { threadId: created.thread.id }),
     (error) => {
       assert.equal(error.code, "acp_unsupported");
       return true;
@@ -464,5 +468,85 @@ test("unknown providers and unavailable providers are rejected", async () => {
       return true;
     },
   );
+  await service.closeAll();
+});
+
+test("missing adapter binaries fail createThread with acp_adapter_not_found", async () => {
+  const providers = {
+    get(id) {
+      if (id !== "codex-acp") return null;
+      return {
+        id: "codex-acp",
+        displayName: "Codex",
+        kind: "acp",
+        available: false,
+        unavailableCode: "acp_adapter_not_found",
+        unavailableReason: "未找到 npx/Node，请安装 Node.js 或设置 MORPHEUS_ACP_CODEX_COMMAND",
+        capabilities: {},
+        adapter: { command: "npx", args: [], env: {} },
+      };
+    },
+    has: (id) => id === "codex-acp",
+    list: () => [],
+  };
+  const { service, dir } = makeService({ providers });
+  await assert.rejects(
+    service.createThread({ threadProvider: "codex-acp", cwd: dir }),
+    (error) => {
+      assert.equal(error.code, "acp_adapter_not_found");
+      assert.match(error.message, /MORPHEUS_ACP_CODEX_COMMAND/);
+      return true;
+    },
+  );
+  await service.closeAll();
+});
+
+test("resolved adapter dirs are prepended to the child PATH", async () => {
+  const dir = tempDir();
+  const calls = [];
+  const providers = {
+    get(id) {
+      if (id !== "codex-acp") return null;
+      return {
+        id: "codex-acp",
+        displayName: "Codex",
+        kind: "acp",
+        available: true,
+        unavailableReason: null,
+        capabilities: {},
+        adapter: {
+          command: "npx",
+          args: [],
+          env: { NO_BROWSER: "1" },
+          resolvedDirs: ["/opt/resolved-node/bin"],
+        },
+      };
+    },
+    has: (id) => id === "codex-acp",
+    list: () => [],
+  };
+  const { service } = makeService({
+    dir,
+    providers,
+    clientFactory: (options) => {
+      calls.push(options);
+      return createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+      });
+    },
+  });
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(
+    calls[0].env.PATH.split(path.delimiter)[0],
+    "/opt/resolved-node/bin",
+  );
+  assert.equal(calls[0].env.NO_BROWSER, "1");
+  assert.ok(created.thread.id.startsWith("acp-"));
   await service.closeAll();
 });
