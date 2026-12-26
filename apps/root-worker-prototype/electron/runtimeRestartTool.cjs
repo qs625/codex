@@ -123,33 +123,83 @@ function scheduleRestart(
   reason,
   { gracefulShutdownAppServer, appExit, watchdogMs = RESTART_WATCHDOG_MS },
 ) {
-  let exited = false;
-  const exitOnce = (cause) => {
-    if (exited) {
-      return;
+  const effectiveWatchdogMs =
+    Number.isFinite(watchdogMs) && watchdogMs > 0
+      ? watchdogMs
+      : RESTART_WATCHDOG_MS;
+  // The watchdog is only cleared once appExit has resolved (the payload is
+  // going away). Clearing it before appExit ran let a hung appExit wedge the
+  // runtime on the old Capsule with no fallback left.
+  let watchdog = null;
+  let settled = false;
+  let attempts = 0;
+  let normalExitRequested = false;
+  let watchdogFired = false;
+
+  const clearWatchdog = () => {
+    if (watchdog) {
+      clearTimeout(watchdog);
+      watchdog = null;
     }
-    exited = true;
-    clearTimeout(watchdog);
+  };
+  const armWatchdog = () => {
+    clearWatchdog();
+    watchdog = setTimeout(() => {
+      watchdog = null;
+      if (settled || watchdogFired) {
+        return;
+      }
+      watchdogFired = true;
+      console.error(
+        "[prototype] runtime restart watchdog fired; forcing payload exit",
+        JSON.stringify({ reason, watchdogMs: effectiveWatchdogMs }),
+      );
+      // Bypass the normal-exit latch: an earlier appExit may be hung or may
+      // have failed. This is the last chance to leave the old Capsule.
+      void attemptExit("watchdog", { force: true });
+    }, effectiveWatchdogMs);
+    watchdog.unref?.();
+  };
+  const attemptExit = (cause, { force = false } = {}) => {
+    if (settled) {
+      return Promise.resolve();
+    }
+    attempts += 1;
     return Promise.resolve()
       .then(() => appExit(1))
+      .then(() => {
+        settled = true;
+        clearWatchdog();
+      })
       .catch((error) => {
         console.error(
           "[prototype] runtime restart exit failed",
-          JSON.stringify({ reason, cause, error: errorMessage(error) }),
+          JSON.stringify({
+            reason,
+            cause,
+            attempt: attempts,
+            error: errorMessage(error),
+          }),
         );
+        // One retry: a blocked exit (for example a child stop that timed out)
+        // must not leave the payload on the old Capsule. The watchdog stays
+        // armed while the retry runs, so a hung retry is still forced out.
+        if (!force && attempts < 2 && !settled) {
+          return attemptExit(`${cause}-retry`);
+        }
       });
+  };
+  const exitOnce = (cause) => {
+    if (normalExitRequested || watchdogFired) {
+      return Promise.resolve();
+    }
+    normalExitRequested = true;
+    return attemptExit(cause);
   };
   // The shutdown path is bounded (graceful ack timeout + forced stop), but if
   // it somehow never settles the payload still has to exit so the Launcher can
   // start the selected Capsule.
-  const watchdog = setTimeout(() => {
-    console.error(
-      "[prototype] runtime restart watchdog fired; exiting payload",
-      JSON.stringify({ reason, watchdogMs }),
-    );
-    void exitOnce("watchdog");
-  }, watchdogMs);
-  watchdog.unref?.();
+  armWatchdog();
   setImmediate(() => {
     Promise.resolve()
       .then(() => gracefulShutdownAppServer(reason))

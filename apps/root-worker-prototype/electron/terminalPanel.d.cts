@@ -178,6 +178,10 @@ export declare function terminalCommandItemKey(value: {
   threadId?: string | null;
   commandItemId?: string | null;
 }): string | null;
+export declare function detachedKeyMatchesUserProcessId(
+  key: string,
+  processId: string,
+): boolean;
 export declare function isTerminalSessionDetached(
   state: TerminalPanelState,
   value: {

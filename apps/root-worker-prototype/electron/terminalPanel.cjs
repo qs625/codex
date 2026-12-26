@@ -628,6 +628,17 @@ function terminalCommandItemKey(value) {
   return terminalCommandLookupKey(value.threadId, value.commandItemId);
 }
 
+/// Whether a detached session key (`terminalSessionKey`) names a user shell
+/// with this process id. Parses the key shape in one place so callers never
+/// split on `:` themselves (thread ids may contain colons, model command keys
+/// share the same set).
+function detachedKeyMatchesUserProcessId(key, processId) {
+  if (typeof key !== "string" || !key || typeof processId !== "string" || !processId) {
+    return false;
+  }
+  return key.startsWith(`user::${processId}:`);
+}
+
 function terminalCommandLookupKey(threadId, commandItemId) {
   if (
     typeof threadId !== "string" ||
@@ -821,5 +832,6 @@ module.exports = {
   terminalTabsNeedLiveSessionRefresh,
   terminalTabSupports,
   terminalCommandItemKey,
+  detachedKeyMatchesUserProcessId,
   terminalSessionKey,
 };

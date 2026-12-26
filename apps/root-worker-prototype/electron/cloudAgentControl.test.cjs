@@ -8,7 +8,7 @@ const {
   DEFAULT_CONTROL_URL,
   createCloudAgentApi,
   resolveControlConfig,
-} = require("./cloudAgentControl.cjs");
+} = require("./cloud/provider.cjs");
 
 function jsonResponse(body, { status = 200, headers = {} } = {}) {
   return new Response(JSON.stringify(body), {

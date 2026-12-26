@@ -367,6 +367,10 @@ const computerUseHttpProxy = computerUseHttpSupervisor
 let directChildrenStop = null;
 let appServerResumeInFlight = null;
 let remoteDebuggingProxy = null;
+// Overall bound for proving every direct child stopped. Each step is bounded
+// on its own, but a hung listener close (or a future step without a timeout)
+// must never wedge quit / restart exit forever.
+let directChildrenStopDeadlineMs = 25_000;
 function stopRootWorkerDirectChildren(reason) {
   freezeBrowserNavigationForQuit();
   // Fatal, quit and update exits share the current attempt. A failed normal
@@ -378,44 +382,74 @@ function stopRootWorkerDirectChildren(reason) {
   return directChildrenStop;
 }
 async function stopRootWorkerDirectChildrenOnce(reason) {
-  // Close the proxy listener first: once it is gone no late MCP request can
-  // re-start the helper between the two stops.
-  await computerUseHttpProxy?.stop();
-  const computerUseStop =
-    (await computerUseHttpSupervisor?.stop()) ??
-    { stopped: true, pid: null };
-  if (computerUseStop.stopped !== true) {
-    const error = new Error(
-      computerUseStop.reason ??
-        "Computer Use helper direct child exit could not be proven",
-    );
-    error.code = "computer-use-helper-exit-unproven";
-    throw error;
+  const deadlineMs =
+    typeof directChildrenStopDeadlineMs === "number" &&
+    Number.isFinite(directChildrenStopDeadlineMs) &&
+    directChildrenStopDeadlineMs > 0
+      ? directChildrenStopDeadlineMs
+      : 25_000;
+  let deadlineTimer = null;
+  const deadline = new Promise((resolve) => {
+    deadlineTimer = setTimeout(() => {
+      console.error(
+        "[prototype] direct child shutdown deadline passed; exiting anyway",
+        JSON.stringify({ reason, deadlineMs }),
+      );
+      resolve({
+        appServer: { ok: false, timedOut: true },
+        computerUse: { stopped: false, timedOut: true },
+        timedOut: true,
+      });
+    }, deadlineMs);
+    deadlineTimer.unref?.();
+  });
+  const stop = (async () => {
+    // Close the proxy listener first: once it is gone no late MCP request can
+    // re-start the helper between the two stops.
+    await computerUseHttpProxy?.stop();
+    const computerUseStop =
+      (await computerUseHttpSupervisor?.stop()) ??
+      { stopped: true, pid: null };
+    if (computerUseStop.stopped !== true) {
+      const error = new Error(
+        computerUseStop.reason ??
+          "Computer Use helper direct child exit could not be proven",
+      );
+      error.code = "computer-use-helper-exit-unproven";
+      throw error;
+    }
+    // Stop the app-server only after the helper is proven stopped. A helper
+    // shutdown failure then leaves the app-server connected instead of leaving
+    // the app running without a backend.
+    const appServerStop = appServerClient.status.connected
+      ? await appServerClient.stop(reason)
+      : { ok: true };
+    if (appServerStop?.ok === false) {
+      const error = new Error(
+        appServerStop.reason ?? "app-server direct child exit could not be proven",
+      );
+      error.code = "app-server-exit-unproven";
+      throw error;
+    }
+    // Remote app-server sockets are not child processes; close them before the
+    // process exits so sandbox connections are released promptly.
+    await remoteThreadRegistry.closeAll(reason);
+    await browserMcpServer.stop();
+    return { appServer: appServerStop, computerUse: computerUseStop };
+  })();
+  try {
+    return await Promise.race([stop, deadline]);
+  } finally {
+    clearTimeout(deadlineTimer);
   }
-  // Stop the app-server only after the helper is proven stopped. A helper
-  // shutdown failure then leaves the app-server connected instead of leaving
-  // the app running without a backend.
-  const appServerStop = appServerClient.status.connected
-    ? await appServerClient.stop(reason)
-    : { ok: true };
-  if (appServerStop?.ok === false) {
-    const error = new Error(
-      appServerStop.reason ?? "app-server direct child exit could not be proven",
-    );
-    error.code = "app-server-exit-unproven";
-    throw error;
-  }
-  // Remote app-server sockets are not child processes; close them before the
-  // process exits so sandbox connections are released promptly.
-  await remoteThreadRegistry.closeAll(reason);
-  await browserMcpServer.stop();
-  return { appServer: appServerStop, computerUse: computerUseStop };
 }
 
 async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
   freezeBrowserNavigationForQuit();
   try {
     await stopRootWorkerDirectChildren(reason);
+    closeProjectTaskStoreForQuit();
+    modelCacheWatcher.close();
     app.exit(code);
     return true;
   } catch (error) {
@@ -691,10 +725,13 @@ const browserMcpAdapter = {
       const result = await appServerClient.gracefulShutdown(
         reason ?? "Runtime restart",
       );
-      if (result?.ok === false) runtimeRestartInFlight = false;
+      // Keep suppression latched even when the shutdown did not complete:
+      // the caller is about to call appExit, and an app-server exit in that
+      // window must not be treated as a crash worth restarting. The appExit
+      // catch below is the only place that releases the latch when exit is
+      // blocked.
       return result;
     } catch (error) {
-      runtimeRestartInFlight = false;
       throw error;
     }
   },
@@ -783,11 +820,21 @@ function broadcastRuntimeStatus(status) {
     ...status,
   });
 }
+// A relaunch exits the payload without emitting before-quit / will-quit, so
+// the client-owned SQLite stores and the model cache watcher are closed in
+// beforeExit once the children are proven stopped (a blocked cleanup leaves
+// them open).
 const appRelaunch = createAppRelaunchAdapter({
   app,
   onFailure: resumeBrowserNavigationAfterQuitFailure,
   beforeExit: (reason) =>
-    stopRootWorkerDirectChildren(reason ?? "application relaunch"),
+    stopRootWorkerDirectChildren(reason ?? "application relaunch").then(
+      (result) => {
+        closeProjectTaskStoreForQuit();
+        modelCacheWatcher.close();
+        return result;
+      },
+    ),
 });
 // Host supervision for the owned app-server child. An unexpected exit is
 // restarted with bounded backoff; exhausting the budget (or a fatal native
@@ -2719,9 +2766,6 @@ ipcMain.handle("codex:terminal:getState", async (event, threadId) => {
     terminalPanelForEvent(event),
     threadId ?? null,
   );
-  if (panel.threadId) {
-    rememberTerminalPanelThread(panel.threadId);
-  }
   await refreshTerminalPanelSessions(panel, panel.threadId);
   return terminalPanelState(panel);
 });
@@ -2804,7 +2848,6 @@ ipcMain.handle("codex:terminal:focusCommand", async (event, command) => {
     terminalPanelForEvent(event),
     command.threadId,
   );
-  rememberTerminalPanelThread(command.threadId);
   const refreshed = await refreshTerminalPanelSessions(panel, command.threadId);
   const liveSession = refreshed
     ? liveCommandSessionForTerminalFocus(panel.state, command)
@@ -3731,17 +3774,6 @@ function terminalTabBelongsToPanel(panel, tab, notification) {
     return tab.threadId === notification.threadId;
   }
   return panel.threadId === notification.threadId;
-}
-
-/// Remembers the thread a panel has shown so a later disconnect still knows it
-/// is a cloud thread (and must not fall back to the local app-server).
-function rememberTerminalPanelThread(threadId) {
-  if (typeof threadId !== "string" || !threadId) {
-    return;
-  }
-  if (terminalTransport.isRemoteThread(threadId)) {
-    threadTransport.rememberRemoteThread(threadId);
-  }
 }
 
 /// A remote connection opened or closed: panels showing that thread either

@@ -149,7 +149,7 @@ test("watchdog exits the payload when shutdown never settles", async () => {
   assert.equal(calls[1].code, 1);
 });
 
-test("exit throw is swallowed after shutdown succeeded (does not crash the deferred runner)", async () => {
+test("exit throw is retried once and swallowed after shutdown succeeded (does not crash the deferred runner)", async () => {
   const calls = [];
   const adapter = makeAdapter({
     calls,
@@ -162,9 +162,48 @@ test("exit throw is swallowed after shutdown succeeded (does not crash the defer
   assert.equal(result.isError, false);
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  // Shutdown ran and exit was attempted; the thrown exit error was logged, not
-  // rethrown into an unhandled rejection.
-  assert.deepEqual(calls.map((c) => c.type), ["shutdown", "exit"]);
+  // Shutdown ran, exit was attempted, failed, and was retried once; the thrown
+  // exit error was logged, not rethrown into an unhandled rejection.
+  assert.deepEqual(calls.map((c) => c.type), ["shutdown", "exit", "exit"]);
+  assert.equal(calls[1].code, 1);
+  assert.equal(calls[2].code, 1);
+});
+
+test("watchdog still fires when the first appExit hangs (it is not cleared before appExit resolves)", async () => {
+  const calls = [];
+  let hangFirst = true;
+  const adapter = {
+    threadAgentPath: () => "/self",
+    runtimeRestartWatchdogMs: 20,
+    async gracefulShutdownAppServer(reason) {
+      calls.push({ type: "shutdown", reason });
+      return { ok: true };
+    },
+    appExit(code) {
+      calls.push({ type: "exit", code });
+      if (hangFirst) {
+        hangFirst = false;
+        return new Promise(() => {});
+      }
+      return Promise.resolve();
+    },
+  };
+  const result = await executeRequestRuntimeRestartTool({}, {
+    threadId: "thread-self",
+    adapter,
+  });
+  assert.equal(result.isError, false);
+  await withTestTimeout(
+    (async () => {
+      while (calls.filter((c) => c.type === "exit").length < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    })(),
+    "watchdog did not force a second exit after appExit hung",
+  );
+  assert.deepEqual(calls.map((c) => c.type), ["shutdown", "exit", "exit"]);
+  assert.equal(calls[1].code, 1);
+  assert.equal(calls[2].code, 1);
 });
 
 test("regression: shutdown that waits on the caller still completes (no self-wait deadlock)", async () => {

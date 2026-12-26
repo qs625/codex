@@ -270,6 +270,73 @@ test("stop closes the proxy listener and idle timer", async () => {
   await supervisor.helper?.close();
 });
 
+test("stop resolves even when server.close never calls back (bounded drain)", async () => {
+  const { EventEmitter } = require("node:events");
+  const supervisor = fakeSupervisor();
+  const proxy = createComputerUseHttpProxy({
+    supervisor,
+    idleTimeoutMs: 60_000,
+    stopCloseTimeoutMs: 20,
+    randomToken: () => PROXY_TOKEN,
+    createServer: () => {
+      const server = new EventEmitter();
+      server.listen = () => {
+        process.nextTick(() => server.emit("listening"));
+      };
+      server.address = () => ({ port: 43210 });
+      server.close = () => {};
+      server.closeAllConnections = () => {};
+      return server;
+    },
+  });
+  await proxy.start();
+  const started = Date.now();
+  const result = await proxy.stop();
+  assert.equal(result.stopped, true);
+  assert.ok(Date.now() - started < 1_000, "stop must not wait forever on close");
+});
+
+test("requests arriving after stop are rejected with 503", async () => {
+  const { EventEmitter } = require("node:events");
+  const supervisor = fakeSupervisor();
+  let handler = null;
+  const proxy = createComputerUseHttpProxy({
+    supervisor,
+    idleTimeoutMs: 60_000,
+    randomToken: () => PROXY_TOKEN,
+    createServer: (serverHandler) => {
+      handler = serverHandler;
+      const server = new EventEmitter();
+      server.listen = () => process.nextTick(() => server.emit("listening"));
+      server.address = () => ({ port: 43211 });
+      server.close = (cb) => cb?.();
+      server.closeAllConnections = () => {};
+      return server;
+    },
+  });
+  await proxy.start();
+  await proxy.stop();
+  let status = null;
+  const response = {
+    headersSent: false,
+    destroyed: false,
+    writeHead(code) {
+      status = code;
+      this.headersSent = true;
+    },
+    end() {},
+  };
+  handler(
+    {
+      method: "POST",
+      url: "/mcp",
+      headers: { authorization: `Bearer ${PROXY_TOKEN}` },
+    },
+    response,
+  );
+  assert.equal(status, 503);
+});
+
 test("idle timeout defaults to ten minutes and honors the override", () => {
   assert.equal(idleTimeoutMsFromEnvironment({}), DEFAULT_IDLE_TIMEOUT_MS);
   assert.equal(DEFAULT_IDLE_TIMEOUT_MS, 10 * 60 * 1_000);

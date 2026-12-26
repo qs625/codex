@@ -153,9 +153,17 @@ test("rememberRemoteThread marks a thread known even after its connection drops"
   disconnected.rememberRemoteThread("cloud-2");
   assert.equal(disconnected.isKnownRemoteThread("cloud-2"), true);
   assert.equal(disconnected.isRemoteThread("cloud-2"), false);
-  await disconnected.request("cloud-2", "thread/read", { threadId: "cloud-2" });
+  // A known cloud thread whose socket is closed fails loudly instead of
+  // falling back to the local stdio app-server.
+  await assert.rejects(
+    disconnected.request("cloud-2", "thread/read", { threadId: "cloud-2" }),
+    (error) => error.code === "remote_not_connected" && error.threadId === "cloud-2",
+  );
+  assert.deepEqual(calls, []);
+  // Local threads and unknown ids still use the local client.
+  await disconnected.request("local-1", "thread/read", { threadId: "local-1" });
   assert.deepEqual(calls, [
-    { kind: "local", method: "thread/read", params: { threadId: "cloud-2" } },
+    { kind: "local", method: "thread/read", params: { threadId: "local-1" } },
   ]);
 });
 

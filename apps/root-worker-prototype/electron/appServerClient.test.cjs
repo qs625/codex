@@ -1126,6 +1126,30 @@ test("graceful shutdown force-stops the child after the acknowledgement times ou
   assert.equal(stops[0].timeoutMs, 5);
 });
 
+test("graceful shutdown reports timedOut:false for a non-timeout request failure", async () => {
+  const client = new AppServerClient({
+    autoStart: false,
+    gracefulShutdownTimeoutMs: 50,
+    gracefulShutdownStopTimeoutMs: 5,
+  });
+  client.child = { pid: 11, exitCode: null };
+  client.request = async () => {
+    throw new Error("transport closed");
+  };
+  const stops = [];
+  client.stopChildProcess = async (options) => {
+    stops.push(options);
+    return { ok: true, forced: true };
+  };
+
+  const result = await client.gracefulShutdown("capsule switch");
+
+  assert.equal(result.ok, false);
+  assert.equal(result.timedOut, false);
+  assert.match(result.reason, /transport closed/);
+  assert.equal(stops.length, 1);
+});
+
 test("graceful shutdown reports success when the child exits while acknowledging", async () => {
   const client = new AppServerClient({ autoStart: false });
   client.child = { pid: 11, exitCode: null };

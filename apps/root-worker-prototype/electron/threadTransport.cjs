@@ -54,7 +54,29 @@ function createThreadTransportRouter({ localClient, registry }) {
     );
   }
 
+  function remoteNotConnectedError(threadId) {
+    const error = new Error(
+      "the cloud thread is not connected; its app-server is unavailable",
+    );
+    error.code = "remote_not_connected";
+    error.threadId = threadId;
+    return error;
+  }
+
   function request(threadId, method, params) {
+    // A known cloud thread whose socket is closed must fail loudly instead of
+    // falling back to the local stdio app-server (which would report a
+    // misleading unknown-thread error or, worse, touch a same-id local thread).
+    // Same contract as `codex:listModels`, the terminal router, and the
+    // workspace-config transport.
+    if (
+      typeof threadId === "string" &&
+      threadId &&
+      !isRemoteThread(threadId) &&
+      isKnownRemoteThread(threadId)
+    ) {
+      return Promise.reject(remoteNotConnectedError(threadId));
+    }
     return clientFor(threadId).request(method, params);
   }
 

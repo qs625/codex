@@ -172,7 +172,7 @@ app.whenReady().then(async () => {
   };
   protocol.handle("morpheus-file-preview", preview);
   session.fromPartition(browserSessionPartition).protocol.handle("morpheus-file-preview", preview);
-  context = vm.createContext({ console, AbortController, URL, path, pathToFileURL, randomUUID, nodeFs: fs, process,
+  context = vm.createContext({ console, AbortController, URL, path, pathToFileURL, randomUUID, nodeFs: fs, process, setTimeout, clearTimeout,
     browserStartupRestorePromise: null, browserRestoreThreadsPromise: null, quittingAfterAppServerStop: false,
     directChildrenStop: null,
     fatalPayloadExitRequested: false,

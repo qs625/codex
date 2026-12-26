@@ -115,6 +115,8 @@ test("real main shutdown seam coalesces concurrent attempts and retries a failed
   let release;
   const context = vm.createContext({
     fatalPayloadExitRequested: false,
+    setTimeout,
+    clearTimeout,
     freezeBrowserNavigationForQuit() { freezes++; },
     appServerClient: { status: { connected: true }, stop() {
       attempts++;
@@ -162,16 +164,18 @@ test("real main runtime-restart seam clears its supervision suppression after a 
   vm.runInContext(`const runtimeRestartAdapter = ({${source.slice(start, end)}});`, context);
   const adapter = vm.runInContext("runtimeRestartAdapter", context);
 
-  // Unacknowledged shutdown: the app keeps running, so supervision must not
-  // stay suppressed forever.
+  // Unacknowledged shutdown: the latch stays set while the caller is about to
+  // exit (a failing shutdown is followed by appExit, and an app-server exit in
+  // that window must not be treated as a crash worth restarting).
   shutdownImpl = async () => ({ ok: false, reason: "unacknowledged" });
   assert.deepEqual(await adapter.gracefulShutdownAppServer("x"), { ok: false, reason: "unacknowledged" });
-  assert.equal(context.runtimeRestartInFlight, false);
+  assert.equal(context.runtimeRestartInFlight, true);
 
-  // Thrown shutdown (for example the 30s timeout) also releases suppression.
+  // Thrown shutdown (for example the 30s timeout) also keeps the latch: the
+  // tool exits on shutdown-threw as well.
   shutdownImpl = async () => { throw new Error("timeout"); };
   await assert.rejects(adapter.gracefulShutdownAppServer("x"), /timeout/);
-  assert.equal(context.runtimeRestartInFlight, false);
+  assert.equal(context.runtimeRestartInFlight, true);
 
   // Successful shutdown keeps suppression latched until the process exits.
   shutdownImpl = async () => ({ ok: true });
@@ -181,6 +185,55 @@ test("real main runtime-restart seam clears its supervision suppression after a 
   // If exit is blocked (helper stop failed) the app stays up; clear the latch.
   await assert.rejects(adapter.appExit(1), /exit blocked/);
   assert.equal(context.runtimeRestartInFlight, false);
+});
+
+test("real main direct-child shutdown deadline resolves when a step hangs", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("let directChildrenStop = null;");
+  const end = source.indexOf("async function exitPayloadAfterOwnedChildrenStopped", start);
+  assert(start >= 0 && end > start);
+  let appServerStops = 0;
+  const context = vm.createContext({
+    fatalPayloadExitRequested: false,
+    setTimeout,
+    clearTimeout,
+    freezeBrowserNavigationForQuit() {},
+    computerUseHttpProxy: { stop: () => new Promise(() => {}) },
+    computerUseHttpSupervisor: { stop: async () => ({ stopped: true }) },
+    appServerClient: {
+      status: { connected: true },
+      async stop() {
+        appServerStops += 1;
+        return { ok: true };
+      },
+    },
+    remoteThreadRegistry: { async closeAll() {} },
+    browserMcpServer: { async stop() {} },
+  });
+  vm.runInContext(source.slice(start, end), context);
+  vm.runInContext("directChildrenStopDeadlineMs = 20", context);
+  const result = await context.stopRootWorkerDirectChildren("hung proxy stop");
+  assert.equal(result.timedOut, true);
+  assert.equal(result.computerUse.stopped, false);
+  // The deadline fires before the hung proxy stop resolves, so the app-server
+  // stop (which depends on the helper being proven stopped) never runs.
+  assert.equal(appServerStops, 0);
+});
+
+test("real main exit and relaunch paths close client-owned stores before app.exit", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const exitStart = source.indexOf("async function exitPayloadAfterOwnedChildrenStopped");
+  const exitEnd = source.indexOf("\nconst appServerClient", exitStart);
+  assert(exitStart >= 0 && exitEnd > exitStart);
+  const exitSource = source.slice(exitStart, exitEnd);
+  assert.match(exitSource, /closeProjectTaskStoreForQuit\(\);\s*modelCacheWatcher\.close\(\);\s*app\.exit\(code\)/);
+
+  const relaunchStart = source.indexOf("const appRelaunch = createAppRelaunchAdapter({");
+  const relaunchEnd = source.indexOf("\n// Host supervision", relaunchStart);
+  assert(relaunchStart >= 0 && relaunchEnd > relaunchStart);
+  const relaunchSource = source.slice(relaunchStart, relaunchEnd);
+  assert.match(relaunchSource, /closeProjectTaskStoreForQuit\(\)/);
+  assert.match(relaunchSource, /modelCacheWatcher\.close\(\)/);
 });
 
 test("real main IPC admission stops at fatal latch without changing normal requests", () => {
