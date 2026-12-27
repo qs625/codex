@@ -1,4 +1,4 @@
-import type { FilePanelView, FilePreview } from "../types";
+import type { FilePreview } from "../types";
 
 function hasHtmlFileExtension(value: string | null | undefined) {
   return /\.(?:html|htm)$/i.test(value ?? "");
@@ -20,18 +20,15 @@ export function isHtmlFilePreview(preview: FilePreview | null) {
 }
 
 export function filePreviewOpenInBrowserActionVisible({
-  filePanelView,
   preview,
   previewError,
   previewLoading,
 }: {
-  filePanelView: FilePanelView;
   preview: FilePreview | null;
   previewError: string | null;
   previewLoading: boolean;
 }) {
   return (
-    filePanelView === "preview" &&
     !previewLoading &&
     !previewError &&
     isHtmlFilePreview(preview) &&

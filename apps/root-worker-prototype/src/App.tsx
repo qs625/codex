@@ -83,7 +83,6 @@ import { appErrorText, appText, en as appEnglish } from "./i18n/catalogs/app";
 import { useApprovalRequestController } from "./components/useApprovalRequestController";
 import { useUserInputRequestController } from "./components/useUserInputRequestController";
 import { useFilePreviewController } from "./components/useFilePreviewController";
-import { useFileTreeController } from "./components/useFileTreeController";
 import { usePanelResizeController } from "./components/usePanelResizeController";
 import { useProjectResourcesController } from "./components/useProjectResourcesController";
 import { useRunConfigController } from "./components/useRunConfigController";
@@ -127,6 +126,7 @@ import {
   storeInitContextPreferences,
   type ContextInspectorMode,
 } from "./lib/contextInspector";
+import { shouldRestoreProjectFilePreview } from "./lib/filePreviewMemory";
 import { filterConversationCellsForDisplay } from "./lib/conversationPresentation";
 import { foldConversationActivity } from "./lib/conversationActivityFold";
 import {
@@ -134,9 +134,6 @@ import {
   shouldTrackConversationScroll,
   type ConversationScrollMemory,
 } from "./lib/conversationScroll";
-import {
-  shouldRestoreProjectFilePreview,
-} from "./lib/filePreviewMemory";
 import {
   checkComposerImageBatch,
   readImageBlob,
@@ -305,7 +302,6 @@ import type {
   ComposerImage,
   ComposerFile,
   DraftSkill,
-  FilePanelView,
   FilePreview,
   NewThreadDraft,
   NotificationEnvelope,
@@ -429,6 +425,13 @@ function workspaceTabThreadKey(
     tab.subtitle ?? null,
     tab.threadId ?? null,
   ]);
+}
+
+function localProjectCwd(
+  selectedCloudThread: boolean,
+  selectedThread: Thread | null,
+) {
+  return selectedCloudThread ? null : (selectedThread?.cwd ?? null);
 }
 
 function workspaceTabForFile(
@@ -1024,7 +1027,6 @@ function App() {
   const [gitDiffWorkspaceStateById, setGitDiffWorkspaceStateById] = useState<
     Record<string, GitDiffPreviewState>
   >({});
-  const [filePanelView, setFilePanelView] = useState<FilePanelView>("preview");
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerThreadIdRef = useRef<string | null>(null);
   const conversationScrollRef = useRef<HTMLDivElement | null>(null);
@@ -1183,9 +1185,10 @@ function App() {
     : null;
   // Local project cwd for the selected thread: a cloud thread lives in a
   // sandbox, so its (empty) local cwd must not drive local project resources.
-  const selectedLocalProjectCwd = selectedCloudThread
-    ? null
-    : (selectedThread?.cwd ?? null);
+  const selectedLocalProjectCwd = localProjectCwd(
+    selectedCloudThread,
+    selectedThread,
+  );
   const visibleWorkspaceTabId = resolveActiveWorkspaceTabId(
     workspaceTabs,
     activeWorkspaceTabId,
@@ -1575,21 +1578,6 @@ function App() {
     // (cwd unchanged) no longer tears down and re-adds the subscription.
   }, [selectedThreadId]);
 
-  const {
-    entriesByPath: fileTreeEntriesByPath,
-    errorsByPath: fileTreeErrorsByPath,
-    expandedDirectories: expandedTreeDirectories,
-    loadingPath: fileTreeLoadingPath,
-    ensureDirectoryLoaded: ensureFileTreeDirectoryLoaded,
-    toggleDirectory: handleToggleTreeDirectory,
-  } = useFileTreeController({
-    collapsed: effectiveRightPanelCollapsed,
-    cwd: selectedLocalProjectCwd,
-    formatError: toErrorMessage,
-    previewActive: rightPanelView === "preview",
-    threadId: selectedThreadId,
-  });
-
   const conversationCells = useMemo(() => {
     const operation = clientOperationRef.current;
     const measurement = operation?.threadId === selectedThread?.id ? operation : null;
@@ -1773,10 +1761,7 @@ function App() {
     read: readFilePreview,
     updateAfterSave: updateFilePreviewAfterSave,
   } = useFilePreviewController({
-    restoreActive: shouldRestoreProjectFilePreview(
-      rightPanelView,
-      filePanelView,
-    ),
+    restoreActive: shouldRestoreProjectFilePreview(rightPanelView),
     rootId: selectedTreeRootId,
     threadId: selectedThreadId,
   });
@@ -4307,7 +4292,6 @@ function App() {
     if (!options.preserveRightPanel) {
       setRightPanelView("preview");
       setIsRightPanelCollapsed(false);
-      setFilePanelView("preview");
     }
     return loadPreview(target);
   }
@@ -4361,13 +4345,6 @@ function App() {
     setBrowserNavigationRequest((current) =>
       current?.token === token ? null : current,
     );
-  }
-
-  function handleSetFilePanelView(nextView: FilePanelView) {
-    setFilePanelView(nextView);
-    if (nextView === "tree" && selectedThread?.cwd) {
-      ensureFileTreeDirectoryLoaded(selectedThread.cwd);
-    }
   }
 
   function handleOpenTreeFile(target: string) {
@@ -4508,7 +4485,6 @@ function App() {
       setTerminalPanelFocusRequestToken((current) => current + 1);
     }
     if (tab.kind === "file" && tab.path) {
-      setFilePanelView("preview");
       if (filePreview?.path !== tab.path) {
         void loadFilePreview(tab.path, { preserveRightPanel: true });
       }
@@ -4946,7 +4922,6 @@ function App() {
       return;
     }
     if (tab?.kind === "file" && tab.path) {
-      setFilePanelView("preview");
       if (filePreview?.path !== tab.path) {
         void loadFilePreview(tab.path, { preserveRightPanel: true });
       }
@@ -6081,11 +6056,6 @@ function App() {
               >
                 <FilePreviewPanel
                   variant="workspace"
-                  expandedTreeDirectories={expandedTreeDirectories}
-                  filePanelView="preview"
-                  fileTreeEntriesByPath={fileTreeEntriesByPath}
-                  fileTreeErrorsByPath={fileTreeErrorsByPath}
-                  fileTreeLoadingPath={fileTreeLoadingPath}
                   gitDiffPreview={null}
                   gitDiffPreviewError={null}
                   gitDiffPreviewLoading={false}
@@ -6094,7 +6064,6 @@ function App() {
                   onOpenPreviewInBrowser={openPreviewInBrowser}
                   onOpenTreeFile={handleOpenTreeFile}
                   onPreviewUpdated={updateFilePreviewAfterSave}
-                  onToggleTreeDirectory={handleToggleTreeDirectory}
                   preview={filePreview}
                   previewError={previewError}
                   previewLoading={isLoadingPreview}
@@ -6232,10 +6201,6 @@ function App() {
             onFocusCommandMonitor={handleThreadAnalysisCommandFocus}
             availableSkillCount={availableSkills.length}
             isCollapsed={effectiveRightPanelCollapsed}
-            expandedTreeDirectories={expandedTreeDirectories}
-            fileTreeEntriesByPath={fileTreeEntriesByPath}
-            fileTreeErrorsByPath={fileTreeErrorsByPath}
-            fileTreeLoadingPath={fileTreeLoadingPath}
             onNavigateToSymbol={(destination, sourceLocation) =>
               void handleNavigateToSymbol(destination, sourceLocation)
             }
@@ -6270,8 +6235,6 @@ function App() {
             onSetActiveView={handleSetRightPanelView}
             onSetCollapsed={setIsRightPanelCollapsed}
             onSendProjectTaskMessage={sendProjectTaskMessage}
-            onSetFilePanelView={handleSetFilePanelView}
-            onToggleTreeDirectory={handleToggleTreeDirectory}
             preview={filePreview}
             previewError={previewError}
             previewLoading={isLoadingPreview}
