@@ -227,7 +227,9 @@ function buildThreadUsageSnapshot(thread: Thread): ThreadUsageSnapshot {
   const { skillLoads } = collectThreadUsage(thread);
   return {
     tokenUsage: thread.threadUsage?.tokenUsage ?? thread.tokenUsage,
-    contextUsage: thread.threadUsage?.contextUsage ?? thread.contextUsage,
+    contextUsage:
+      validContextUsage(thread.threadUsage?.contextUsage) ??
+      validContextUsage(thread.contextUsage),
     skillLoads,
   };
 }
@@ -282,11 +284,14 @@ function buildEstimatedContextUsageAnalysis(
 
 function projectedCategoryUnits(contextUsage: ThreadContextUsage) {
   const rawCategoryUnits = initializeCategoryUnits();
-  rawCategoryUnits.compact = contextUsage.categories.compact;
-  rawCategoryUnits.skillsMetadata = contextUsage.categories.skillsMetadata;
-  rawCategoryUnits.concreteSkills = contextUsage.categories.concreteSkills;
+  const categories = contextUsage.categories;
+  rawCategoryUnits.compact = sanitizeUnitCount(categories.compact);
+  rawCategoryUnits.skillsMetadata = sanitizeUnitCount(categories.skillsMetadata);
+  rawCategoryUnits.concreteSkills = sanitizeUnitCount(categories.concreteSkills);
   const registered = contextUsage.toolsMetadataSource === "registeredTools";
-  rawCategoryUnits.toolsMetadata = registered ? contextUsage.categories.toolsMetadata : 0;
+  rawCategoryUnits.toolsMetadata = registered
+    ? sanitizeUnitCount(categories.toolsMetadata)
+    : 0;
   const toolBucketUnits = buildToolCategoryUnits(contextUsage);
   if (toolBucketUnits) {
     for (const [categoryId, units] of Object.entries(toolBucketUnits) as Array<
@@ -295,14 +300,14 @@ function projectedCategoryUnits(contextUsage: ThreadContextUsage) {
       rawCategoryUnits[categoryId] = units;
     }
   } else {
-    rawCategoryUnits.toolCalls = contextUsage.categories.toolCalls;
+    rawCategoryUnits.toolCalls = sanitizeUnitCount(categories.toolCalls);
   }
-  rawCategoryUnits.userMessages = contextUsage.categories.userMessages;
+  rawCategoryUnits.userMessages = sanitizeUnitCount(categories.userMessages);
   // Old snapshots mixed instructions into Tools. Preserve that occupancy without
   // presenting it as an observed registered definition set.
-  rawCategoryUnits.llmMessages = contextUsage.categories.llmMessages +
-    (registered ? 0 : contextUsage.categories.toolsMetadata);
-  rawCategoryUnits.reasoning = contextUsage.categories.reasoning;
+  rawCategoryUnits.llmMessages = sanitizeUnitCount(categories.llmMessages) +
+    (registered ? 0 : sanitizeUnitCount(categories.toolsMetadata));
+  rawCategoryUnits.reasoning = sanitizeUnitCount(categories.reasoning);
   return { rawCategoryUnits, hasToolBuckets: toolBucketUnits != null };
 }
 
@@ -311,7 +316,9 @@ export function buildComposerContextUsage(
   modelContextWindowOverride?: number | null,
 ) {
   const tokenUsage = thread?.threadUsage?.tokenUsage ?? thread?.tokenUsage;
-  const contextUsage = thread?.threadUsage?.contextUsage ?? thread?.contextUsage;
+  const contextUsage =
+    validContextUsage(thread?.threadUsage?.contextUsage) ??
+    validContextUsage(thread?.contextUsage);
   const budget = backendBudget(contextUsage);
   const last = budget?.tokens ?? tokenUsage?.last.totalTokens;
   const window = budget?.window ?? contextWindowTokensFromTokenUsage(tokenUsage, modelContextWindowOverride);
@@ -361,10 +368,7 @@ function buildBackendContextUsageAnalysis(
 ): ContextUsageAnalysis {
   const contextUsage = snapshot.contextUsage;
   const budget = backendBudget(contextUsage);
-  const loadedConcreteSkills = mergeLoadedSkills(
-    snapshot.skillLoads,
-    contextUsage,
-  );
+  const loadedConcreteSkills = mergeLoadedSkills(snapshot.skillLoads, contextUsage);
   const { rawCategoryUnits, hasToolBuckets } = projectedCategoryUnits(contextUsage);
 
   const totalUnits = sumCategoryUnits(rawCategoryUnits);
@@ -383,13 +387,13 @@ function buildBackendContextUsageAnalysis(
   ).map((category) => category.id === "reasoning" && contextUsage.reasoningBytesKnown !== true
     ? { ...category, unknown: true } : category);
   const normalizedTotalSkills =
-    contextUsage.loadedSkills.totalCount ??
+    contextUsage.loadedSkills?.totalCount ??
     Math.max(totalSkillMetadataCount, loadedConcreteSkills.length);
   const authoritativeLoadedSkills = hasAuthoritativeLoadedSkills(contextUsage);
   const loadedSkillCount = authoritativeLoadedSkills
-    ? sanitizeUnitCount(contextUsage.loadedSkills.loadedCount)
+    ? sanitizeUnitCount(contextUsage.loadedSkills?.loadedCount)
     : Math.max(
-        sanitizeUnitCount(contextUsage.loadedSkills.loadedCount),
+        sanitizeUnitCount(contextUsage.loadedSkills?.loadedCount),
         loadedConcreteSkills.length,
       );
 
@@ -547,8 +551,9 @@ function mergeLoadedSkills(
 ) {
   const merged = new Map<string, LoadedSkillSummary>();
 
+  const loadedSkills = contextUsage.loadedSkills;
   if (hasAuthoritativeLoadedSkills(contextUsage)) {
-    for (const skill of contextUsage.loadedSkills.skills) {
+    for (const skill of loadedSkills?.skills ?? []) {
       merged.set(skill.path, {
         name: skill.name,
         path: skill.path,
@@ -566,7 +571,7 @@ function mergeLoadedSkills(
     });
   }
 
-  for (const skill of contextUsage.loadedSkills.skills ?? []) {
+  for (const skill of loadedSkills?.skills ?? []) {
     merged.set(skill.path, {
       name: skill.name,
       path: skill.path,
@@ -584,9 +589,26 @@ function mergeLoadedSkills(
 
 function hasAuthoritativeLoadedSkills(contextUsage: ThreadContextUsage) {
   return (
-    typeof contextUsage.loadedSkills.loadedCount === "number" &&
+    typeof contextUsage.loadedSkills?.loadedCount === "number" &&
     Array.isArray(contextUsage.loadedSkills.skills)
   );
+}
+
+function validContextUsage(
+  contextUsage: ThreadContextUsage | null | undefined,
+): ThreadContextUsage | null {
+  if (!contextUsage || typeof contextUsage !== "object") {
+    return null;
+  }
+  const categories = contextUsage.categories;
+  if (
+    !categories ||
+    typeof categories !== "object" ||
+    Array.isArray(categories)
+  ) {
+    return null;
+  }
+  return contextUsage;
 }
 
 function sortLoadedSkills(skillLoads: Map<string, LoadedSkillSummary>) {

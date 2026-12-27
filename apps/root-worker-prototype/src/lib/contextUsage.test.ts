@@ -987,3 +987,116 @@ test("historical skill facts retain early loads and reset at each compact", () =
   assert.deepEqual(analysis.loadedConcreteSkills.map(({ path, loadCount }) => [path, loadCount]),
     [["/kept", 2]]);
 });
+
+test("malformed contextUsage without categories falls back instead of crashing", () => {
+  const thread = makeThread([]);
+  thread.tokenUsage = {
+    total: {
+      totalTokens: 900,
+      inputTokens: 700,
+      cachedInputTokens: 0,
+      outputTokens: 200,
+      reasoningOutputTokens: 0,
+    },
+    last: {
+      totalTokens: 120,
+      inputTokens: 90,
+      cachedInputTokens: 0,
+      outputTokens: 30,
+      reasoningOutputTokens: 0,
+    },
+    modelContextWindow: 2000,
+  };
+  thread.contextUsage = {
+    totalBytes: 0,
+    budgetUsedPercent: 6,
+    loadedSkills: { skills: [] },
+  } as unknown as Thread["contextUsage"];
+
+  const analysis = buildContextUsageAnalysis(thread, 0);
+  assert.equal(analysis.hasBudgetData, true);
+  assert.equal(analysis.budgetUsedPercent, 6);
+  assert.equal(analysis.usedTokens, 120);
+  assert.equal(analysis.contextWindowTokens, 2000);
+  assert.equal(analysis.categories.length, 8);
+  assert.equal(
+    analysis.categories.find((category) => category.id === "reasoning")?.unknown,
+    true,
+  );
+
+  const composer = buildComposerContextUsage(thread);
+  assert.equal(composer.percent, 6);
+  assert.equal(composer.fillPercent, 6);
+  assert.equal(composer.usedTokens, 120);
+  assert.equal(composer.windowTokens, 2000);
+  assert.deepEqual(composer.categories, []);
+
+  const noLoadedSkills = makeThread([]);
+  noLoadedSkills.contextUsage = {
+    totalBytes: 0,
+    budgetUsedPercent: null,
+    categories: {
+      compact: 0,
+      skillsMetadata: 0,
+      concreteSkills: 0,
+      toolsMetadata: 0,
+      toolCalls: 10,
+      userMessages: 0,
+      llmMessages: 0,
+      reasoning: 0,
+    },
+  } as unknown as Thread["contextUsage"];
+  assert.doesNotThrow(() => buildContextUsageAnalysis(noLoadedSkills, 0));
+  assert.doesNotThrow(() => buildComposerContextUsage(noLoadedSkills));
+});
+
+test("ACP context usage shape renders percent and empty category mix", () => {
+  const thread = makeThread([]);
+  thread.tokenUsage = {
+    total: {
+      totalTokens: 100,
+      inputTokens: 100,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      reasoningOutputTokens: 0,
+    },
+    last: {
+      totalTokens: 100,
+      inputTokens: 100,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      reasoningOutputTokens: 0,
+    },
+    modelContextWindow: 2000,
+  };
+  thread.contextUsage = {
+    totalBytes: 0,
+    budgetUsedPercent: 5,
+    categories: {
+      compact: 0,
+      skillsMetadata: 0,
+      concreteSkills: 0,
+      toolsMetadata: 0,
+      toolCalls: 0,
+      userMessages: 0,
+      llmMessages: 0,
+      reasoning: 0,
+    },
+    loadedSkills: { loadedCount: 0, totalCount: null, skills: [] },
+  };
+
+  const analysis = buildContextUsageAnalysis(thread, 0);
+  assert.equal(analysis.hasBudgetData, true);
+  assert.equal(analysis.budgetUsedPercent, 5);
+  assert.equal(analysis.usedTokens, 100);
+  assert.equal(analysis.contextWindowTokens, 2000);
+  assert.equal(analysis.categories.length, 8);
+  assert.equal(analysis.categories.every((category) => category.sharePercent === 0), true);
+
+  const composer = buildComposerContextUsage(thread);
+  assert.equal(composer.percent, 5);
+  assert.equal(composer.fillPercent, 5);
+  assert.equal(composer.usedTokens, 100);
+  assert.equal(composer.windowTokens, 2000);
+  assert.deepEqual(composer.categories, []);
+});

@@ -57,6 +57,57 @@ function normalizeStopReason(stopReason) {
   return "completed";
 }
 
+function normalizeAcpUsage(update) {
+  const used = Number(update?.used);
+  const size = Number(update?.size);
+  if (!Number.isFinite(used) || !Number.isFinite(size) || size <= 0) return null;
+  return {
+    used: Math.max(0, used),
+    size,
+    model: update?._meta?._claude?.model ?? update?._meta?.trae?.model ?? null,
+  };
+}
+
+function tokenUsageFromAcpUsage(usage) {
+  const breakdown = {
+    totalTokens: usage.used,
+    inputTokens: usage.used,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+    reasoningOutputTokens: 0,
+  };
+  return {
+    total: { ...breakdown },
+    last: { ...breakdown },
+    modelContextWindow: usage.size,
+  };
+}
+
+function contextUsageFromAcpUsage(usage) {
+  return {
+    totalBytes: 0,
+    budgetUsedPercent: Math.min(
+      100,
+      Math.max(0, Math.floor((usage.used * 100) / usage.size)),
+    ),
+    categories: {
+      compact: 0,
+      skillsMetadata: 0,
+      concreteSkills: 0,
+      toolsMetadata: 0,
+      toolCalls: 0,
+      userMessages: 0,
+      llmMessages: 0,
+      reasoning: 0,
+    },
+    loadedSkills: {
+      loadedCount: 0,
+      totalCount: null,
+      skills: [],
+    },
+  };
+}
+
 function normalizeCodexThreadStatus(status) {
   if (!status || typeof status !== "object") return null;
   switch (status.type) {
@@ -600,41 +651,16 @@ function createAcpEventProjector({
   }
 
   function handleUsage(update) {
-    const used = Number(update.used);
-    const size = Number(update.size);
-    if (!Number.isFinite(used) || !Number.isFinite(size) || size <= 0) return;
-    currentUsage = {
-      used,
-      size,
-      model: update._meta?._claude?.model ?? update._meta?.trae?.model ?? null,
-    };
-    const tokenUsage = {
-      total: {
-        totalTokens: Math.max(0, used),
-        inputTokens: Math.max(0, used),
-        cachedInputTokens: 0,
-        outputTokens: 0,
-        reasoningOutputTokens: 0,
-      },
-      last: {
-        totalTokens: Math.max(0, used),
-        inputTokens: Math.max(0, used),
-        cachedInputTokens: 0,
-        outputTokens: 0,
-        reasoningOutputTokens: 0,
-      },
-      modelContextWindow: size,
-    };
+    const usage = normalizeAcpUsage(update);
+    if (!usage) return;
+    currentUsage = usage;
+    const tokenUsage = tokenUsageFromAcpUsage(usage);
+    const contextUsage = contextUsageFromAcpUsage(usage);
     emitNotification("thread/tokenUsage/updated", { threadId, tokenUsage });
     emitNotification("thread/contextUsage/updated", {
       threadId,
       tokenUsage,
-      contextUsage: {
-        usedTokens: used,
-        contextWindow: size,
-        model: currentUsage.model,
-        loadedSkills: { skills: [] },
-      },
+      contextUsage,
     });
   }
 
@@ -980,8 +1006,11 @@ function createAcpEventProjector({
 
 module.exports = {
   contentText,
+  contextUsageFromAcpUsage,
   createAcpEventProjector,
+  normalizeAcpUsage,
   normalizeStopReason,
   normalizeToolStatus,
   stableId,
+  tokenUsageFromAcpUsage,
 };

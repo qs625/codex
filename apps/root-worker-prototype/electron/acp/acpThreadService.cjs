@@ -5,7 +5,11 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { createAcpClient, acpError } = require("./acpClient.cjs");
-const { createAcpEventProjector } = require("./acpEvents.cjs");
+const {
+  contextUsageFromAcpUsage,
+  createAcpEventProjector,
+  tokenUsageFromAcpUsage,
+} = require("./acpEvents.cjs");
 const { createAcpProviderCatalog } = require("./acpProviders.cjs");
 const { prependExecutableDirsToEnv } = require("./acpExecutable.cjs");
 
@@ -370,6 +374,8 @@ function createAcpThreadService({
     if (!entry) return null;
     const provider = providers.get(entry.providerId);
     if (!provider) return null;
+    const tokenUsage = entry.tokenUsage ?? null;
+    const contextUsage = entry.contextUsage ?? null;
     return {
       id: entry.threadId,
       threadId: entry.threadId,
@@ -398,9 +404,10 @@ function createAcpThreadService({
       gitInfo: null,
       name: entry.name ?? null,
       skills: [],
-      threadUsage: null,
-      tokenUsage: entry.tokenUsage ?? null,
-      contextUsage: entry.contextUsage ?? null,
+      threadUsage:
+        tokenUsage || contextUsage ? { tokenUsage, contextUsage } : null,
+      tokenUsage,
+      contextUsage,
       cacheUsage: null,
       stats: null,
       turns: Array.isArray(entry.turns) ? entry.turns : [],
@@ -600,26 +607,21 @@ function createAcpThreadService({
     }
     if (projector.title) state.thread.name = projector.title;
     if (projector.usage) {
-      state.thread.tokenUsage = tokenUsageFromProjectorUsage(projector.usage);
+      const tokenUsage = tokenUsageFromAcpUsage(projector.usage);
+      const contextUsage = contextUsageFromAcpUsage(projector.usage);
+      state.thread.tokenUsage = tokenUsage;
+      state.thread.contextUsage = contextUsage;
+      state.thread.threadUsage = { tokenUsage, contextUsage };
     }
   }
 
-  function tokenUsageFromProjectorUsage(usage) {
-    const breakdown = {
-      totalTokens: usage.used,
-      inputTokens: usage.used,
-      cachedInputTokens: 0,
-      outputTokens: 0,
-      reasoningOutputTokens: 0,
-    };
-    return {
-      total: { ...breakdown },
-      last: { ...breakdown },
-      modelContextWindow: usage.size,
-    };
-  }
-
   function saveThreadCache(state) {
+    const tokenUsage = state.projector.usage
+      ? tokenUsageFromAcpUsage(state.projector.usage)
+      : state.thread.tokenUsage ?? null;
+    const contextUsage = state.projector.usage
+      ? contextUsageFromAcpUsage(state.projector.usage)
+      : state.thread.contextUsage ?? null;
     upsertCacheEntry({
       threadId: state.threadId,
       sessionId: state.sessionId,
@@ -630,9 +632,8 @@ function createAcpThreadService({
       updatedAt: nowSeconds(now),
       preview: state.thread.preview ?? "",
       turns: state.thread.turns ?? [],
-      tokenUsage: state.projector.usage
-        ? tokenUsageFromProjectorUsage(state.projector.usage)
-        : null,
+      tokenUsage,
+      contextUsage,
     });
   }
 
@@ -906,6 +907,12 @@ function createAcpThreadService({
     state.thread.createdAt = cached.createdAt ?? state.thread.createdAt;
     state.thread.name = cached.name ?? null;
     state.thread.turns = Array.isArray(cached.turns) ? cached.turns : [];
+    state.thread.tokenUsage = cached.tokenUsage ?? null;
+    state.thread.contextUsage = cached.contextUsage ?? null;
+    state.thread.threadUsage = {
+      tokenUsage: state.thread.tokenUsage,
+      contextUsage: state.thread.contextUsage,
+    };
     state.thread.lifecycleStatus = { type: "final", result: { type: "completed" } };
     state.projector.setExistingTurns(state.thread.turns);
     await createSession(state, { resumed: true });
