@@ -55,7 +55,6 @@ import {
   GearIcon,
   OpenIcon,
   RobotIcon,
-  SearchIcon,
   ShareIcon,
   TerminalIcon,
   UserIcon,
@@ -1363,22 +1362,13 @@ function InterAgentMessageRow({
   const neutral = presentation.direction === "event";
   const lifecycle =
     presentation.kind === "status" || presentation.kind === "completion";
-  const renderMessageControls = () => (
-    <div
-      className={`inter-agent-message-controls ${
-        incoming || neutral ? "incoming" : ""
-      }`}
-    >
-      <IconButton
-        className="inter-agent-inspect"
-        label={tConversation("inspectMessage")}
-        title={tConversation("inspectMessage")}
-        data-tool-transaction-id={entry.id}
-        onClick={(event) => onInspectEntry?.(entry.id, event.currentTarget)}
+  const renderMessageControls = () =>
+    hasLongContent ? (
+      <div
+        className={`inter-agent-message-controls ${
+          incoming || neutral ? "incoming" : ""
+        }`}
       >
-        <SearchIcon />
-      </IconButton>
-      {hasLongContent ? (
         <IconButton
           className={`inter-agent-expand${isExpanded ? " is-open" : ""}`}
           label={
@@ -1393,9 +1383,8 @@ function InterAgentMessageRow({
         >
           <ChevronDownIcon />
         </IconButton>
-      ) : null}
-    </div>
-  );
+      </div>
+    ) : null;
   const renderMentionButton = () => (
     <button
       type="button"
@@ -1454,9 +1443,23 @@ function InterAgentMessageRow({
           <div
             className={
               lifecycle
-                ? "message-bubble inter-agent-lifecycle"
-                : "message-bubble"
+                ? `message-bubble inter-agent-lifecycle${
+                    selectedEntryId === entry.id ? " selected" : ""
+                  }`
+                : `message-bubble${
+                    selectedEntryId === entry.id ? " selected" : ""
+                  }`
             }
+            data-tool-transaction-id={entry.id}
+            onClick={(event) => {
+              if (
+                event.target instanceof Element &&
+                event.target.closest("a, button")
+              ) {
+                return;
+              }
+              onInspectEntry?.(entry.id, event.currentTarget);
+            }}
           >
             {!incoming && !neutral ? (
               <div className="inter-agent-outgoing-head">
@@ -1482,19 +1485,7 @@ function InterAgentMessageRow({
             ) : null}
             <div
               id={contentId}
-              className={`inter-agent-message-content ${
-                selectedEntryId === entry.id ? "selected" : ""
-              }`}
-              data-tool-transaction-id={entry.id}
-              onClick={(event) => {
-                if (
-                  event.target instanceof Element &&
-                  event.target.closest("a, button")
-                ) {
-                  return;
-                }
-                onInspectEntry?.(entry.id, event.currentTarget);
-              }}
+              className="inter-agent-message-content"
             >
               {presentation.contentParts?.length ? (
                 <InterAgentOrderedContent

@@ -3558,8 +3558,11 @@ button.input-fact-content {
   padding: 0;
   border-radius: 5px;
   color: #292524;
-  cursor: pointer;
   overflow-wrap: anywhere;
+}
+
+.inter-agent-message .message-bubble {
+  cursor: pointer;
 }
 
 .inter-agent-message[data-expanded="false"] .inter-agent-message-content {
@@ -3572,13 +3575,13 @@ button.input-fact-content {
   overflow: visible;
 }
 
-.inter-agent-message-content:hover,
-.inter-agent-message-content.selected {
+.inter-agent-message .message-bubble:hover,
+.inter-agent-message .message-bubble.selected {
   background: rgba(148, 163, 184, 0.1);
   box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.1);
 }
 
-.inter-agent-message-content:focus-visible,
+.inter-agent-message .message-bubble:focus-visible,
 .inter-agent-mention:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
@@ -3619,7 +3622,6 @@ button.input-fact-content {
   margin-right: -4px;
 }
 
-.inter-agent-inspect,
 .inter-agent-expand {
   width: 24px;
   height: 24px;
@@ -3627,7 +3629,6 @@ button.input-fact-content {
   color: #78716c;
 }
 
-.inter-agent-inspect:hover,
 .inter-agent-expand:hover {
   background: rgba(16, 24, 40, 0.06);
   color: #292524;
