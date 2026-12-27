@@ -1,4 +1,3 @@
-use super::CHANNEL_CAPACITY;
 use super::ConnectionOrigin;
 use super::TransportEvent;
 use super::forward_incoming_message;
@@ -20,13 +19,19 @@ use tracing::debug;
 use tracing::error;
 use tracing::info;
 
+/// Allow a short burst of transcript deltas before the local writer applies
+/// backpressure. The queue stays bounded; it only keeps a healthy reader from
+/// tripping the old 128-message limit during concurrent turn output.
+const STDIO_OUTBOUND_CHANNEL_CAPACITY: usize = 2048;
+
 pub async fn start_stdio_connection(
     transport_event_tx: mpsc::Sender<TransportEvent>,
     stdio_handles: &mut Vec<JoinHandle<()>>,
     initialize_client_name_tx: oneshot::Sender<String>,
 ) -> IoResult<()> {
     let connection_id = next_connection_id();
-    let (writer_tx, mut writer_rx) = mpsc::channel::<QueuedOutgoingMessage>(CHANNEL_CAPACITY);
+    let (writer_tx, mut writer_rx) =
+        mpsc::channel::<QueuedOutgoingMessage>(STDIO_OUTBOUND_CHANNEL_CAPACITY);
     let writer_tx_for_reader = writer_tx.clone();
     let disconnect_token = CancellationToken::new();
     transport_event_tx

@@ -938,6 +938,91 @@ test("app-server client drops the pending entry when write() throws", async () =
   assert.equal(client.pending.size, 0);
 });
 
+test("closed app-server stdout rejects pending requests and stops the orphaned child", async () => {
+  const child = makeRunningChild({ pid: 4243 });
+  const signals = [];
+  child.kill = (signal = "SIGTERM") => {
+    signals.push(signal);
+    return true;
+  };
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  try {
+    const client = makeClientSpawning(child);
+    const statuses = [];
+    const exits = [];
+    client.on("status", (status) => statuses.push(status));
+    client.on("exit", (facts) => exits.push(facts));
+    await client.start();
+    let rejected = null;
+    const pending = client.sendRequest("thread/input", { threadId: "t" });
+    pending.catch((error) => { rejected = error; });
+
+    child.stdout.end();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(client.pending.size, 0);
+    assert.match(rejected?.message ?? "", /stdio transport closed unexpectedly/);
+    assert.deepEqual(signals, ["SIGTERM"]);
+    assert.match(warnings.map((entry) => String(entry[0])).join("\n"), /stdio transport closed unexpectedly/);
+    assert.equal(statuses.length, 0);
+
+    child.exitCode = 143;
+    child.emit("exit", 143, null);
+    assert.equal(statuses.at(-1).connected, false);
+    assert.match(exits.at(-1).reason, /stdio transport closed unexpectedly/);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test("host-requested stop closes stdout without treating it as a transport failure", async () => {
+  const child = makeRunningChild({ pid: 4244 });
+  child.kill = () => {
+    child.exitCode = 0;
+    queueMicrotask(() => child.emit("exit", 0, null));
+    return true;
+  };
+  const client = makeClientSpawning(child);
+  const exits = [];
+  client.on("exit", (facts) => exits.push(facts));
+  await client.start();
+  const stopped = await client.stopChildProcess({
+    reason: "application quit",
+    pendingMessage: "stopping",
+    timeoutMs: 1,
+    forceKill: true,
+  });
+  assert.equal(stopped.ok, true);
+  child.stdout.end();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(client.lastExit.expected, true);
+  assert.equal(exits.at(-1).reason, "app-server exited (0 / null)");
+});
+
+test("app-server stdout error rejects pending requests as a transport failure", async () => {
+  const child = makeRunningChild({ pid: 4245 });
+  child.kill = () => true;
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const client = makeClientSpawning(child);
+    await client.start();
+    let rejected = null;
+    const pending = client.sendRequest("thread/list", {});
+    pending.catch((error) => { rejected = error; });
+
+    child.stdout.destroy(new Error("EPIPE"));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(client.pending.size, 0);
+    assert.match(rejected?.message ?? "", /stdio transport errored/);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
 test("app-server client stop rejects pending requests and terminates owned child", async () => {
   const child = new EventEmitter();
   child.pid = 11;

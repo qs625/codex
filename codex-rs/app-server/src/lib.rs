@@ -30,6 +30,7 @@ use crate::outgoing_message::OutgoingEnvelope;
 use crate::outgoing_message::OutgoingMessageSender;
 use crate::outgoing_message::QueuedOutgoingMessage;
 use crate::transport::CHANNEL_CAPACITY;
+use crate::transport::ConnectionOrigin;
 use crate::transport::ConnectionState;
 use crate::transport::OutboundConnectionState;
 use crate::transport::RemoteControlStartConfig;
@@ -70,6 +71,13 @@ use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::registry::Registry;
 use tracing_subscriber::util::SubscriberInitExt;
+
+fn should_exit_after_stdio_connection_closed(
+    transport: &AppServerTransport,
+    closed_origin: ConnectionOrigin,
+) -> bool {
+    matches!(transport, AppServerTransport::Stdio) && closed_origin == ConnectionOrigin::Stdio
+}
 
 pub(crate) fn config_builder() -> ConfigBuilder {
     ConfigBuilder::default().config_layer_loader(Arc::new(LocalConfigLayerLoader::default()))
@@ -166,6 +174,7 @@ enum OutboundControlEvent {
     /// Register a new writer for an opened connection.
     Opened {
         connection_id: ConnectionId,
+        origin: ConnectionOrigin,
         writer: mpsc::Sender<QueuedOutgoingMessage>,
         disconnect_sender: Option<CancellationToken>,
         initialized: Arc<AtomicBool>,
@@ -680,7 +689,6 @@ pub async fn run_main_with_transport_options(
     // must abort the running turn itself instead of waiting for it to finish.
     let single_client_mode =
         matches!(&transport, AppServerTransport::Stdio) && additional_transports.is_empty();
-    let shutdown_when_no_connections = single_client_mode;
     let graceful_signal_restart_enabled = !single_client_mode;
     let mut app_server_client_name_rx = None;
 
@@ -809,6 +817,7 @@ pub async fn run_main_with_transport_options(
                         match event {
                             OutboundControlEvent::Opened {
                                 connection_id,
+                                origin,
                                 writer,
                                 disconnect_sender,
                                 initialized,
@@ -823,6 +832,7 @@ pub async fn run_main_with_transport_options(
                                         experimental_api_enabled,
                                         opted_out_notification_methods,
                                         disconnect_sender,
+                                        Some(origin),
                                     ),
                                 );
                             }
@@ -920,6 +930,7 @@ pub async fn run_main_with_transport_options(
                         match event {
                             TransportEvent::ConnectionOpened {
                                 connection_id,
+                                origin,
                                 writer,
                                 disconnect_sender,
                                 ..
@@ -932,6 +943,7 @@ pub async fn run_main_with_transport_options(
                                 if outbound_control_tx
                                     .send(OutboundControlEvent::Opened {
                                         connection_id,
+                                        origin,
                                         writer,
                                         disconnect_sender,
                                         initialized: Arc::clone(&outbound_initialized),
@@ -950,6 +962,7 @@ pub async fn run_main_with_transport_options(
                                 connections.insert(
                                     connection_id,
                                     ConnectionState::new(
+                                        origin,
                                         outbound_initialized,
                                         outbound_experimental_api_enabled,
                                         outbound_opted_out_notification_methods,
@@ -973,7 +986,10 @@ pub async fn run_main_with_transport_options(
                                         &connection_state.session,
                                     )
                                     .await;
-                                if shutdown_when_no_connections && connections.is_empty() {
+                                if should_exit_after_stdio_connection_closed(
+                                    &transport,
+                                    connection_state.origin,
+                                ) {
                                     break;
                                 }
                             }
@@ -1206,11 +1222,32 @@ fn analytics_rpc_transport(transport: &AppServerTransport) -> AppServerRpcTransp
 
 #[cfg(test)]
 mod tests {
+    use super::AppServerTransport;
+    use super::ConnectionOrigin;
     use super::LogFormat;
     use super::ShutdownAction;
     use super::ShutdownSignal;
     use super::ShutdownState;
+    use super::should_exit_after_stdio_connection_closed;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn stdio_primary_transport_exits_when_the_stdio_client_closes() {
+        assert!(should_exit_after_stdio_connection_closed(
+            &AppServerTransport::Stdio,
+            ConnectionOrigin::Stdio,
+        ));
+        assert!(!should_exit_after_stdio_connection_closed(
+            &AppServerTransport::Stdio,
+            ConnectionOrigin::WebSocket,
+        ));
+        assert!(!should_exit_after_stdio_connection_closed(
+            &AppServerTransport::WebSocket {
+                bind_address: "127.0.0.1:0".parse().expect("valid bind address"),
+            },
+            ConnectionOrigin::Stdio,
+        ));
+    }
 
     #[test]
     fn first_forceable_signal_requests_graceful_shutdown_even_with_running_turns() {
