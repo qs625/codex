@@ -72,6 +72,7 @@
 .config-provider-list .config-workspace-provider > .config-link { width: 100%; padding: var(--space-2) 10px; }
 .config-provider-list button.config-provider-option { display: grid; flex: 1 1 0; gap: 4px; width: auto; height: auto; min-width: 0; padding: 10px var(--space-3); text-align: left; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); }
 .config-provider-list .config-workspace-provider > .config-provider-delete-button { flex: 0 0 auto; align-self: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-tertiary); opacity: 0; pointer-events: none; transition: background 120ms ease, color 120ms ease, opacity 120ms ease; }
+.config-provider-list .config-workspace-provider > .config-provider-row-slot { flex: 0 0 28px; width: 28px; }
 .config-provider-delete-button svg { width: 14px; height: 14px; }
 .config-provider-list .config-workspace-provider:hover .config-provider-delete-button:not(:disabled),
 .config-provider-list .config-workspace-provider:focus-within .config-provider-delete-button:not(:disabled) { opacity: 1; pointer-events: auto; }

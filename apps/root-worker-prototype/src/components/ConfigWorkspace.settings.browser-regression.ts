@@ -70,6 +70,11 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     // A new provider without a valid Base URL stays a local draft and can be discarded.
     await page.getByRole("button", { name: "Add provider", exact: true }).click();
     await page.locator("#provider-id").fill("draft-only");
+    const draftOptionBox = await page.locator('[data-provider-id="draft-only"] button.config-provider-option').boundingBox();
+    const openaiOptionBox = await page.locator('[data-provider-id="openai"] button.config-provider-option').boundingBox();
+    assert.ok(draftOptionBox && openaiOptionBox);
+    assert.ok(Math.abs(draftOptionBox.x - openaiOptionBox.x) <= 1, "draft option starts at the same x");
+    assert.ok(Math.abs(draftOptionBox.width - openaiOptionBox.width) <= 1, "draft option has the same width");
     await page.getByRole("tab", { name: "Config", exact: true }).click();
     await selectUiOption(page.locator("#config-field-model_provider"), "draft-only");
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
@@ -139,6 +144,12 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     const advancedDeleteBox = await removeAdvanced.boundingBox();
     assert.ok(advancedOptionBox && advancedDeleteBox);
     assert.ok(advancedDeleteBox.x >= advancedOptionBox.x + advancedOptionBox.width - 1);
+    const builtinRow = page.locator('[data-provider-id="openai"]');
+    const builtinOptionBox = await builtinRow.locator("button.config-provider-option").boundingBox();
+    assert.ok(builtinOptionBox);
+    assert.ok(Math.abs(builtinOptionBox.x - advancedOptionBox.x) <= 1, "built-in option starts at the same x");
+    assert.ok(Math.abs(builtinOptionBox.width - advancedOptionBox.width) <= 1, "built-in option has the same width");
+    assert.ok(Math.abs((builtinOptionBox.x + builtinOptionBox.width) - (advancedOptionBox.x + advancedOptionBox.width)) <= 1, "built-in option has the same right edge");
     // A non-selected row keeps its delete button hidden until hovered.
     const otherRow = page.locator('[data-provider-id="second"]');
     const otherDelete = otherRow.locator(".config-provider-delete-button");
