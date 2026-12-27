@@ -3111,3 +3111,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 03:30 催 owner_dev_4 / owner_dev_5：T69-113 仍前端根因定位（重启后 thread/read 快照 vs pendingThreadUpdates 竞争/丢弃），未改代码；T69-124 实现主体完成（configNavGroups 4 组 10 项、子页 state/作用域行/本机层、应用拆 3 页、CSS 统一 .ui-tab、i18n、测试同步），在做最后自检，10-15 分钟后 commit+push。
 - 逃逸工单 7724009870143407155 仍 level_2_approval jianwei.shi。
 - 03:35 已再次催 T69-113（dev-4）和 T69-124（dev-5）。
+
+## 2026-12-28 03:40–04:10 T69-124 合并（config 重排）；main CI 441 绿；Capsule 120 运行中
+
+- 03:50 T69-124（owner_dev_5，6c8517580b，19 文件 +778/-341，分支 CI 1278384462850 8/8）→ PM review → merge --no-ff → sia/main 9d70b66c95 → push → main CI 441（1278461958658）succeeded 645s。T69-124 任务板 72bd76e9 done。要点：4 组 10 项导航（review.html 写 9 项但清单/验收图 10 项）；Config 拆 模型与推理 / 执行与安全；应用拆 外观与语言 / 终端 / 移动端；本机 tag；作用域行；.ui-tab 配方统一（hover/selected/dark）。残余：browser-regression 静态改写未本地跑，安装态需抽查窄屏横向分组与 scope-line 换行。
+- 04:00 触发 Capsule 120（run 1278391387906 @9d70b66c95，含 T69-124）。
+- T69-113（dev-4）仍无提交（工作区干净，仍在定位前端链路）。
