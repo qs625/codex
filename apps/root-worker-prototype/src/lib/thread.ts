@@ -1534,11 +1534,17 @@ function shouldRejectMissingTurnItemAfterCompact(
     return false;
   }
   const itemTimestampMs = threadItemOrderTimestampMs(item);
-  return (
-    itemTimestampMs === null ||
-    latestCompact.timestampMs === null ||
-    itemTimestampMs <= latestCompact.timestampMs
-  );
+  if (latestCompact.timestampMs === null) {
+    // A replayed segment can start at `compacted` with no clock on the compact
+    // turn or item (contextCompaction.created_at_ms is None on replay), so the
+    // boundary cannot be compared by time. A live item carries its own
+    // timestamp and must be accepted: the running turn is often absent from
+    // the snapshot while it still has no items, and dropping its user input
+    // leaves the message invisible until the next compaction hides it. An
+    // untimed item still has no proof it is post-compact, so it stays rejected.
+    return itemTimestampMs === null;
+  }
+  return itemTimestampMs === null || itemTimestampMs <= latestCompact.timestampMs;
 }
 
 export function timestampMsFromSeconds(timestampSeconds?: number | null) {
