@@ -3130,3 +3130,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - 05:30 检查 owner_dev_4 rollout（~/.morpheus/sessions/rollout-01a2842a-.../compact-000075.jsonl）：仍在读 thread-history/App.tsx 代码推理，约 05:06 compact 过，05:31 还在跑；已两次 followup 要求收敛（15 分钟内按两条最可疑链路做最小修复或锁定现状）。
 - 05:35 新建 T69-131（62e97d59-b32d-4d4a-819a-30beb39365b2）派 owner_dev（dev checkout，分支 fix/t69-131-archive-error-contract @a98ee81e6c）：T69-127 P2-4（thread/archive 先 store 后 teardown，失败不留半拆状态；archived_thread_ids/通知规则明确化）+ P1-2（缺失 rollout 统一 store-error classifier，跨 RPC 契约测试）。
 - 控制面 1.0.0.123 升级仍等逃逸审批。TOS 方案仍等用户选。
+
+## 2026-12-28 05:40–07:20 T69-113 合并（根因 timestamp-free compact head 拒绝 missing-turn item）；Capsule 121 安装生效
+
+- 06:00 PM 读码定位 T69-113 根因并给 owner_dev_4 线索：apps/root-worker-prototype/src/lib/thread.ts:1522 `shouldRejectMissingTurnItemAfterCompact` 的 `latestCompact.timestampMs === null` 分支无条件拒绝 missing-turn item；重启后 thread/read 快照的 compact 边界是 timestamp-free（compacted 段头 contextCompaction 无 created_at_ms、turn 无 started_at/completed_at）。
+- 06:30 owner_dev_4 提交 42f46baa0b（thread.ts +16/-5、thread.test.ts +88，CI 1278408508418 8/8）：boundary timestampMs===null 时只拒绝无自身时间戳的 item，带时间戳 live item 接受；旧语义不变。
+- 07:00 PM merge --no-ff → sia/main 89c7dfe12a → push → main CI 442（1278455846914）succeeded 585s。T69-113 任务板 aee7b6fb done。
+- 07:05 触发 Capsule 121（run 1278455264514 @89c7dfe12a）→ succeeded 508s → /tmp/capsule121/3821960364 → capsule-1798412682013-8e819a713a4b75b7（releaseId sha256:d939df044645b15a9f7de1714957ad92bb1eaa4254bdc302f997cb7a7868f360）→ select-candidate rev 553561 → request_runtime_restart → 生效 rev 553563，directChild pid 70579，externalPrevious f2ae52c3（Capsule 120）。安装态核对 dist/assets/index-*.js 已含 `timestampMs===null?i===null:i===null||i<=n.timestampMs`；src/lib/thread.ts 1537 含新注释。
+- T69-131（owner_dev）dev checkout dirty 3 文件（listing.rs / ops_archive.rs / support.rs）在改；逃逸工单 7724009870143407155 仍 level_2_approval jianwei.shi。
