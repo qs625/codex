@@ -30,6 +30,7 @@ use tokio::time::Instant;
 use tracing::warn;
 
 const FS_CHANGED_NOTIFICATION_DEBOUNCE: Duration = Duration::from_millis(200);
+const FS_WATCH_TERMINATION_TIMEOUT: Duration = Duration::from_secs(1);
 
 struct DebouncedReceiver {
     rx: Receiver,
@@ -237,7 +238,12 @@ impl FsWatchManager {
             })
             .await
         {
-            termination.wait().await;
+            if !termination.wait_with_timeout(FS_WATCH_TERMINATION_TIMEOUT).await {
+                warn!(
+                    ?connection_id,
+                    "filesystem watch task did not terminate before unwatch timeout"
+                );
+            }
         }
         Ok(FsUnwatchResponse {})
     }
@@ -304,7 +310,11 @@ impl WatchTask {
             if let Some(notification) =
                 watch_notification_for_event(connection_id, &watch_id, &root, event)
             {
-                notification.send(&outgoing).await;
+                tokio::select! {
+                    biased;
+                    _ = &mut terminate_rx => break,
+                    () = notification.send(&outgoing) => {}
+                }
             }
         }
     }
@@ -337,10 +347,10 @@ impl WatchTermination {
         }
     }
 
-    async fn wait(self) {
+    async fn wait_with_timeout(self, timeout: Duration) -> bool {
         // Wait for the oneshot to be destroyed by the task to ensure that no notifications
         // are sent after the unwatch response.
-        let _ = self.done_rx.await;
+        tokio::time::timeout(timeout, self.done_rx).await.is_ok()
     }
 }
 
@@ -479,6 +489,82 @@ mod tests {
             .await
             .expect("owner unwatch should succeed");
         assert!(!manager.state.lock().await.entries.contains_key(&watch_key));
+    }
+
+    #[tokio::test]
+    async fn unwatch_is_bounded_while_watch_notification_send_is_blocked() {
+        let temp_dir = TempDir::new().expect("temp dir");
+        let head_path = temp_dir.path().join("HEAD");
+        std::fs::write(&head_path, "ref: refs/heads/main\n").expect("write HEAD");
+
+        let (outgoing_tx, mut outgoing_rx) = mpsc::channel(1);
+        let outgoing = Arc::new(OutgoingMessageSender::new(
+            outgoing_tx,
+            analytics::AnalyticsEventsClient::disabled(),
+        ));
+        let file_watcher = Arc::new(FileWatcher::noop());
+        let manager =
+            FsWatchManager::new_with_file_watcher(Arc::clone(&outgoing), Arc::clone(&file_watcher));
+        let connection_id = ConnectionId(1);
+        let watch_id = "watch-head".to_string();
+        let root = absolute_path(head_path);
+        manager
+            .watch(
+                connection_id,
+                FsWatchParams {
+                    watch_id: watch_id.clone(),
+                    path: root.clone(),
+                },
+            )
+            .await
+            .expect("watch should succeed");
+
+        file_watcher
+            .send_paths_for_test(vec![root.to_path_buf()])
+            .await;
+
+        let envelope = tokio::time::timeout(Duration::from_secs(2), outgoing_rx.recv())
+            .await
+            .expect("watch notification should be emitted")
+            .expect("outgoing channel should contain the notification");
+        let _write_complete_tx = match envelope {
+            crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                connection_id: envelope_connection_id,
+                message,
+                write_complete_tx,
+            } => {
+                assert_eq!(envelope_connection_id, connection_id);
+                assert!(matches!(
+                    message,
+                    crate::outgoing_message::OutgoingMessage::AppServerNotification(
+                        ServerNotification::FsChanged(FsChangedNotification {
+                            watch_id: envelope_watch_id,
+                            ..
+                        })
+                    ) if envelope_watch_id == watch_id
+                ));
+                write_complete_tx.expect("watch notification should wait for write completion")
+            }
+            other => panic!("expected targeted watch notification, got {other:?}"),
+        };
+
+        tokio::time::timeout(
+            FS_WATCH_TERMINATION_TIMEOUT + Duration::from_millis(250),
+            manager.unwatch(
+                connection_id,
+                FsUnwatchParams {
+                    watch_id: watch_id.clone(),
+                },
+            ),
+        )
+        .await
+        .expect("unwatch should return even while the notification send is blocked")
+        .expect("unwatch should succeed");
+
+        assert!(!manager.state.lock().await.entries.contains_key(&WatchKey {
+            connection_id,
+            watch_id,
+        }));
     }
 
     #[tokio::test]
