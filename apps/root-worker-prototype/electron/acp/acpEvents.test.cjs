@@ -436,6 +436,47 @@ test("explicit lifecycle status survives later session updates", () => {
   });
 });
 
+test("top-level auth status notifications project unauthenticated states", () => {
+  const { projector, notifications } = makeProjector();
+  projector.lifecycleStatus = { type: "final", result: { type: "completed" } };
+
+  projector.handleNotification("auth/status_update", {
+    state: "unauthenticated",
+  });
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "systemError",
+    message: "Authentication required",
+  });
+  assert.ok(
+    notifications.some(
+      (notification) =>
+        notification.method === "thread/status/changed" &&
+        notification.params.lifecycleStatus.type === "systemError",
+    ),
+  );
+
+  projector.handleNotification("_auth/status_update", {
+    authStatus: { kind: "none", label: "Not logged in" },
+  });
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "systemError",
+    message: "Authentication required",
+  });
+
+  projector.lifecycleStatus = { type: "final", result: { type: "completed" } };
+  projector.handleNotification("auth/status_update", {
+    state: "authenticated",
+    accounts: [{ label: "ChatGPT Pro", active: true }],
+  });
+  projector.handleNotification("_auth/status_update", {
+    authStatus: { kind: "account", label: "Claude subscription" },
+  });
+  assert.deepEqual(projector.lifecycleStatus, {
+    type: "final",
+    result: { type: "completed" },
+  });
+});
+
 test("session/load replay keeps tool updates for tools first seen during replay", () => {
   const { projector, notifications } = makeProjector();
   projector.beginReplay({ mode: "load" });

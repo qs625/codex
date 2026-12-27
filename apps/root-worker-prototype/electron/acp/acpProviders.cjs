@@ -71,12 +71,6 @@ function defaultProviders({
   const claudeOverride = env.MORPHEUS_ACP_CLAUDE_COMMAND;
   const traexOverride = env.MORPHEUS_ACP_TRAEX_COMMAND;
   const traexEnabled = env.MORPHEUS_ACP_TRAEX_ENABLED === "1";
-  const claudeAuthReady =
-    Boolean(env.ANTHROPIC_API_KEY) ||
-    Boolean(env.CLAUDE_CODE_OAUTH_TOKEN) ||
-    Boolean(env.CLAUDE_CODE_CREDENTIALS_PATH) ||
-    Boolean(env.CLAUDE_CODE_CREDENTIALS_FILE) ||
-    Boolean(env.HOME);
 
   function resolveNpxAdapter() {
     const resolved = resolver.resolveNpx();
@@ -129,19 +123,13 @@ function defaultProviders({
   const claudeAdapter = claudeOverride
     ? overrideAdapter(claudeOverride)
     : resolveNpxAdapter();
-  const claudeAuthUnavailableReason = claudeAuthReady || env.MORPHEUS_ACP_CLAUDE_ASSUME_AUTH === "1"
-    ? null
-    : "Claude Code credentials were not found. Sign in to Claude Code or set ANTHROPIC_API_KEY before creating a Claude ACP thread.";
   const claudeAdapterUnavailableReason = claudeAdapter
     ? null
     : adapterNotFoundMessage({
         binaryName: "npx",
         overrideEnvVar: "MORPHEUS_ACP_CLAUDE_COMMAND",
       });
-  const claudeUnavailableReason =
-    claudeAuthUnavailableReason && claudeAdapterUnavailableReason
-      ? `${claudeAuthUnavailableReason} ${claudeAdapterUnavailableReason}`
-      : claudeAuthUnavailableReason || claudeAdapterUnavailableReason;
+  const claudeUnavailableReason = claudeAdapterUnavailableReason;
 
   const traexCommandName =
     traexOverride ||
@@ -196,10 +184,8 @@ function defaultProviders({
       displayName: "Claude",
       kind: "acp",
       description: "Run Claude Code through the Agent Client Protocol.",
-      available: Boolean(claudeAdapter) && Boolean(claudeAuthReady || env.MORPHEUS_ACP_CLAUDE_ASSUME_AUTH === "1"),
-      unavailableCode: claudeAuthReady || env.MORPHEUS_ACP_CLAUDE_ASSUME_AUTH === "1"
-        ? (claudeAdapter ? null : "acp_adapter_not_found")
-        : "acp_provider_unavailable",
+      available: Boolean(claudeAdapter),
+      unavailableCode: claudeAdapter ? null : "acp_adapter_not_found",
       unavailableReason: claudeUnavailableReason,
       modelSelection: { mode: "providerDefault", modelProviders: [] },
       capabilities: capabilities(),
