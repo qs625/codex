@@ -332,12 +332,11 @@
 
 .context-usage-panel .ta__task-list > .project-task-card.compact {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
-    "avatar actor"
-    "title title";
+    "actor"
+    "title";
   align-items: center;
-  column-gap: 8px;
   row-gap: 2px;
   width: 100%;
   padding: 8px 0;
@@ -361,8 +360,11 @@
   outline-offset: var(--focus-o);
 }
 
+/* The actor line (avatar + name) is one grid item spanning the whole row: the
+   avatar lives inside `.project-task-card-actor`, so it cannot be placed in
+   the outer grid by itself. Keeping the actor flush with the title is what
+   makes the avatar's left edge line up with the title's left edge. */
 .context-usage-panel .ta__task-list .project-task-card-avatar {
-  grid-area: avatar;
   width: 18px;
   height: 18px;
 }

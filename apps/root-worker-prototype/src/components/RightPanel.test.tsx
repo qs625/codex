@@ -5,7 +5,9 @@ import React from "react";
 import ts from "typescript";
 import {
   assertCssDeclarations,
+  assertCssPropertyAbsent,
   assertCssSelectorAbsent,
+  cssRule,
   readCss,
 } from "../test/cssSource";
 import {
@@ -7893,6 +7895,35 @@ test("ThreadAnalysisPanel keeps the section order and the upcoming agenda last",
   // Expansion state resets when the selected thread changes.
   assert.ok(compactText(panel).includes("setExpandedGoalThreadId"));
   assert.ok(compactText(panel).includes("setExpandedContextThreadId"));
+});
+
+test("Thread analysis task rows keep the avatar flush with the title instead of nesting a grid-area", () => {
+  // The compact row's avatar is a child of `.project-task-card-actor`, not a
+  // direct grid item of the card. A `grid-area: avatar` on the avatar is dead
+  // CSS, and an `avatar actor` template puts the whole actor line in column 2,
+  // pushing the avatar and name right of the title (the reported bug).
+  const parsed = readCss(new URL("./ThreadAnalysis.css", import.meta.url));
+  const card =
+    ".context-usage-panel .ta__task-list > .project-task-card.compact";
+  assertCssDeclarations(parsed, card, {
+    "grid-template-columns": "minmax(0, 1fr)",
+  });
+  assert.doesNotMatch(
+    cssRule(parsed, card).get("grid-template-areas") ?? "",
+    /avatar/,
+    "the avatar must not be its own outer grid area",
+  );
+  assertCssDeclarations(parsed, ".context-usage-panel .ta__task-list .project-task-card-actor", {
+    "grid-area": "actor",
+  });
+  assertCssDeclarations(parsed, ".context-usage-panel .ta__task-list .project-task-card-title", {
+    "grid-area": "title",
+  });
+  assertCssPropertyAbsent(
+    parsed,
+    ".context-usage-panel .ta__task-list .project-task-card-avatar",
+    "grid-area",
+  );
 });
 
 test("ThreadAnalysis.css is token-only and does not hardcode light-only colours", () => {
