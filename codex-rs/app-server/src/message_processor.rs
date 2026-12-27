@@ -111,6 +111,12 @@ pub(crate) fn is_host_lifecycle_connection(
 
 const EXTERNAL_AUTH_REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long a closed connection may keep its already-started RPC handlers
+/// running before the connection close path stops waiting and detaches them.
+/// The wait runs off the global transport loop, so this only bounds the
+/// background drain task, not other connections' traffic.
+const CONNECTION_CLOSE_RPC_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
 #[derive(Clone)]
 struct ExternalAuthRefreshBridge {
     outgoing: Arc<OutgoingMessageSender>,
@@ -1100,6 +1106,30 @@ impl MessageProcessor {
         session_state: &ConnectionSessionState,
     ) {
         session_state.rpc_gate.shutdown().await;
+        self.outgoing.connection_closed(connection_id).await;
+        self.search_processor.connection_closed(connection_id).await;
+        self.fs_processor.connection_closed(connection_id).await;
+        self.command_exec_processor
+            .connection_closed(connection_id)
+            .await;
+        self.process_exec_processor
+            .connection_closed(connection_id)
+            .await;
+        self.thread_processor.connection_closed(connection_id).await;
+    }
+
+    /// Non-blocking connection-close path for the global transport loop: close
+    /// admission and schedule the in-flight handler drain, but let the caller
+    /// continue processing other connections immediately.
+    pub(crate) async fn connection_closed_nonblocking(
+        &self,
+        connection_id: ConnectionId,
+        session_state: &ConnectionSessionState,
+    ) {
+        session_state.rpc_gate.close().await;
+        session_state
+            .rpc_gate
+            .wait_for_inflight_in_background(CONNECTION_CLOSE_RPC_DRAIN_TIMEOUT);
         self.outgoing.connection_closed(connection_id).await;
         self.search_processor.connection_closed(connection_id).await;
         self.fs_processor.connection_closed(connection_id).await;

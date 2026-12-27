@@ -1,4 +1,6 @@
 use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::sync::Mutex;
 use tokio_util::task::TaskTracker;
@@ -39,12 +41,41 @@ impl ConnectionRpcGate {
     }
 
     pub(crate) async fn shutdown(&self) {
-        {
-            let mut accepting = self.accepting.lock().await;
-            *accepting = false;
-            self.tasks.close();
-        }
+        self.close().await;
         self.tasks.wait().await;
+    }
+
+    /// Stop admitting new handlers without waiting for in-flight ones. Callers
+    /// that cannot block (e.g. the global transport event loop handling a
+    /// connection close) close here and drain the in-flight work in the
+    /// background with a bounded wait.
+    pub(crate) async fn close(&self) {
+        let mut accepting = self.accepting.lock().await;
+        *accepting = false;
+        self.tasks.close();
+    }
+
+    /// Close admission now and drain already-started handlers on a background
+    /// task. This never blocks the caller (the global transport loop); the
+    /// drain is bounded and logs when it has to detach stuck work.
+    pub(crate) fn wait_for_inflight_in_background(self: &Arc<Self>, timeout: Duration) {
+        let gate = Arc::clone(self);
+        tokio::spawn(async move {
+            if !gate.wait_for_inflight(timeout).await {
+                tracing::warn!(
+                    timeout_ms = timeout.as_millis(),
+                    "connection closed with in-flight RPC handlers still running; detaching"
+                );
+            }
+        });
+    }
+
+    /// Wait up to `timeout` for already-started handlers to finish. Returns
+    /// `false` when at least one handler is still running at the deadline.
+    pub(crate) async fn wait_for_inflight(&self, timeout: Duration) -> bool {
+        tokio::time::timeout(timeout, self.tasks.wait())
+            .await
+            .is_ok()
     }
 
     #[cfg(test)]
@@ -205,5 +236,32 @@ mod tests {
             .expect("handler body should still be waiting");
         run_task.await.expect("run task should complete");
         assert_eq!(gate.inflight_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn close_is_nonblocking_and_inflight_wait_is_bounded() {
+        let gate = Arc::new(ConnectionRpcGate::new());
+        let (started_tx, started_rx) = oneshot::channel();
+        let gate_for_run = Arc::clone(&gate);
+        let stuck = tokio::spawn(async move {
+            gate_for_run
+                .run(async move {
+                    started_tx.send(()).expect("receiver should be open");
+                    std::future::pending::<()>().await;
+                })
+                .await;
+        });
+
+        started_rx.await.expect("handler should start");
+        timeout(Duration::from_millis(50), gate.close())
+            .await
+            .expect("close must not wait for an in-flight handler");
+        assert!(!gate.is_accepting().await);
+        assert!(
+            !gate.wait_for_inflight(Duration::from_millis(20)).await,
+            "a stuck handler must make the bounded wait report timeout"
+        );
+        stuck.abort();
+        let _ = stuck.await;
     }
 }

@@ -177,10 +177,19 @@ impl CloseAgentArchiveDeps {
         // Serialize the subtree teardown against concurrent establish/archive of
         // a child thread. Locks are acquired in ascending thread-id order, so
         // overlapping subtrees cannot deadlock.
-        let _thread_lifecycle_guards = self
+        let _thread_lifecycle_guards = match self
             .thread_lifecycle_locks
-            .acquire_all(thread_ids.iter().copied())
-            .await;
+            .acquire_all(thread_ids.iter().copied(), "close_agent/archive")
+            .await
+        {
+            Ok(guards) => guards,
+            Err(err) => {
+                warn!(
+                    "failed to acquire lifecycle lock for closed agent archive: {err}"
+                );
+                return Vec::new();
+            }
+        };
 
         let mut archived_thread_ids = Vec::new();
         for thread_id in thread_ids {

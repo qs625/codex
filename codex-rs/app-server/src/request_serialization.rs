@@ -11,6 +11,7 @@ use std::time::Instant;
 use app_server_protocol::ClientRequestSerializationScope;
 use futures::future::join_all;
 use tokio::sync::Mutex;
+use tokio::sync::Notify;
 use tracing::Instrument;
 
 use crate::connection_rpc_gate::ConnectionRpcGate;
@@ -172,12 +173,40 @@ impl QueuedInitializedRequest {
             }
         }
     }
+
+    /// Answer a request that expired while still queued. The request future is
+    /// dropped without being polled; only the timeout answer runs (through the
+    /// same connection gate as the request itself).
+    async fn run_timeout(self) {
+        let Self {
+            gate,
+            future: _,
+            timeout,
+        } = self;
+        let timeout = timeout.expect("run_timeout requires a timeout");
+        gate.run(timeout.on_timeout).await;
+    }
 }
 
 struct QueuedSerializedRequest {
     access: RequestSerializationAccess,
     request: QueuedInitializedRequest,
     queued_at: Instant,
+}
+
+impl QueuedSerializedRequest {
+    fn deadline(&self) -> Option<Instant> {
+        self.request
+            .timeout
+            .as_ref()
+            .and_then(|timeout| self.queued_at.checked_add(timeout.after))
+    }
+
+    fn is_expired(&self, now: Instant) -> bool {
+        self.request.timeout.as_ref().is_some_and(|timeout| {
+            now.saturating_duration_since(self.queued_at) >= timeout.after
+        })
+    }
 }
 
 struct SerializedRequestBatch {
@@ -225,13 +254,19 @@ impl SerializedRequestBatch {
 
 struct SerializedRequestQueue {
     requests: VecDeque<QueuedSerializedRequest>,
+    /// Wakes the queue drain when a new request is appended while an earlier
+    /// batch is still running, so the new request's deadline is observed.
+    notify: Arc<Notify>,
 }
 
 impl SerializedRequestQueue {
     fn from_first_request(request: QueuedSerializedRequest) -> Self {
         let mut requests = VecDeque::new();
         requests.push_back(request);
-        Self { requests }
+        Self {
+            requests,
+            notify: Arc::new(Notify::new()),
+        }
     }
 
     fn push_back(&mut self, request: QueuedSerializedRequest) {
@@ -256,6 +291,27 @@ impl SerializedRequestQueue {
         }
         Some(SerializedRequestBatch { requests })
     }
+
+    fn next_deadline(&self) -> Option<Instant> {
+        self.requests
+            .iter()
+            .filter_map(QueuedSerializedRequest::deadline)
+            .min()
+    }
+
+    fn take_expired(&mut self, now: Instant) -> Vec<QueuedInitializedRequest> {
+        let mut expired = Vec::new();
+        let mut kept = VecDeque::with_capacity(self.requests.len());
+        while let Some(request) = self.requests.pop_front() {
+            if request.is_expired(now) {
+                expired.push(request.request);
+            } else {
+                kept.push_back(request);
+            }
+        }
+        self.requests = kept;
+        expired
+    }
 }
 
 #[derive(Clone, Default)]
@@ -279,7 +335,9 @@ impl RequestSerializationQueues {
             let mut queues = self.inner.lock().await;
             match queues.entry(key.clone()) {
                 Entry::Occupied(mut entry) => {
-                    entry.get_mut().push_back(request);
+                    let queue = entry.get_mut();
+                    queue.push_back(request);
+                    queue.notify.notify_one();
                     false
                 }
                 Entry::Vacant(entry) => {
@@ -296,15 +354,52 @@ impl RequestSerializationQueues {
         }
     }
 
+    async fn take_expired(
+        &self,
+        key: &RequestSerializationQueueKey,
+    ) -> Vec<QueuedInitializedRequest> {
+        let now = Instant::now();
+        let mut queues = self.inner.lock().await;
+        queues
+            .get_mut(key)
+            .map(|queue| queue.take_expired(now))
+            .unwrap_or_default()
+    }
+
+    async fn next_deadline(&self, key: &RequestSerializationQueueKey) -> Option<Instant> {
+        let queues = self.inner.lock().await;
+        queues
+            .get(key)
+            .and_then(SerializedRequestQueue::next_deadline)
+    }
+
+    async fn reap_expired(&self, key: &RequestSerializationQueueKey) {
+        for request in self.take_expired(key).await {
+            // Answer expired requests off the drain task: the timeout answer is
+            // independent of the running batch and must not delay reaping the
+            // next deadline.
+            tokio::spawn(async move {
+                request.run_timeout().await;
+            });
+        }
+    }
+
     async fn drain(self, key: RequestSerializationQueueKey) {
         loop {
-            let batch = {
+            // Reap requests whose queue-wait budget expired while an earlier
+            // batch was running. Without this, a batch blocked on a request
+            // that never finishes would keep later requests queued forever and
+            // their `queued_at.elapsed()` check would never run.
+            self.reap_expired(&key).await;
+
+            let (batch, notify) = {
                 let mut queues = self.inner.lock().await;
                 let Some(queue) = queues.get_mut(&key) else {
                     return;
                 };
+                let notify = Arc::clone(&queue.notify);
                 match queue.next_batch() {
-                    Some(batch) => batch,
+                    Some(batch) => (batch, notify),
                     None => {
                         queues.remove(&key);
                         return;
@@ -312,7 +407,30 @@ impl RequestSerializationQueues {
                 }
             };
 
-            batch.run(&key).await;
+            let mut batch = Box::pin(batch.run(&key));
+            loop {
+                let notified = notify.notified();
+                match self.next_deadline(&key).await {
+                    Some(deadline) => {
+                        let sleep = tokio::time::sleep(
+                            deadline.saturating_duration_since(Instant::now()),
+                        );
+                        tokio::select! {
+                            _ = &mut batch => break,
+                            _ = notified => {}
+                            _ = sleep => {
+                                self.reap_expired(&key).await;
+                            }
+                        }
+                    }
+                    None => {
+                        tokio::select! {
+                            _ = &mut batch => break,
+                            _ = notified => {}
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -998,5 +1116,65 @@ mod tests {
             timeout(shutdown_wait_timeout(), rx.recv()).await.is_err(),
             "the timeout answer must not run when the request made the budget"
         );
+    }
+
+    #[tokio::test]
+    async fn request_times_out_while_an_exclusive_blocker_never_finishes() {
+        let queues = RequestSerializationQueues::default();
+        let key = RequestSerializationQueueKey::Global("test");
+        let (blocker_started_tx, blocker_started_rx) = oneshot::channel::<()>();
+        let (blocker_release_tx, blocker_release_rx) = oneshot::channel::<()>();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+
+        queues
+            .enqueue(
+                key.clone(),
+                RequestSerializationAccess::Exclusive,
+                QueuedInitializedRequest::new(gate(), async move {
+                    let _ = blocker_started_tx.send(());
+                    let _ = blocker_release_rx.await;
+                }),
+            )
+            .await;
+        timeout(queue_drain_timeout(), blocker_started_rx)
+            .await
+            .expect("blocker should start")
+            .expect("sender should be open");
+
+        let request_tx = tx.clone();
+        let timeout_tx = tx.clone();
+        queues
+            .enqueue(
+                key,
+                RequestSerializationAccess::Exclusive,
+                QueuedInitializedRequest::new(gate(), async move {
+                    request_tx.send("request").expect("receiver should be open");
+                })
+                .with_timeout(
+                    std::time::Duration::from_millis(/*millis*/ 20),
+                    async move {
+                        timeout_tx.send("timeout").expect("receiver should be open");
+                    },
+                ),
+            )
+            .await;
+
+        // The blocker never finishes: the queued request must still answer
+        // with its timeout instead of waiting forever behind the exclusive
+        // holder.
+        assert_eq!(
+            timeout(queue_drain_timeout(), rx.recv())
+                .await
+                .expect("timed out waiting for the queued request's timeout")
+                .expect("sender should be open"),
+            "timeout"
+        );
+        assert!(
+            timeout(shutdown_wait_timeout(), rx.recv()).await.is_err(),
+            "a request that timed out behind a stuck blocker must not run"
+        );
+
+        // Release the blocker so the drain task can finish cleanly.
+        drop(blocker_release_tx);
     }
 }

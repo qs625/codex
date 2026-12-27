@@ -3063,3 +3063,72 @@ fn shutdown_runtime_is_bounded_when_a_status_transition_lock_is_held() -> Result
         },
     )
 }
+
+/// A connection closing with a handler that never finishes must not hold the
+/// global transport loop: closing admission and scheduling the bounded drain
+/// returns promptly, and another connection can still use the same processor.
+#[test]
+#[serial(app_server_tracing)]
+fn connection_closed_does_not_wait_for_a_stuck_rpc_handler() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "connection_closed_does_not_wait_for_a_stuck_rpc_handler",
+        async {
+            let harness = TracingHarness::new().await?;
+            let gate = Arc::clone(&harness.session.rpc_gate);
+            let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+            let stuck = tokio::spawn(async move {
+                gate.run(async move {
+                    let _ = started_tx.send(());
+                    // Never completes: models a wedged in-flight handler.
+                    std::future::pending::<()>().await;
+                })
+                .await;
+            });
+            started_rx.await?;
+
+            tokio::time::timeout(
+                std::time::Duration::from_secs(1),
+                harness
+                    .processor
+                    .connection_closed_nonblocking(TEST_CONNECTION_ID, &harness.session),
+            )
+            .await
+            .expect("connection close must not wait for a stuck handler");
+
+            // The closed gate rejects new work immediately, and the processor
+            // is still usable for another connection.
+            let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let dropped_clone = Arc::clone(&dropped);
+            Arc::clone(&harness.session.rpc_gate)
+                .run(async move {
+                    dropped_clone.store(true, std::sync::atomic::Ordering::Release);
+                })
+                .await;
+            assert!(
+                !dropped.load(std::sync::atomic::Ordering::Acquire),
+                "a closed connection gate must not start new handlers"
+            );
+
+            let other_session = Arc::new(ConnectionSessionState::new());
+            let other_gate = Arc::clone(&other_session.rpc_gate);
+            let (other_ran_tx, other_ran_rx) = tokio::sync::oneshot::channel();
+            let other = tokio::spawn(async move {
+                other_gate
+                    .run(async move {
+                        let _ = other_ran_tx.send(());
+                    })
+                    .await;
+            });
+            tokio::time::timeout(std::time::Duration::from_secs(1), other_ran_rx)
+                .await
+                .expect("another connection must still run its handler")
+                .expect("sender should be open");
+            other.await.expect("other connection task");
+
+            stuck.abort();
+            let _ = stuck.await;
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
