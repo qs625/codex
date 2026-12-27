@@ -630,7 +630,7 @@ test("context inspector renders every structured variant without deriving Markdo
   }
 });
 
-test("init context drops legacy agents sections and renders durable agent role facts", () => {
+test("init context drops legacy agents sections and renders instruction facts", () => {
   const legacyAgents = {
     type: "agents" as const,
     agents: [{ name: "reviewer", description: "Reviews code", source: "project" }],
@@ -646,7 +646,7 @@ test("init context drops legacy agents sections and renders durable agent role f
         preview: "Init Context",
         sections: [
           { id: "agents", kind: "agents", label: "Agent types", text: "legacy agents", structured: legacyAgents as unknown as InitContextStructured },
-          { id: "role", kind: "agentRole", label: "Agent Role", text: "Role document", structured: { type: "agentRole", name: "owner", description: "Owns delivery end to end." } },
+          { id: "role", kind: "agentRole", label: "Instruction", text: "Role document", structured: { type: "agentRole", name: "owner", description: "Owns delivery end to end." } },
         ],
       }}
       selectedSectionIndex={null}
@@ -655,11 +655,11 @@ test("init context drops legacy agents sections and renders durable agent role f
   // The legacy Agent types section is gone from the selector and the overview.
   assert.doesNotMatch(markup, /Agent types/);
   assert.doesNotMatch(markup, /legacy agents/);
-  assert.match(markup, /Agent role/);
+  assert.match(markup, /Instruction/);
   assert.doesNotMatch(markup, /agents/);
 });
 
-test("agentRole section shows name, description, and role file path, ignoring legacy source", () => {
+test("agentRole section shows name, description, and instruction file path, ignoring legacy source", () => {
   const withSource = renderToStaticMarkup(
     <ContextInspector
       item={{
@@ -669,7 +669,7 @@ test("agentRole section shows name, description, and role file path, ignoring le
         preview: "",
         sections: [
           {
-            label: "Agent Role",
+            label: "Instruction",
             text: "role doc",
             structured: {
               type: "agentRole",
@@ -684,9 +684,9 @@ test("agentRole section shows name, description, and role file path, ignoring le
       selectedSectionIndex={0}
     />,
   );
-  assert.match(withSource, /<dt>Role<\/dt><dd>reviewer<\/dd>/);
+  assert.match(withSource, /<dt>Name<\/dt><dd>reviewer<\/dd>/);
   assert.match(withSource, /<dt class="sr-only">Description<\/dt><dd>Reviews changes\.<\/dd>/);
-  assert.match(withSource, /<dt>Role file<\/dt><dd>\/tmp\/sessions\/rollout-demo\/role\.md<\/dd>/);
+  assert.match(withSource, /<dt>Instruction file<\/dt><dd>\/tmp\/sessions\/rollout-demo\/role\.md<\/dd>/);
   assert.doesNotMatch(withSource, /Source/);
   assert.doesNotMatch(withSource, /agents\/reviewer\.md/);
   // The explanatory hint is gone.
@@ -701,7 +701,7 @@ test("agentRole section shows name, description, and role file path, ignoring le
         preview: "",
         sections: [
           {
-            label: "Agent Role",
+            label: "Instruction",
             text: "role doc",
             structured: { type: "agentRole", description: "Only the description survived." },
           },
@@ -710,7 +710,7 @@ test("agentRole section shows name, description, and role file path, ignoring le
       selectedSectionIndex={0}
     />,
   );
-  assert.doesNotMatch(descriptionOnly, /<dt>Role<\/dt>/);
+  assert.doesNotMatch(descriptionOnly, /<dt>Name<\/dt>/);
   assert.match(descriptionOnly, /<dt class="sr-only">Description<\/dt><dd>Only the description survived\.<\/dd>/);
   assert.doesNotMatch(descriptionOnly, /The exact role document remains available in Exact\./);
 
@@ -723,7 +723,7 @@ test("agentRole section shows name, description, and role file path, ignoring le
         preview: "",
         sections: [
           {
-            label: "Agent Role",
+            label: "Instruction",
             text: "role doc",
             structured: { type: "agentRole" },
           },

@@ -4041,7 +4041,7 @@ impl Session {
                 placement: Some("initialContext".to_string()),
                 order: Some(order as u32),
                 label: match draft.kind {
-                    "agentRole" | "guardianAgentRole" => "Agent Role",
+                    "agentRole" | "guardianAgentRole" => "Instruction",
                     _ => turn_items::injected_context_section_label(draft.role, &draft.text),
                 }
                 .to_string(),

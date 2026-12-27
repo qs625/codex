@@ -2546,13 +2546,12 @@ async fn metadata_warnings_name_the_source_openai_yaml() {
     );
 }
 
-/// The `agent-role` embedded system skill must actually parse through the real
-/// skill loader, not just exist on disk. Install the embedded samples into a
-/// temp home and load them; every system skill must come back with no parse
-/// errors, and `agent-role` must be present with the description its
-/// frontmatter declares.
+/// The embedded system skills must actually parse through the real skill
+/// loader, not just exist on disk. Install the embedded samples into a temp
+/// home and load them; every system skill must come back with no parse errors,
+/// and `agent-role` must no longer be installed as a system skill.
 #[tokio::test]
-async fn embedded_system_skills_including_agent_role_parse() {
+async fn embedded_system_skills_parse_without_agent_role() {
     let home = TempDir::new().unwrap();
     let codex_home = home.path().abs();
     skills::install_system_skills(&codex_home).expect("install embedded system skills");
@@ -2570,14 +2569,18 @@ async fn embedded_system_skills_including_agent_role_parse() {
         "a system skill failed to parse: {:?}",
         outcome.errors
     );
-    let agent_role = outcome
-        .skills
-        .iter()
-        .find(|skill| skill.name == "agent-role")
-        .expect("the agent-role system skill must load");
     assert!(
-        agent_role.description.contains("role.md"),
-        "unexpected description: {}",
-        agent_role.description
+        outcome
+            .skills
+            .iter()
+            .any(|skill| skill.name == "skill-creator"),
+        "expected other embedded system skills to keep loading"
+    );
+    assert!(
+        outcome
+            .skills
+            .iter()
+            .all(|skill| skill.name != "agent-role"),
+        "agent-role must not be installed as an embedded system skill"
     );
 }

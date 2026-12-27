@@ -990,7 +990,7 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
         injected_context
             .sections
             .iter()
-            .any(|section| section.label == "Agent Role"
+            .any(|section| section.label == "Instruction"
                 && section.text == agent_file_instructions
                 && section.kind == "agentRole"
                 && matches!(
@@ -1003,7 +1003,7 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
                         }
                     )) if name == "project-pm" && description == "Project PM role."
                 )),
-        "expected injected context to expose the durable agent role as a visible Agent Role section, got {injected_context:?}"
+        "expected injected context to expose the durable agent role as a visible Instruction section, got {injected_context:?}"
     );
     assert!(
         !injected_context
@@ -1028,7 +1028,7 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
 }
 
 /// A thread with legacy durable role metadata and no `role.md` must still
-/// produce an Agent Role section and survive compaction.
+/// produce an Instruction section and survive compaction.
 #[tokio::test]
 async fn legacy_durable_role_without_role_file_exposes_agent_role() {
     let (mut session, turn_context) = make_session_and_context().await;
@@ -1052,7 +1052,7 @@ async fn legacy_durable_role_without_role_file_exposes_agent_role() {
         .iter()
         .find(|section| section.kind == "agentRole")
         .expect("expected an agentRole section for a durable-only role");
-    assert_eq!(agent_role.label, "Agent Role");
+    assert_eq!(agent_role.label, "Instruction");
     assert!(
         agent_role
             .text
@@ -1102,7 +1102,7 @@ async fn legacy_durable_role_without_role_file_exposes_agent_role() {
 }
 
 /// Plain developer instructions that do not match any durable agent role stay
-/// classified as `other`, not as an Agent Role.
+/// classified as `other`, not as an Instruction.
 #[tokio::test]
 async fn init_context_keeps_plain_developer_instructions_as_other() {
     let developer_policy = "Plain developer policy that is not an agent role.";
@@ -1211,7 +1211,7 @@ async fn compact_initial_context_keeps_agent_file_instructions_display_only() {
     );
     assert!(
         fresh.initialization_display_item.sections.iter().any(|section| {
-            section.label == "Agent Role"
+            section.label == "Instruction"
                 && section.text.contains(agent_file_instructions)
         }),
         "expected the compact display item to keep the agent role section, got {:?}",
@@ -1244,7 +1244,7 @@ async fn role_file_survives_compact_and_resume_metadata() {
                 .text
                 .split_once("## Maintaining This Role")
                 .map(|(_, maintenance)| maintenance);
-            section.label == "Agent Role"
+            section.label == "Instruction"
                 && section.text.starts_with(instructions)
                 && section.text.contains(&role_path_text)
                 && maintenance.is_some_and(|maintenance| {
@@ -1480,7 +1480,7 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
         injected_context
             .sections
             .iter()
-            .any(|section| section.label == "Agent Role"
+            .any(|section| section.label == "Instruction"
                 && section.text.contains(agent_file_instructions)),
         "expected compact initial context to use the durable root agent role, got {injected_context:?}"
     );

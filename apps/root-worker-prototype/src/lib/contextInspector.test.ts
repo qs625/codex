@@ -136,6 +136,16 @@ test("uses only known structured discriminants for semantic presentation", () =>
   assert.equal(skills.summaryLabel, "Skill context UI summary");
   assert.equal(skills.structured?.type, "skills");
 
+  const agentRole = buildContextSectionPresentation({
+    type: "agentRole",
+    name: "reviewer",
+  } as never);
+  assert.equal(agentRole.kind, "agentRole");
+  assert.equal(agentRole.availability, "structured");
+  assert.equal(agentRole.eyebrow, "Instruction");
+  assert.equal(agentRole.summaryLabel, "Instruction UI summary");
+  assert.equal(agentRole.structured?.type, "agentRole");
+
   const mcp = buildContextSectionPresentation(
     undefined,
     "<mcp_servers_instructions>\n## MCP Servers\nThe following instructions were provided by MCP servers during initialization.\n### alpha\nAlpha instructions.\n### beta\nBeta instructions.\n</mcp_servers_instructions>",

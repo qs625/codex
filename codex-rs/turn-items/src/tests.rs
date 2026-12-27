@@ -899,7 +899,7 @@ fn injected_context_labels_use_specific_source_categories() {
             "Permissions",
             "Personality",
             "Collaboration Mode",
-            "Agent Role",
+            "Instruction",
             "Developer instructions",
             "User context",
         ]
@@ -956,7 +956,7 @@ fn injected_context_preserves_legacy_agents_label() {
 }
 
 #[test]
-fn agent_role_with_instructions_subheading_keeps_agent_role_label() {
+fn agent_role_with_instructions_subheading_keeps_instruction_label() {
     let items = vec![context_message(
         "developer",
         "# Agent Role: reviewer\n\n# Instructions for contributors\nReview carefully.",
@@ -968,7 +968,7 @@ fn agent_role_with_instructions_subheading_keeps_agent_role_label() {
         panic!("expected injected context item");
     };
 
-    assert_eq!(item.sections[0].label, "Agent Role");
+    assert_eq!(item.sections[0].label, "Instruction");
 }
 
 #[test]
