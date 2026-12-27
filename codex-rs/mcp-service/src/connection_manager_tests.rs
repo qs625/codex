@@ -3718,3 +3718,43 @@ async fn begin_shutdown_cancels_all_clients_and_bounds_a_stalled_child() {
         "every client's cancel token must be cancelled before awaiting shutdown"
     );
 }
+
+/// A snapshot taken before shutdown shares the manager's closed flag and cancel
+/// roots. Once the manager shuts down, that stale snapshot must not be able to
+/// restart a child or report servers as available.
+#[tokio::test]
+async fn snapshot_is_invalidated_by_manager_shutdown() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = ScriptedStarter::new(vec![create_test_tool("docs", "lookup")]);
+    manager.insert_unstarted("docs", starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    let snapshot = McpConnectionRuntime::snapshot(&manager);
+    assert!(snapshot.has_servers());
+
+    manager
+        .shutdown(McpChildShutdownReason::ConfigRefresh)
+        .await;
+
+    assert!(
+        !snapshot.has_servers(),
+        "a stale snapshot must not report servers after manager shutdown"
+    );
+    assert!(
+        snapshot.list_all_tools().await.is_empty(),
+        "a stale snapshot must not list tools after manager shutdown"
+    );
+    assert!(
+        snapshot.list_tools_for_server("docs").await.is_empty(),
+        "a stale snapshot must not serve tools after manager shutdown"
+    );
+    assert_eq!(
+        starter.start_count(),
+        0,
+        "a stale snapshot must not restart a child after manager shutdown"
+    );
+}

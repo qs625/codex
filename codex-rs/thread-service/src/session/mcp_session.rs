@@ -239,9 +239,7 @@ impl Session {
             return Ok(());
         }
 
-        self.services
-            .mcp_connection_manager
-            .read()
+        snapshot_mcp_connection_runtime(&self.services)
             .await
             .resolve_elicitation(server_name, id, response)
             .await
@@ -253,7 +251,7 @@ impl Session {
         mcp_servers: HashMap<String, McpServerConfig>,
         store_mode: OAuthCredentialsStoreMode,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    ) {
+    ) -> protocol::error::ProtocolResult<()> {
         let auth_snapshot = match turn_context.auth_runtime.as_ref() {
             Some(auth_runtime) => auth_runtime.auth().await,
             None => None,
@@ -298,11 +296,6 @@ impl Session {
                 )
             }
         };
-        {
-            let mut guard = self.services.mcp_startup_cancellation_token.lock().await;
-            guard.cancel();
-            *guard = CancellationToken::new();
-        }
         let refreshed_runtime = self
             .services
             .mcp_service
@@ -325,24 +318,34 @@ impl Session {
                 },
             )
             .await;
-        let refreshed_manager = refreshed_runtime.runtime;
+        let mut refreshed_manager = refreshed_runtime.runtime;
         let cancel_token = refreshed_runtime.startup_cancellation_token;
-        {
-            let current_manager = self.services.mcp_connection_manager.read().await;
-            refreshed_manager.set_elicitations_auto_deny(current_manager.elicitations_auto_deny());
-        }
+        let mut old_manager = {
+            let Some(mut manager) = acquire_mcp_manager_write_lock(
+                &self.services,
+                "config refresh",
+            )
+            .await
+            else {
+                shutdown_mcp_connection_runtime(
+                    &mut refreshed_manager,
+                    mcp_service::McpChildShutdownReason::ConfigRefresh,
+                    "failed config refresh",
+                )
+                .await;
+                return Err(protocol::error::ProtocolErr::Timeout);
+            };
+            refreshed_manager.set_elicitations_auto_deny(manager.elicitations_auto_deny());
+            std::mem::replace(&mut *manager, refreshed_manager)
+        };
         {
             let mut guard = self.services.mcp_startup_cancellation_token.lock().await;
             if guard.is_cancelled() {
                 cancel_token.cancel();
             }
-            *guard = cancel_token;
+            let old_token = std::mem::replace(&mut *guard, cancel_token);
+            old_token.cancel();
         }
-
-        let mut old_manager = {
-            let mut manager = self.services.mcp_connection_manager.write().await;
-            std::mem::replace(&mut *manager, refreshed_manager)
-        };
         shutdown_mcp_connection_runtime(
             &mut old_manager,
             mcp_service::McpChildShutdownReason::ConfigRefresh,
@@ -354,16 +357,17 @@ impl Session {
         let refreshed_config = self.get_config().await;
         let policy = self.mcp_idle_release_policy_from_config(refreshed_config.as_ref());
         *self.mcp_idle_release_policy.lock().await = policy;
+        Ok(())
     }
 
     pub(crate) async fn refresh_mcp_servers_if_requested(
         &self,
         turn_context: &TurnContext,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    ) {
+    ) -> protocol::error::ProtocolResult<()> {
         let refresh_config = { self.pending_mcp_server_refresh_config.lock().await.take() };
         let Some(refresh_config) = refresh_config else {
-            return;
+            return Ok(());
         };
 
         let McpServerRefreshConfig {
@@ -376,7 +380,7 @@ impl Session {
                 Ok(servers) => servers,
                 Err(err) => {
                     tracing::warn!("failed to parse MCP server refresh config: {err}");
-                    return;
+                    return Ok(());
                 }
             };
         let store_mode = match serde_json::from_value::<OAuthCredentialsStoreMode>(
@@ -385,12 +389,12 @@ impl Session {
             Ok(mode) => mode,
             Err(err) => {
                 tracing::warn!("failed to parse MCP OAuth refresh config: {err}");
-                return;
+                return Ok(());
             }
         };
 
         self.refresh_mcp_servers_now(turn_context, mcp_servers, store_mode, elicitation_reviewer)
-            .await;
+            .await
     }
 
     #[cfg(test)]
@@ -498,10 +502,8 @@ impl Session {
                     continue;
                 };
                 interval = next_interval;
-                let released = {
-                    let manager = session.services.mcp_connection_manager.read().await;
-                    manager.release_idle_servers(&policy).await
-                };
+                let manager = snapshot_mcp_connection_runtime(&session.services).await;
+                let released = manager.release_idle_servers(&policy).await;
                 if !released.is_empty() {
                     tracing::info!(
                         thread_id = %session.conversation_id,

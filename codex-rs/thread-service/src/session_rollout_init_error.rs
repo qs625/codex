@@ -5,6 +5,14 @@ use protocol::error::ProtocolErr;
 use rollout_api::SESSIONS_SUBDIR;
 
 pub(crate) fn map_session_init_error(err: &anyhow::Error, codex_home: &Path) -> ProtocolErr {
+    if let Some(ProtocolErr::Timeout) = err
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<ProtocolErr>())
+        .find(|err| matches!(err, ProtocolErr::Timeout))
+    {
+        return ProtocolErr::Timeout;
+    }
+
     if let Some(mapped) = err
         .chain()
         .filter_map(|cause| cause.downcast_ref::<std::io::Error>())

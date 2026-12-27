@@ -293,10 +293,21 @@ pub(super) async fn start_session_mcp_runtime(
     // running with no owner and no shutdown). Replace under the write lock, then
     // shut the old manager down outside it so the lock is never held across an
     // `.await`.
-    let mut previous_manager = {
-        let mut manager_guard = sess.services.mcp_connection_manager.write().await;
-        std::mem::replace(&mut *manager_guard, mcp_connection_manager)
+    let Some(mut manager_guard) =
+        acquire_mcp_manager_write_lock(&sess.services, "MCP bootstrap").await
+    else {
+        let mut mcp_connection_manager = mcp_connection_manager;
+        shutdown_mcp_connection_runtime(
+            &mut mcp_connection_manager,
+            mcp_service::McpChildShutdownReason::ConfigRefresh,
+            "failed MCP bootstrap",
+        )
+        .await;
+        return Err(ProtocolErr::Timeout.into());
     };
+    let mut previous_manager =
+        std::mem::replace(&mut *manager_guard, mcp_connection_manager);
+    drop(manager_guard);
     if previous_manager.has_servers() {
         shutdown_mcp_connection_runtime(
             &mut previous_manager,
@@ -310,14 +321,12 @@ pub(super) async fn start_session_mcp_runtime(
         if cancel_guard.is_cancelled() {
             cancel_token.cancel();
         }
-        *cancel_guard = cancel_token;
+        let old_token = std::mem::replace(&mut *cancel_guard, cancel_token);
+        old_token.cancel();
     }
     if !startup_plan.required_mcp_servers.is_empty() {
-        let failures = sess
-            .services
-            .mcp_connection_manager
-            .read()
-            .await
+        let manager = snapshot_mcp_connection_runtime(&sess.services).await;
+        let failures = manager
             .required_startup_failures(&startup_plan.required_mcp_servers)
             .instrument(info_span!(
                 "session_init.required_mcp_wait",

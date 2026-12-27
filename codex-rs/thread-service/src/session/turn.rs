@@ -387,7 +387,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             &HashMap::new(),
         )
     });
-    sess.services
+    if let Err(err) = sess
+        .services
         .mcp_service
         .maybe_prompt_and_install_mcp_dependencies(
             sess.as_ref(),
@@ -397,7 +398,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             &mentioned_skills,
             Some(sess.mcp_elicitation_reviewer()),
         )
-        .await;
+        .await
+    {
+        fail_turn_before_input_recorded(sess.as_ref(), turn_context.as_ref(), &input, &err).await;
+        return None;
+    }
 
     let session_telemetry = turn_context.session_telemetry.clone();
     let thread_id = sess.conversation_id.to_string();
@@ -2362,10 +2367,6 @@ pub(crate) fn unsupported_hosted_web_search_error(turn_context: &TurnContext) ->
         })
 }
 
-#[expect(
-    clippy::await_holding_invalid_type,
-    reason = "tool router construction reads through the session-owned manager guard"
-)]
 pub(crate) async fn built_tools(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
@@ -2373,14 +2374,14 @@ pub(crate) async fn built_tools(
     input: &[ResponseItem],
     cancellation_token: &CancellationToken,
 ) -> ProtocolResult<TurnToolInputs> {
-    let mcp_connection_manager = sess.services.mcp_connection_manager.read().await;
+    let mcp_connection_manager =
+        crate::session::snapshot_mcp_connection_runtime(&sess.services).await;
     let has_mcp_servers = mcp_connection_manager.has_servers();
     let all_mcp_tools = mcp_connection_manager
         .list_all_tools()
         .or_cancel(cancellation_token)
         .await
         .map_err(|_| ProtocolErr::TurnAborted)?;
-    drop(mcp_connection_manager);
     let mcp_tool_exposure = sess
         .services
         .mcp_service

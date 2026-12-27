@@ -251,6 +251,47 @@ mod handlers;
 /// a config refresh open.
 pub(crate) const MCP_SHUTDOWN_TIMEOUT_SECS: u64 = 2;
 
+/// Upper bound on waiting for the MCP connection manager write lock.
+///
+/// MCP I/O must run against a snapshot rather than under the manager read
+/// guard, but a wedged caller must still not hold refresh, bootstrap, or
+/// teardown open indefinitely.
+pub(crate) const MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS: u64 = 1;
+
+/// Acquire the MCP connection manager write lock within
+/// [`MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS`].
+pub(crate) async fn acquire_mcp_manager_write_lock(
+    services: &crate::state::SessionServices,
+    context: &'static str,
+) -> Option<tokio::sync::OwnedRwLockWriteGuard<Box<dyn mcp_service_api::McpConnectionRuntime>>> {
+    match tokio::time::timeout(
+        Duration::from_secs(MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS),
+        services.mcp_connection_manager.clone().write_owned(),
+    )
+    .await
+    {
+        Ok(guard) => Some(guard),
+        Err(_) => {
+            tracing::warn!(
+                "timed out acquiring MCP connection manager write lock after {MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS}s during {context}"
+            );
+            None
+        }
+    }
+}
+
+/// Take an owned snapshot of the current MCP runtime, releasing the manager
+/// lock before any MCP I/O begins.
+pub(crate) async fn snapshot_mcp_connection_runtime(
+    services: &crate::state::SessionServices,
+) -> Arc<dyn mcp_service_api::McpConnectionRuntime> {
+    services
+        .mcp_connection_manager
+        .read()
+        .await
+        .snapshot()
+}
+
 /// Shut down an MCP connection runtime within [`MCP_SHUTDOWN_TIMEOUT_SECS`].
 ///
 /// A stuck child must never hold session teardown or a config refresh open;
@@ -299,7 +340,7 @@ pub(crate) use self::codex_runtime::QueuedSubmission;
 use self::codex_runtime::LiveThreadInitGuard;
 pub(crate) use self::codex_runtime::SUBMISSION_CHANNEL_CAPACITY;
 pub(crate) use self::codex_runtime::SubmissionReceiver;
-use self::codex_runtime::SessionLoopTermination;
+pub(crate) use self::codex_runtime::SessionLoopTermination;
 use self::config_lock::export_config_lock_if_configured;
 use self::config_lock::validate_config_lock_if_configured;
 #[cfg(test)]
@@ -769,12 +810,8 @@ impl Session {
         self.agent_status.subscribe()
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "the MCP runtime read guard is intentionally held across the await so the server set cannot change mid-call"
-    )]
     pub async fn list_all_mcp_tools(&self) -> Vec<mcp_types::ToolInfo> {
-        let manager = self.services.mcp_connection_manager.read().await;
+        let manager = snapshot_mcp_connection_runtime(&self.services).await;
         manager.list_all_tools().await
     }
 
@@ -784,26 +821,18 @@ impl Session {
     /// Read-only: never starts or awaits a child. Callers invoke this only after
     /// a turn has already listed tools, so it stays off the thread-creation path
     /// and cannot pull MCP startup into a cold start.
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "the MCP runtime read guard is intentionally held across the await so ready servers cannot change mid-read"
-    )]
     pub(crate) async fn ready_mcp_server_instructions(&self) -> Vec<(String, String)> {
-        let manager = self.services.mcp_connection_manager.read().await;
+        let manager = snapshot_mcp_connection_runtime(&self.services).await;
         mcp_service_api::McpConnectionRuntime::ready_server_instructions(manager.as_ref())
     }
 
     pub async fn mcp_server_origin(&self, server: &str) -> Option<String> {
-        let manager = self.services.mcp_connection_manager.read().await;
+        let manager = snapshot_mcp_connection_runtime(&self.services).await;
         mcp_service_api::McpToolRuntime::server_origin(manager.as_ref(), server)
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "the MCP runtime read guard is intentionally held across the await so the server capability cannot change mid-call"
-    )]
     pub async fn mcp_server_supports_sandbox_state_meta(&self, server: &str) -> bool {
-        let manager = self.services.mcp_connection_manager.read().await;
+        let manager = snapshot_mcp_connection_runtime(&self.services).await;
         mcp_service_api::McpToolRuntime::server_supports_sandbox_state_meta_capability(
             manager.as_ref(),
             server,
@@ -813,7 +842,7 @@ impl Session {
     }
 
     pub(crate) async fn mcp_server_pollutes_memory(&self, server: &str) -> bool {
-        let manager = self.services.mcp_connection_manager.read().await;
+        let manager = snapshot_mcp_connection_runtime(&self.services).await;
         mcp_service_api::McpToolRuntime::server_pollutes_memory(manager.as_ref(), server)
     }
 

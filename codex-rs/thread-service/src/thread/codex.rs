@@ -70,6 +70,9 @@ pub struct SessionThread {
     rollout_path: Option<PathBuf>,
     out_of_band_elicitation_count: Mutex<u64>,
     client_recovery_lock: Mutex<()>,
+    #[cfg(test)]
+    pub(crate) wait_until_terminated_override:
+        Option<crate::session::SessionLoopTermination>,
 }
 
 /// Records a user-role session-prefix message without creating a new user turn boundary.
@@ -122,6 +125,8 @@ impl SessionThread {
             rollout_path,
             out_of_band_elicitation_count: Mutex::new(0),
             client_recovery_lock: Mutex::new(()),
+            #[cfg(test)]
+            wait_until_terminated_override: None,
         }
     }
 
@@ -228,6 +233,11 @@ impl SessionThread {
 
     /// Wait until the underlying session loop has terminated.
     pub async fn wait_until_terminated(&self) {
+        #[cfg(test)]
+        if let Some(termination) = &self.wait_until_terminated_override {
+            termination.clone().await;
+            return;
+        }
         self.codex.session_loop_termination.clone().await;
     }
 
@@ -678,22 +688,13 @@ impl SessionThread {
         self.codex.thread_environment_selections().await
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "the MCP runtime read guard is intentionally held across the await so the server set cannot change mid-read"
-    )]
     pub async fn read_mcp_resource(
         &self,
         server: &str,
         uri: &str,
     ) -> anyhow::Result<serde_json::Value> {
-        let manager = self
-            .codex
-            .session
-            .services
-            .mcp_connection_manager
-            .read()
-            .await;
+        let manager =
+            crate::session::snapshot_mcp_connection_runtime(&self.codex.session.services).await;
         let result = manager
             .read_resource(
                 server,
@@ -706,10 +707,6 @@ impl SessionThread {
         Ok(serde_json::to_value(result)?)
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "the MCP runtime read guard is intentionally held across the await so the server set cannot change mid-call"
-    )]
     pub async fn call_mcp_tool(
         &self,
         server: &str,
@@ -717,13 +714,8 @@ impl SessionThread {
         arguments: Option<serde_json::Value>,
         meta: Option<serde_json::Value>,
     ) -> anyhow::Result<CallToolResult> {
-        let manager = self
-            .codex
-            .session
-            .services
-            .mcp_connection_manager
-            .read()
-            .await;
+        let manager =
+            crate::session::snapshot_mcp_connection_runtime(&self.codex.session.services).await;
         McpToolRuntime::call_tool(manager.as_ref(), server, tool, arguments, meta).await
     }
 

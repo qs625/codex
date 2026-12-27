@@ -140,6 +140,10 @@ const DEFAULT_TERMINAL_TYPE: &str = "unknown";
 /// multi-minute stalls, so a missing termination confirmation must not block
 /// teardown (or resume) forever.
 const AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT: Duration = Duration::from_secs(10);
+/// Upper bound on waiting for a session loop to terminate after startup
+/// metadata persistence fails. The thread is already unusable; cleanup must
+/// still remove it and return the original fatal metadata error.
+const METADATA_FAILURE_SHUTDOWN_TERMINATION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Test-only override for enabling thread service behaviors used by integration
 /// tests.
@@ -263,6 +267,9 @@ pub(crate) struct ThreadServiceState {
     resumed_thread_materializations: std::sync::Mutex<HashSet<ThreadId>>,
     #[cfg(test)]
     resume_before_claim_hook: std::sync::Mutex<Option<Arc<ResumeBeforeClaimHook>>>,
+    #[cfg(test)]
+    session_loop_termination_override:
+        std::sync::Mutex<Option<crate::session::SessionLoopTermination>>,
     thread_created_tx: broadcast::Sender<ThreadCreatedEvent>,
     auth_runtime: SharedAuthRuntime,
     provider_auth_manager: Option<SharedModelProviderAuthManager>,
@@ -625,6 +632,8 @@ impl ThreadService {
                 resumed_thread_materializations: std::sync::Mutex::new(HashSet::new()),
                 #[cfg(test)]
                 resume_before_claim_hook: std::sync::Mutex::new(None),
+                #[cfg(test)]
+                session_loop_termination_override: std::sync::Mutex::new(None),
                 thread_created_tx,
                 model_service,
                 model_transport_state,
@@ -778,6 +787,8 @@ impl ThreadService {
                 resumed_thread_materializations: std::sync::Mutex::new(HashSet::new()),
                 #[cfg(test)]
                 resume_before_claim_hook: std::sync::Mutex::new(None),
+                #[cfg(test)]
+                session_loop_termination_override: std::sync::Mutex::new(None),
                 thread_created_tx,
                 model_service,
                 model_transport_state,
@@ -1334,7 +1345,9 @@ impl ThreadService {
                 )
                 .await
             {
-                let _ = self.state.shutdown_live_thread(new_thread.thread_id).await;
+                self.state
+                    .shutdown_live_thread_after_metadata_failure(new_thread.thread_id)
+                    .await;
                 self.state.remove_live_thread(new_thread.thread_id).await;
                 return Err(ProtocolErr::Fatal(format!(
                     "failed to persist root agent metadata: {err}"
@@ -2167,6 +2180,36 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
     ) -> ProtocolResult<String> {
+        self.shutdown_live_thread_bounded(
+            thread_id,
+            AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT,
+            "agent deletion",
+        )
+        .await
+    }
+
+    async fn shutdown_live_thread_after_metadata_failure(&self, thread_id: ThreadId) {
+        if let Err(err) = self
+            .shutdown_live_thread_bounded(
+                thread_id,
+                METADATA_FAILURE_SHUTDOWN_TERMINATION_TIMEOUT,
+                "startup metadata failure cleanup",
+            )
+            .await
+        {
+            warn!(
+                %thread_id,
+                "failed to shut down thread after metadata persistence failure: {err}"
+            );
+        }
+    }
+
+    async fn shutdown_live_thread_bounded(
+        &self,
+        thread_id: ThreadId,
+        termination_timeout: Duration,
+        context: &'static str,
+    ) -> ProtocolResult<String> {
         let Ok(thread) = self.get_thread(thread_id).await else {
             return self.shutdown_live_thread(thread_id).await;
         };
@@ -2180,7 +2223,13 @@ impl ThreadServiceState {
             }
             LiveAgentShutdownAction::AlreadyShutdownWait => Ok(String::new()),
         };
-        wait_for_agent_delete_termination(thread_id, thread.wait_until_terminated()).await;
+        wait_for_bounded_shutdown_termination(
+            thread_id,
+            termination_timeout,
+            context,
+            thread.wait_until_terminated(),
+        )
+        .await;
         match result {
             Err(ProtocolErr::InternalAgentDied) => Ok(String::new()),
             result => result,
@@ -2545,12 +2594,21 @@ impl ThreadServiceState {
         {
             let mut threads = self.threads.write().await;
             if let std::collections::hash_map::Entry::Vacant(e) = threads.entry(thread_id) {
-                let thread = Arc::new(SessionThread::new(
+                let mut thread = SessionThread::new(
                     codex,
                     session_configured.clone(),
                     session_configured.rollout_path.clone(),
                     session_source,
-                ));
+                );
+                #[cfg(test)]
+                {
+                    thread.wait_until_terminated_override = self
+                        .session_loop_termination_override
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .take();
+                }
+                let thread = Arc::new(thread);
                 e.insert(thread.clone());
                 return Ok(NewThread {
                     thread_id,
@@ -3483,20 +3541,20 @@ async fn wait_for_shared_shutdown_termination(terminated: impl std::future::Futu
 /// submitted, so deletion proceeds. This never applies to the shared shutdown
 /// path, which must keep its unbounded wait for app-server to classify
 /// `TimedOut` correctly.
-async fn wait_for_agent_delete_termination(
+async fn wait_for_bounded_shutdown_termination(
     thread_id: ThreadId,
+    timeout: Duration,
+    context: &'static str,
     terminated: impl std::future::Future<Output = ()>,
 ) {
-    if tokio::time::timeout(AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT, terminated)
-        .await
-        .is_err()
+    if tokio::time::timeout(timeout, terminated).await.is_err()
     {
-        let timeout_ms = u64::try_from(AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT.as_millis())
-            .unwrap_or(u64::MAX);
+        let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
         warn!(
             %thread_id,
             timeout_ms,
-            "agent deletion shutdown did not confirm session loop termination before deadline"
+            context,
+            "shutdown did not confirm session loop termination before deadline"
         );
     }
 }

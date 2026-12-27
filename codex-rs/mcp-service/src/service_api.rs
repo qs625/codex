@@ -26,6 +26,7 @@ use protocol::mcp::ReadResourceResult;
 use protocol::mcp::RequestId;
 use protocol::mcp::Resource;
 use protocol::mcp::ResourceTemplate;
+use protocol::error::ProtocolResult;
 use protocol::protocol::McpServerRefreshConfig;
 use skill_service_api::SkillMetadata;
 use thread_service_api::ThreadContextCapability;
@@ -49,7 +50,7 @@ pub trait McpServiceApi: Send + Sync + 'static {
         cancellation_token: &'a CancellationToken,
         mentioned_skills: &'a [SkillMetadata],
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    ) -> McpRuntimeFuture<'a, ()>;
+    ) -> McpRuntimeFuture<'a, ProtocolResult<()>>;
 
     fn lookup_app_usage_metadata(
         &self,
@@ -145,7 +146,7 @@ pub trait McpServiceApi: Send + Sync + 'static {
         session: &'a dyn ThreadContextCapability,
         turn: &'a dyn ThreadTurnCapability,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    ) -> McpRuntimeFuture<'a, ()>;
+    ) -> McpRuntimeFuture<'a, ProtocolResult<()>>;
 
     fn queue_server_refresh<'a>(
         &self,

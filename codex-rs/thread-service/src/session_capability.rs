@@ -899,14 +899,14 @@ impl ThreadContextCapability for Session {
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    ) -> SessionCapabilityFuture<'a, ()> {
+    ) -> SessionCapabilityFuture<'a, protocol::error::ProtocolResult<()>> {
         Box::pin(async move {
             let Some(turn) = turn_context(turn) else {
                 tracing::warn!("{}", invalid_turn_message());
-                return;
+                return Ok(());
             };
             self.refresh_mcp_servers_if_requested(turn, elicitation_reviewer)
-                .await;
+                .await
         })
     }
 
@@ -969,11 +969,11 @@ impl ThreadContextCapability for Session {
         turn: &'a dyn ThreadTurnCapability,
         refresh_config: McpServerRefreshConfig,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    ) -> SessionCapabilityFuture<'a, ()> {
+    ) -> SessionCapabilityFuture<'a, protocol::error::ProtocolResult<()>> {
         Box::pin(async move {
             let Some(turn) = turn_context(turn) else {
                 tracing::warn!("{}", invalid_turn_message());
-                return;
+                return Ok(());
             };
             let McpServerRefreshConfig {
                 mcp_servers,
@@ -983,18 +983,18 @@ impl ThreadContextCapability for Session {
                 Ok(servers) => servers,
                 Err(err) => {
                     tracing::warn!("failed to parse MCP server refresh config: {err}");
-                    return;
+                    return Ok(());
                 }
             };
             let store_mode = match serde_json::from_value(mcp_oauth_credentials_store_mode) {
                 Ok(mode) => mode,
                 Err(err) => {
                     tracing::warn!("failed to parse MCP OAuth refresh config: {err}");
-                    return;
+                    return Ok(());
                 }
             };
             self.refresh_mcp_servers_now(turn, mcp_servers, store_mode, elicitation_reviewer)
-                .await;
+                .await
         })
     }
 
@@ -1011,9 +1011,8 @@ impl ThreadContextCapability for Session {
         arguments: Option<serde_json::Value>,
         meta: Option<serde_json::Value>,
     ) -> SessionCapabilityFuture<'a, Result<protocol::mcp::CallToolResult, String>> {
-        #[allow(clippy::await_holding_invalid_type)]
         Box::pin(async move {
-            let manager = self.services.mcp_connection_manager.read().await;
+            let manager = crate::session::snapshot_mcp_connection_runtime(&self.services).await;
             mcp_service_api::McpToolRuntime::call_tool(
                 manager.as_ref(),
                 server,
@@ -1031,9 +1030,8 @@ impl ThreadContextCapability for Session {
         server: &'a str,
         params: Option<protocol::mcp::PaginatedRequestParams>,
     ) -> SessionCapabilityFuture<'a, Result<protocol::mcp::ListResourcesResult, String>> {
-        #[allow(clippy::await_holding_invalid_type)]
         Box::pin(async move {
-            let manager = self.services.mcp_connection_manager.read().await;
+            let manager = crate::session::snapshot_mcp_connection_runtime(&self.services).await;
             manager
                 .list_resources(server, params)
                 .await
@@ -1044,9 +1042,8 @@ impl ThreadContextCapability for Session {
     fn list_all_mcp_resources(
         &self,
     ) -> SessionCapabilityFuture<'_, HashMap<String, Vec<protocol::mcp::Resource>>> {
-        #[allow(clippy::await_holding_invalid_type)]
         Box::pin(async move {
-            let manager = self.services.mcp_connection_manager.read().await;
+            let manager = crate::session::snapshot_mcp_connection_runtime(&self.services).await;
             manager.list_all_resources().await
         })
     }
@@ -1057,9 +1054,8 @@ impl ThreadContextCapability for Session {
         params: Option<protocol::mcp::PaginatedRequestParams>,
     ) -> SessionCapabilityFuture<'a, Result<protocol::mcp::ListResourceTemplatesResult, String>>
     {
-        #[allow(clippy::await_holding_invalid_type)]
         Box::pin(async move {
-            let manager = self.services.mcp_connection_manager.read().await;
+            let manager = crate::session::snapshot_mcp_connection_runtime(&self.services).await;
             manager
                 .list_resource_templates(server, params)
                 .await
@@ -1070,9 +1066,8 @@ impl ThreadContextCapability for Session {
     fn list_all_mcp_resource_templates(
         &self,
     ) -> SessionCapabilityFuture<'_, HashMap<String, Vec<protocol::mcp::ResourceTemplate>>> {
-        #[allow(clippy::await_holding_invalid_type)]
         Box::pin(async move {
-            let manager = self.services.mcp_connection_manager.read().await;
+            let manager = crate::session::snapshot_mcp_connection_runtime(&self.services).await;
             manager.list_all_resource_templates().await
         })
     }
@@ -1082,9 +1077,8 @@ impl ThreadContextCapability for Session {
         server: &'a str,
         params: protocol::mcp::ReadResourceRequestParams,
     ) -> SessionCapabilityFuture<'a, Result<protocol::mcp::ReadResourceResult, String>> {
-        #[allow(clippy::await_holding_invalid_type)]
         Box::pin(async move {
-            let manager = self.services.mcp_connection_manager.read().await;
+            let manager = crate::session::snapshot_mcp_connection_runtime(&self.services).await;
             manager
                 .read_resource(server, params)
                 .await
