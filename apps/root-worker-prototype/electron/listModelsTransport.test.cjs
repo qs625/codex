@@ -92,6 +92,54 @@ test("codex:listModels routes a connected cloud thread to its remote app-server 
   assert.equal(calls.length, 3, "a closed cloud thread never issues a request");
 });
 
+test("codex:listModels routes an ACP thread to its ACP service instead of the local app-server", async () => {
+  const handlerSource = listModelsHandlerSource();
+  const calls = [];
+  let handler = null;
+  const ipcMain = {
+    handle(channel, fn) {
+      if (channel === "codex:listModels") handler = fn;
+    },
+  };
+  const threadTransport = {
+    isAcpThread: (threadId) => threadId === "acp-1",
+    isRemoteThread: () => false,
+    isKnownRemoteThread: () => false,
+    request: async (threadId, method, params) => {
+      calls.push({ kind: "acp", threadId, method, params });
+      return { data: [{ id: "codex-acp:gpt-6.3-astra", model: "gpt-6.3-astra" }] };
+    },
+  };
+  const appServerClient = {
+    request: async (method, params) => {
+      calls.push({ kind: "local", method, params });
+      return { data: [] };
+    },
+  };
+  let ensured = 0;
+  vm.runInNewContext(handlerSource, {
+    ipcMain,
+    threadTransport,
+    appServerClient,
+    ensureDefaultWorkspace: async () => {
+      ensured += 1;
+    },
+  });
+  const result = await handler({}, "acp-1");
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), {
+    data: [{ id: "codex-acp:gpt-6.3-astra", model: "gpt-6.3-astra" }],
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    {
+      kind: "acp",
+      threadId: "acp-1",
+      method: "model/list",
+      params: { threadId: "acp-1" },
+    },
+  ]);
+  assert.equal(ensured, 0, "an ACP model read must not wait for the local workspace");
+});
+
 test("preload listModels forwards the thread id (null when absent) to codex:listModels", async () => {
   const invocations = [];
   let exposedApi = null;

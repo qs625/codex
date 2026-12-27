@@ -594,7 +594,18 @@ test("thread/list, model/list, goal and unsupported methods answer on the ACP ro
   const list = await service.request("thread/list", {});
   assert.equal(list.data.length, 1);
   assert.equal(list.data[0].id, created.thread.id);
-  assert.deepEqual(await service.request("model/list", {}), { data: [] });
+  const models = await service.request("model/list", {
+    threadId: created.thread.id,
+  });
+  assert.deepEqual(
+    models.data.map((model) => model.model),
+    ["fake-model-a", "fake-model-b"],
+  );
+  assert.equal(models.data[0].modelProvider, "codex-acp");
+  assert.deepEqual(
+    models.data[0].supportedReasoningEfforts.map((effort) => effort.reasoningEffort),
+    ["low", "high"],
+  );
   // `get` runs on every thread selection: a rejection would paint an error
   // strip on every ACP thread, so it reports "no goal" and `clear` is a no-op.
   assert.deepEqual(
@@ -629,6 +640,234 @@ test("thread/list, model/list, goal and unsupported methods answer on the ACP ro
     },
   );
   await service.closeAll();
+});
+
+test("createThread records the adapter model and effort; setRunConfig switches via session/set_config_option", async () => {
+  const dir = tempDir();
+  const stateFile = path.join(dir, "adapter-state.json");
+  const { service, notifications } = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const threadId = created.thread.id;
+  assert.equal(created.thread.model, "fake-model-a");
+  assert.equal(created.thread.reasoningEffort, "low");
+
+  const models = await service.request("model/list", { threadId });
+  assert.deepEqual(
+    models.data.map((model) => model.model),
+    ["fake-model-a", "fake-model-b"],
+  );
+  assert.deepEqual(
+    models.data.map((model) => model.displayName),
+    ["Fake Model A", "Fake Model B"],
+  );
+  assert.deepEqual(
+    models.data[0].supportedReasoningEfforts.map((entry) => entry.reasoningEffort),
+    ["low", "high"],
+  );
+  assert.equal(models.data[0].defaultReasoningEffort, "low");
+
+  const result = await service.request("thread/runConfig/set", {
+    threadId,
+    runConfig: {
+      model: "fake-model-b",
+      modelProvider: "codex-acp",
+      reasoningEffort: "high",
+      serviceTier: null,
+    },
+  });
+  assert.equal(result.runConfig.model, "fake-model-b");
+  assert.equal(result.runConfig.reasoningEffort, "high");
+  const facts = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  assert.deepEqual(facts.setConfigOptions, [
+    {
+      sessionId: created.thread.sessionId,
+      configId: "model",
+      value: "fake-model-b",
+    },
+    {
+      sessionId: created.thread.sessionId,
+      configId: "reasoning_effort",
+      value: "high",
+    },
+  ]);
+  const read = await service.readThread(threadId);
+  assert.equal(read.thread.model, "fake-model-b");
+  assert.equal(read.thread.reasoningEffort, "high");
+  assert.ok(
+    notifications.some(
+      (notification) =>
+        notification.method === "thread/runConfig/updated" &&
+        notification.params.runConfig.model === "fake-model-b",
+    ),
+  );
+  const cached = JSON.parse(fs.readFileSync(path.join(dir, "acp-threads.json"), "utf8"));
+  assert.equal(cached.threads[0].model, "fake-model-b");
+  assert.equal(cached.threads[0].reasoningEffort, "high");
+  await service.closeAll();
+});
+
+test("claude-style adapter without config_option_update still updates model via set_config_option response", async () => {
+  const dir = tempDir();
+  const stateFile = path.join(dir, "adapter-state.json");
+  const { service } = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER, "--claude-config", "--no-config-update"],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const created = await service.createThread({
+    threadProvider: "claude-acp",
+    cwd: dir,
+  });
+  const threadId = created.thread.id;
+  assert.equal(created.thread.model, "fake-model-a");
+  assert.equal(created.thread.reasoningEffort, "low");
+
+  const result = await service.request("thread/runConfig/set", {
+    threadId,
+    runConfig: {
+      model: "fake-model-b",
+      modelProvider: "claude-acp",
+      reasoningEffort: "high",
+      serviceTier: null,
+    },
+  });
+  assert.equal(result.runConfig.model, "fake-model-b");
+  assert.equal(result.runConfig.reasoningEffort, "high");
+  const facts = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  // The effort option id is `effort` for claude-agent-acp: matched by
+  // category, not by a hardcoded config id.
+  assert.deepEqual(
+    facts.setConfigOptions.map((entry) => entry.configId),
+    ["model", "effort"],
+  );
+  const read = await service.readThread(threadId);
+  assert.equal(read.thread.model, "fake-model-b");
+  assert.equal(read.thread.reasoningEffort, "high");
+  await service.closeAll();
+});
+
+test("cached thread model/list reads the saved configOptions and setRunConfig resumes the session", async () => {
+  const dir = tempDir();
+  const stateFile = path.join(dir, "adapter-state.json");
+  const first = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const created = await first.service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  await first.service.closeAll();
+
+  const second = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const models = await second.service.request("model/list", {
+    threadId: created.thread.id,
+  });
+  assert.deepEqual(
+    models.data.map((model) => model.model),
+    ["fake-model-a", "fake-model-b"],
+  );
+  const cached = await second.service.readThread(created.thread.id);
+  assert.equal(cached.thread.model, "fake-model-a");
+  assert.equal(cached.thread.reasoningEffort, "low");
+
+  const result = await second.service.request("thread/runConfig/set", {
+    threadId: created.thread.id,
+    runConfig: {
+      model: "fake-model-b",
+      modelProvider: "codex-acp",
+      reasoningEffort: "high",
+      serviceTier: null,
+    },
+  });
+  assert.equal(result.runConfig.model, "fake-model-b");
+  const facts = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  assert.equal(facts.resumeParams.sessionId, created.thread.sessionId);
+  assert.equal(facts.setConfigOptions[0].value, "fake-model-b");
+  await second.service.closeAll();
+});
+
+test("legacy cache entry without configOptions resumes once so model/list is not empty", async () => {
+  const dir = tempDir();
+  const stateFile = path.join(dir, "adapter-state.json");
+  const first = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const created = await first.service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  await first.service.closeAll();
+  // Simulate a cache entry written before configOptions were persisted.
+  const cachePath = path.join(dir, "acp-threads.json");
+  const cache = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+  delete cache.threads[0].configOptions;
+  delete cache.threads[0].model;
+  fs.writeFileSync(cachePath, JSON.stringify(cache, null, 2));
+
+  const second = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const models = await second.service.request("model/list", {
+    threadId: created.thread.id,
+  });
+  assert.deepEqual(
+    models.data.map((model) => model.model),
+    ["fake-model-a", "fake-model-b"],
+  );
+  const facts = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  assert.equal(facts.resumeParams.sessionId, created.thread.sessionId);
+  // The resumed catalog is persisted, so the next read does not resume again.
+  const saved = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+  assert.equal(saved.threads[0].model, "fake-model-a");
+  assert.ok(Array.isArray(saved.threads[0].configOptions));
+  await second.service.closeAll();
 });
 
 test("archive and delete revoke the MCP token and remove the cached thread", async () => {

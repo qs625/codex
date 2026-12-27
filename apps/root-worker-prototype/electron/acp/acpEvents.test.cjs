@@ -390,6 +390,52 @@ test("usage updates clamp percent to 0..100 and ignore invalid sizes", () => {
   );
 });
 
+test("config_option_update stores adapter config options and exposes model/effort", () => {
+  const { projector } = makeProjector();
+  assert.deepEqual(projector.configOptions, []);
+  update(projector, "config_option_update", {
+    configOptions: [
+      {
+        id: "model",
+        category: "model",
+        type: "select",
+        currentValue: "gpt-6.3-astra",
+        options: [
+          { value: "gpt-6.3-astra", name: "6.3 Astra" },
+          { value: "gpt-5.6-luna", name: "5.6 Luna" },
+        ],
+      },
+      {
+        id: "reasoning_effort",
+        category: "thought_level",
+        type: "select",
+        currentValue: "low",
+        options: [{ value: "low", name: "Low" }],
+      },
+    ],
+  });
+  assert.equal(projector.configOptions.length, 2);
+  assert.equal(projector.configOptions[0].currentValue, "gpt-6.3-astra");
+  assert.equal(projector.configOptions[1].category, "thought_level");
+  // A later update replaces the whole list (the adapter sends the full set).
+  update(projector, "config_option_update", {
+    configOptions: [
+      {
+        id: "model",
+        category: "model",
+        type: "select",
+        currentValue: "gpt-5.6-luna",
+        options: [{ value: "gpt-5.6-luna", name: "5.6 Luna" }],
+      },
+    ],
+  });
+  assert.equal(projector.configOptions.length, 1);
+  assert.equal(projector.configOptions[0].currentValue, "gpt-5.6-luna");
+  // A non-array payload must not wipe the current catalog.
+  update(projector, "config_option_update", { configOptions: null });
+  assert.equal(projector.configOptions.length, 1);
+});
+
 test("session/load replay dedupes existing turns and appends replayed items once", () => {
   const { projector } = makeProjector();
   projector.setExistingTurns([
