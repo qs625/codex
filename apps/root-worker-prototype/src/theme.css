@@ -547,25 +547,6 @@
   color: var(--accent);
 }
 
-[data-resolved-theme="dark"] .inter-agent-inspect,
-[data-resolved-theme="dark"] .inter-agent-expand {
-  border-color: var(--border-default);
-  background: var(--bg-raised-2);
-  color: var(--accent);
-}
-
-[data-resolved-theme="dark"] .inter-agent-inspect:hover,
-[data-resolved-theme="dark"] .inter-agent-expand:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-active);
-  color: var(--accent-text);
-}
-
-[data-resolved-theme="dark"] .inter-agent-inspect:active,
-[data-resolved-theme="dark"] .inter-agent-expand:active {
-  background: var(--accent-soft);
-}
-
 [data-resolved-theme="dark"] .message-avatar,
 [data-resolved-theme="dark"] .event-icon {
   border-color: var(--border-default);
@@ -2782,15 +2763,6 @@
   color: var(--text-tertiary);
 }
 
-[data-resolved-theme="dark"] .lark-quoted-toggle {
-  background: transparent;
-  color: var(--text-secondary);
-}
-
-[data-resolved-theme="dark"] .lark-quoted-toggle:hover {
-  color: var(--text-primary);
-}
-
 [data-resolved-theme="dark"] .patch-plus {
   color: var(--status-success);
 }
@@ -3798,8 +3770,6 @@
 [data-resolved-theme="dark"] .app-annotation-editor textarea:focus-visible,
 [data-resolved-theme="dark"] .inter-agent-message-content:focus-visible,
 [data-resolved-theme="dark"] .inter-agent-mention:focus-visible,
-[data-resolved-theme="dark"] .inter-agent-inspect:focus-visible,
-[data-resolved-theme="dark"] .inter-agent-expand:focus-visible,
 [data-resolved-theme="dark"] .tool-v3-header:focus-visible,
 [data-resolved-theme="dark"] .tool-v3-row:focus-visible,
 [data-resolved-theme="dark"] .context-inspector-exact pre:focus-visible,

@@ -3518,10 +3518,7 @@ button.input-fact-content {
   margin: 0;
 }
 
-.inter-agent-mention,
-.inter-agent-inspect,
-.inter-agent-expand {
-  width: fit-content;
+.inter-agent-mention {
   border: 0;
   background: transparent;
   color: #2563eb;
@@ -3587,9 +3584,7 @@ button.input-fact-content {
 }
 
 .inter-agent-message-content:focus-visible,
-.inter-agent-mention:focus-visible,
-.inter-agent-inspect:focus-visible,
-.inter-agent-expand:focus-visible {
+.inter-agent-mention:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
@@ -3603,43 +3598,41 @@ button.input-fact-content {
   line-height: 1.5;
 }
 
+/* Icon-only controls live inside the bubble, right-aligned under the content.
+   They reuse the shared `.ui-icon-btn` sizing/hover/focus recipe; only the
+   compact 24px square and the chevron rotation are specific here. */
 .inter-agent-message-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-
-.inter-agent-inspect,
-.inter-agent-expand {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 26px;
-  padding: 0 10px;
-  border: 1px solid rgba(16, 24, 40, 0.14);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.72);
-  color: #57534e;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-
-.inter-agent-inspect:hover,
-.inter-agent-expand:hover {
-  border-color: rgba(16, 24, 40, 0.24);
-  background: #ffffff;
-  color: #292524;
-}
-
-.inter-agent-inspect:active,
-.inter-agent-expand:active {
-  background: rgba(15, 118, 110, 0.1);
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: 6px;
 }
 
 .inter-agent-message-controls.incoming {
   justify-content: flex-end;
+}
+
+.inter-agent-inspect,
+.inter-agent-expand {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: #78716c;
+}
+
+.inter-agent-inspect:hover,
+.inter-agent-expand:hover {
+  background: rgba(16, 24, 40, 0.06);
+  color: #292524;
+}
+
+.inter-agent-expand svg {
+  transition: transform 140ms ease;
+}
+
+.inter-agent-expand.is-open svg {
+  transform: rotate(180deg);
 }
 
 .inter-agent-lifecycle {
@@ -8331,20 +8324,28 @@ button.input-fact-content {
   overflow: hidden;
 }
 
+/* The quote expand control is an icon-only button matching the inter-agent
+   message controls: 24px square, shared hover/focus recipe, chevron rotates
+   when expanded. */
 .lark-quoted-toggle {
   align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #57534e;
-  font: inherit;
-  font-size: 11.5px;
-  text-decoration: underline;
-  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: #78716c;
 }
 
 .lark-quoted-toggle:hover {
+  background: rgba(16, 24, 40, 0.06);
   color: #292524;
+}
+
+.lark-quoted-toggle svg {
+  transition: transform 140ms ease;
+}
+
+.lark-quoted-toggle.is-open svg {
+  transform: rotate(180deg);
 }
 
 @media (max-width: 720px) {

@@ -289,6 +289,13 @@ test(
       const inspector = message.getByRole("button", {
         name: "Inspect message",
       });
+      // Both controls are icon-only buttons inside the message bubble.
+      assert.equal(
+        await message.locator(".message-bubble .inter-agent-message-controls .ui-icon-btn").count(),
+        2,
+      );
+      assert.equal(await inspector.textContent(), "");
+      assert.equal(await expand.textContent(), "");
       await inspector.focus();
       await page.keyboard.press("Enter");
       assert.equal(
@@ -318,9 +325,17 @@ test(
       await expand.focus();
       await expand.click();
       assert.equal(await message.getAttribute("data-expanded"), "true");
+      // Focus stays on the same icon button; its accessible name flips to the
+      // collapsed-state label ("Show less").
       assert.equal(
-        await page.evaluate(() => document.activeElement?.textContent),
+        await page.evaluate(() =>
+          document.activeElement?.getAttribute("aria-label"),
+        ),
         "Show less",
+      );
+      assert.equal(
+        await message.getByRole("button", { name: "Show less" }).count(),
+        1,
       );
       assert.equal(
         await message.locator(".inter-agent-image-placeholder").textContent(),

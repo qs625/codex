@@ -543,8 +543,10 @@ test("mcp input cluster clamps a long lark quote to three lines and exposes full
   );
   assert.match(markup, /lark-quoted-content is-clamped/);
   assert.match(markup, /title="第 1 行引用内容/);
-  assert.match(markup, /class="lark-quoted-toggle"/);
-  assert.match(markup, /Show full message/);
+  assert.match(markup, /class="ui-icon-btn lark-quoted-toggle"/);
+  assert.match(markup, /aria-label="Show full message"/);
+  // The control is icon-only: the i18n label is an accessible name, not text.
+  assert.doesNotMatch(markup, />Show full message</);
   assert.match(markup, /Carol/);
 });
 
@@ -1908,7 +1910,18 @@ test("incoming inter-agent messages externalize typed sender without changing bo
   assert.match(markup, /I found the issue/);
   assert.match(markup, /aria-label="From \/self\/owner_dev_2"/);
   assert.match(markup, /data-tool-transaction-id="incoming-message"/);
-  assert.match(markup, />Inspect message<\/button>/);
+  // Icon-only inspect control: accessible name via aria-label/title.
+  assert.match(
+    markup,
+    /<button[^>]*class="ui-icon-btn inter-agent-inspect"[^>]*aria-label="Inspect message"/,
+  );
+  assert.doesNotMatch(markup, />Inspect message</);
+  // The controls sit inside the message bubble, not below it.
+  const bubbleStart = markup.indexOf('class="message-bubble"');
+  const controlsStart = markup.indexOf("inter-agent-message-controls");
+  assert.ok(bubbleStart >= 0 && controlsStart > bubbleStart);
+  const bubbleEnd = markup.indexOf("</div>", controlsStart);
+  assert.ok(bubbleEnd > controlsStart);
   assert.doesNotMatch(markup, /role="button"/);
   assert.doesNotMatch(markup, /You/);
   assert.doesNotMatch(markup, /-&gt;/);
@@ -2040,11 +2053,14 @@ test("long inter-agent content uses a stable transaction container", () => {
 
   for (const markup of [collapsed, expanded]) {
     assert.match(markup, /data-conversation-entry-ids="long-message"/);
-    assert.match(markup, />Inspect message<\/button>/);
+    assert.match(markup, /aria-label="Inspect message"/);
+    assert.doesNotMatch(markup, />Inspect message</);
   }
-  assert.match(collapsed, /Show full message/);
+  assert.match(collapsed, /aria-label="Show full message"/);
+  assert.doesNotMatch(collapsed, />Show full message</);
   assert.doesNotMatch(collapsed, /TAIL/);
-  assert.match(expanded, /Show less/);
+  assert.match(expanded, /aria-label="Show less"/);
+  assert.doesNotMatch(expanded, />Show less</);
   assert.match(expanded, /TAIL/);
 });
 
@@ -2083,7 +2099,7 @@ test("inter-agent collapse thresholds include exactly 1200 characters and 8 line
         isOpen={false}
       />,
     );
-    assert.match(markup, /Show full message/);
+    assert.match(markup, /aria-label="Show full message"/);
     assert.match(markup, /data-expanded="false"/);
   }
 });
@@ -2136,29 +2152,43 @@ test("inter-agent inspect and expand controls render as bordered pill buttons", 
       isOpen={false}
     />,
   );
-  assert.match(markup, /class="inter-agent-inspect"/);
-  assert.match(markup, /class="inter-agent-expand"/);
+  assert.match(markup, /class="ui-icon-btn inter-agent-inspect"/);
+  assert.match(markup, /class="ui-icon-btn inter-agent-expand/);
+  assert.match(markup, /aria-label="Inspect message"/);
+  assert.match(markup, /aria-label="Show full message"/);
+  // Controls render inside the message bubble, right-aligned under the body.
+  const bubbleStart = markup.indexOf('class="message-bubble"');
+  const controlsStart = markup.indexOf("inter-agent-message-controls");
+  assert.ok(bubbleStart >= 0 && controlsStart > bubbleStart);
+  assert.ok(
+    controlsStart < markup.indexOf("</article>"),
+    "controls must stay inside the bubble/row",
+  );
+  assertCssDeclarations(css, ".inter-agent-message-controls", {
+    display: "flex",
+    "justify-content": "flex-end",
+  });
   for (const selector of [
     ".inter-agent-inspect",
     ".inter-agent-expand",
   ]) {
     assertCssDeclarations(css, selector, {
-      border: "1px solid rgba(16, 24, 40, 0.14)",
-      "border-radius": "999px",
-      padding: "0 10px",
-      background: "rgba(255, 255, 255, 0.72)",
+      width: "24px",
+      height: "24px",
+      "border-radius": "6px",
     });
   }
-  for (const selector of [
-    '[data-resolved-theme="dark"] .inter-agent-inspect',
-    '[data-resolved-theme="dark"] .inter-agent-expand',
-  ]) {
-    assertCssDeclarations(css, selector, {
-      "border-color": "var(--border-default)",
-      background: "var(--bg-raised-2)",
-      color: "var(--accent)",
-    });
-  }
+  // Dark theme inherits the shared IconButton tokens; no per-button dark
+  // overrides remain for these icon controls.
+  assert.equal(
+    css.some(
+      (rule) =>
+        rule.selector.includes('[data-resolved-theme="dark"]') &&
+        (rule.selector.includes(".inter-agent-inspect") ||
+          rule.selector.includes(".inter-agent-expand")),
+    ),
+    false,
+  );
 });
 
 test("artifact row renders html preview in a sandboxed iframe", () => {
