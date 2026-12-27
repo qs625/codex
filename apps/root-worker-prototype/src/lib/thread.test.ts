@@ -13295,8 +13295,24 @@ test("mergeThreadSnapshot still accepts a newer terminal turn status and termina
 test("thread provider helpers treat missing metadata as native and derive acp badge names", () => {
   const native = makeThread();
   assert.equal(getThreadProviderKind(native), "native");
-  assert.equal(getThreadProviderBadge(native), null);
+  assert.deepEqual(getThreadProviderBadge(native), {
+    kind: "native",
+    providerId: null,
+    shortName: null,
+  });
+  assert.equal(getThreadProviderBadge(null), null);
   assert.equal(getThreadProviderKind(null), "native");
+
+  const explicitNative = makeSidebarThread({
+    id: "native-thread",
+    threadProviderId: "native",
+    threadProviderKind: "native",
+  });
+  assert.deepEqual(getThreadProviderBadge(explicitNative), {
+    kind: "native",
+    providerId: null,
+    shortName: null,
+  });
 
   const acp = makeSidebarThread({
     id: "acp-thread",
@@ -13305,6 +13321,7 @@ test("thread provider helpers treat missing metadata as native and derive acp ba
   });
   assert.equal(getThreadProviderKind(acp), "acp");
   assert.deepEqual(getThreadProviderBadge(acp), {
+    kind: "acp",
     providerId: "codex-acp",
     shortName: "Codex",
   });
@@ -13314,6 +13331,7 @@ test("thread provider helpers treat missing metadata as native and derive acp ba
     threadProviderKind: "acp",
   });
   assert.deepEqual(getThreadProviderBadge(acpWithoutId), {
+    kind: "acp",
     providerId: null,
     shortName: null,
   });
@@ -13324,6 +13342,12 @@ test("thread provider helpers treat missing metadata as native and derive acp ba
       makeSidebarThread({ id: "legacy", threadProviderId: "codex-acp" }),
     ),
     "native",
+  );
+  assert.deepEqual(
+    getThreadProviderBadge(
+      makeSidebarThread({ id: "legacy", threadProviderId: "codex-acp" }),
+    ),
+    { kind: "native", providerId: null, shortName: null },
   );
 
   assert.equal(threadProviderShortName("codex-acp"), "Codex");

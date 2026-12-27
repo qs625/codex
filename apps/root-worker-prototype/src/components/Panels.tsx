@@ -2225,7 +2225,12 @@ function ConversationPanelImpl({
                   return null;
                 }
                 const providerLabel =
-                  providerBadge.shortName ?? tComposer("providerBadgeAcp");
+                  providerBadge.shortName ??
+                  tComposer(
+                    providerBadge.kind === "native"
+                      ? "providerBadgeNative"
+                      : "providerBadgeAcp",
+                  );
                 return (
                   <span
                     className="thread-chip thread-chip-provider"

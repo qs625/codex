@@ -220,7 +220,7 @@ test("AgentTreeNode renders a single-line row with a status dot per node and no 
   assert.doesNotMatch(markup, /tree-agent-icon/);
   assert.match(
     markup,
-    /aria-label="\/root\/owner_with_a_long_node_name_that_must_truncate, Active, 2 descendants"/,
+    /aria-label="\/root\/owner_with_a_long_node_name_that_must_truncate, Morpheus, Active, 2 descendants"/,
   );
 });
 
@@ -257,11 +257,11 @@ test("AgentTreeNode shows local path segments while preserving canonical identit
   assert.match(markup, /data-thread-id="reviewer-thread"/);
   assert.match(
     markup,
-    /aria-label="\/self\/owner_dev\/reviewer, Done"/,
+    /aria-label="\/self\/owner_dev\/reviewer, Morpheus, Done"/,
   );
   assert.match(
     markup,
-    /aria-label="\/self, Active, 2 descendants"/,
+    /aria-label="\/self, Morpheus, Active, 2 descendants"/,
   );
   assert.doesNotMatch(markup, /code-review|project-pm/);
 });
@@ -377,7 +377,7 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
   assert.match(collapsed, /ui-row tree-node-button [^"]*deleting/);
   assert.match(
     collapsed,
-    /aria-label="\/owner, Waiting on subagent, 1 descendant, Deleting"/,
+    /aria-label="\/owner, Morpheus, Waiting on subagent, 1 descendant, Deleting"/,
   );
   assert.doesNotMatch(collapsed, /class="tree-node-status"/);
   assert.doesNotMatch(collapsed, /\/reviewer/);
@@ -456,7 +456,7 @@ test("local root rows keep depth-one single-line layout and a delete action", ()
   assert.doesNotMatch(markup, /class="tree-node-role"/);
   assert.doesNotMatch(markup, /project-pm/);
   assert.doesNotMatch(markup, /class="tree-node-status"/);
-  assert.match(markup, /aria-label="Canonical project, Active"/);
+  assert.match(markup, /aria-label="Canonical project, Morpheus, Active"/);
   assert.match(markup, /class="[^"]*tree-delete-button"/);
   assert.match(markup, /aria-label="Delete thread Canonical project"/);
 });
@@ -684,7 +684,7 @@ test("thread rows expose a config button routed to onOpenConfig and no context m
   assert.deepEqual(opened, ["root-alpha"]);
 });
 
-test("AgentTreeNode shows an ACP provider badge only for acp threads", () => {
+test("AgentTreeNode shows provider badges for acp and native Morpheus threads", () => {
   const previousLocale = localeStore.getSnapshot().preference;
   try {
     localeStore.setPreference("en");
@@ -713,16 +713,34 @@ test("AgentTreeNode shows an ACP provider badge only for acp threads", () => {
       { label: "/native-agent", threadProviderId: "native", threadProviderKind: "native" },
     );
     const nativeMarkup = renderNode(nativeNode);
-    assert.doesNotMatch(nativeMarkup, /tree-node-provider-badge/);
-    assert.doesNotMatch(nativeMarkup, /Agent: /);
-    assert.match(nativeMarkup, /aria-label="\/native-agent, Active"/);
-    // Legacy payloads without provider metadata stay native and unbadged.
+    assert.match(
+      nativeMarkup,
+      /<strong title="\/native-agent">native-agent<\/strong><span class="tree-node-provider-badge" title="Agent: Morpheus" aria-label="Agent: Morpheus">Morpheus<\/span>/,
+    );
+    assert.match(nativeMarkup, /aria-label="\/native-agent, Morpheus, Active"/);
+    // Legacy payloads without provider metadata are native too and show the
+    // Morpheus badge.
     const legacyMarkup = renderNode(
       makeNode("legacy-agent", { type: "active", activeFlags: ["running"] }, [], {
         label: "/legacy-agent",
       }),
     );
-    assert.doesNotMatch(legacyMarkup, /tree-node-provider-badge/);
+    assert.match(
+      legacyMarkup,
+      /<span class="tree-node-provider-badge" title="Agent: Morpheus" aria-label="Agent: Morpheus">Morpheus<\/span>/,
+    );
+    // Placeholder rows have no thread and never render a badge.
+    const placeholderMarkup = renderNode({
+      key: "pending",
+      label: "pending",
+      placeholderStatus: "Starting worker…",
+      thread: null,
+      threadId: "pending",
+      isPlaceholder: true,
+      descendantCount: 0,
+      children: [],
+    });
+    assert.doesNotMatch(placeholderMarkup, /tree-node-provider-badge/);
   } finally {
     localeStore.setPreference(previousLocale);
   }
