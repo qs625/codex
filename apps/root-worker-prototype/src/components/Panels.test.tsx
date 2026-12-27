@@ -361,19 +361,131 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.doesNotMatch(markup, /aria-label="More thread actions"/);
 });
 
-test("ConversationPanel uses cloud empty copy instead of the local start prompt", () => {
+const INIT_CONTEXT_ITEM: React.ComponentProps<
+  typeof ConversationPanel
+>["initContextItem"] = {
+  type: "injectedContext",
+  id: "init-context-1",
+  kind: "initialization",
+  injectionReason: "initialization",
+  title: "Initialization Context",
+  preview: "",
+  sections: [
+    {
+      id: "skills",
+      kind: "skills",
+      label: "Skills",
+      text: "# Skills",
+      structured: {
+        type: "skills",
+        skills: [
+          {
+            name: "imagegen",
+            description: "Create images",
+            path: "/skills/imagegen",
+            scope: "system",
+          },
+        ],
+        rootAliases: [],
+        totalCount: 1,
+        omittedCount: 0,
+        truncatedDescriptionChars: 0,
+        truncatedDescriptionCount: 0,
+      },
+    },
+  ],
+};
+
+test("ConversationPanel renders Init Context in a blank thread instead of the local start prompt", () => {
   const previousLocale = localeStore.getSnapshot().preference;
   try {
     localeStore.setPreference("zh-CN");
-    const localMarkup = renderConversationPanel();
-    const cloudMarkup = renderConversationPanel({ isCloudThread: true });
+    const markup = renderConversationPanel({
+      initContextItem: INIT_CONTEXT_ITEM,
+      initContextRequested: true,
+    });
 
-    assert.match(localMarkup, /选择此 Agent，然后在下方输入框开始任务。/);
-    assert.match(cloudMarkup, /还没有消息。/);
-    assert.doesNotMatch(cloudMarkup, /选择此 Agent，然后在下方输入框开始任务。/);
+    assert.match(markup, /conversation-init-context/);
+    assert.match(markup, /Init 上下文/);
+    assert.match(markup, /context-inspector-tab/);
+    assert.match(markup, /imagegen/);
+    assert.doesNotMatch(markup, /选择此 Agent，然后在下方输入框开始任务。/);
   } finally {
     localeStore.setPreference(previousLocale);
   }
+});
+
+test("ConversationPanel shows Init Context loading, unavailable and empty states without the start prompt", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    localeStore.setPreference("zh-CN");
+    const loading = renderConversationPanel({
+      initContextItem: null,
+      initContextRequested: true,
+      initContextLoading: true,
+    });
+    const unavailable = renderConversationPanel({
+      initContextItem: null,
+      initContextRequested: true,
+    });
+    const noCurrent = renderConversationPanel({
+      initContextItem: null,
+      initContextRequested: false,
+    });
+
+    assert.match(loading, /正在加载当前上下文/);
+    assert.match(unavailable, /当前上下文不可用/);
+    assert.match(unavailable, /重试当前 Thread/);
+    assert.match(noCurrent, /无当前 Init 上下文/);
+    for (const markup of [loading, unavailable, noCurrent]) {
+      assert.doesNotMatch(markup, /选择此 Agent，然后在下方输入框开始任务。/);
+    }
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
+test("ConversationPanel keeps cloud empty copy only when a cloud thread has no Init Context", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    localeStore.setPreference("zh-CN");
+    const cloudEmpty = renderConversationPanel({ isCloudThread: true });
+    const cloudWithContext = renderConversationPanel({
+      isCloudThread: true,
+      initContextItem: INIT_CONTEXT_ITEM,
+      initContextRequested: true,
+    });
+    const noThread = renderConversationPanel({ selectedThread: null });
+
+    assert.match(cloudEmpty, /还没有消息。/);
+    assert.doesNotMatch(cloudEmpty, /选择此 Agent，然后在下方输入框开始任务。/);
+    assert.match(cloudWithContext, /Init 上下文/);
+    assert.doesNotMatch(cloudWithContext, /还没有消息。/);
+    assert.match(noThread, /选择一个 Thread 以开始。/);
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
+test("App passes the selected Init Context into the blank ConversationPanel state", () => {
+  const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
+  const panels = parseSourceFile(new URL("./Panels.tsx", import.meta.url));
+  const panel = jsxElements(app, "ConversationPanel")[0];
+  assert.ok(panel, "ConversationPanel render site");
+  assert.match(
+    jsxPropExpression(panel!, "initContextItem")?.getText() ?? "",
+    /selectedBlankInitContextItem/,
+  );
+  assert.match(
+    jsxPropExpression(panel!, "initContextRequested")?.getText() ?? "",
+    /selectedInitContextSnapshotId/,
+  );
+  assert.match(
+    jsxPropExpression(panel!, "initContextLoading")?.getText() ?? "",
+    /isLoadingThread/,
+  );
+  assert.ok(jsxPropExpression(panel!, "onRetryInitContext"), "retry wiring");
+  assert.equal(hasStringLiteral(panels, "startBelow"), false);
 });
 
 test("ConversationPanel shows a provider chip in the composer metadata row", () => {

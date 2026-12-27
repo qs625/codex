@@ -10,6 +10,8 @@ import {
   readInitContextPreferences,
   reduceContextInspectorUiState,
   resolveContextSectionIndex,
+  resolveSelectedInitContextItem,
+  resolveBlankThreadInitContextItem,
   storeInitContextPreferences,
 } from "./contextInspector";
 import type { Thread, ThreadItem } from "../types";
@@ -333,4 +335,50 @@ test("agentRole structured facts accept legacy source and optional role fields",
     roleFilePath: 42,
   } as never);
   assert.equal(malformedPath.availability, "malformed");
+});
+
+test("resolves the selected Init Context item and falls back to its effective identity", () => {
+  const item = {
+    type: "injectedContext" as const,
+    id: "context-1",
+    kind: "initialization" as const,
+    title: "Init Context",
+    preview: "",
+    sections: [{ label: "Skills", text: "skills" }],
+  };
+  const snapshots = collectInitContextSnapshots({
+    turns: [{ id: "turn-1", items: [item] }],
+  } as Thread);
+
+  assert.equal(resolveSelectedInitContextItem(snapshots, "context-1")?.id, "context-1");
+  assert.equal(resolveSelectedInitContextItem(snapshots, null), null);
+  assert.equal(resolveSelectedInitContextItem(snapshots, "context-new"), null);
+});
+
+test("blank-thread Init Context resolves the latest initialization snapshot without an effective id", () => {
+  const initialization = {
+    type: "injectedContext" as const,
+    id: "init-live",
+    kind: "initialization" as const,
+    injectionReason: "initialization",
+    title: "Initialization Context",
+    preview: "",
+    sections: [{ label: "Skills", text: "skills" }],
+  };
+  const compaction = {
+    type: "injectedContext" as const,
+    id: "compact-live",
+    kind: "compactionBoundary" as const,
+    injectionReason: "compaction",
+    title: "Post compact",
+    preview: "",
+    sections: [{ label: "Tools", text: "tools" }],
+  };
+  const snapshots = collectInitContextSnapshots({
+    turns: [{ id: "turn-1", items: [initialization, compaction] }],
+  } as Thread);
+
+  assert.equal(resolveBlankThreadInitContextItem(snapshots, null)?.id, "init-live");
+  assert.equal(resolveBlankThreadInitContextItem(snapshots, "compact-live")?.id, "compact-live");
+  assert.equal(resolveBlankThreadInitContextItem([], null), null);
 });
