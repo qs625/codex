@@ -39,6 +39,74 @@ test("runtime launcher status reports unsupported when no launcher path is confi
   assert.throws(() => launcher.status(), /Runtime Capsule launcher is unavailable/);
 });
 
+test("runtime launcher selects a candidate with explicit state root and request path", () => {
+  let invocation = null;
+  const launcher = createRuntimeLauncher({
+    env: {
+      RUNTIME_CAPSULE_LAUNCHER_PATH: "/tmp/MorpheusLauncher",
+      RUNTIME_CAPSULE_LAUNCHER_HOME: "/tmp/launcher-state",
+    },
+    spawnSync(command, args, options) {
+      invocation = { command, args, options };
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          ok: true,
+          result: {
+            activationId: "capsule-123-abc",
+            releaseId: "sha256:release",
+            control: { selected: { kind: "external" } },
+          },
+        }),
+        stderr: "",
+      };
+    },
+  });
+
+  const result = launcher.selectCandidate("/tmp/select-candidate.json");
+
+  assert.equal(invocation.command, "/tmp/MorpheusLauncher");
+  assert.deepEqual(invocation.args, [
+    "--state-root",
+    "/tmp/launcher-state",
+    "select-candidate",
+    "--request",
+    "/tmp/select-candidate.json",
+  ]);
+  assert.equal(result.activationId, "capsule-123-abc");
+  assert.deepEqual(result.control.selected, { kind: "external" });
+});
+
+test("runtime launcher select-candidate rejects malformed typed results", () => {
+  const launcher = createRuntimeLauncher({
+    env: { RUNTIME_CAPSULE_LAUNCHER_PATH: "/tmp/MorpheusLauncher" },
+    spawnSync() {
+      return {
+        status: 0,
+        stdout: '{"ok":true,"result":{"activationId":"capsule-1"}}',
+        stderr: "",
+      };
+    },
+  });
+  assert.throws(
+    () => launcher.selectCandidate("/tmp/request.json"),
+    /typed selection result/,
+  );
+});
+
+test("runtime launcher select-candidate requires a request path", () => {
+  const launcher = createRuntimeLauncher({
+    env: { RUNTIME_CAPSULE_LAUNCHER_PATH: "/tmp/MorpheusLauncher" },
+    spawnSync() {
+      throw new Error("spawn must not run without a request path");
+    },
+  });
+  assert.throws(
+    () => launcher.selectCandidate("   "),
+    /requires a request path/,
+  );
+});
+
 
 test("runtime launcher path prefers explicit launcher env vars", () => {
   assert.equal(

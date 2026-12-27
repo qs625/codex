@@ -297,6 +297,7 @@ const {
 } = require("./bootstrapRuntimeRecovery.cjs");
 const { resolveInitialThreadName } = require("./threadCreateName.cjs");
 const { createRuntimeLauncher } = require("./runtimeLauncher.cjs");
+const { createClientUpdateService } = require("./clientUpdateFeed.cjs");
 const { writePayloadFailureEvidence } = require("./runtimeLaunchState.cjs");
 const { applyRemoteDebuggingConfig } = require("./remoteDebugging.cjs");
 const { startRemoteDebuggingProxy } = require("./remoteDebuggingProxy.cjs");
@@ -873,6 +874,11 @@ if (payloadLaunchClaim.ok) {
 }
 const lspManager = new LspManager();
 const runtimeLauncher = createRuntimeLauncher();
+const clientUpdateService = createClientUpdateService({
+  runtimeLauncher,
+  currentVersion:
+    process.env.MORPHEUS_CLIENT_VERSION?.trim() || app.getVersion(),
+});
 let rendererRecoveryBudget;
 function broadcastRuntimeStatus(status) {
   broadcast("codex:status", {
@@ -2018,6 +2024,21 @@ function registerAppServerRequestHandler(channel, method, buildParams) {
 function registerIpcHandler(channel, handler) {
   ipcMain.handle(channel, async (_event, ...args) => handler(...args));
 }
+
+registerIpcHandler("codex:clientUpdateCheck", (options = {}) =>
+  clientUpdateService.check({
+    currentVersion: options?.currentVersion,
+    feedUrl: options?.feedUrl,
+    enabled: options?.enabled,
+  }),
+);
+
+registerIpcHandler("codex:clientUpdateInstall", (options = {}) =>
+  clientUpdateService.install({
+    zipPath: options?.zipPath,
+    activationId: options?.activationId,
+  }),
+);
 
 ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
   showSystemNotification(payload, { Notification }),
