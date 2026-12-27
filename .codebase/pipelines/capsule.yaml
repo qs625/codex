@@ -46,7 +46,6 @@ jobs:
       # signature; set it to a keychain identity (for example a self-signed
       # "Codex Dev Local Signer" installed on the runner) to produce and
       # validate a non-adhoc signature.
-      MORPHEUS_CODESIGN_IDENTITY: ${{MORPHEUS_CODESIGN_IDENTITY}}
     steps:
       - uses: actions/checkout@feat/mac
       # Pre-create the fixed cache target dirs. actions/cache restores into
