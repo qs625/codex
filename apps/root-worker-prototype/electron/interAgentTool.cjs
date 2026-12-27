@@ -69,7 +69,7 @@ const objectSchema = (properties, required) => ({
 const SPAWN_AGENT_TOOL = {
   name: SPAWN_AGENT_TOOL_NAME,
   description:
-    "Spawn a sub-agent to work on a task. The client assigns the agent path: with a current task path of `/root/task1` and task_name `task_3`, the new agent's canonical path is `/root/task1/task_3`, and it can be addressed as `task_3` or by the full path. The task_name is authoritative: if a live agent already uses it, the spawn fails with `name_taken` rather than renaming. Spawned agents inherit your model unless `model` is set; completion is delivered automatically, so do not poll just to wait.",
+    "Spawn a sub-agent to work on a task. The client assigns the agent path: with a current task path of `/root/task1` and task_name `task_3`, the new agent's canonical path is `/root/task1/task_3`, and it can be addressed as `task_3` or by the full path. The task_name is authoritative: if a live agent already uses it, the spawn fails with `name_taken` rather than renaming. Spawned agents inherit your provider, model, reasoning effort and service tier unless overridden (`provider` picks another runtime such as `codex-acp`); completion is delivered automatically, so do not poll just to wait.",
   inputSchema: objectSchema(
     {
       task_name: {
@@ -85,6 +85,11 @@ const SPAWN_AGENT_TOOL = {
         type: "string",
         description:
           "Optional working directory for the spawned agent. Defaults to the parent turn cwd.",
+      },
+      provider: {
+        type: "string",
+        description:
+          "Optional agent provider id from `threadProvider/list` (e.g. `native` for the Morpheus runtime, or an ACP provider id such as `codex-acp`). Leave unset to inherit the parent's provider.",
       },
       model: {
         type: "string",
@@ -302,6 +307,21 @@ function agentRoleDescription(thread, record) {
   return typeof role === "string" && role.trim() ? role.trim() : null;
 }
 
+/// Provider + model the agent runs on, so callers can pick a provider for
+/// `spawn_agent`. A thread without an explicit provider is the native runtime;
+/// a thread that is not loaded yet reports null.
+function agentProviderFields(thread) {
+  if (!thread) {
+    return { provider: null, model: null };
+  }
+  const provider =
+    typeof thread.threadProviderId === "string" && thread.threadProviderId
+      ? thread.threadProviderId
+      : NATIVE_AGENT_PROVIDER_ID;
+  const model = typeof thread.model === "string" && thread.model ? thread.model : null;
+  return { provider, model };
+}
+
 function rootPathOf(agentPath) {
   if (typeof agentPath !== "string" || !agentPath.startsWith("/")) {
     return null;
@@ -388,6 +408,91 @@ function isTimeoutError(error) {
   return Boolean(error) && (error.code === "timeout" || error.timedOut === true);
 }
 
+const NATIVE_AGENT_PROVIDER_ID = "native";
+
+function trimmedString(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+/// Resolves the provider a spawned agent should run on. Omitted `provider`
+/// inherits the caller's runtime; `native` is always available, ACP providers
+/// are validated through the client catalog (`deps.resolveProvider`).
+async function resolveSpawnProvider(requestedProvider, callerRuntime, deps) {
+  const providerId = requestedProvider || callerRuntime?.providerId || NATIVE_AGENT_PROVIDER_ID;
+  if (providerId === NATIVE_AGENT_PROVIDER_ID) {
+    return { ok: true, descriptor: { id: providerId, kind: "native", available: true } };
+  }
+  const resolveProvider = deps.resolveProvider;
+  if (typeof resolveProvider !== "function") {
+    return {
+      ok: false,
+      error: errorResult(
+        "provider_unavailable",
+        `Agent provider ${providerId} is not available in this client.`,
+      ),
+    };
+  }
+  let descriptor = null;
+  try {
+    descriptor = await resolveProvider(providerId);
+  } catch (error) {
+    return {
+      ok: false,
+      error: errorResult("provider_unavailable", errorMessage(error)),
+    };
+  }
+  if (!descriptor) {
+    return {
+      ok: false,
+      error: errorResult("unknown_provider", `Unknown agent provider: ${providerId}.`),
+    };
+  }
+  if (descriptor.available === false) {
+    return {
+      ok: false,
+      error: errorResult(
+        "provider_unavailable",
+        descriptor.unavailableReason || `Agent provider ${providerId} is unavailable.`,
+      ),
+    };
+  }
+  return { ok: true, descriptor };
+}
+
+/// Computes the provider/model/effort/tier for a spawned agent: explicit
+/// arguments win, everything else is inherited from the caller's runtime when
+/// the spawn stays on the same provider (a model id from one provider is
+/// meaningless on another).
+function resolveSpawnModelConfig({ args, callerRuntime, descriptor }) {
+  const callerProviderId =
+    trimmedString(callerRuntime?.providerId) || NATIVE_AGENT_PROVIDER_ID;
+  const providerId = descriptor.id;
+  const inheritsCaller = providerId === callerProviderId;
+  const model =
+    trimmedString(args?.model) ?? (inheritsCaller ? trimmedString(callerRuntime?.model) : null);
+  const reasoningEffort =
+    trimmedString(args?.reasoning_effort) ??
+    (inheritsCaller ? trimmedString(callerRuntime?.reasoningEffort) : null);
+  const serviceTier =
+    trimmedString(args?.service_tier) ??
+    (inheritsCaller ? trimmedString(callerRuntime?.serviceTier) : null);
+  const modelProvider =
+    descriptor.kind === "acp"
+      ? providerId
+      : inheritsCaller
+        ? trimmedString(callerRuntime?.modelProvider)
+        : null;
+  return {
+    providerId,
+    providerKind: descriptor.kind,
+    threadProvider: descriptor.kind === "acp" ? providerId : null,
+    model,
+    modelProvider,
+    reasoningEffort,
+    serviceTier,
+  };
+}
+
 async function spawnAgent(args, deps) {
   const { store, startThread, callerThreadId, callerAgentPath } = deps;
   if (!store) {
@@ -413,6 +518,19 @@ async function spawnAgent(args, deps) {
       `spawn_agent depth limit reached (${MAX_AGENT_DEPTH}); ${parentPath} is at depth ${parentDepth}.`,
     );
   }
+  // Provider selection happens before reserving a path so an unavailable
+  // provider leaves no trace in the store.
+  const callerRuntime = deps.callerRuntime ?? null;
+  const requestedProvider = trimmedString(args?.provider);
+  const provider = await resolveSpawnProvider(requestedProvider, callerRuntime, deps);
+  if (!provider.ok) {
+    return provider.error;
+  }
+  const spawnConfig = resolveSpawnModelConfig({
+    args,
+    callerRuntime,
+    descriptor: provider.descriptor,
+  });
   const allocation = store.allocatePath({
     parentPath,
     taskName: args?.task_name,
@@ -432,10 +550,15 @@ async function spawnAgent(args, deps) {
           ? args.cwd.trim()
           : (deps.callerCwd ?? undefined),
       threadMode: "project",
-      model: typeof args?.model === "string" ? args.model : undefined,
-      reasoningEffort:
-        typeof args?.reasoning_effort === "string" ? args.reasoning_effort : undefined,
-      serviceTier: typeof args?.service_tier === "string" ? args.service_tier : undefined,
+      ...(spawnConfig.threadProvider
+        ? { threadProvider: spawnConfig.threadProvider }
+        : {}),
+      model: spawnConfig.model ?? undefined,
+      modelProvider: spawnConfig.modelProvider ?? undefined,
+      reasoningEffort: spawnConfig.reasoningEffort ?? undefined,
+      ...(spawnConfig.serviceTier != null
+        ? { serviceTier: spawnConfig.serviceTier }
+        : {}),
     });
   } catch (error) {
     // The thread never existed: release the name so a retry can reuse it.
@@ -507,6 +630,8 @@ async function spawnAgent(args, deps) {
     taskName: allocation.taskName,
     agentPath: allocation.agentPath,
     nickname,
+    provider: spawnConfig.providerId,
+    model: spawnConfig.model,
   });
 }
 
@@ -617,6 +742,7 @@ async function listAgents(args, deps) {
       agentRole: rootRecord?.agentRole ?? null,
       description: agentRoleDescription(rootThread, rootRecord),
       lifecycleStatus: toolLifecycleStatus(rootThread),
+      ...agentProviderFields(rootThread),
     });
     seen.add(rootPath);
   }
@@ -633,6 +759,7 @@ async function listAgents(args, deps) {
       agentRole: record.agentRole,
       description: agentRoleDescription(thread, record),
       lifecycleStatus: toolLifecycleStatus(thread),
+      ...agentProviderFields(thread),
     });
   }
   return okResult({ agents });
@@ -658,6 +785,7 @@ async function readAgent(args, deps) {
       description: agentRoleDescription(thread, record),
       lifecycleStatus: status,
       lastTaskMessage,
+      ...agentProviderFields(thread),
     },
   });
 }

@@ -1064,3 +1064,34 @@ test("archive and delete forget the thread kind so the id can be reused as nativ
   assert.equal(mcp.calls.forgotten.includes(deleted.thread.id), true);
   await service.closeAll();
 });
+
+test("sendInput folds an inter_agent envelope into the model-visible prompt", async () => {
+  const { service, notifications, dir } = makeService();
+  const created = await service.createThread({ threadProvider: "codex-acp", cwd: dir });
+  const threadId = created.thread.id;
+  await service.sendInput({
+    threadId,
+    input: [
+      {
+        type: "inter_agent",
+        author: "/self",
+        recipient: "/self/worker",
+        operation: "spawn_agent",
+        content: "do the work",
+      },
+    ],
+  });
+  await waitFor(() =>
+    notifications.some(
+      (notification) =>
+        notification.method === "turn/completed" && notification.threadId === threadId,
+    ),
+  );
+  const read = await service.readThread(threadId);
+  const agentMessage = read.thread.turns[0].items.find((item) => item.type === "agentMessage");
+  assert.equal(
+    agentMessage.text,
+    "echo:Inter-agent communication received.\nAuthor: /self\nRecipient: /self/worker\nOperation: spawn_agent\nContent:\ndo the work",
+  );
+  await service.closeAll();
+});

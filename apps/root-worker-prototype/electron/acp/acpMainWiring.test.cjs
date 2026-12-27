@@ -290,3 +290,179 @@ test("codex:deleteAgent leaves ACP token revoke to the service and keeps native 
   // duplicate it, but must still revoke every non-ACP deleted thread.
   assert.deepEqual(revoked, ["native-child"]);
 });
+
+function loadBrowserMcpAdapter(sandbox) {
+  const start = mainSource.indexOf("const browserMcpAdapter = {");
+  const end = mainSource.indexOf("const browserMcpServer =", start);
+  assert.ok(start >= 0 && end > start, "main.cjs must define browserMcpAdapter");
+  return vm.runInNewContext(`${mainSource.slice(start, end)} browserMcpAdapter`, {
+    fatalPayloadExitRequested: false,
+    createBrowserMcpTools: (value) => value,
+    browserPanelsByWindowId: new Map(),
+    windows: [],
+    rendererThreadContextByWindowId: new Map(),
+    browserPanelForWindow: () => ({ window: null, tabs: [], activeTabId: null }),
+    createBrowserPanelTab: async () => ({}),
+    navigateBrowserMcpTab: async () => {},
+    getProjectTaskStore: () => null,
+    threadCwdById: new Map(),
+    threadAgentPathById: new Map(),
+    threadRuntimeById: new Map(),
+    broadcastProjectTasksChanged: () => {},
+    userInputBroker: { request: async () => ({}) },
+    appServerClient: { request: async () => ({ thread: { id: "child-1" } }) },
+    agentRpcTimeoutOptions: () => ({}),
+    listAllThreads: async () => [],
+    normalizeThread: (thread) => thread,
+    rememberThreadIdentities: () => {},
+    rememberThreadCwd: () => {},
+    rememberThreadRuntime: () => {},
+    rememberThreadIdentity: () => {},
+    pendingAgentSpawnThreadIds: new Set(),
+    buildThreadInputRequest: ({ threadId, input }) => ({ method: "thread/input", params: { threadId, input: [input] } }),
+    buildCreateThreadStartParams: (payload) => ({ ...payload }),
+    buildChatCompatCwd: () => "/tmp/chat",
+    normalizePathValue: (value) => value,
+    app: { getPath: () => "/tmp/userData" },
+    getInterAgentStore: () => null,
+    getScheduleStore: () => null,
+    broadcast: () => {},
+    threadAgentPath: () => null,
+    threadTransport: { isAcpThread: () => false },
+    acpProviderCatalog: { has: () => false, get: () => null },
+    acpThreadService: null,
+    ...sandbox,
+  });
+}
+
+test("browserMcpAdapter.startAgentThread creates an ACP child when threadProvider names an ACP provider", async () => {
+  const created = [];
+  const runConfigs = [];
+  const runtimes = [];
+  const identities = [];
+  const adapter = loadBrowserMcpAdapter({
+    acpProviderCatalog: { has: (id) => id === "codex-acp", get: () => null },
+    acpThreadService: {
+      async createThread(payload) {
+        created.push(payload);
+        return { thread: { id: "acp-child", model: "o3", modelProvider: "codex-acp" } };
+      },
+      async setRunConfig(payload) {
+        runConfigs.push(payload);
+        return { runConfig: { model: payload.runConfig.model, reasoningEffort: payload.runConfig.reasoningEffort } };
+      },
+    },
+    rememberThreadRuntime: (id, runtime) => runtimes.push({ id, runtime }),
+    rememberThreadIdentity: (thread) => identities.push(thread.id),
+    pendingAgentSpawnThreadIds: new Set(),
+  });
+  const started = await adapter.startAgentThread({
+    cwd: "/repo",
+    threadMode: "project",
+    threadProvider: "codex-acp",
+    model: "o3",
+    reasoningEffort: "high",
+  });
+  assert.equal(started.thread.id, "acp-child");
+  assert.equal(created[0].threadProvider, "codex-acp");
+  assert.equal(created[0].cwd, "/repo");
+  assert.equal(runConfigs.length, 1);
+  assert.equal(runConfigs[0].threadId, "acp-child");
+  assert.equal(runConfigs[0].runConfig.model, "o3");
+  assert.equal(runConfigs[0].runConfig.modelProvider, "codex-acp");
+  assert.deepEqual(plain(runtimes), [{ id: "acp-child", runtime: { model: "o3", modelProvider: "codex-acp", reasoningEffort: "high", serviceTier: null } }]);
+  assert.deepEqual(identities, ["acp-child"]);
+});
+
+test("browserMcpAdapter.startAgentThread keeps native thread/start and remembers the child runtime", async () => {
+  const requests = [];
+  const runtimes = [];
+  const adapter = loadBrowserMcpAdapter({
+    appServerClient: {
+      async request(method, params) {
+        requests.push({ method, params });
+        return {
+          thread: { id: "native-child", cwd: "/repo" },
+          model: "gpt-5",
+          modelProvider: "openai",
+          reasoningEffort: "high",
+        };
+      },
+    },
+    rememberThreadRuntime: (id, runtime) => runtimes.push({ id, runtime }),
+  });
+  await adapter.startAgentThread({ cwd: "/repo", threadMode: "project", model: "gpt-5", modelProvider: "openai", reasoningEffort: "high" });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, "thread/start");
+  assert.equal(requests[0].params.model, "gpt-5");
+  assert.equal(requests[0].params.modelProvider, "openai");
+  assert.deepEqual(plain(runtimes), [{ id: "native-child", runtime: { model: "gpt-5", modelProvider: "openai", reasoningEffort: "high", serviceTier: null } }]);
+});
+
+test("browserMcpAdapter.threadRuntime reports the caller provider (native vs ACP) for spawn inheritance", () => {
+  const runtime = { model: "o3", modelProvider: "codex-acp", reasoningEffort: "high", serviceTier: null };
+  const runtimeById = new Map([["acp-1", runtime], ["native-1", { ...runtime, modelProvider: "openai" }]]);
+  const adapter = loadBrowserMcpAdapter({
+    threadRuntimeById: runtimeById,
+    threadTransport: { isAcpThread: (id) => id === "acp-1" },
+    acpThreadService: { providerForThread: () => ({ id: "codex-acp" }) },
+  });
+  assert.deepEqual(plain(adapter.threadRuntime("acp-1")), {
+    providerId: "codex-acp",
+    model: "o3",
+    modelProvider: "codex-acp",
+    reasoningEffort: "high",
+    serviceTier: null,
+  });
+  assert.deepEqual(plain(adapter.threadRuntime("native-1")), {
+    providerId: "native",
+    model: "o3",
+    modelProvider: "openai",
+    reasoningEffort: "high",
+    serviceTier: null,
+  });
+  assert.equal(adapter.threadRuntime("unknown"), null);
+});
+
+test("browserMcpAdapter routes ACP child input/archive through the ACP service and resolves providers from the catalog", async () => {
+  const acpRequests = [];
+  const nativeRequests = [];
+  const descriptor = { id: "codex-acp", kind: "acp", available: true };
+  const adapter = loadBrowserMcpAdapter({
+    threadTransport: { isAcpThread: (id) => id === "acp-child" },
+    acpThreadService: {
+      request: async (method, params) => {
+        acpRequests.push({ method, params });
+        return { ok: true };
+      },
+    },
+    appServerClient: {
+      request: async (method, params) => {
+        nativeRequests.push({ method, params });
+        return { ok: true };
+      },
+    },
+    acpProviderCatalog: { has: (id) => id === "codex-acp", get: (id) => (id === "codex-acp" ? descriptor : null) },
+  });
+  await adapter.sendAgentInput("acp-child", { type: "text", text: "hi" });
+  await adapter.archiveAgentThread("acp-child");
+  await adapter.sendAgentInput("native-child", { type: "text", text: "hi" });
+  await adapter.archiveAgentThread("native-child");
+  assert.deepEqual(acpRequests.map((entry) => entry.method), ["thread/input", "thread/archive"]);
+  assert.deepEqual(nativeRequests.map((entry) => entry.method), ["thread/input", "thread/archive"]);
+  assert.equal(adapter.resolveAgentProvider("codex-acp"), descriptor);
+  assert.equal(adapter.resolveAgentProvider("nope"), null);
+});
+
+test("browserMcpAdapter.listThreadsForAgents merges cached ACP threads for list_agents", async () => {
+  const adapter = loadBrowserMcpAdapter({
+    listAllThreads: async () => [{ id: "native-1" }],
+    acpThreadService: {
+      listCachedThreads: () => [
+        { id: "acp-1", threadProviderId: "codex-acp", threadProviderKind: "acp", model: "o3" },
+      ],
+    },
+  });
+  const threads = await adapter.listThreadsForAgents();
+  assert.deepEqual(plain(threads.map((thread) => thread.id)), ["native-1", "acp-1"]);
+});

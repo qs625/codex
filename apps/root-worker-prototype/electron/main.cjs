@@ -665,9 +665,104 @@ const browserMcpAdapter = {
       requestOptions: agentRpcTimeoutOptions("thread/list"),
     });
     rememberThreadIdentities(threads);
-    return threads;
+    // ACP threads are client-owned: they never show up in the native
+    // app-server list, so merge the cached ones in for `list_agents` /
+    // `read_agent` (provider/model come from the thread snapshot).
+    const seen = new Set(threads.map((thread) => thread?.id));
+    const acpThreads = (acpThreadService?.listCachedThreads?.() ?? [])
+      .filter((thread) => thread?.id && !seen.has(thread.id))
+      .map((thread) => normalizeThread(thread));
+    return [...threads, ...acpThreads];
   },
+  // Caller runtime (provider/model/effort/tier) so `spawn_agent` inherits the
+  // caller's configuration when the model arguments are omitted. `providerId`
+  // is the agent provider (native or an ACP provider id), not the model
+  // provider (`modelProvider`), which stays the model catalog's provider.
+  threadRuntime: (threadId) => {
+    let runtime = threadRuntimeById.get(threadId) ?? null;
+    const isAcp = threadTransport.isAcpThread(threadId);
+    if (isAcp && !runtime) {
+      // After a restart the ACP thread is only in the ACP cache; read its
+      // model/effort from there so a spawned child still inherits it.
+      const cached =
+        (acpThreadService?.listCachedThreads?.() ?? []).find(
+          (thread) => thread.id === threadId,
+        ) ?? null;
+      if (cached) {
+        runtime = {
+          model: cached.model ?? null,
+          modelProvider: cached.modelProvider ?? null,
+          reasoningEffort: cached.reasoningEffort ?? null,
+          serviceTier: cached.serviceTier ?? null,
+        };
+      }
+    }
+    const acpProviderId = isAcp
+      ? (acpThreadService?.providerForThread?.(threadId)?.id ?? runtime?.modelProvider ?? null)
+      : null;
+    const providerId = isAcp
+      ? (acpProviderId ?? "native")
+      : "native";
+    if (!runtime && !isAcp) {
+      return null;
+    }
+    return {
+      providerId,
+      model: runtime?.model ?? null,
+      modelProvider: runtime?.modelProvider ?? null,
+      reasoningEffort: runtime?.reasoningEffort ?? null,
+      serviceTier: runtime?.serviceTier ?? null,
+    };
+  },
+  // Provider catalog lookup for `spawn_agent`'s optional `provider` argument.
+  resolveAgentProvider: (providerId) =>
+    acpProviderCatalog?.get?.(providerId) ?? null,
   startAgentThread: async (payload) => {
+    const requestedProvider =
+      typeof payload?.threadProvider === "string"
+        ? payload.threadProvider.trim()
+        : "";
+    if (requestedProvider && acpProviderCatalog?.has?.(requestedProvider)) {
+      // ACP child: created by the client-owned ACP service. A model override is
+      // applied through the adapter's config option after the session starts.
+      const created = await acpThreadService.createThread({
+        ...payload,
+        threadProvider: requestedProvider,
+      });
+      let thread = created.thread;
+      const requestedModel =
+        typeof payload?.model === "string" ? payload.model.trim() : "";
+      const requestedEffort =
+        typeof payload?.reasoningEffort === "string"
+          ? payload.reasoningEffort.trim()
+          : "";
+      if (requestedModel || requestedEffort) {
+        const applied = await acpThreadService.setRunConfig({
+          threadId: thread.id,
+          runConfig: {
+            model: requestedModel,
+            modelProvider: requestedProvider,
+            reasoningEffort: requestedEffort || null,
+            serviceTier: payload.serviceTier ?? null,
+          },
+        });
+        thread = {
+          ...thread,
+          model: applied?.runConfig?.model ?? thread.model ?? null,
+          modelProvider: requestedProvider,
+          reasoningEffort: applied?.runConfig?.reasoningEffort ?? null,
+        };
+      }
+      rememberThreadRuntime(thread.id, {
+        model: thread.model ?? null,
+        modelProvider: thread.modelProvider ?? requestedProvider,
+        reasoningEffort: thread.reasoningEffort ?? null,
+        serviceTier: thread.serviceTier ?? null,
+      });
+      rememberThreadIdentity(thread);
+      pendingAgentSpawnThreadIds.add(thread.id);
+      return { thread };
+    }
     const params = buildCreateThreadStartParams(payload, {
       chatCompatCwd: buildChatCompatCwd(app.getPath("userData")),
     });
@@ -679,6 +774,16 @@ const browserMcpAdapter = {
     // A spawned child gets its identity from `spawn_agent` (allocatePath +
     // attachThread); do not derive a root path for it here.
     rememberThreadCwd(start.thread?.id, normalizePathValue(start.thread?.cwd));
+    // Keep the child's runtime so a grandchild can inherit it.
+    if (typeof start.thread?.id === "string" && start.thread.id) {
+      rememberThreadRuntime(start.thread.id, {
+        model: start.model ?? start.thread.model ?? null,
+        modelProvider: start.modelProvider ?? start.thread.modelProvider ?? null,
+        reasoningEffort:
+          start.reasoningEffort ?? start.thread.reasoningEffort ?? null,
+        serviceTier: start.serviceTier ?? start.thread.serviceTier ?? null,
+      });
+    }
     // Mark the thread in-flight so a concurrent list backfill (bootstrap, or
     // the caller's list retry) cannot register it as a root before
     // `spawn_agent` attaches its real child path.
@@ -721,6 +826,9 @@ const browserMcpAdapter = {
   // persists the @agent envelope instead of a plain user message.
   sendAgentInput: (threadId, input) => {
     const request = buildThreadInputRequest({ threadId, input });
+    if (threadTransport.isAcpThread(threadId)) {
+      return acpThreadService.request(request.method, request.params);
+    }
     return appServerClient.request(
       request.method,
       request.params,
@@ -730,6 +838,9 @@ const browserMcpAdapter = {
   archiveAgentThread: (threadId) => {
     if (typeof browserMcpServer !== "undefined") {
       browserMcpServer.revokeThreadToken?.(threadId);
+    }
+    if (threadTransport.isAcpThread(threadId)) {
+      return acpThreadService.request("thread/archive", { threadId });
     }
     return appServerClient.request(
       "thread/archive",
