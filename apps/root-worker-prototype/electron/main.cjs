@@ -2148,7 +2148,9 @@ ipcMain.handle("codex:listModels", async (_event, threadId) => {
     typeof threadTransport.isAcpThread === "function" &&
     threadTransport.isAcpThread(threadId)
   ) {
-    return { data: [] };
+    return threadTransport.request(threadId, "model/list", {
+      threadId,
+    });
   }
   if (
     typeof threadId === "string" &&

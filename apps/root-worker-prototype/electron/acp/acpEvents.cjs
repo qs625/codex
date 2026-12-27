@@ -142,6 +142,10 @@ function createAcpEventProjector({
   let title = null;
   let modeId = null;
   let availableModes = [];
+  // ACP session config options (adapter-provided select lists). The model
+  // picker reads the `category: "model"` option and `thought_level` option;
+  // other categories (mode, speed, ...) are kept intact for round-tripping.
+  let configOptions = [];
   let currentTurn = null;
   let completedTurns = [];
   let currentUsage = null;
@@ -666,6 +670,20 @@ function createAcpEventProjector({
     }
   }
 
+  function setConfigOptions(value) {
+    if (!Array.isArray(value)) return;
+    configOptions = value
+      .filter((option) => option && typeof option === "object")
+      .map((option) => ({
+        ...option,
+        options: Array.isArray(option.options)
+          ? option.options
+              .filter((entry) => entry && typeof entry === "object")
+              .map((entry) => ({ ...entry }))
+          : [],
+      }));
+  }
+
   function handleAuthStatusUpdate(params = {}) {
     const authStatus = params.authStatus && typeof params.authStatus === "object"
       ? params.authStatus
@@ -755,8 +773,10 @@ function createAcpEventProjector({
         handleUsage(update);
         break;
       case "current_mode_update":
-      case "config_option_update":
         handleModeUpdate(update);
+        break;
+      case "config_option_update":
+        setConfigOptions(update.configOptions);
         break;
       case "available_commands_update":
       case "notice":
@@ -966,6 +986,10 @@ function createAcpEventProjector({
     get availableModes() {
       return availableModes;
     },
+    get configOptions() {
+      return configOptions;
+    },
+    setConfigOptions,
     get currentTurn() {
       return currentTurn;
     },

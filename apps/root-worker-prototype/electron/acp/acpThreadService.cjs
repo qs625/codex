@@ -44,6 +44,68 @@ function readObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
+// ACP `session/new` / `session/set_config_option` / `config_option_update`
+// expose adapter-owned select lists. The model picker reads the `model` and
+// `thought_level` categories; other categories (mode, speed, ...) stay in the
+// projector untouched.
+function configOptionFor(configOptions, category) {
+  if (!Array.isArray(configOptions)) return null;
+  return (
+    configOptions.find(
+      (option) => option && option.category === category,
+    ) ?? null
+  );
+}
+
+function configOptionCurrentValue(configOptions, category) {
+  const option = configOptionFor(configOptions, category);
+  return option && typeof option.currentValue === "string" && option.currentValue
+    ? option.currentValue
+    : null;
+}
+
+function acpModelsFromConfigOptions(configOptions, providerId) {
+  const modelOption = configOptionFor(configOptions, "model");
+  if (!modelOption || !Array.isArray(modelOption.options)) return [];
+  const effortOption = configOptionFor(configOptions, "thought_level");
+  const supportedReasoningEfforts = Array.isArray(effortOption?.options)
+    ? effortOption.options
+        .filter(
+          (option) => option && typeof option.value === "string" && option.value,
+        )
+        .map((option) => ({
+          reasoningEffort: option.value,
+          description:
+            typeof option.description === "string" ? option.description : "",
+        }))
+    : [];
+  const defaultReasoningEffort =
+    configOptionCurrentValue(configOptions, "thought_level") ??
+    supportedReasoningEfforts[0]?.reasoningEffort ??
+    "";
+  return modelOption.options
+    .filter((option) => option && typeof option.value === "string" && option.value)
+    .map((option) => ({
+      id: `${providerId}:${option.value}`,
+      model: option.value,
+      modelProvider: providerId,
+      configured: false,
+      displayName:
+        typeof option.name === "string" && option.name
+          ? option.name
+          : option.value,
+      description:
+        typeof option.description === "string" ? option.description : "",
+      hidden: false,
+      supportedReasoningEfforts: supportedReasoningEfforts.map((entry) => ({
+        ...entry,
+      })),
+      defaultReasoningEffort,
+      serviceTiers: [],
+      isDefault: false,
+    }));
+}
+
 function extractPromptInputs(payload = {}) {
   const inputs = Array.isArray(payload.input)
     ? payload.input
@@ -380,7 +442,7 @@ function createAcpThreadService({
       ephemeral: false,
       modelProvider: provider.id,
       model: entry.model ?? null,
-      reasoningEffort: null,
+      reasoningEffort: entry.reasoningEffort ?? null,
       serviceTier: null,
       createdAt: entry.createdAt ?? nowSeconds(now),
       updatedAt: entry.updatedAt ?? entry.createdAt ?? nowSeconds(now),
@@ -533,8 +595,17 @@ function createAcpThreadService({
           return;
         }
         if (params?.update?.sessionUpdate) {
+          const beforeModel = state.thread.model;
+          const beforeEffort = state.thread.reasoningEffort;
           projector.handleUpdate(params);
           syncThreadFromProjector(state);
+          if (
+            state.thread.model !== beforeModel ||
+            state.thread.reasoningEffort !== beforeEffort
+          ) {
+            saveThreadCache(state);
+            emitThreadRunConfigUpdated(state);
+          }
         }
       },
       onPermissionRequest: ({ params }) => {
@@ -602,6 +673,75 @@ function createAcpThreadService({
     if (projector.usage) {
       state.thread.tokenUsage = tokenUsageFromProjectorUsage(projector.usage);
     }
+    const configOptions = projector.configOptions ?? [];
+    if (configOptions.length > 0) {
+      const model = configOptionCurrentValue(configOptions, "model");
+      const effort = configOptionCurrentValue(configOptions, "thought_level");
+      if (model) state.thread.model = model;
+      if (effort) state.thread.reasoningEffort = effort;
+    }
+  }
+
+  function emitThreadRunConfigUpdated(state) {
+    // `thread/runConfig/updated` requires a concrete model: an empty model
+    // would blank the runtime overlay the renderer reads.
+    if (!state.thread.model) return null;
+    const runConfig = {
+      model: state.thread.model,
+      modelProvider: state.thread.modelProvider ?? state.providerId,
+      reasoningEffort: state.thread.reasoningEffort || null,
+      serviceTier: state.thread.serviceTier ?? null,
+    };
+    emitNotification(state.threadId, {
+      method: "thread/runConfig/updated",
+      params: { threadId: state.threadId, runConfig },
+    });
+    return runConfig;
+  }
+
+  async function applyConfigOptionValue(state, category, value) {
+    if (typeof value !== "string" || !value) return false;
+    const options = state.projector.configOptions ?? [];
+    const option = configOptionFor(options, category);
+    if (!option || !Array.isArray(option.options)) return false;
+    if (!option.options.some((entry) => entry && entry.value === value)) {
+      return false;
+    }
+    if (option.currentValue === value) return false;
+    const result = await state.client.request(
+      "session/set_config_option",
+      { sessionId: state.sessionId, configId: option.id, value },
+      {
+        timeoutMs: state.client.limits.resumeMs,
+        phase: "session/set_config_option",
+      },
+    );
+    if (Array.isArray(result?.configOptions)) {
+      state.projector.setConfigOptions(result.configOptions);
+    } else {
+      state.projector.setConfigOptions(
+        options.map((entry) =>
+          entry && entry.id === option.id
+            ? { ...entry, currentValue: value }
+            : entry,
+        ),
+      );
+    }
+    return true;
+  }
+
+  // The model picker reads the last known adapter catalog. A live session
+  // answers from its projector; a cached thread answers from the configOptions
+  // saved with it (resuming just to open the picker would spawn an adapter on
+  // every thread selection).
+  function listModelsForThread(threadId) {
+    const state = stateFor(threadId);
+    const entry = cacheEntry(threadId);
+    const configOptions = state
+      ? state.projector.configOptions ?? []
+      : entry?.configOptions ?? [];
+    const providerId = state?.providerId ?? entry?.providerId ?? "";
+    return acpModelsFromConfigOptions(configOptions, providerId);
   }
 
   function tokenUsageFromProjectorUsage(usage) {
@@ -630,6 +770,9 @@ function createAcpThreadService({
       updatedAt: nowSeconds(now),
       preview: state.thread.preview ?? "",
       turns: state.thread.turns ?? [],
+      model: state.thread.model ?? null,
+      reasoningEffort: state.thread.reasoningEffort ?? null,
+      configOptions: state.projector.configOptions ?? [],
       tokenUsage: state.projector.usage
         ? tokenUsageFromProjectorUsage(state.projector.usage)
         : null,
@@ -818,6 +961,9 @@ function createAcpThreadService({
         },
       });
     }
+    if (Array.isArray(result?.configOptions)) {
+      state.projector.setConfigOptions(result.configOptions);
+    }
     const defaultMode =
       state.provider.adapter.defaultMode ??
       (state.providerId === "claude-acp" ? "default" : null);
@@ -905,6 +1051,8 @@ function createAcpThreadService({
     });
     state.thread.createdAt = cached.createdAt ?? state.thread.createdAt;
     state.thread.name = cached.name ?? null;
+    state.thread.model = cached.model ?? null;
+    state.thread.reasoningEffort = cached.reasoningEffort ?? null;
     state.thread.turns = Array.isArray(cached.turns) ? cached.turns : [];
     state.thread.lifecycleStatus = { type: "final", result: { type: "completed" } };
     state.projector.setExistingTurns(state.thread.turns);
@@ -1091,34 +1239,78 @@ function createAcpThreadService({
     if (!isAcpThread(threadId)) {
       throw acpError("acp_unknown_thread", "unknown ACP thread");
     }
-    const state = stateFor(threadId);
+    let state = stateFor(threadId);
+    const entry = cacheEntry(threadId);
     const runConfig = {
       model: payload.runConfig?.model ?? "",
       modelProvider:
         payload.runConfig?.modelProvider ??
         state?.providerId ??
-        cacheEntry(threadId)?.providerId,
-      reasoningEffort: payload.runConfig?.reasoningEffort ?? null,
+        entry?.providerId,
+      reasoningEffort: payload.runConfig?.reasoningEffort || null,
       serviceTier: payload.runConfig?.serviceTier ?? null,
     };
-    if (state) {
-      state.thread.model = runConfig.model || null;
-      state.thread.modelProvider = runConfig.modelProvider;
-      state.thread.reasoningEffort = runConfig.reasoningEffort;
-      state.thread.serviceTier = runConfig.serviceTier;
+    // ACP adapters expose model selection through `session/set_config_option`;
+    // a cached-only thread must resume its session first so the adapter owns
+    // the new model. Resuming also refreshes the config option catalog.
+    if (entry && (!state || !state.client || state.client.exited)) {
+      state = await ensureState(threadId, { resume: true });
     }
-    const entry = cacheEntry(threadId);
-    if (entry) {
+    if (state) {
+      const options = state.projector.configOptions ?? [];
+      const hasModelOption = Boolean(configOptionFor(options, "model"));
+      const hasEffortOption = Boolean(
+        configOptionFor(options, "thought_level"),
+      );
+      // ACP adapters without configOptions (older adapters, traex) keep the
+      // previous local-only run-config bookkeeping.
+      if (hasModelOption) {
+        await applyConfigOptionValue(state, "model", runConfig.model);
+      } else if (runConfig.model) {
+        state.thread.model = runConfig.model;
+      }
+      if (hasEffortOption) {
+        await applyConfigOptionValue(
+          state,
+          "thought_level",
+          runConfig.reasoningEffort,
+        );
+      } else if (runConfig.reasoningEffort) {
+        state.thread.reasoningEffort = runConfig.reasoningEffort;
+      }
+      // The adapter's response (or a `config_option_update`) is the source of
+      // truth for the live model/effort values: a rejected value must not be
+      // reported as applied.
+      const currentModel = configOptionCurrentValue(
+        state.projector.configOptions ?? [],
+        "model",
+      );
+      const currentEffort = configOptionCurrentValue(
+        state.projector.configOptions ?? [],
+        "thought_level",
+      );
+      if (currentModel) state.thread.model = currentModel;
+      if (currentEffort) state.thread.reasoningEffort = currentEffort;
+      state.thread.modelProvider = runConfig.modelProvider;
+      state.thread.serviceTier = runConfig.serviceTier;
+      runConfig.model = state.thread.model ?? "";
+      runConfig.reasoningEffort = state.thread.reasoningEffort || null;
+      saveThreadCache(state);
+    }
+    if (!state && entry) {
       upsertCacheEntry({
         ...entry,
         model: runConfig.model || null,
+        reasoningEffort: runConfig.reasoningEffort ?? null,
         updatedAt: nowSeconds(now),
       });
     }
-    emitNotification(threadId, {
-      method: "thread/runConfig/updated",
-      params: { threadId, runConfig },
-    });
+    if (runConfig.model) {
+      emitNotification(threadId, {
+        method: "thread/runConfig/updated",
+        params: { threadId, runConfig },
+      });
+    }
     return { runConfig };
   }
 
@@ -1227,7 +1419,7 @@ function createAcpThreadService({
       case "thread/runConfig/set":
         return setRunConfig(params);
       case "model/list":
-        return { data: [] };
+        return { data: listModelsForThread(threadId) };
       // ACP threads have no goal concept. The renderer calls `thread/goal/get`
       // on every thread selection, so it must answer "no goal" (a rejection
       // would paint an error strip on every ACP thread); `clear` is a no-op.

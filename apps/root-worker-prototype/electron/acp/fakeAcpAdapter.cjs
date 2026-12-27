@@ -13,6 +13,59 @@ const resumeFails = process.env.FAKE_ACP_RESUME_FAIL === "1";
 const failNewSession = process.env.FAKE_ACP_NEW_SESSION_FAIL === "1";
 const authStatusOnInitialize = process.env.FAKE_ACP_AUTH_STATUS || "";
 const modeId = args.includes("--mode") ? args[args.indexOf("--mode") + 1] : "default";
+const noConfigOptions = args.includes("--no-config-options");
+// Mirrors claude-agent-acp: thought_level uses the id `effort` and the
+// adapter pushes no `config_option_update` after set_config_option.
+const claudeStyleConfig = args.includes("--claude-config");
+const emitConfigUpdate = !args.includes("--no-config-update");
+
+// Mirrors codex-acp / claude-agent-acp `session/new` configOptions: a model
+// select and a thought_level select (different ids per adapter, matched by
+// category).
+const sessionConfigOptions = () => [
+  {
+    id: "model",
+    name: "Model",
+    description: "AI model to use",
+    category: "model",
+    type: "select",
+    currentValue: "fake-model-a",
+    options: [
+      { value: "fake-model-a", name: "Fake Model A", description: "first" },
+      { value: "fake-model-b", name: "Fake Model B", description: "second" },
+    ],
+  },
+  {
+    id: claudeStyleConfig ? "effort" : "reasoning_effort",
+    name: "Reasoning effort",
+    description: "Available effort levels",
+    category: "thought_level",
+    type: "select",
+    currentValue: "low",
+    options: [
+      { value: "low", name: "Low", description: "" },
+      { value: "high", name: "High", description: "" },
+    ],
+  },
+  {
+    id: "mode",
+    name: "Mode",
+    description: "Session permission mode",
+    category: "mode",
+    type: "select",
+    currentValue: modeId,
+    options: [
+      { value: "default", name: "Default", description: "" },
+      { value: "plan", name: "Plan", description: "" },
+    ],
+  },
+];
+let configOptions = null;
+function currentConfigOptions() {
+  if (noConfigOptions) return undefined;
+  if (!configOptions) configOptions = sessionConfigOptions();
+  return configOptions;
+}
 
 let nextSession = 0;
 let pendingPermission = null;
@@ -42,6 +95,25 @@ function record(facts) {
       ? JSON.parse(fs.readFileSync(stateFile, "utf8"))
       : {};
     fs.writeFileSync(stateFile, JSON.stringify({ ...existing, ...facts }, null, 2));
+  } catch {
+    // State recording is best-effort diagnostics for tests.
+  }
+}
+
+function recordSetConfigOption(fact) {
+  if (!stateFile) return;
+  try {
+    const existing = fs.existsSync(stateFile)
+      ? JSON.parse(fs.readFileSync(stateFile, "utf8"))
+      : {};
+    const list = Array.isArray(existing.setConfigOptions)
+      ? existing.setConfigOptions
+      : [];
+    list.push(fact);
+    fs.writeFileSync(
+      stateFile,
+      JSON.stringify({ ...existing, setConfigOptions: list }, null, 2),
+    );
   } catch {
     // State recording is best-effort diagnostics for tests.
   }
@@ -318,6 +390,7 @@ function handle(message) {
           _meta: params._meta,
         },
       });
+      const options = currentConfigOptions();
       respond(id, {
         sessionId,
         modes: {
@@ -328,6 +401,7 @@ function handle(message) {
             { id: "workspace-write", name: "Workspace write" },
           ],
         },
+        ...(options ? { configOptions: options } : {}),
       });
       return;
     }
@@ -337,7 +411,11 @@ function handle(message) {
         respondError(id, -32601, "session/resume not supported");
         return;
       }
-      respond(id, { modes: { currentModeId: modeId } });
+      const options = currentConfigOptions();
+      respond(id, {
+        modes: { currentModeId: modeId },
+        ...(options ? { configOptions: options } : {}),
+      });
       return;
     }
     case "session/load": {
@@ -352,7 +430,30 @@ function handle(message) {
         messageId: "replay-agent-1",
         content: { type: "text", text: "earlier answer" },
       });
-      respond(id, { modes: { currentModeId: modeId } });
+      const options = currentConfigOptions();
+      respond(id, {
+        modes: { currentModeId: modeId },
+        ...(options ? { configOptions: options } : {}),
+      });
+      return;
+    }
+    case "session/set_config_option": {
+      recordSetConfigOption({ sessionId: params.sessionId, configId: params.configId, value: params.value });
+      const options = currentConfigOptions() || [];
+      const option = options.find((entry) => entry.id === params.configId);
+      if (!option || !option.options.some((entry) => entry.value === params.value)) {
+        respondError(id, -32602, `invalid config option ${params.configId}=${params.value}`);
+        return;
+      }
+      option.currentValue = params.value;
+      configOptions = options;
+      respond(id, { configOptions: options });
+      if (emitConfigUpdate) {
+        sessionUpdate(params.sessionId, {
+          sessionUpdate: "config_option_update",
+          configOptions: options,
+        });
+      }
       return;
     }
     case "session/set_mode":
