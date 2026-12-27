@@ -3033,3 +3033,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - 21:55 用户问 exec 能否执行 poll_event → 实测 tools.poll_event 在 exec 里可调用但等待 60s 后只返回 {timedOut:true}；用户指出 poll_event 是同步阻塞、exec 立即返回所以无意义 → 已确认以后只在顶层直接调 poll_event。
 - 在途：T69-113（dev-4）、T69-120（dev-8）、T69-121（dev-7）、T69-122（dev-3）、T69-123（dev-6）、T69-124（dev-5）、T69-32。
 
+
+## 2026-12-27 22:00–22:30 合并 T69-120；派 T69-125/126；T69-122 纠正；main CI 432
+
+- 22:10 T69-120（owner_dev_8，cad1a0a3f5，7 文件 +598/-38）CI 1278437670658 succeeded 615s → PM review → merge --no-ff → sia/main bd20e378b3，main CI 432 run 1278355461122 已触发。T69-120 done。
+- 用户：「代码层面不应该让 exec 能调用 poll event」→ 派 T69-125（owner_dev_8，fix/t69-125-poll-event-not-nested）：code-mode-api is_code_mode_nested_tool 排除 poll_event，EXEC_DESCRIPTION_TEMPLATE 去掉 exec 内 poll_event 提示，测试 + code_mode_turn_bridge 检查。
+- 用户：「现在spawn agent 时provider 和模型继承是怎么做的」「应该能获取每个agent 支持的provider和模型, 不指定agent provider 模型时应该继承当前agent的配置」→ 已查现状并回复（spawn_agent 无 provider 参数；不传 model 落全局默认非调用方 runtime；ACP 线程看不到 spawn_agent）→ 派 T69-126（owner_dev_2，feat/t69-126-spawn-inherit-provider-model @bd20e378b3）。
+- 在途：T69-113（dev-4）、T69-121（dev-7）、T69-122（dev-3）、T69-123（dev-6）、T69-124（dev-5）、T69-125（dev-8）、T69-126（dev-2）、T69-32。
+
