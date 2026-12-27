@@ -864,7 +864,11 @@ mod tests {
 
     #[tokio::test]
     async fn host_blocked_requires_allowlist_match() {
-        let state = network_proxy_state_for_policy(network_settings(&["example.com"], &[]));
+        // `allow_local_binding: true` keeps the hostname check off ambient DNS.
+        let state = network_proxy_state_for_policy(NetworkProxySettings {
+            allow_local_binding: true,
+            ..network_settings(&["example.com"], &[])
+        });
 
         assert_eq!(
             state
@@ -883,7 +887,11 @@ mod tests {
 
     #[tokio::test]
     async fn add_allowed_domain_removes_matching_deny_entry() {
-        let state = network_proxy_state_for_policy(network_settings(&[], &["example.com"]));
+        // `allow_local_binding: true` keeps the hostname check off ambient DNS.
+        let state = network_proxy_state_for_policy(NetworkProxySettings {
+            allow_local_binding: true,
+            ..network_settings(&[], &["example.com"])
+        });
 
         state.add_allowed_domain("ExAmPlE.CoM").await.unwrap();
 
@@ -1118,7 +1126,13 @@ mod tests {
 
     #[tokio::test]
     async fn host_blocked_subdomain_wildcards_exclude_apex() {
-        let state = network_proxy_state_for_policy(network_settings(&["*.openai.com"], &[]));
+        // `allow_local_binding: true` skips the ambient DNS/private-IP check so
+        // this test only exercises the allowlist glob (CI runners resolve or
+        // fail public hostnames in ways that trigger `not_allowed_local`).
+        let state = network_proxy_state_for_policy(NetworkProxySettings {
+            allow_local_binding: true,
+            ..network_settings(&["*.openai.com"], &[])
+        });
 
         assert_eq!(
             state

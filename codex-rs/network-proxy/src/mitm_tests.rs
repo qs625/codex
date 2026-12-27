@@ -27,7 +27,11 @@ fn policy_ctx(
 #[tokio::test]
 async fn mitm_policy_blocks_disallowed_method_and_records_telemetry() {
     let app_state = Arc::new(network_proxy_state_for_policy({
-        let mut network = NetworkProxySettings::default();
+        // `allow_local_binding: true` keeps the hostname check off ambient DNS.
+        let mut network = NetworkProxySettings {
+            allow_local_binding: true,
+            ..NetworkProxySettings::default()
+        };
         network.set_allowed_domains(vec!["example.com".to_string()]);
         network
     }));
@@ -130,7 +134,11 @@ async fn mitm_policy_rechecks_local_private_target_after_connect() {
 #[tokio::test]
 async fn mitm_policy_rechecks_denylist_after_connect() {
     let app_state = Arc::new(network_proxy_state_for_policy({
-        let mut network = NetworkProxySettings::default();
+        // `allow_local_binding: true` keeps the hostname check off ambient DNS.
+        let mut network = NetworkProxySettings {
+            allow_local_binding: true,
+            ..NetworkProxySettings::default()
+        };
         network.set_allowed_domains(vec!["example.com".to_string()]);
         network
     }));
