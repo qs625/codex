@@ -70,7 +70,7 @@
 .config-provider-list .config-link { display: block; width: 100%; padding: var(--space-2) 10px; text-align: left; color: inherit; }
 .config-provider-list .config-link[aria-pressed="true"] { background: var(--accent-soft); }
 .config-provider-list .config-workspace-provider > .config-link { width: 100%; padding: var(--space-2) 10px; }
-.config-provider-list button.config-provider-option { display: grid; flex: 1 1 0; gap: 4px; width: auto; height: auto; min-width: 0; padding: 10px var(--space-3); text-align: left; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); }
+.config-provider-list button.config-provider-option { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: start; justify-items: stretch; flex: 1 1 0; gap: 4px; width: auto; height: auto; min-width: 0; padding: 10px var(--space-3); text-align: left; white-space: normal; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); }
 .config-provider-list .config-workspace-provider > .config-provider-delete-button { flex: 0 0 auto; align-self: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-tertiary); opacity: 0; pointer-events: none; transition: background 120ms ease, color 120ms ease, opacity 120ms ease; }
 .config-provider-list .config-workspace-provider > .config-provider-row-slot { flex: 0 0 28px; width: 28px; }
 .config-provider-delete-button svg { width: 14px; height: 14px; }
@@ -118,7 +118,6 @@
 .config-provider-retry-control { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .config-provider-retry-control .ui-input { max-width: 160px; }
 .config-provider-retry-field-full { grid-column: 1 / -1; }
-.config-provider-retry-field-full .config-provider-retry-control .ui-input { max-width: none; }
 
 /* Models section (catalog + manual rows). */
 .config-provider-model-row { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) 28px; align-items: start; gap: var(--space-2) var(--space-3); padding: 10px 0; margin: 0; border: 0; border-bottom: 1px solid var(--border-subtle); min-width: 0; }
@@ -187,7 +186,7 @@
 .config-resource-columns { display: grid; flex: 1; grid-template-columns: minmax(170px, 44%) minmax(0, 1fr); min-height: 0; margin-top: var(--space-4); border-top: 1px solid var(--border-subtle); padding-top: var(--space-3); overflow: hidden; }
 .config-resource-list { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-right: var(--space-3); }
 .config-resource-row { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
-button.config-resource-select { display: grid; min-width: 0; height: auto; text-align: left; background: transparent; border: 0; border-radius: var(--radius-sm); padding: 9px var(--space-2); gap: 4px var(--space-2); }
+button.config-resource-select { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: start; justify-items: stretch; min-width: 0; height: auto; text-align: left; white-space: normal; background: transparent; border: 0; border-radius: var(--radius-sm); padding: 9px var(--space-2); gap: 4px var(--space-2); }
 .config-resource-list small { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .config-resource-detail { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-left: var(--space-4); border-left: 1px solid var(--border-subtle); }
 .config-resource-content { padding-top: 14px; overflow-wrap: anywhere; }

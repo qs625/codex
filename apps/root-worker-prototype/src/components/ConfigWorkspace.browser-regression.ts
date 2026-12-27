@@ -103,9 +103,29 @@ test("Config keeps the original draft through context changes, conflict and read
       const style = getComputedStyle(node);
       return [style.backgroundColor, style.borderRadius, style.boxShadow, style.padding];
     })), [
-      ["rgba(28, 25, 23, 0.075)", "6px", "rgb(37, 99, 235) 2px 0px 0px 0px inset", "9px 8px"],
+      ["rgba(28, 25, 23, 0.075)", "6px", "none", "9px 8px"],
       ["rgba(0, 0, 0, 0)", "6px", "none", "9px 8px"],
     ]);
+    // `.ui-btn` centers inline-flex content; these grid rows must override that
+    // so the name/path labels start at the row's left padding instead of the
+    // center of a max-content track.
+    const resourceAlignment = await page.locator(".config-resource-select").first().evaluate((node) => {
+      const row = node.getBoundingClientRect();
+      const strong = node.querySelector("strong")!.getBoundingClientRect();
+      const small = node.querySelector("small")!.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return {
+        justify: style.justifyContent,
+        strongOffset: strong.left - row.left,
+        smallOffset: small.left - row.left,
+        strongWidth: strong.width,
+        rowWidth: row.width,
+      };
+    });
+    assert.equal(resourceAlignment.justify, "start");
+    assert.ok(resourceAlignment.strongOffset <= 8.5, `skill label hugs the row's 8px left padding, got ${resourceAlignment.strongOffset}`);
+    assert.ok(resourceAlignment.smallOffset <= 8.5, `skill path hugs the row's 8px left padding, got ${resourceAlignment.smallOffset}`);
+    assert.ok(resourceAlignment.strongWidth > resourceAlignment.rowWidth - 30, "skill label fills the row instead of collapsing to max-content");
     assert.doesNotMatch(await page.locator(".config-resources").innerText(), /Read-only disk preview|Running thread loaded|Discovery sources & limitations|historical injection|Disk discovery/);
     assert.equal(await page.locator(".config-workspace-target").count(), 0);
     assert.equal(await page.locator(".config-workspace-footer").count(), 0);
@@ -149,6 +169,29 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.getByRole("button", { name: "Pane full", exact: true }).click();
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
+    const providerAlignment = await page.locator('[data-provider-id="custom"] > button.config-provider-option').evaluate((node) => {
+      const row = node.getBoundingClientRect();
+      const strong = node.querySelector("strong")!.getBoundingClientRect();
+      const small = node.querySelector("small")!.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return {
+        justify: style.justifyContent,
+        strongOffset: strong.left - row.left,
+        smallOffset: small.left - row.left,
+        strongWidth: strong.width,
+        rowWidth: row.width,
+      };
+    });
+    assert.equal(providerAlignment.justify, "start");
+    assert.ok(providerAlignment.strongOffset <= 12.5, `provider name hugs the row's 12px left padding, got ${providerAlignment.strongOffset}`);
+    assert.ok(providerAlignment.smallOffset <= 12.5, `provider source hugs the row's 12px left padding, got ${providerAlignment.smallOffset}`);
+    assert.ok(providerAlignment.strongWidth > providerAlignment.rowWidth - 30, "provider label fills the row instead of collapsing to max-content");
+    // Every retry input (including the stacked stream idle timeout) keeps the
+    // same 160px width.
+    const retryWidths = await page.locator(".config-provider-retry-control .ui-input").evaluateAll((nodes) =>
+      nodes.map((node) => node.getBoundingClientRect().width));
+    assert.equal(retryWidths.length, 5);
+    for (const width of retryWidths) assert.ok(Math.abs(width - 160) <= 1, `retry input width is 160px, got ${width}`);
     await page.getByLabel("Provider ID / reference key", { exact: true }).fill("renamed");
     await page.getByLabel("Display name", { exact: true }).fill("Retained name");
     const explanations = /Saved defaults do not change|Disk preview basis|Read-only disk preview|Running thread loaded|Discovery sources & limitations|historical injection|does not prove|Variable name only|References are not changed automatically/;
