@@ -191,7 +191,6 @@ test("state recipes match hover, active, selected, error and invalid contracts",
     background: "var(--bg-active)",
     color: "var(--text-primary)",
     "font-weight": "600",
-    "box-shadow": "inset 2px 0 0 var(--accent)",
   });
   assertCssDeclarations(primitives, ".ui-input:focus", {
     "border-color": "var(--accent)",
@@ -232,8 +231,8 @@ test("all P1 primitive class families are present", () => {
   ]) {
     assert.equal(hasCssSelector(primitives, selector), true, `${selector} exists`);
   }
-  assertAnyCssRuleDeclarations(primitives, ".ui-tabs--vertical .ui-tab[aria-selected=\"true\"]", {
-    "box-shadow": "inset 2px 0 0 var(--accent)",
+  assertCssDeclarations(primitives, ".ui-tabs--vertical .ui-tab[aria-selected=\"true\"]", {
+    "border-color": "transparent",
   });
 });
 

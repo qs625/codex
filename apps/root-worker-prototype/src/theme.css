@@ -489,12 +489,11 @@
 
 [data-resolved-theme="dark"] .conversation-virtual-row.search-match {
   background: rgba(242, 179, 92, 0.1);
-  box-shadow: inset 2px 0 0 rgba(242, 179, 92, 0.42);
 }
 
 [data-resolved-theme="dark"] .conversation-virtual-row.search-current {
   background: rgba(242, 179, 92, 0.16);
-  box-shadow: inset 3px 0 0 rgba(242, 179, 92, 0.78), 0 0 0 2px rgba(242, 179, 92, 0.22);
+  box-shadow: 0 0 0 2px rgba(242, 179, 92, 0.22);
 }
 
 [data-resolved-theme="dark"] .input-fact-content {
@@ -733,13 +732,8 @@
   background: var(--bg-raised-2);
 }
 
-[data-resolved-theme="dark"] .tool-v3-row.selected {
-  box-shadow: inset 2px 0 rgba(111, 168, 255, 0.45);
-}
-
 [data-resolved-theme="dark"] .tool-v3-row.selected.active {
   background: rgba(111, 168, 255, 0.12);
-  box-shadow: inset 2px 0 var(--accent);
 }
 
 [data-resolved-theme="dark"] .tool-v3-summary-badge.doing {
@@ -2020,7 +2014,6 @@
 
 [data-resolved-theme="dark"] .git-graph-row.selected {
   background: var(--git-surface-active);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 [data-resolved-theme="dark"] .git-graph-row:focus-visible {
@@ -3228,7 +3221,6 @@
 }
 
 [data-resolved-theme="dark"] .config-workspace-nav [aria-selected="true"] {
-  border-left-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-text);
 }
@@ -3271,7 +3263,6 @@
 }
 
 [data-resolved-theme="dark"] .config-provider-list .config-link[aria-pressed="true"] {
-  border-left-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-text);
 }
@@ -3522,10 +3513,6 @@
 [data-resolved-theme="dark"] .cloud-agent-sidebar-row.selected {
   background: var(--bg-active);
   color: var(--text-primary);
-}
-
-[data-resolved-theme="dark"] .cloud-agent-sidebar-row.selected::before {
-  background: var(--accent);
 }
 
 [data-resolved-theme="dark"] .cloud-agent-sidebar-chevron,
