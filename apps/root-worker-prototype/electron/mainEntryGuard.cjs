@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs/promises");
+const { writeMainDiagnostic } = require("./payloadStderrCapture.cjs");
 let activeGuard = null;
 
 // Called by main only after its child owners exist. The entry listeners are
@@ -22,7 +23,10 @@ function createMainFatalGuard({
       createId: () => "main-fatal",
     });
   },
-  logError = (...args) => console.error(...args),
+  logError = (...args) => {
+    writeMainDiagnostic(...args);
+    console.error(...args);
+  },
   exit = (code) => process.exit(code),
   deadlineMs = 2000,
 } = {}) {
