@@ -2976,7 +2976,8 @@ mod tests {
                 let release_first_persist = release_first_persist.clone();
                 Box::pin(async move {
                     if persist_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                        first_persist_started.notified().await;
+                        first_persist_started.notify_one();
+                        release_first_persist.notified().await;
                     }
                     persisted.lock().await.push(lifecycle_status);
                 })

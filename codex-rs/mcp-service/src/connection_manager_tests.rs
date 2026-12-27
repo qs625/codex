@@ -239,8 +239,7 @@ async fn never_policy_surfaces_elicitation_with_requested_fields() {
         PermissionProfile::Disabled,
         /*reviewer*/ None,
     );
-    // Unbounded so every sender can reach the pending map before we sample it.
-    let (tx_event, _rx_event) = async_channel::unbounded();
+    let (tx_event, rx_event) = async_channel::bounded(1);
     let sender = manager.make_sender("server".to_string(), tx_event);
 
     let pending = tokio::spawn(async move {
@@ -521,7 +520,7 @@ async fn cancelled_elicitation_receiver_is_pruned_from_pending_map() {
         /*reviewer*/ None,
     );
     let (tx_event, rx_event) = async_channel::bounded(1);
-    let sender = manager.make_sender("server".to_string(), tx_event);
+    let sender = manager.make_sender("server".to_string(), tx_event.clone());
 
     // Simulate a cancelled turn: the request is parked, then the awaiting task
     // is dropped (its oneshot receiver closes). The sender must not linger.
