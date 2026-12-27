@@ -9547,3 +9547,71 @@ test("client and cloud spawn cards are visibly distinguishable", () => {
   assert.ok(cloudEntry.interAgent?.chips?.includes("Cloud agent"));
   assert.notDeepEqual(clientEntry.interAgent?.chips, cloudEntry.interAgent?.chips);
 });
+
+test("hidden command notifications no longer split an activity fold's tool groups", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const command = (id: string) => ({
+      type: "commandExecution" as const,
+      id,
+      command: `cmd ${id}`,
+      cwd: "/tmp/project",
+      processId: null,
+      source: "agent" as const,
+      status: "completed" as const,
+      notifyOn: "exit" as const,
+      aggregatedOutput: null,
+      exitCode: 0,
+      durationMs: 10,
+    });
+    const notification = (id: string, commandItemId: string, kind: string) => ({
+      type: "commandExecutionNotification" as const,
+      id,
+      commandItemId,
+      kind,
+      message: "notification",
+      output: null,
+      exitCode: 0,
+      createdAtMs: 2_000,
+    });
+    const thread = makeThread([
+      command("cmd-1"),
+      notification("cmd-1:notification:output", "cmd-1", "output"),
+      command("cmd-2"),
+      notification("cmd-2:notification:exit", "cmd-2", "exit"),
+      command("cmd-3"),
+    ]);
+
+    const state = buildConversationState(thread);
+    const beforeFilter = state.cells.map((cell) => [
+      cell.kind,
+      cell.entries.map((entry) => entry.id),
+    ]);
+    // Before display filtering the hidden notifications still split the run.
+    assert.deepEqual(beforeFilter, [
+      ["tool", ["cmd-1"]],
+      ["event", ["cmd-1:notification:output"]],
+      ["tool", ["cmd-2"]],
+      ["event", ["cmd-2:notification:exit"]],
+      ["tool", ["cmd-3"]],
+    ]);
+
+    const folded = foldConversationActivity(
+      filterConversationCellsForDisplay(state.cells),
+      { threadStreaming: false },
+    );
+    assert.equal(folded.length, 1);
+    assert.equal(folded[0]!.kind, "activityFold");
+    const toolCells = folded[0]!.activityFold!.cells.filter(
+      (cell) => cell.kind === "tool",
+    );
+    assert.equal(toolCells.length, 1, "one tool group per activity fold");
+    assert.deepEqual(
+      toolCells[0]!.entries.map((entry) => entry.id),
+      ["cmd-1", "cmd-2", "cmd-3"],
+    );
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
