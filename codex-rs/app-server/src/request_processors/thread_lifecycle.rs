@@ -599,7 +599,7 @@ pub(super) async fn ensure_listener_task_running(
         // owns the thread state's teardown. Reclaiming it here would race ahead
         // of a timed-out shutdown and recreate the state/session mismatch that
         // the timeout path is required to preserve.
-        if thread_is_closing(&pending_thread_unloads.lock().await, conversation_id) {
+        if pending_thread_unload_is_closing(&pending_thread_unloads, conversation_id).await {
             return;
         }
         // A listener is the last owner of a thread entry once its connections
