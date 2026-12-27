@@ -6,10 +6,13 @@ export type CloudAuthStatus = {
 };
 
 const CLOUD_STATUS_CHANGED_EVENT = "morpheus:cloud-status-changed";
+const CLOUD_STATUS_REFRESH_INTERVAL_MS = 60_000;
 
 let snapshot: CloudAuthStatus = { state: "loading", username: null };
 let requestSequence = 0;
 let windowListenersAttached = false;
+let statusRefreshTimer: ReturnType<typeof setInterval> | null = null;
+let unsubscribeMainAuth: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
 function publish(next: CloudAuthStatus) {
@@ -71,6 +74,26 @@ export function subscribeCloudAuthStatus(listener: () => void) {
     windowListenersAttached = true;
     window.addEventListener("focus", onWindowFocus);
     window.addEventListener(CLOUD_STATUS_CHANGED_EVENT, onCloudStatusChanged);
+    statusRefreshTimer = setInterval(() => {
+      void refreshCloudAuthStatus();
+    }, CLOUD_STATUS_REFRESH_INTERVAL_MS);
+    statusRefreshTimer?.unref?.();
+    const bridge = window.codexDesktop;
+    if (typeof bridge?.subscribeCloudAuthChanged === "function") {
+      unsubscribeMainAuth = bridge.subscribeCloudAuthChanged((status) => {
+        const sequence = ++requestSequence;
+        publish(
+          status?.loggedIn
+            ? { state: "loggedIn", username: status.username ?? null }
+            : { state: "loggedOut", username: null },
+        );
+        // The main-process event carries no connection snapshot, so refresh
+        // cloudStatus after applying the immediate auth transition.
+        if (sequence === requestSequence) {
+          void refreshCloudAuthStatus();
+        }
+      });
+    }
   }
   return () => {
     listeners.delete(listener);
@@ -85,6 +108,12 @@ export function subscribeCloudAuthStatus(listener: () => void) {
         CLOUD_STATUS_CHANGED_EVENT,
         onCloudStatusChanged,
       );
+      if (statusRefreshTimer !== null) {
+        clearInterval(statusRefreshTimer);
+        statusRefreshTimer = null;
+      }
+      unsubscribeMainAuth?.();
+      unsubscribeMainAuth = null;
     }
   };
 }

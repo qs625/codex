@@ -359,3 +359,200 @@ test("connect ticket keeps the control service typed failure code and redacts UR
   assert.equal(result.status, 409);
   assert.doesNotMatch(result.message, /secret/);
 });
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function writeExpiredLogin(home, { expirySeconds = 1_800_000_000 } = {}) {
+  const env = { MORPHEUS_HOME: home };
+  configFor(home);
+  fs.writeFileSync(
+    cloudLoginPath(env),
+    JSON.stringify({
+      url: "https://control.example/morpheus",
+      username: "alice",
+      session: signedSession("alice", expirySeconds),
+      savedAt: "2026-12-18T00:00:00.000Z",
+    }),
+  );
+  return env;
+}
+
+test("an expired session refreshes through the control endpoint and rewrites the login file", async (t) => {
+  const home = tempHome(t);
+  const expirySeconds = 1_800_000_000;
+  const env = writeExpiredLogin(home, { expirySeconds });
+  const calls = [];
+  const auth = createCloudAuth({
+    env,
+    now: () => expirySeconds * 1000 + 1,
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return jsonResponse({
+        ok: true,
+        username: "alice",
+        session: signedSession("alice", expirySeconds + 43200),
+      });
+    },
+  });
+
+  assert.equal(auth.session().code, "login_required");
+  const refreshed = await auth.ensureSession();
+  assert.equal(refreshed.ok, true);
+  assert.equal(refreshed.username, "alice");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://control.example/morpheus/api/auth/client/refresh");
+  assert.equal(calls[0].init.method, "POST");
+  assert.match(calls[0].init.headers.Cookie, /^morpheus_session=v1\./);
+  assert.equal(calls[0].init.body, undefined);
+
+  const stored = JSON.parse(fs.readFileSync(cloudLoginPath(env), "utf8"));
+  assert.equal(stored.username, "alice");
+  assert.equal(stored.url, "https://control.example/morpheus");
+  assert.notEqual(stored.session, signedSession("alice", expirySeconds));
+  assert.equal(fs.statSync(cloudLoginPath(env)).mode & 0o777, 0o600);
+  assert.equal(JSON.stringify(refreshed).includes(signedSession("alice", expirySeconds)), false);
+});
+
+test("a rejected refresh maps to login_required without deleting the retryable login file", async (t) => {
+  const home = tempHome(t);
+  const expirySeconds = 1_800_000_000;
+  const env = writeExpiredLogin(home, { expirySeconds });
+  const auth = createCloudAuth({
+    env,
+    now: () => expirySeconds * 1000 + 1,
+    fetchImpl: async () =>
+      jsonResponse({ ok: false, code: "refresh_failed", message: "gateway rejected" }, 502),
+  });
+
+  const failed = await auth.refresh();
+  assert.equal(failed.ok, false);
+  assert.equal(failed.code, "login_required");
+  assert.equal(failed.reason, "refresh_failed");
+  assert.doesNotMatch(JSON.stringify(failed), /fake-mac/);
+  assert.equal(fs.existsSync(cloudLoginPath(env)), true);
+  assert.equal(auth.session().code, "login_required");
+});
+
+test("concurrent session refreshes are coalesced into one control request", async (t) => {
+  const home = tempHome(t);
+  const expirySeconds = 1_800_000_000;
+  const env = writeExpiredLogin(home, { expirySeconds });
+  let calls = 0;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const auth = createCloudAuth({
+    env,
+    now: () => expirySeconds * 1000 + 1,
+    fetchImpl: async () => {
+      calls += 1;
+      await gate;
+      return jsonResponse({
+        ok: true,
+        username: "alice",
+        session: signedSession("alice", expirySeconds + 43200),
+      });
+    },
+  });
+
+  const first = auth.ensureSession();
+  const second = auth.ensureSession();
+  release();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(calls, 1);
+  assert.equal(a.ok, true);
+  assert.equal(b.ok, true);
+});
+
+test("a refreshed session writes back through the existing file mode and preserves credentials", async (t) => {
+  const home = tempHome(t);
+  const expirySeconds = 1_800_000_000;
+  const env = writeExpiredLogin(home, { expirySeconds });
+  const auth = createCloudAuth({
+    env,
+    now: () => expirySeconds * 1000 + 1,
+    fetchImpl: async () =>
+      jsonResponse({
+        ok: true,
+        username: "alice",
+        session: signedSession("alice", expirySeconds + 43200),
+      }),
+  });
+  const refreshed = await auth.refresh();
+  assert.equal(refreshed.ok, true);
+  const stored = JSON.parse(fs.readFileSync(cloudLoginPath(env), "utf8"));
+  assert.equal(stored.session, refreshed.session);
+  assert.equal(fs.statSync(cloudLoginPath(env)).mode & 0o777, 0o600);
+});
+
+test("a control outage reports the typed transient error instead of claiming login", async (t) => {
+  const home = tempHome(t);
+  const expirySeconds = 1_800_000_000;
+  const env = writeExpiredLogin(home, { expirySeconds });
+  const auth = createCloudAuth({
+    env,
+    now: () => expirySeconds * 1000 + 1,
+    fetchImpl: async () => {
+      throw new Error("network down");
+    },
+  });
+  const failed = await auth.refresh();
+  assert.equal(failed.ok, false);
+  assert.equal(failed.code, "unreachable");
+  assert.equal(auth.session().code, "login_required");
+});
+
+test("a session well before expiry is valid without touching the control service", async (t) => {
+  const home = tempHome(t);
+  const expirySeconds = 1_800_000_000;
+  const env = writeExpiredLogin(home, { expirySeconds });
+  let calls = 0;
+  const auth = createCloudAuth({
+    env,
+    now: () => expirySeconds * 1000 - 10 * 60 * 1000,
+    fetchImpl: async () => {
+      calls += 1;
+      return jsonResponse({ ok: true, username: "alice", session: "new" });
+    },
+  });
+  assert.equal(auth.session().ok, true);
+  const ensured = await auth.ensureSession();
+  assert.equal(ensured.ok, true);
+  assert.equal(calls, 0);
+});
+
+test("logout during an in-flight refresh does not resurrect the old login file", async (t) => {
+  const home = tempHome(t);
+  const expirySeconds = 1_800_000_000;
+  const env = writeExpiredLogin(home, { expirySeconds });
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const auth = createCloudAuth({
+    env,
+    now: () => expirySeconds * 1000 + 1,
+    fetchImpl: async () => {
+      await gate;
+      return jsonResponse({
+        ok: true,
+        username: "alice",
+        session: signedSession("alice", expirySeconds + 43200),
+      });
+    },
+  });
+
+  const refreshing = auth.refresh();
+  const loggedOut = auth.logout();
+  release();
+  await loggedOut;
+  await refreshing;
+  assert.equal(fs.existsSync(cloudLoginPath(env)), false);
+  assert.equal(auth.session().code, "not_logged_in");
+});

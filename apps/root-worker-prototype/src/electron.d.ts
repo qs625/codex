@@ -217,6 +217,10 @@ declare global {
           expiresAt: unknown;
         }>;
       }>;
+      subscribeCloudAuthChanged?: (listener: (status: {
+        loggedIn: boolean;
+        username: string | null;
+      }) => void) => () => void;
       connectCloudThread: (threadId: string) => Promise<{
         ok: boolean;
         threadId?: string;

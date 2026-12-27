@@ -535,6 +535,82 @@ const cloudProvider = createCloudProvider({
   openExternal: (url) => shell.openExternal(url),
 });
 const cloudAuth = cloudProvider.auth;
+let cloudAuthLastStatus = null;
+let cloudRefreshTimer = null;
+let cloudRefreshPromise = null;
+
+function cloudAuthSnapshot() {
+  const session = cloudAuth.session();
+  return {
+    loggedIn: Boolean(session.ok),
+    username: session.ok ? session.username : null,
+  };
+}
+
+function broadcastCloudAuthChanged() {
+  const snapshot = cloudAuthSnapshot();
+  const previous = cloudAuthLastStatus;
+  cloudAuthLastStatus = snapshot;
+  if (
+    previous &&
+    previous.loggedIn === snapshot.loggedIn &&
+    previous.username === snapshot.username
+  ) {
+    return;
+  }
+  broadcast("codex:cloudAuthChanged", snapshot);
+}
+
+function scheduleCloudSessionRefresh(delayMs = 60_000) {
+  if (cloudRefreshTimer) {
+    clearTimeout(cloudRefreshTimer);
+  }
+  if (typeof cloudAuth.ensureSession !== "function") {
+    return;
+  }
+  const current = cloudAuth.session();
+  if (!current.ok) {
+    return;
+  }
+  const delay =
+    typeof cloudAuth.nextRefreshDelayMs === "function"
+      ? cloudAuth.nextRefreshDelayMs(current)
+      : delayMs;
+  cloudRefreshTimer = setTimeout(() => {
+    cloudRefreshTimer = null;
+    void runCloudSessionRefresh();
+  }, Math.max(1_000, Number(delay) || delayMs));
+  cloudRefreshTimer.unref?.();
+}
+
+async function runCloudSessionRefresh() {
+  if (typeof cloudAuth.ensureSession !== "function") {
+    return cloudAuthSnapshot();
+  }
+  if (cloudRefreshPromise) {
+    return cloudRefreshPromise;
+  }
+  const pending = (async () => {
+    try {
+      await cloudAuth.ensureSession();
+    } catch {
+      // The status snapshot below still reports signed-out on failure.
+    }
+    broadcastCloudAuthChanged();
+    const snapshot = cloudAuthSnapshot();
+    if (snapshot.loggedIn) {
+      scheduleCloudSessionRefresh();
+    }
+    return snapshot;
+  })().finally(() => {
+    if (cloudRefreshPromise === pending) {
+      cloudRefreshPromise = null;
+    }
+  });
+  cloudRefreshPromise = pending;
+  return pending;
+}
+
 const acpProviderCatalog = createAcpProviderCatalog();
 const remoteThreadRegistry = createRemoteThreadRegistry({
   connectTicket: cloudProvider.connectTicket,
@@ -2245,7 +2321,7 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
 // typed results so the UI can distinguish "not shipped yet" from "offline".
 {
   const cloudAgentApi = cloudProvider.agentApi;
-  registerIpcHandler("codex:cloudAgent:instances", async () => {
+  registerIpcHandler("codex:cloudAgent:instances", wrapCloudAgentIpc(async () => {
     const result = await cloudAgentApi.listInstances();
     // Every instance row names a cloud thread (or its pending placeholder id).
     // Remember them so the terminal panel routes to the remote app-server even
@@ -2259,31 +2335,31 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
       }
     }
     return result;
-  });
-  registerIpcHandler("codex:cloudAgent:servers", () => cloudAgentApi.listServers());
-  registerIpcHandler("codex:cloudAgent:builtinModels", () =>
+  }));
+  registerIpcHandler("codex:cloudAgent:servers", wrapCloudAgentIpc(() => cloudAgentApi.listServers()));
+  registerIpcHandler("codex:cloudAgent:builtinModels", wrapCloudAgentIpc(() =>
     cloudAgentApi.listBuiltinModels(),
-  );
-  registerIpcHandler("codex:cloudAgent:spawn", (input) => cloudAgentApi.spawnInstance(input));
-  registerIpcHandler("codex:cloudAgent:get", (threadId) => cloudAgentApi.getInstance(threadId));
-  registerIpcHandler("codex:cloudAgent:botSetupStart", (name) =>
+  ));
+  registerIpcHandler("codex:cloudAgent:spawn", wrapCloudAgentIpc((input) => cloudAgentApi.spawnInstance(input)));
+  registerIpcHandler("codex:cloudAgent:get", wrapCloudAgentIpc((threadId) => cloudAgentApi.getInstance(threadId)));
+  registerIpcHandler("codex:cloudAgent:botSetupStart", wrapCloudAgentIpc((name) =>
     cloudAgentApi.startBotSetup(name),
-  );
-  registerIpcHandler("codex:cloudAgent:botSetupPoll", (setupId) =>
+  ));
+  registerIpcHandler("codex:cloudAgent:botSetupPoll", wrapCloudAgentIpc((setupId) =>
     cloudAgentApi.pollBotSetup(setupId),
-  );
-  registerIpcHandler("codex:cloudAgent:delete", (threadId) =>
+  ));
+  registerIpcHandler("codex:cloudAgent:delete", wrapCloudAgentIpc((threadId) =>
     cloudAgentApi.deleteInstance(threadId),
-  );
-  registerIpcHandler("codex:cloudAgent:resume", (threadId) =>
+  ));
+  registerIpcHandler("codex:cloudAgent:resume", wrapCloudAgentIpc((threadId) =>
     cloudAgentApi.resumeInstance(threadId),
-  );
-  registerIpcHandler("codex:cloudAgent:projectTasksSnapshot", (threadId) =>
+  ));
+  registerIpcHandler("codex:cloudAgent:projectTasksSnapshot", wrapCloudAgentIpc((threadId) =>
     cloudAgentApi.projectTasksSnapshot(threadId),
-  );
-  registerIpcHandler("codex:cloudAgent:projectTasksCreate", (threadId, payload) =>
+  ));
+  registerIpcHandler("codex:cloudAgent:projectTasksCreate", wrapCloudAgentIpc((threadId, payload) =>
     cloudAgentApi.projectTasksCreate(threadId, payload),
-  );
+  ));
 }
 
 // Cloud transport: sign in once, then connect one remote app-server per cloud
@@ -2291,24 +2367,62 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
 // state); the console session cookie, connect ticket and `?jwt_token=` URL stay
 // in this process.
 {
-  registerIpcHandler("codex:cloudLogin", () => cloudAuth.login());
-  registerIpcHandler("codex:cloudLogout", () => cloudAuth.logout());
+  registerIpcHandler("codex:cloudLogin", async () => {
+    const result = await cloudAuth.login();
+    broadcastCloudAuthChanged();
+    if (result?.ok) {
+      scheduleCloudSessionRefresh();
+    }
+    return result;
+  });
+  registerIpcHandler("codex:cloudLogout", async () => {
+    const result = await cloudAuth.logout();
+    if (cloudRefreshTimer) {
+      clearTimeout(cloudRefreshTimer);
+      cloudRefreshTimer = null;
+    }
+    broadcastCloudAuthChanged();
+    return result;
+  });
   registerIpcHandler("codex:cloudStatus", async () => {
-    const session = cloudAuth.session();
+    const snapshot = await runCloudSessionRefresh();
+    if (snapshot.loggedIn) {
+      scheduleCloudSessionRefresh();
+    }
     return {
-      loggedIn: Boolean(session.ok),
-      username: session.ok ? session.username : null,
+      loggedIn: snapshot.loggedIn,
+      username: snapshot.username,
       ...remoteThreadRegistry.status(),
     };
   });
   registerIpcHandler("codex:connectCloudThread", (threadId) => {
     threadTransport.rememberRemoteThread(threadId);
-    return remoteThreadRegistry.connect(threadId);
+    return remoteThreadRegistry.connect(threadId).then((result) => {
+      if (result && result.ok === false && result.code === "login_required") {
+        broadcastCloudAuthChanged();
+      }
+      return result;
+    });
   });
   registerIpcHandler("codex:disconnectCloudThread", (threadId) =>
     remoteThreadRegistry.disconnect(threadId),
   );
 }
+
+function wrapCloudAgentIpc(handler) {
+  return async (...args) => {
+    const result = await handler(...args);
+    if (result && result.ok === false && result.code === "login_required") {
+      // The provider already attempted one refresh. Broadcast the resulting
+      // auth snapshot so the renderer flips to signed-out immediately without
+      // issuing a second refresh request.
+      broadcastCloudAuthChanged();
+    }
+    return result;
+  };
+}
+
+void runCloudSessionRefresh();
 
 [
   ["codex:startAccountLogin", "account/login/start", (payload) => payload],
