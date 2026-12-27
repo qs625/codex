@@ -23,6 +23,8 @@ import { createPortal } from "react-dom";
 
 import { AgentTreeNode } from "./AgentTree";
 import { ApprovalRequestsPanel, ThinkingIndicator, UserInputRequestsPanel } from "./Conversation";
+import { InitContextEmptyState } from "./ContextInspector";
+import type { InjectedContextItem } from "../lib/contextInspector";
 import type { UserInputDraft } from "../lib/userInputRequests";
 import {
   ConversationVirtualList,
@@ -1614,6 +1616,10 @@ function ConversationPanelImpl({
   selectedThreadId,
   selectedInjectedContextItemId,
   selectedToolTransactionId,
+  initContextItem = null,
+  initContextRequested = false,
+  initContextLoading = false,
+  onRetryInitContext,
 }: {
   modelContextWindowOverride?: number | null;
   availableSkills: ThreadSkill[];
@@ -1693,6 +1699,11 @@ function ConversationPanelImpl({
   selectedThreadId: string | null;
   selectedInjectedContextItemId: string | null;
   selectedToolTransactionId: string | null;
+  /// Blank-thread Init Context shown in place of the old start prompt.
+  initContextItem?: InjectedContextItem | null;
+  initContextRequested?: boolean;
+  initContextLoading?: boolean;
+  onRetryInitContext?: () => void;
 }) {
   const { t: tComposer, locale } = useI18n("composer");
   const { t: tCloud } = useI18n("cloudAgent");
@@ -2195,12 +2206,17 @@ function ConversationPanelImpl({
                 onInspectAnnotation={onInspectAnnotation}
               />
             </MarkdownImageBasePathProvider>
-          ) : (
+          ) : isCloudThread && !initContextItem ? (
             <div className="conversation-empty">
-              <p>
-                {isCloudThread ? tCloud("conversationEmpty") : tComposer("startBelow")}
-              </p>
+              <p>{tCloud("conversationEmpty")}</p>
             </div>
+          ) : (
+            <InitContextEmptyState
+              item={initContextItem}
+              requested={initContextRequested}
+              loading={initContextLoading}
+              onRetry={onRetryInitContext}
+            />
           )
         ) : (
           <div className="conversation-empty">

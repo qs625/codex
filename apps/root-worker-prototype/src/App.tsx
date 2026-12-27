@@ -124,6 +124,8 @@ import {
   contextSectionPreferenceId,
   readInitContextPreferences,
   resolveContextSectionIndex,
+  resolveSelectedInitContextItem,
+  resolveBlankThreadInitContextItem,
   storeInitContextPreferences,
   type ContextInspectorMode,
 } from "./lib/contextInspector";
@@ -1663,12 +1665,14 @@ function App() {
     : null;
   const selectedInitContextSnapshotId =
     selectedThread?.effectiveInitContext?.id ?? null;
-  const selectedInitContextSnapshot =
-    initContextSnapshots.find(
-      (snapshot) => snapshot.item.id === selectedInitContextSnapshotId,
-    ) ?? null;
-  const selectedInjectedContextItem =
-    selectedInitContextSnapshot?.item ?? null;
+  const selectedInjectedContextItem = resolveSelectedInitContextItem(
+    initContextSnapshots,
+    selectedInitContextSnapshotId,
+  );
+  const selectedBlankInitContextItem = resolveBlankThreadInitContextItem(
+    initContextSnapshots,
+    selectedInitContextSnapshotId,
+  );
   const selectedInitContextSectionIndex = selectedInjectedContextItem
     ? resolveContextSectionIndex(
         selectedInjectedContextItem,
@@ -5467,6 +5471,12 @@ function App() {
     inspectAnnotation: inspectAnnotationInput,
     stopTurn: interruptCurrentTurn,
     addDraftSkill,
+    retryInitContext: () => {
+      const threadId = selectedThreadIdRef.current;
+      if (threadId) {
+        void loadThread(threadId);
+      }
+    },
   };
   const conversationHandlersRef = useRef(conversationHandlers);
   conversationHandlersRef.current = conversationHandlers;
@@ -5634,6 +5644,10 @@ function App() {
     ComponentProps<typeof ConversationPanel>["onAddDraftSkill"]
   >(
     (skill) => conversationHandlersRef.current.addDraftSkill(skill),
+    [],
+  );
+  const onRetryInitContextStable = useCallback(
+    () => conversationHandlersRef.current.retryInitContext(),
     [],
   );
 
@@ -6066,6 +6080,13 @@ function App() {
                 selectedToolTransactionId={
                   selectedToolInspectorItem?.id ?? null
                 }
+                initContextItem={selectedBlankInitContextItem}
+                initContextRequested={
+                  selectedInitContextSnapshotId !== null ||
+                  selectedBlankInitContextItem !== null
+                }
+                initContextLoading={isLoadingThread || isSelectedThreadHydrationStale}
+                onRetryInitContext={onRetryInitContextStable}
               />
             </div>
             <div

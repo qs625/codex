@@ -70,6 +70,51 @@ export function collectInitContextSnapshots(
   return snapshots;
 }
 
+/**
+ * Effective Init Context item for a thread. The right-panel route resolves only
+ * the exact effective snapshot; a missing snapshot stays unavailable so the
+ * panel can offer its retry action instead of showing an invented empty item.
+ */
+export function resolveSelectedInitContextItem(
+  snapshots: readonly InitContextSnapshot[],
+  effectiveId: string | null,
+): InjectedContextItem | null {
+  if (effectiveId === null) {
+    return null;
+  }
+  return (
+    snapshots.find((candidate) => candidate.item.id === effectiveId)?.item ??
+    null
+  );
+}
+
+/**
+ * Blank-thread Init Context item. A freshly started thread can receive its
+ * initialization context as a live item before `effectiveInitContext` is
+ * known, so use the latest initialization snapshot as the blank-state fallback
+ * while leaving the right-panel route tied to the effective identity.
+ */
+export function resolveBlankThreadInitContextItem(
+  snapshots: readonly InitContextSnapshot[],
+  effectiveId: string | null,
+): InjectedContextItem | null {
+  if (effectiveId !== null) {
+    return resolveSelectedInitContextItem(snapshots, effectiveId);
+  }
+  for (let index = snapshots.length - 1; index >= 0; index -= 1) {
+    const item = snapshots[index]!.item;
+    if (
+      item.kind === "initialization" ||
+      item.injectionReason === "initialization" ||
+      item.title === "Initialization Context" ||
+      item.title === "Init Context"
+    ) {
+      return item;
+    }
+  }
+  return null;
+}
+
 export function contextSectionPreferenceId(
   item: InjectedContextItem,
   sectionIndex: number,

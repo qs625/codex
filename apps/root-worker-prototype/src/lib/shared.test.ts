@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { localeStore, getTranslator } from "../i18n";
-import { UiError, displayUiError, toErrorMessage, isThreadNotFoundError } from "./shared";
+import { UiError, displayUiError, toErrorMessage, isThreadNotFoundError, formatByteSize } from "./shared";
 
 test("renderer UI error identity reprojects display while diagnostic messages stay exact", () => {
   const error = new UiError("RAW_STABLE_DIAGNOSTIC", () => getTranslator("common")("settings"));
@@ -16,4 +16,11 @@ test("renderer UI error identity reprojects display while diagnostic messages st
     assert.equal(displayUiError("RAW_STRING"), "RAW_STRING");
     assert.equal(isThreadNotFoundError("thread a0-f1 not found"), true);
   } finally { localeStore.setPreference("en"); }
+});
+
+test("byte size labels keep preview and Init Context tabs aligned", () => {
+  assert.equal(formatByteSize(0), "0 B");
+  assert.equal(formatByteSize(1024), "1.0 KB");
+  assert.equal(formatByteSize(10 * 1024), "10 KB");
+  assert.equal(formatByteSize(1_572_864), "1.5 MB");
 });
