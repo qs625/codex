@@ -65,6 +65,59 @@ async function handlePrompt(id, params) {
   activePrompt = prompt;
 
   try {
+    if (text.includes("permission-mcp")) {
+      // Mirrors codex-acp 2.18.0: the tool_call update announces title and
+      // rawInput, then session/request_permission carries only the id/kind.
+      sessionUpdate(sessionId, {
+        sessionUpdate: "tool_call",
+        toolCallId: "exec-perm-mcp",
+        kind: "execute",
+        title: "morpheus_browser: manage_project_tasks",
+        status: "in_progress",
+        rawInput: {
+          server: "morpheus_browser",
+          tool: "manage_project_tasks",
+          arguments: { action: "list" },
+        },
+        _meta: { is_mcp_tool_call: true },
+      });
+      const acpId = `perm-${++permissionSequence}`;
+      const options = [
+        { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
+        { optionId: "reject-once", name: "Reject", kind: "reject_once" },
+      ];
+      const outcome = await new Promise((resolve) => {
+        pendingPermission = { resolve };
+        write({
+          jsonrpc: "2.0",
+          id: acpId,
+          method: "session/request_permission",
+          params: {
+            sessionId,
+            toolCall: {
+              toolCallId: "exec-perm-mcp",
+              kind: "execute",
+              status: "pending",
+            },
+            _meta: { is_mcp_tool_approval: true },
+            options,
+          },
+        });
+      });
+      pendingPermission = null;
+      const optionId =
+        outcome?.outcome?.outcome === "selected"
+          ? outcome.outcome.optionId
+          : "cancelled";
+      sessionUpdate(sessionId, {
+        sessionUpdate: "agent_message_chunk",
+        messageId: "msg-permission-mcp",
+        content: { type: "text", text: `permission-mcp:${optionId}` },
+      });
+      respond(id, { stopReason: "end_turn" });
+      return;
+    }
+
     if (text.includes("permission")) {
       const acpId = `perm-${++permissionSequence}`;
       const options = [

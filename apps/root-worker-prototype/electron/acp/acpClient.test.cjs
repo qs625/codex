@@ -39,6 +39,25 @@ test("redactSecrets removes bearer tokens and named secret fields", () => {
   assert.match(redacted, /\[redacted\]/);
 });
 
+test("redactSecrets removes x-api-key headers and prefixed *_TOKEN / *_API_KEY assignments", () => {
+  const redacted = redactSecrets(
+    [
+      "x-api-key: sk-live-123",
+      '{"x-api-key":"sk-live-456"}',
+      "MORPHEUS_BROWSER_MCP_ADMIN_TOKEN=admin-secret",
+      "ANTHROPIC_API_KEY=sk-ant-secret",
+      "ordinary line stays",
+    ].join("\n"),
+    [],
+  );
+  assert.equal(redacted.includes("sk-live-123"), false);
+  assert.equal(redacted.includes("sk-live-456"), false);
+  assert.equal(redacted.includes("admin-secret"), false);
+  assert.equal(redacted.includes("sk-ant-secret"), false);
+  assert.match(redacted, /ordinary line stays/);
+  assert.match(redacted, /x-api-key/);
+});
+
 test("createAcpClient requires a command and cwd", () => {
   assert.throws(() => createAcpClient({ cwd: __dirname }), /requires a command/);
   assert.throws(

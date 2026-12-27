@@ -227,8 +227,16 @@ function createBrowserMcpServer(options = {}, legacyOptions = undefined) {
   function resolveRequestIdentity(req, body, { requireSession = false } = {}) {
     const auth = authenticatedThread(req);
     if (!auth.valid) return { error: "invalid_token" };
+    // An ACP thread's bearer token is the only authoritative identity. The
+    // Codex ACP adapter's MCP client (codex-mcp-client) stamps its own Codex
+    // session id into `params._meta.threadId` on every `tools/call`, while the
+    // token names the Morpheus thread (`acp-…`). The two can never match, so
+    // for ACP tokens we ignore the supplied `_meta.threadId` entirely instead
+    // of rejecting the call as `thread_mismatch`.
+    const tokenIsAcp = auth.present && auth.entry?.kind === "acp";
     const suppliedThreadId = body?.params?._meta?.threadId;
     const hasSuppliedThreadId =
+      !tokenIsAcp &&
       typeof suppliedThreadId === "string" && suppliedThreadId.trim().length > 0;
     if (auth.present && hasSuppliedThreadId && suppliedThreadId !== auth.entry.threadId) {
       return { error: "thread_mismatch" };
@@ -242,11 +250,16 @@ function createBrowserMcpServer(options = {}, legacyOptions = undefined) {
     if (auth.present && sessionThreadId && sessionThreadId !== auth.entry.threadId) {
       return { error: "thread_mismatch" };
     }
+    // The `_meta.threadId` vs session cross-check only applies to the native
+    // path where the client-supplied id is meaningful (and validated above).
     if (hasSuppliedThreadId && sessionThreadId && suppliedThreadId !== sessionThreadId) {
       return { error: "thread_mismatch" };
     }
     const resolvedThreadId =
-      auth.entry?.threadId ?? suppliedThreadId ?? sessionThreadId ?? null;
+      auth.entry?.threadId ??
+      (hasSuppliedThreadId ? suppliedThreadId : null) ??
+      sessionThreadId ??
+      null;
     const isAcp =
       auth.entry?.kind === "acp" ||
       (resolvedThreadId ? tokenStore.isAcpThread?.(resolvedThreadId) : false);

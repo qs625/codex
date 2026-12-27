@@ -18,8 +18,20 @@ const { spawnSync } = require("node:child_process");
 
 const DEFAULT_FNM_SCAN_BUDGET_MS = 200;
 const DEFAULT_FNM_SCAN_MAX_ENTRIES = 2000;
-const DEFAULT_LOGIN_SHELL_TIMEOUT_MS = 3000;
+const DEFAULT_LOGIN_SHELL_TIMEOUT_MS = 1500;
 const DEFAULT_SYSTEM_BIN_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"];
+// Only the variables an interactive login shell needs to compute PATH. The
+// app's full environment (API keys, bearer tokens, admin tokens) must never be
+// handed to a shell profile that may echo or persist it.
+const LOGIN_SHELL_ENV_KEYS = ["HOME", "USER", "LOGNAME", "SHELL", "TERM", "PATH", "LANG", "LC_ALL"];
+
+function loginShellEnv(env = process.env) {
+  const minimal = {};
+  for (const key of LOGIN_SHELL_ENV_KEYS) {
+    if (typeof env?.[key] === "string") minimal[key] = env[key];
+  }
+  return minimal;
+}
 
 function splitPathList(value, delimiter = path.delimiter) {
   if (typeof value !== "string" || !value) return [];
@@ -211,7 +223,7 @@ function loginShellPath({
     const result = spawnSyncImpl(shellPath, ["-ilc", 'printf %s "$PATH"'], {
       encoding: "utf8",
       timeout: timeoutMs,
-      env,
+      env: loginShellEnv(env),
       stdio: ["ignore", "pipe", "ignore"],
     });
     if (!result || result.error || result.status !== 0) return null;
@@ -283,18 +295,22 @@ function createAcpExecutableResolver({
   let loginShellCache = null;
 
   function resolveLoginShellPath() {
-    if (!loginShellComputed) {
-      loginShellComputed = true;
-      loginShellCache = loginShellPath({
+    if (loginShellComputed) return loginShellCache;
+    const resolved = loginShellPath({
         env,
         platform,
         timeoutMs: loginShellTimeoutMs,
         spawnSyncImpl,
         shell,
         fsImpl,
-      });
+    });
+    // Only cache a usable PATH. A null result means the login shell failed or
+    // was not usable yet; caching it would permanently hide a later install.
+    if (resolved) {
+      loginShellComputed = true;
+      loginShellCache = resolved;
     }
-    return loginShellCache;
+    return resolved;
   }
 
   function computeCandidateDirs() {
@@ -320,7 +336,10 @@ function createAcpExecutableResolver({
     const cacheKey = `${name}\u0000${env.PATH ?? ""}`;
     if (cache.has(cacheKey)) return cache.get(cacheKey);
     const result = resolveUncached(name);
-    cache.set(cacheKey, result);
+    // A miss is never cached: the user may install Node/npx (or an adapter)
+    // while the app is running, and the next resolution must see it without a
+    // restart.
+    if (result) cache.set(cacheKey, result);
     return result;
   }
 
@@ -419,6 +438,7 @@ module.exports = {
   findInDirs,
   fnmMultishellDirs,
   isExecutableFile,
+  loginShellEnv,
   loginShellPath,
   nvmVersionDirs,
   prependExecutableDirsToEnv,

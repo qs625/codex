@@ -927,6 +927,16 @@ function createAcpEventProjector({
     return makeThread(overrides);
   }
 
+  /// Current projected tool item for `toolCallId`, if any. The ACP
+  /// `session/request_permission` params often carry only the id, so the
+  /// approval strip reads the title/tool name/command from the tool call the
+  /// adapter already announced via `session/update`.
+  function toolItemFor(toolCallId) {
+    if (typeof toolCallId !== "string" || !toolCallId) return null;
+    const item = toolStates.get(toolCallId);
+    return item ? { ...item } : null;
+  }
+
   return {
     beginReplay,
     endReplay,
@@ -935,6 +945,7 @@ function createAcpEventProjector({
     handleUpdate,
     handleNotification,
     threadSnapshot,
+    toolItemFor,
     setExistingTurns,
     turnsSnapshot,
     get sessionId() {

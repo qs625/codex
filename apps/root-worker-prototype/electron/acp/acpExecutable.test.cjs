@@ -9,6 +9,7 @@ const {
   createAcpExecutableResolver,
   defaultCandidateDirs,
   fnmMultishellDirs,
+  loginShellEnv,
   prependExecutableDirsToEnv,
 } = require("./acpExecutable.cjs");
 
@@ -247,4 +248,65 @@ test("explicit override paths are validated as executables", () => {
   assert.equal(resolver.resolve(custom).path, custom);
   assert.equal(resolver.resolve(custom).source, "explicit");
   assert.equal(resolver.resolve(path.join(root, "missing-acp")), null);
+});
+
+test("login shell probe receives only a minimal env and never app secrets", () => {
+  const env = {
+    PATH: "/usr/bin:/bin",
+    HOME: "/Users/me",
+    SHELL: "/bin/zsh",
+    USER: "me",
+    TERM: "xterm-256color",
+    ANTHROPIC_API_KEY: "sk-ant-secret",
+    MORPHEUS_BROWSER_MCP_ADMIN_TOKEN: "admin-secret",
+  };
+  const minimal = loginShellEnv(env);
+  assert.deepEqual(Object.keys(minimal).sort(), [
+    "HOME",
+    "PATH",
+    "SHELL",
+    "TERM",
+    "USER",
+  ]);
+  assert.equal(minimal.ANTHROPIC_API_KEY, undefined);
+  assert.equal(minimal.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN, undefined);
+});
+
+test("a failed resolution is not cached so a later install is picked up", () => {
+  const root = tempDir();
+  const bin = path.join(root, "late-bin");
+  const resolver = createAcpExecutableResolver({
+    env: { PATH: "/usr/bin:/bin" },
+    platform: "darwin",
+    home: root,
+    candidateDirs: [bin],
+    spawnSyncImpl: () => ({ status: 1, stdout: "" }),
+  });
+  assert.equal(resolver.resolve("npx"), null);
+  const npx = writeExecutable(path.join(bin, "npx"));
+  const resolved = resolver.resolve("npx");
+  assert.equal(resolved.path, npx);
+  assert.equal(resolved.source, "candidate");
+});
+
+test("a failed login shell probe is retried on the next resolution", () => {
+  const root = tempDir();
+  const shellBin = path.join(root, "shell-bin");
+  let calls = 0;
+  const resolver = createAcpExecutableResolver({
+    env: { PATH: "/usr/bin:/bin" },
+    platform: "darwin",
+    home: root,
+    candidateDirs: [],
+    spawnSyncImpl: () => {
+      calls += 1;
+      if (calls === 1) return { status: 1, stdout: "" };
+      writeExecutable(path.join(shellBin, "npx"));
+      return { status: 0, stdout: `${shellBin}:/usr/bin\n` };
+    },
+  });
+  assert.equal(resolver.resolve("npx"), null);
+  const resolved = resolver.resolve("npx");
+  assert.equal(resolved.source, "login-shell");
+  assert.equal(calls, 2);
 });
