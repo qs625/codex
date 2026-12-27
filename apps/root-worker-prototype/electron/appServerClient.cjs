@@ -464,6 +464,40 @@ class AppServerClient extends EventEmitter {
     // The stream can report EPIPE after the process has emitted exit.
     child.stdin?.on?.("error", () => {});
     let exitRecorded = false;
+    let transportClosedReason = null;
+    const noteTransportClosed = (reason) => {
+      if (exitRecorded || this.child !== child || transportClosedReason) {
+        return;
+      }
+      if (this.expectedExits.has(child)) {
+        // A Host-requested stop closes stdio as part of the normal exit.
+        return;
+      }
+      transportClosedReason = reason;
+      console.warn(`[prototype] ${reason}`);
+      // The pipe is gone even if the process is still alive. Reject waiters
+      // now instead of leaving every renderer IPC to hit its RPC timeout, and
+      // terminate the orphan so Host supervision can restart it.
+      this.rejectPendingRequests(new Error(reason));
+      if (isAppServerChildRunning(child) && typeof child.kill === "function") {
+        try {
+          if (child.kill("SIGTERM") !== false) {
+            const forceTimer = setTimeout(() => {
+              if (isAppServerChildRunning(child)) {
+                try {
+                  child.kill("SIGKILL");
+                } catch {
+                  // Process is already gone.
+                }
+              }
+            }, 1_000);
+            forceTimer.unref?.();
+          }
+        } catch {
+          // Best effort; the supervisor still observes the exit.
+        }
+      }
+    };
     const recordChildExit = (code, signal, reasonOverride = null) => {
       if (this.child === child) {
         this.child = null;
@@ -475,6 +509,7 @@ class AppServerClient extends EventEmitter {
       exitRecorded = true;
       const reason =
         reasonOverride ??
+        transportClosedReason ??
         `app-server exited (${code ?? "null"} / ${signal ?? "null"})`;
       const error = new Error(reason);
       this.rejectPendingRequests(error);
@@ -512,6 +547,22 @@ class AppServerClient extends EventEmitter {
     });
 
     const stdout = createInterface({ input: child.stdout });
+    stdout.on("close", () => {
+      noteTransportClosed("app-server stdio transport closed unexpectedly");
+    });
+    // readline forwards stream errors through the Interface as well as the
+    // underlying stream; without this listener an EPIPE becomes an unhandled
+    // exception before the transport-closed path can reject pending RPCs.
+    stdout.on("error", (error) => {
+      console.warn(
+        "[prototype] app-server stdout interface error",
+        errorMessage(error),
+      );
+      noteTransportClosed("app-server stdio transport errored");
+    });
+    child.stdout?.on?.("error", () => {
+      noteTransportClosed("app-server stdio transport errored");
+    });
     stdout.on("line", (line) => {
       if (!line.trim()) {
         return;

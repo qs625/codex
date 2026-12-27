@@ -43,6 +43,17 @@ fn config_warning_message(summary: &str) -> OutgoingMessage {
     ))
 }
 
+fn agent_message_delta_notification(text: &str) -> OutgoingMessage {
+    OutgoingMessage::AppServerNotification(ServerNotification::AgentMessageDelta(
+        app_server_protocol::AgentMessageDeltaNotification {
+            thread_id: "thread-1".to_string(),
+            turn_id: "turn-1".to_string(),
+            item_id: "item-1".to_string(),
+            delta: text.to_string(),
+        },
+    ))
+}
+
 fn command_execution_request_approval_message() -> OutgoingMessage {
     OutgoingMessage::Request(ServerRequest::CommandExecutionRequestApproval {
         request_id: RequestId::Integer(1),
@@ -80,12 +91,31 @@ fn connection_state(
     opted_out_notification_methods: HashSet<String>,
     disconnect_sender: Option<CancellationToken>,
 ) -> OutboundConnectionState {
+    connection_state_with_origin(
+        writer_tx,
+        initialized,
+        experimental_capable,
+        opted_out_notification_methods,
+        disconnect_sender,
+        /*origin*/ None,
+    )
+}
+
+fn connection_state_with_origin(
+    writer_tx: mpsc::Sender<QueuedOutgoingMessage>,
+    initialized: bool,
+    experimental_capable: bool,
+    opted_out_notification_methods: HashSet<String>,
+    disconnect_sender: Option<CancellationToken>,
+    origin: Option<ConnectionOrigin>,
+) -> OutboundConnectionState {
     OutboundConnectionState::new(
         writer_tx,
         Arc::new(AtomicBool::new(initialized)),
         Arc::new(AtomicBool::new(experimental_capable)),
         Arc::new(RwLock::new(opted_out_notification_methods)),
         disconnect_sender,
+        origin,
     )
 }
 
@@ -421,12 +451,12 @@ async fn broadcast_does_not_block_on_slow_connection() {
         ),
     );
 
-    let queued_message = config_warning_message("already-buffered");
+    let queued_message = agent_message_delta_notification("already-buffered");
     slow_writer_tx
         .try_send(QueuedOutgoingMessage::new(queued_message))
         .expect("channel should have room");
 
-    let broadcast_message = config_warning_message("test");
+    let broadcast_message = agent_message_delta_notification("test");
     timeout(
         Duration::from_millis(100),
         route_outgoing_envelope(
@@ -446,9 +476,9 @@ async fn broadcast_does_not_block_on_slow_connection() {
         .expect("fast connection should receive the broadcast notification");
     assert!(matches!(
         fast_message.message,
-        OutgoingMessage::AppServerNotification(ServerNotification::ConfigWarning(
-            ConfigWarningNotification { summary, .. }
-        )) if summary == "test"
+        OutgoingMessage::AppServerNotification(ServerNotification::AgentMessageDelta(
+            app_server_protocol::AgentMessageDeltaNotification { delta, .. }
+        )) if delta == "test"
     ));
 
     let slow_message = slow_writer_rx
@@ -456,9 +486,9 @@ async fn broadcast_does_not_block_on_slow_connection() {
         .expect("slow connection should retain its original buffered message");
     assert!(matches!(
         slow_message.message,
-        OutgoingMessage::AppServerNotification(ServerNotification::ConfigWarning(
-            ConfigWarningNotification { summary, .. }
-        )) if summary == "already-buffered"
+        OutgoingMessage::AppServerNotification(ServerNotification::AgentMessageDelta(
+            app_server_protocol::AgentMessageDeltaNotification { delta, .. }
+        )) if delta == "already-buffered"
     ));
 }
 
@@ -520,11 +550,11 @@ async fn to_connection_without_disconnect_waits_when_writer_queue_is_full() {
 }
 
 #[tokio::test]
-async fn to_connection_disconnects_when_disconnectable_writer_queue_is_full() {
+async fn to_connection_disconnects_when_disconnectable_writer_queue_is_full_for_lossless_message() {
     let connection_id = ConnectionId(4);
     let (writer_tx, mut writer_rx) = mpsc::channel(1);
     writer_tx
-        .send(QueuedOutgoingMessage::new(config_warning_message("queued")))
+        .send(QueuedOutgoingMessage::new(agent_message_delta_notification("queued")))
         .await
         .expect("channel should accept the first queued message");
     let disconnect_token = CancellationToken::new();
@@ -546,7 +576,7 @@ async fn to_connection_disconnects_when_disconnectable_writer_queue_is_full() {
         route_to_connection(
             &mut connections,
             connection_id,
-            config_warning_message("second"),
+            agent_message_delta_notification("second"),
         ),
     )
     .await
@@ -559,8 +589,189 @@ async fn to_connection_disconnects_when_disconnectable_writer_queue_is_full() {
         .expect("the previously queued message should remain buffered");
     assert!(matches!(
         queued.message,
+        OutgoingMessage::AppServerNotification(ServerNotification::AgentMessageDelta(
+            app_server_protocol::AgentMessageDeltaNotification { delta, .. }
+        )) if delta == "queued"
+    ));
+}
+
+#[tokio::test]
+async fn to_connection_drops_best_effort_notification_when_disconnectable_writer_queue_is_full() {
+    let connection_id = ConnectionId(5);
+    let (writer_tx, mut writer_rx) = mpsc::channel(1);
+    writer_tx
+        .send(QueuedOutgoingMessage::new(config_warning_message("queued")))
+        .await
+        .expect("channel should accept the first queued message");
+    let disconnect_token = CancellationToken::new();
+    let mut connections = HashMap::new();
+    connections.insert(
+        connection_id,
+        connection_state(
+            writer_tx,
+            /*initialized*/ true,
+            /*experimental_capable*/ true,
+            HashSet::new(),
+            Some(disconnect_token.clone()),
+        ),
+    );
+
+    timeout(
+        Duration::from_millis(100),
+        route_to_connection(
+            &mut connections,
+            connection_id,
+            config_warning_message("dropped"),
+        ),
+    )
+    .await
+    .expect("dropping a best-effort notification must not block on a slow writer");
+
+    assert!(connections.contains_key(&connection_id));
+    assert!(!disconnect_token.is_cancelled());
+    let queued = writer_rx.try_recv().expect("queued message");
+    assert!(matches!(
+        queued.message,
         OutgoingMessage::AppServerNotification(ServerNotification::ConfigWarning(
             ConfigWarningNotification { summary, .. }
         )) if summary == "queued"
     ));
+    assert!(writer_rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn stdio_drops_best_effort_notification_when_writer_queue_is_full() {
+    let connection_id = ConnectionId(20);
+    let (writer_tx, mut writer_rx) = mpsc::channel(1);
+    writer_tx
+        .send(QueuedOutgoingMessage::new(config_warning_message("queued")))
+        .await
+        .expect("channel should accept the first queued message");
+    let disconnect_token = CancellationToken::new();
+    let mut connections = HashMap::new();
+    connections.insert(
+        connection_id,
+        connection_state_with_origin(
+            writer_tx,
+            /*initialized*/ true,
+            /*experimental_capable*/ true,
+            HashSet::new(),
+            Some(disconnect_token.clone()),
+            Some(ConnectionOrigin::Stdio),
+        ),
+    );
+
+    timeout(
+        Duration::from_millis(100),
+        route_to_connection(
+            &mut connections,
+            connection_id,
+            config_warning_message("dropped"),
+        ),
+    )
+    .await
+    .expect("dropping a best-effort notification must not block on a slow stdio writer");
+
+    assert!(connections.contains_key(&connection_id));
+    assert!(!disconnect_token.is_cancelled());
+    let queued = writer_rx.try_recv().expect("queued message");
+    assert!(matches!(
+        queued.message,
+        OutgoingMessage::AppServerNotification(ServerNotification::ConfigWarning(
+            ConfigWarningNotification { summary, .. }
+        )) if summary == "queued"
+    ));
+    assert!(writer_rx.try_recv().is_err(), "best-effort message should be dropped");
+}
+
+#[tokio::test]
+async fn stdio_waits_for_a_lossless_notification_instead_of_disconnecting() {
+    let connection_id = ConnectionId(21);
+    let (writer_tx, mut writer_rx) = mpsc::channel(1);
+    writer_tx
+        .send(QueuedOutgoingMessage::new(config_warning_message("queued")))
+        .await
+        .expect("channel should accept the first queued message");
+    let disconnect_token = CancellationToken::new();
+    let mut connections = HashMap::new();
+    connections.insert(
+        connection_id,
+        connection_state_with_origin(
+            writer_tx,
+            /*initialized*/ true,
+            /*experimental_capable*/ true,
+            HashSet::new(),
+            Some(disconnect_token.clone()),
+            Some(ConnectionOrigin::Stdio),
+        ),
+    );
+
+    let route_disconnect_token = disconnect_token.clone();
+    let route_task = tokio::spawn(async move {
+        route_to_connection(
+            &mut connections,
+            connection_id,
+            agent_message_delta_notification("hello"),
+        )
+        .await;
+        connections
+    });
+    let first = timeout(Duration::from_millis(100), writer_rx.recv())
+        .await
+        .expect("first queued message should be readable")
+        .expect("first queued message should exist");
+    let connections = timeout(Duration::from_millis(100), route_task)
+        .await
+        .expect("routing should finish after the writer drains")
+        .expect("routing task should succeed");
+    assert!(connections.contains_key(&connection_id));
+    assert!(!route_disconnect_token.is_cancelled());
+    assert!(matches!(
+        first.message,
+        OutgoingMessage::AppServerNotification(ServerNotification::ConfigWarning(
+            ConfigWarningNotification { summary, .. }
+        )) if summary == "queued"
+    ));
+    let second = writer_rx
+        .try_recv()
+        .expect("lossless notification should be delivered once the queue has room");
+    assert!(matches!(
+        second.message,
+        OutgoingMessage::AppServerNotification(ServerNotification::AgentMessageDelta(
+            app_server_protocol::AgentMessageDeltaNotification { delta, .. }
+        )) if delta == "hello"
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn stdio_disconnects_after_sustained_lossless_backpressure() {
+    let connection_id = ConnectionId(22);
+    let (writer_tx, _writer_rx) = mpsc::channel(1);
+    writer_tx
+        .send(QueuedOutgoingMessage::new(config_warning_message("queued")))
+        .await
+        .expect("channel should accept the first queued message");
+    let disconnect_token = CancellationToken::new();
+    let mut connections = HashMap::new();
+    connections.insert(
+        connection_id,
+        connection_state_with_origin(
+            writer_tx,
+            /*initialized*/ true,
+            /*experimental_capable*/ true,
+            HashSet::new(),
+            Some(disconnect_token.clone()),
+            Some(ConnectionOrigin::Stdio),
+        ),
+    );
+
+    route_to_connection(
+        &mut connections,
+        connection_id,
+        agent_message_delta_notification("stalled"),
+    )
+    .await;
+
+    assert!(disconnect_token.is_cancelled());
+    assert!(!connections.contains_key(&connection_id));
 }

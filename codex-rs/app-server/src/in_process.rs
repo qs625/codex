@@ -391,6 +391,7 @@ async fn start_uninitialized(args: InProcessStartArgs) -> IoResult<InProcessClie
                 Arc::clone(&outbound_experimental_api_enabled),
                 Arc::clone(&outbound_opted_out_notification_methods),
                 /*disconnect_sender*/ None,
+                /*origin*/ None,
             ),
         );
         // Background watcher tasks (fs watch, thread watch, skills, ...) hold
