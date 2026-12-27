@@ -1519,7 +1519,10 @@ function InterAgentMessageRow({
                 </div>
               )}
             </div>
-            {!incoming && !lifecycle && presentation.status ? (
+            {!incoming &&
+            !lifecycle &&
+            presentation.status &&
+            toolStatusClass(entry.toolStatus) !== "done" ? (
               <div
                 className={`inter-agent-delivery inter-agent-delivery-${toolStatusClass(
                   entry.toolStatus,
@@ -1528,9 +1531,7 @@ function InterAgentMessageRow({
               >
                 {toolStatusClass(entry.toolStatus) === "blocked"
                   ? tConversation("deliveryFailed")
-                  : toolStatusClass(entry.toolStatus) === "doing"
-                    ? tConversation("delivering")
-                    : tConversation("delivered")}
+                  : tConversation("delivering")}
               </div>
             ) : null}
           </div>

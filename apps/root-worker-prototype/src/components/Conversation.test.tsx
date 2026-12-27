@@ -1895,6 +1895,53 @@ test("inter-agent cards render source chips to distinguish client and cloud agen
   assert.match(cloud, /class="inter-agent-chip">Cloud agent</);
 });
 
+test("outgoing inter-agent delivery status is hidden when completed and kept while active or blocked", () => {
+  const render = (toolStatus: string) =>
+    renderToStaticMarkup(
+      <ToolRow
+        entries={[
+          {
+            id: `delivery-${toolStatus}`,
+            kind: "tool",
+            author: "root",
+            role: "system",
+            text: "Sent follow-up.",
+            timestamp: "09:42",
+            attachments: [],
+            toolName: "followup task",
+            toolStatus,
+            toolCategory: "multiAgent",
+            interAgent: {
+              kind: "followup",
+              direction: "outgoing",
+              targetPaths: ["/root/worker"],
+              primaryPath: "/root/worker",
+              title: "@worker",
+              body: "please check this",
+              status: toolStatus,
+              chips: [],
+            },
+          },
+        ]}
+        isOpen={false}
+      />,
+    );
+
+  const completed = render("completed");
+  assert.doesNotMatch(completed, /inter-agent-delivery/);
+  assert.doesNotMatch(completed, /已投递|Delivered/);
+
+  const delivering = render("running");
+  assert.match(delivering, /inter-agent-delivery inter-agent-delivery-doing/);
+  assert.match(delivering, /role="status"/);
+  assert.match(delivering, /Delivering/);
+
+  const blocked = render("failed");
+  assert.match(blocked, /inter-agent-delivery inter-agent-delivery-blocked/);
+  assert.match(blocked, /role="status"/);
+  assert.match(blocked, /Delivery failed/);
+});
+
 test("incoming inter-agent messages externalize typed sender without changing body", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
