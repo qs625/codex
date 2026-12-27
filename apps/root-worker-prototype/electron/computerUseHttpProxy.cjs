@@ -39,6 +39,8 @@ function createComputerUseHttpProxy({
   randomToken = () => crypto.randomBytes(32).toString("base64url"),
   createServer = http.createServer,
   requestUpstream = http.request,
+  setTimeoutFn = setTimeout,
+  clearTimeoutFn = clearTimeout,
 } = {}) {
   if (!supervisor || typeof supervisor.start !== "function") {
     throw new Error("Computer Use HTTP proxy requires a supervisor");
@@ -58,7 +60,7 @@ function createComputerUseHttpProxy({
 
   function clearIdleTimer() {
     if (idleTimer) {
-      clearTimeout(idleTimer);
+      clearTimeoutFn(idleTimer);
       idleTimer = null;
     }
   }
@@ -68,7 +70,7 @@ function createComputerUseHttpProxy({
     if (stopped || idleTimeoutMs === 0 || inFlight > 0) {
       return;
     }
-    idleTimer = setTimeout(() => {
+    idleTimer = setTimeoutFn(() => {
       idleTimer = null;
       void releaseIdleHelper();
     }, idleTimeoutMs);
@@ -452,7 +454,7 @@ function createComputerUseHttpProxy({
       await Promise.race([
         closed,
         new Promise((resolve) => {
-          const timer = setTimeout(resolve, stopCloseTimeoutMs);
+          const timer = setTimeoutFn(resolve, stopCloseTimeoutMs);
           timer.unref?.();
         }),
       ]);

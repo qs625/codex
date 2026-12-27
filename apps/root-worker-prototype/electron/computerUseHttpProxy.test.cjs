@@ -256,15 +256,27 @@ test("does not release the helper while a request is in flight", async () => {
 
 test("stop closes the proxy listener and idle timer", async () => {
   const supervisor = fakeSupervisor();
+  const timers = [];
   const proxy = createComputerUseHttpProxy({
     supervisor,
     idleTimeoutMs: 20,
     randomToken: () => PROXY_TOKEN,
+    setTimeoutFn(callback, delay) {
+      const timer = { callback, delay, cleared: false };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimeoutFn(timer) {
+      timer.cleared = true;
+    },
   });
   const endpoint = await proxy.start();
   assert.equal((await postMcp(endpoint.url)).status, 200);
+  assert.equal(timers.length, 1, "the completed request arms the idle timer");
   await proxy.stop();
-  await wait(60);
+  assert.equal(timers[0].cleared, true, "stop clears the armed idle timer");
+  timers[0].callback();
+  await Promise.resolve();
   assert.equal(supervisor.state.stops, 0, "stopping the proxy owns no idle stop");
   await assert.rejects(postMcp(endpoint.url));
   await supervisor.helper?.close();
