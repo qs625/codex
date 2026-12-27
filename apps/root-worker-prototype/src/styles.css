@@ -1495,18 +1495,6 @@ body.macos-window-chrome
   color: var(--text-secondary);
 }
 
-.tree-toggle {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-}
-
-.tree-toggle.collapsed {
-  transform: rotate(-90deg);
-}
-
 .tree-node-copy {
   flex: 1;
   min-width: 0;
@@ -3613,26 +3601,16 @@ button.input-fact-content {
   justify-content: flex-end;
 }
 
-.inter-agent-inspect,
-.inter-agent-expand {
+.inter-agent-inspect {
   width: 24px;
   height: 24px;
   border-radius: 6px;
   color: #78716c;
 }
 
-.inter-agent-inspect:hover,
-.inter-agent-expand:hover {
+.inter-agent-inspect:hover {
   background: rgba(16, 24, 40, 0.06);
   color: #292524;
-}
-
-.inter-agent-expand svg {
-  transition: transform 140ms ease;
-}
-
-.inter-agent-expand.is-open svg {
-  transform: rotate(180deg);
 }
 
 .inter-agent-lifecycle {
@@ -3730,28 +3708,7 @@ button.input-fact-content {
   /* `.tool-v3-row-main` aligns text on the baseline; an inline-flex SVG has no
      baseline, so center it explicitly to keep the chevron level with the title. */
   align-self: center;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
   color: #747980;
-  transform: rotate(-90deg);
-  transition: transform 140ms ease;
-}
-
-.tool-v3-disclosure svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.tool-v3-disclosure.is-open {
-  transform: rotate(0deg);
 }
 
 .tool-v3-header > strong {
@@ -4880,7 +4837,6 @@ button.input-fact-content {
 .patch-group .tool-v3-summary { flex-wrap: wrap; justify-content: flex-end; }
 .patch-group .tool-v3-header { flex-wrap: wrap; }
 .tool-v3-patch-row .tool-v3-row-main { gap: 6px; }
-.tool-v3-patch-row .tool-v3-disclosure { flex: none; width: 14px; }
 .tool-v3-patch-row .tool-v3-row-meta .patch-state { color: #737982; font-size: 11.5px; }
 .tool-v3-patch-row .patch-counts { font-size: 11.5px; }
 /* The patch row is wrapped so its file list can sit under it; keep the same
@@ -5505,26 +5461,8 @@ button.input-fact-content {
   font-weight: 700;
 }
 
-.schedule-agenda-header .schedule-agenda-chevron {
-  border-top-color: #57534e;
-}
-
-.schedule-agenda-header[aria-expanded="false"] .schedule-agenda-chevron {
-  transform: rotate(-90deg);
-}
-
 .schedule-agenda-groups {
   margin-top: 8px;
-}
-
-.schedule-agenda-chevron {
-  width: 0;
-  height: 0;
-  border-top: 4px solid #a16207;
-  border-right: 4px solid transparent;
-  border-left: 4px solid transparent;
-  transform: rotate(0deg);
-  transition: transform 0.12s ease;
 }
 
 .schedule-agenda-count {
@@ -6489,14 +6427,8 @@ button.input-fact-content {
 }
 
 .cwd-tree-caret {
-  width: 12px;
+  flex: 0 0 auto;
   color: #78716c;
-  transform: rotate(0deg);
-  transition: transform 120ms ease;
-}
-
-.cwd-tree-caret.expanded {
-  transform: rotate(90deg);
 }
 
 .cwd-tree-name {
@@ -6744,39 +6676,8 @@ button.input-fact-content {
   gap: 3px;
 }
 
-.git-section-marker,
-.git-section-toggle,
-.git-change-group-header svg {
-  display: inline-grid;
-  width: 15px;
-  height: 15px;
-  place-items: center;
-  flex: 0 0 auto;
-}
-
 .git-section-marker {
   color: #78716c;
-}
-
-.git-section-toggle {
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: #57534e;
-  transition:
-    background 120ms ease,
-    transform 120ms ease;
-}
-
-.git-section-toggle:hover {
-  background: rgba(28, 25, 23, 0.06);
-  color: #1c1917;
-}
-
-.git-section-toggle[aria-expanded="false"] svg {
-  transform: rotate(-90deg);
 }
 
 .git-section-count,
@@ -7308,10 +7209,6 @@ button.input-fact-content {
   font-size: 14px;
   font-weight: 700;
   text-align: left;
-}
-
-.git-change-group-header[aria-expanded="false"] svg {
-  transform: rotate(-90deg);
 }
 
 .git-change-count {
@@ -8133,29 +8030,7 @@ button.input-fact-content {
 
 .fold-chevron {
   flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
   color: #a8a29e;
-  /* Collapsed points right (›); `.is-open` rotates it down (⌄). */
-  transform: rotate(-90deg);
-  transition: transform 120ms ease;
-}
-
-.fold-chevron svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.fold-chevron.is-open {
-  transform: rotate(0deg);
 }
 
 .fold-title {
@@ -8180,13 +8055,6 @@ button.input-fact-content {
 
   .fold-time {
     display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fold-chevron,
-  .tool-v3-disclosure {
-    transition: none;
   }
 }
 
@@ -8324,28 +8192,9 @@ button.input-fact-content {
   overflow: hidden;
 }
 
-/* The quote expand control is an icon-only button matching the inter-agent
-   message controls: 24px square, shared hover/focus recipe, chevron rotates
-   when expanded. */
+/* The quote expand control uses the shared small icon-only Disclosure. */
 .lark-quoted-toggle {
   align-self: flex-start;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  color: #78716c;
-}
-
-.lark-quoted-toggle:hover {
-  background: rgba(16, 24, 40, 0.06);
-  color: #292524;
-}
-
-.lark-quoted-toggle svg {
-  transition: transform 140ms ease;
-}
-
-.lark-quoted-toggle.is-open svg {
-  transform: rotate(180deg);
 }
 
 @media (max-width: 720px) {
@@ -8889,7 +8738,7 @@ button.input-fact-content {
 
 .context-inspector-disclosure > button {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr);
+  grid-template-columns: 16px minmax(0, 1fr);
   gap: 6px;
   width: 100%;
   padding: 9px;
@@ -8904,7 +8753,7 @@ button.input-fact-content {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  padding: 0 10px 10px 29px;
+  padding: 0 10px 10px 31px;
 }
 
 .context-inspector-disclosure-copy strong,
@@ -8949,7 +8798,7 @@ button.input-fact-content {
 
 .context-inspector-nested-disclosure > button {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: 8px;
   width: 100%;
   padding: 8px 0;
@@ -8961,11 +8810,12 @@ button.input-fact-content {
 }
 
 .context-inspector-nested-disclosure > button strong,
-.context-inspector-nested-disclosure > button span {
+.context-inspector-nested-disclosure > button > span:not(.ui-disclosure__chevron) {
   font-size: 10px;
 }
 
-.context-inspector-nested-disclosure > button span {
+.context-inspector-nested-disclosure > button > span:not(.ui-disclosure__chevron) {
+  margin-left: auto;
   color: #667085;
 }
 
@@ -9655,8 +9505,9 @@ button.input-fact-content {
   mask-image: linear-gradient(to bottom, #000 78%, transparent);
 }
 
-.project-task-expand {
+.project-task-description .project-task-expand {
   margin-top: 6px;
+  color: #b45309;
 }
 
 .project-task-description .markdown-content {
@@ -9895,21 +9746,7 @@ button.input-fact-content {
 }
 
 .sidebar-root-chevron {
-  display: inline-grid;
-  flex: 0 0 16px;
-  place-items: center;
-  width: 16px;
-  height: 16px;
   color: #57534e;
-}
-
-.sidebar-root-chevron svg {
-  width: 13px;
-  height: 13px;
-}
-
-.sidebar-root-chevron.collapsed {
-  transform: rotate(-90deg);
 }
 
 .sidebar-root-slash {
@@ -10069,15 +9906,9 @@ button.input-fact-content {
   min-width: 0;
 }
 
-.sidebar .tree-toggle,
 .sidebar .tree-spacer {
   width: 16px;
   height: 16px;
-}
-
-.sidebar .tree-toggle svg {
-  width: 13px;
-  height: 13px;
 }
 
 .sidebar .tree-node-copy {

@@ -106,6 +106,10 @@ test("cloud sidebar renders a single-line parent/child tree with selected state 
   assert.doesNotMatch(markup, /class="cloud-agent-sidebar-status"/);
   assert.match(markup, /class="cloud-agent-sidebar-list"/);
   assert.match(markup, /class="cloud-agent-sidebar-children"/);
+  assert.match(
+    markup,
+    /class="ui-disclosure__chevron is-open cloud-agent-sidebar-chevron" data-disclosure-state="expanded"/,
+  );
   // Every cloud row keeps a single-line status dot.
   assert.doesNotMatch(markup, /cloud-agent-sidebar-selected-dot/);
   assert.match(markup, /class="cloud-agent-sidebar-status-dot running" title="running" aria-hidden="true"/);
@@ -201,6 +205,10 @@ test("cloud sidebar tree rows are keyboard focusable with roving tabindex", () =
   const markup = renderSidebar(rows, "ready", null);
   assert.match(markup, /data-thread-id="parent"[^>]*tabindex="0"|tabindex="0"[^>]*data-thread-id="parent"/);
   assert.match(markup, /data-thread-id="child"[^>]*tabindex="-1"|tabindex="-1"[^>]*data-thread-id="child"/);
+  assert.match(
+    markup,
+    /class="ui-disclosure__chevron is-open cloud-agent-sidebar-chevron" data-disclosure-state="expanded"/,
+  );
 });
 
 test("collapsed cloud parents fall back to the first visible roving target", () => {

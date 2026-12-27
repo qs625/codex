@@ -13,6 +13,8 @@ import {
   Button,
   Checkbox,
   Chip,
+  Disclosure,
+  DisclosureChevron,
   Dot,
   Field,
   HoverRow,
@@ -70,6 +72,36 @@ test("Button, IconButton and Chip render the expected classes and attributes", (
 
   const staticChip = renderToStaticMarkup(<Chip>Plain chip</Chip>);
   assert.match(staticChip, /<span class="ui-chip">Plain chip<\/span>/);
+});
+
+test("Disclosure renders shared chevron state, labels and title fallback", () => {
+  const collapsed = renderToStaticMarkup(
+    <Disclosure label="Show details" isOpen={false} size="sm" aria-controls="panel">
+      <span>Details</span>
+    </Disclosure>,
+  );
+  assert.match(collapsed, /<button[^>]*type="button"/);
+  assert.match(collapsed, /class="ui-disclosure ui-disclosure--sm"/);
+  assert.match(collapsed, /aria-label="Show details"/);
+  assert.match(collapsed, /title="Show details"/);
+  assert.match(collapsed, /aria-expanded="false"/);
+  assert.match(collapsed, /aria-controls="panel"/);
+  assert.match(collapsed, /class="ui-disclosure__chevron" data-disclosure-state="collapsed" aria-hidden="true"/);
+  assert.match(collapsed, /<svg viewBox="0 0 24 24" aria-hidden="true">/);
+  assert.match(collapsed, />Details<\/span>/);
+
+  const expanded = renderToStaticMarkup(
+    <Disclosure label="Hide details" isOpen title="Hide details" />,
+  );
+  assert.match(expanded, /class="ui-disclosure is-open"/);
+  assert.match(expanded, /aria-expanded="true"/);
+  assert.match(expanded, /title="Hide details"/);
+  assert.match(expanded, /class="ui-disclosure__chevron is-open" data-disclosure-state="expanded"/);
+
+  const chevron = renderToStaticMarkup(
+    <DisclosureChevron isOpen={false} className="tree-toggle" />,
+  );
+  assert.match(chevron, /class="ui-disclosure__chevron tree-toggle" data-disclosure-state="collapsed"/);
 });
 
 test("Select renders a labelled trigger and closed state without a listbox", () => {

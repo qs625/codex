@@ -192,15 +192,6 @@
   color: #78716c;
 }
 
-.cloud-agent-sidebar-chevron svg {
-  width: 13px;
-  height: 13px;
-}
-
-.cloud-agent-sidebar-chevron.collapsed {
-  transform: rotate(-90deg);
-}
-
 .cloud-agent-sidebar-status-dot {
   width: 7px;
   height: 7px;

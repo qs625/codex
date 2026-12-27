@@ -36,7 +36,7 @@ import { annotationDisplayContent } from "../lib/conversationUserInput";
 import { isExternalHttpUrl } from "../lib/approvalRequests";
 import { usePatchCompletionAnnouncement } from "../lib/usePatchCompletionAnnouncement";
 import { ZoomableImage } from "./ZoomableImage";
-import { IconButton } from "./ui";
+import { Disclosure, DisclosureChevron, IconButton } from "./ui";
 import {
   Counts,
   PatchFileRows,
@@ -49,7 +49,6 @@ import {
 import {
   BellIcon,
   ChatBubbleIcon,
-  ChevronDownIcon,
   CodeIcon,
   DocumentIcon,
   GearIcon,
@@ -564,15 +563,7 @@ function ApprovalRequestError({ error }: { error: string | null }) {
 }
 
 function ToolDisclosure({ isOpen }: { isOpen: boolean }) {
-  return (
-    <span
-      className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`}
-      data-disclosure-state={isOpen ? "expanded" : "collapsed"}
-      aria-hidden="true"
-    >
-      <ChevronDownIcon />
-    </span>
-  );
+  return <DisclosureChevron isOpen={isOpen} className="tool-v3-disclosure" />;
 }
 
 export function UserInputRequestsPanel({
@@ -1519,8 +1510,8 @@ function InterAgentMessageRow({
                 <SearchIcon />
               </IconButton>
               {hasLongContent ? (
-                <IconButton
-                  className={`inter-agent-expand${isExpanded ? " is-open" : ""}`}
+                <Disclosure
+                  className="inter-agent-expand"
                   label={
                     isExpanded
                       ? tConversation("showLess")
@@ -1531,12 +1522,11 @@ function InterAgentMessageRow({
                       ? tConversation("showLess")
                       : tConversation("showFull")
                   }
-                  aria-expanded={isExpanded}
                   aria-controls={contentId}
                   onClick={() => onToggleOpen?.(!isExpanded)}
-                >
-                  <ChevronDownIcon />
-                </IconButton>
+                  isOpen={isExpanded}
+                  size="sm"
+                />
               ) : null}
             </div>
           </div>
@@ -2291,8 +2281,8 @@ function LarkQuotedMessageBlock({ quoted }: { quoted: LarkQuotedMessage }) {
             {content}
           </div>
           {isLong ? (
-            <IconButton
-              className={`lark-quoted-toggle${expanded ? " is-open" : ""}`}
+            <Disclosure
+              className="lark-quoted-toggle"
               label={
                 expanded
                   ? tConversation("showLess")
@@ -2303,11 +2293,10 @@ function LarkQuotedMessageBlock({ quoted }: { quoted: LarkQuotedMessage }) {
                   ? tConversation("showLess")
                   : tConversation("showFull")
               }
-              aria-expanded={expanded}
               onClick={() => setExpanded((current) => !current)}
-            >
-              <ChevronDownIcon />
-            </IconButton>
+              isOpen={expanded}
+              size="sm"
+            />
           ) : null}
         </>
       ) : null}
@@ -2473,13 +2462,7 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
         }}
       >
         <span className="fold-title">{title}</span>
-        <span
-          className={`fold-chevron${isOpen ? " is-open" : ""}`}
-          data-fold-state={isOpen ? "expanded" : "collapsed"}
-          aria-hidden="true"
-        >
-          <ChevronDownIcon />
-        </span>
+        <DisclosureChevron isOpen={isOpen} className="fold-chevron" />
         <time className="fold-time">{firstTimestamp}</time>
       </button>
       <div id={bodyId} className="fold-body" hidden={!isOpen}>

@@ -6,6 +6,7 @@
 /* Shared focus and disabled recipes */
 .ui-btn:focus-visible,
 .ui-icon-btn:focus-visible,
+.ui-disclosure:focus-visible,
 .ui-select__trigger:focus-visible,
 .ui-switch:focus-visible,
 .ui-check__box:focus-visible,
@@ -37,6 +38,8 @@
 .ui-btn[aria-disabled="true"],
 .ui-icon-btn:disabled,
 .ui-icon-btn[aria-disabled="true"],
+.ui-disclosure:disabled,
+.ui-disclosure[aria-disabled="true"],
 .ui-select__trigger:disabled,
 .ui-select__trigger[aria-disabled="true"],
 .ui-select__option[aria-disabled="true"],
@@ -209,6 +212,69 @@
 .ui-icon-btn--sm {
   width: var(--control-h-sm);
   height: var(--control-h-sm);
+}
+
+/* Disclosure */
+.ui-disclosure {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ui-disclosure:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ui-disclosure:active {
+  background: var(--bg-active);
+}
+
+.ui-disclosure--sm {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border-radius: var(--radius-sm);
+}
+
+.ui-disclosure__chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+  transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ui-disclosure__chevron svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ui-disclosure__chevron.is-open {
+  transform: rotate(0deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-disclosure__chevron {
+    transition: none;
+  }
 }
 
 /* Select */

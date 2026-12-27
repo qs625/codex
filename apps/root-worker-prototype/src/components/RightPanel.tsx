@@ -17,7 +17,6 @@ import {
   BranchIcon,
   BrowserIcon,
   CheckIcon,
-  ChevronDownIcon,
   CollapseIcon,
   CopyIcon,
   DocumentIcon,
@@ -30,6 +29,7 @@ import {
   TerminalIcon,
   XIcon,
 } from "./icons";
+import { Disclosure, DisclosureChevron } from "./ui";
 import {
   BrowserPanel,
   type BrowserNavigationRequest,
@@ -1010,18 +1010,18 @@ export function ContextUsageSection({
           ) : null}
           {categories.length > 0 ? (
             <>
-              <button
-                type="button"
+              <Disclosure
                 className="ta__link"
-                aria-expanded={expanded}
                 aria-controls={detailId}
                 onClick={onToggleExpanded}
-              >
-                <span className="ta__link-chevron" aria-hidden="true" />
-                {expanded
+                isOpen={expanded}
+                size="sm"
+                label={
+                  expanded
                   ? t("hideContextBreakdown")
-                  : t("showAllCategories", { count: categories.length })}
-              </button>
+                  : t("showAllCategories", { count: categories.length })
+                }
+              />
               {expanded ? (
                 <div id={detailId} className="ta__ctx-detail">
                   {categories.map((category) => (
@@ -1880,7 +1880,7 @@ function CollectionRenderer({
               aria-controls={panelId}
               onClick={() => onToggle(disclosureKey)}
             >
-              <span aria-hidden="true">{expanded ? "⌄" : "›"}</span>
+              <DisclosureChevron isOpen={expanded} />
               <span className="context-inspector-disclosure-copy">
                 <strong>{item.title}</strong>
                 {!expanded ? <span>{item.summary}</span> : null}
@@ -2001,6 +2001,7 @@ function NestedDisclosure({
         aria-controls={panelId}
         onClick={() => onToggle(disclosureKey)}
       >
+        <DisclosureChevron isOpen={expanded} />
         <strong>{title}</strong>
         <span>{summary}</span>
       </button>
@@ -2205,7 +2206,7 @@ export function ScheduleAgendaLayout({
         aria-controls={groupsId}
         onClick={onToggleCollapsed}
       >
-        <span className="schedule-agenda-chevron" aria-hidden="true" />
+        <DisclosureChevron isOpen={!collapsed} className="schedule-agenda-chevron" />
         <span className="schedule-agenda-title">{t("upcoming")}</span>
         <span className="schedule-agenda-count">
           {t("items", { count: itemCount })}
@@ -2309,16 +2310,14 @@ export function GoalDetailPanel({
           >
             {goal.objective}
           </p>
-          <button
-            type="button"
+          <Disclosure
             className="ta__link"
-            aria-expanded={expanded}
             aria-controls={objectiveId}
             onClick={onToggleExpanded}
-          >
-            <span className="ta__link-chevron" aria-hidden="true" />
-            {expanded ? t("collapseGoal") : t("expandGoal")}
-          </button>
+            isOpen={expanded}
+            size="sm"
+            label={expanded ? t("collapseGoal") : t("expandGoal")}
+          />
           <div className="ta__goal-metrics">
             <span>{formatGoalTokens(goal)}</span>
             <span>{formatGoalDuration(goal.timeUsedSeconds)}</span>
@@ -2668,19 +2667,16 @@ function GitSectionHeader({
     >
       <div className="git-section-title">
         {onToggle ? (
-          <button
-            type="button"
+          <Disclosure
             className="git-section-toggle"
             onClick={onToggle}
-            aria-expanded={!collapsed}
+            isOpen={!collapsed}
+            size="sm"
+            label={t(collapsed ? "expand" : "collapse", { title })}
             title={t(collapsed ? "expand" : "collapse", { title })}
-          >
-            <ChevronDownIcon />
-          </button>
+          />
         ) : (
-          <span className="git-section-marker" aria-hidden="true">
-            <ChevronDownIcon />
-          </span>
+          <DisclosureChevron isOpen className="git-section-marker" />
         )}
         <span>{title}</span>
         {count > 0 ? <span className="git-section-count">{count}</span> : null}
@@ -3160,7 +3156,7 @@ export function GitChangeGroup({
         data-drag-scroll-handle="true"
         onClick={onToggle}
       >
-        <ChevronDownIcon />
+        <DisclosureChevron isOpen={!collapsed} />
         <span>{title}</span>
         <span className="git-change-count">{changes.length}</span>
       </button>
@@ -4220,9 +4216,7 @@ function CwdTreeEntryRow({
             className="ui-row cwd-tree-button directory"
             onClick={() => onToggleDirectory(entry.path)}
           >
-            <span className={`cwd-tree-caret ${isExpanded ? "expanded" : ""}`}>
-              ▸
-            </span>
+            <DisclosureChevron isOpen={isExpanded} className="cwd-tree-caret" />
             <span className="cwd-tree-name" title={entry.path}>
               {entry.name}
             </span>

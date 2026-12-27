@@ -2087,6 +2087,10 @@ test("SidebarPanel local tab keeps the single root row and hides the tree when c
   ]);
   const markup = renderSidebar(makeLocalSidebar([root]));
   assert.match(markup, /class="sidebar-root-toggle"[^>]*aria-expanded="true"/);
+  assert.match(
+    markup,
+    /class="ui-disclosure__chevron is-open sidebar-root-chevron" data-disclosure-state="expanded"/,
+  );
   assert.match(markup, /class="local-agent-tree has-roots" aria-label="Local"/);
   assert.match(markup, /owner_dev/);
   // The root cannot be selected as a thread and has no data-thread-id.
@@ -2116,6 +2120,14 @@ test("SidebarPanel local tab shows an empty state and keeps collapsed subagents 
   // The root guide stub is only drawn when the local tree has roots.
   assert.match(emptyMarkup, /class="local-agent-tree" aria-label="Local"/);
   assert.match(collapsedMarkup, /aria-expanded="false"/);
+  assert.match(
+    collapsedMarkup,
+    /class="ui-disclosure__chevron is-open sidebar-root-chevron" data-disclosure-state="expanded"/,
+  );
+  assert.match(
+    collapsedMarkup,
+    /class="ui-disclosure__chevron tree-toggle" data-disclosure-state="collapsed"/,
+  );
   assert.doesNotMatch(collapsedMarkup, /owner_dev/);
   assert.match(selectedMarkup, /data-thread-id="owner-alpha"[^>]*class="[^"]*selected|class="[^"]*selected[^"]*"[^>]*data-thread-id="owner-alpha"/);
 });

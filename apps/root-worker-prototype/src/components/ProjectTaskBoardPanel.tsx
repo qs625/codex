@@ -12,7 +12,7 @@ import { useI18n } from "../i18n/react";
 // Side-effect import: registers the `projectTasks` namespace for this module.
 import "../i18n/catalogs/projectTasks";
 import { projectTasksText } from "../i18n/catalogs/projectTasks";
-import { Segmented } from "./ui";
+import { Disclosure, Segmented } from "./ui";
 import { MarkdownContent } from "../lib/markdown";
 import {
   beginProjectTaskComposerSubmit,
@@ -457,15 +457,14 @@ function TaskDescription({ text }: { text: string }) {
         <MarkdownContent restrictImagesToAltText text={text} />
       </div>
       {collapsed ? (
-        <button
-          type="button"
+        <Disclosure
           className="project-task-link project-task-expand"
-          aria-expanded={false}
           aria-controls={bodyId}
           onClick={() => setExpanded(true)}
-        >
-          {t("expandFullText")}
-        </button>
+          isOpen={false}
+          size="sm"
+          label={t("expandFullText")}
+        />
       ) : null}
     </div>
   );

@@ -63,7 +63,6 @@ import {
   type OpenUserLink,
 } from "../lib/markdown";
 import {
-  ChevronDownIcon,
   DocumentIcon,
   GearIcon,
   OpenIcon,
@@ -73,6 +72,7 @@ import {
   StopIcon,
   TrashIcon,
 } from "./icons";
+import { DisclosureChevron } from "./ui";
 import {
   getThreadPath,
   getThreadProviderBadge,
@@ -493,9 +493,7 @@ export function SidebarRootRow({
         aria-expanded={!collapsed}
         onClick={onToggle}
       >
-        <span className={`sidebar-root-chevron${collapsed ? " collapsed" : ""}`}>
-          <ChevronDownIcon />
-        </span>
+        <DisclosureChevron isOpen={!collapsed} className="sidebar-root-chevron" />
         <strong className="sidebar-root-slash">/</strong>
         <span className="sidebar-root-tag">{label}</span>
       </button>

@@ -2860,14 +2860,6 @@
   background: rgba(111, 168, 255, 0.12);
 }
 
-[data-resolved-theme="dark"] .schedule-agenda-header .schedule-agenda-chevron {
-  border-top-color: var(--text-secondary);
-}
-
-[data-resolved-theme="dark"] .schedule-agenda-chevron {
-  border-top-color: var(--status-warning);
-}
-
 [data-resolved-theme="dark"] .monitor-kind-dot.filesystem {
   background: var(--status-running);
 }
