@@ -180,6 +180,12 @@ contextBridge.exposeInMainWorld("codexDesktop", {
   subscribeProjectTasksChanged(listener) {
     return subscribeIpcState("codex:projectTasks:changed", listener);
   },
+  // Cloud auth state changed in main (login, logout, automatic session
+  // refresh, or a failed refresh). The payload contains only non-secret
+  // {loggedIn, username}; the renderer re-reads cloudStatus for connections.
+  subscribeCloudAuthChanged(listener) {
+    return subscribeIpcState("codex:cloudAuthChanged", listener);
+  },
   // Local model cache changed; re-run `model/list` instead of trusting any
   // copied catalog state.
   subscribeModelsChanged(listener) {

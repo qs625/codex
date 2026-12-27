@@ -172,3 +172,104 @@ test("createCloudProvider listServers reads the registry and degrades to the def
   assert.deepEqual(offline.structured.servers, [defaultFallback]);
   assert.equal(calls.length, before);
 });
+
+test("createCloudProvider refreshes once after a 401 and retries the cloud API call", async (t) => {
+  const home = tempHome(t);
+  const env = configFor(home);
+  const expired = `v1.${Buffer.from("alice|1800001000", "utf8").toString("base64url")}.expired`;
+  const fresh = `v1.${Buffer.from("alice|1800004320", "utf8").toString("base64url")}.fresh`;
+  fs.writeFileSync(
+    path.join(home, "cloud-login.json"),
+    JSON.stringify({ url: "https://control.example/morpheus", username: "alice", session: expired }),
+  );
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith("/api/auth/client/refresh")) {
+      return jsonResponse({ ok: true, username: "alice", session: fresh });
+    }
+    if (url.endsWith("/api/instances")) {
+      return init.headers.Cookie === `morpheus_session=${fresh}`
+        ? jsonResponse({ instances: [] })
+        : jsonResponse({ code: "unauthorized" }, 401);
+    }
+    return jsonResponse({ ok: false }, 404);
+  };
+  const provider = createCloudProvider({ env, fetchImpl, now: () => 1_800_000_000_000 });
+  const listed = await provider.agentApi.listInstances();
+  assert.equal(listed.ok, true);
+  assert.deepEqual(
+    calls.map((call) => new URL(call.url).pathname),
+    ["/morpheus/api/instances", "/morpheus/api/auth/client/refresh", "/morpheus/api/instances"],
+  );
+  assert.equal(calls[2].init.headers.Cookie, `morpheus_session=${fresh}`);
+  const stored = JSON.parse(fs.readFileSync(path.join(home, "cloud-login.json"), "utf8"));
+  assert.equal(stored.session, fresh);
+});
+
+test("createCloudProvider reports login_required when a 401 refresh also fails", async (t) => {
+  const home = tempHome(t);
+  const env = configFor(home);
+  const expired = `v1.${Buffer.from("alice|1800001000", "utf8").toString("base64url")}.expired`;
+  fs.writeFileSync(
+    path.join(home, "cloud-login.json"),
+    JSON.stringify({ url: "https://control.example/morpheus", username: "alice", session: expired }),
+  );
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith("/api/auth/client/refresh")) {
+      return jsonResponse({ code: "refresh_failed", message: "gateway down" }, 502);
+    }
+    return jsonResponse({ code: "unauthorized" }, 401);
+  };
+  const provider = createCloudProvider({ env, fetchImpl, now: () => 1_800_000_000_000 });
+  const listed = await provider.agentApi.listInstances();
+  assert.equal(listed.ok, false);
+  assert.equal(listed.code, "login_required");
+  assert.equal(provider.auth.session().ok, false);
+  assert.deepEqual(
+    calls.map((call) => new URL(call.url).pathname),
+    ["/morpheus/api/instances", "/morpheus/api/auth/client/refresh"],
+  );
+});
+
+test("createCloudProvider refreshes a locally expired session before requesting a connect ticket", async (t) => {
+  const home = tempHome(t);
+  const env = configFor(home);
+  const expired = `v1.${Buffer.from("alice|1799999000", "utf8").toString("base64url")}.expired`;
+  const fresh = `v1.${Buffer.from("alice|1800004320", "utf8").toString("base64url")}.fresh`;
+  fs.writeFileSync(
+    path.join(home, "cloud-login.json"),
+    JSON.stringify({ url: "https://control.example/morpheus", username: "alice", session: expired }),
+  );
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith("/api/auth/client/refresh")) {
+      return jsonResponse({ ok: true, username: "alice", session: fresh });
+    }
+    if (url.endsWith("/api/instances/t1/connect")) {
+      return init.headers.Cookie === `morpheus_session=${fresh}`
+        ? jsonResponse({
+            ok: true,
+            threadId: "t1",
+            wsUrl: "wss://sandbox.example/ws?jwt_token=secret",
+            ticket: "ticket-1",
+          })
+        : jsonResponse({ code: "unauthorized" }, 401);
+    }
+    return jsonResponse({ ok: false }, 404);
+  };
+  const provider = createCloudProvider({ env, fetchImpl, now: () => 1_800_000_000_000 });
+  const ticket = await provider.connectTicket("t1");
+  assert.equal(ticket.ok, true);
+  assert.deepEqual(
+    calls.map((call) => new URL(call.url).pathname),
+    [
+      "/morpheus/api/auth/client/refresh",
+      "/morpheus/api/instances/t1/connect",
+    ],
+  );
+  assert.equal(calls[1].init.headers.Cookie, `morpheus_session=${fresh}`);
+});

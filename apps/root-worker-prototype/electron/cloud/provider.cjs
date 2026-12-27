@@ -19,6 +19,8 @@ const path = require("node:path");
 
 const SESSION_COOKIE_NAME = "morpheus_session";
 const DEFAULT_TIMEOUT_MS = 20_000;
+const SESSION_REFRESH_SKEW_MS = 5 * 60 * 1000;
+const SESSION_REFRESH_MIN_MS = 30 * 1000;
 const CONTROL_TIMEOUT_MESSAGE = "control service did not respond in time";
 const CONTROL_URL_ERROR_MESSAGE =
   "control service URL must be an http(s) URL without credentials, query parameters or a fragment";
@@ -178,7 +180,11 @@ async function requestControlJson(pathname, options = {}) {
       body = null;
     }
     if (response.status === 401) {
-      return typedError("login_required", "Cloud sign-in is required or has expired. Sign in again.");
+      return typedError(
+        "login_required",
+        "Cloud sign-in is required or has expired. Sign in again.",
+        { status: 401 },
+      );
     }
     if (!response.ok) {
       return typedError(
@@ -391,16 +397,34 @@ async function callControlHttp(pathname, options = {}) {
 function createCloudAgentApi(options = {}) {
   const env = options.env ?? process.env;
   const getSession = options.getSession ?? (() => "");
+  const refreshSession = options.refreshSession;
 
-  function call(pathname, callOptions = {}) {
-    return callControlHttp(pathname, {
+  async function call(pathname, callOptions = {}, retryOnLoginRequired = true) {
+    const sessionUsed = getSession();
+    const response = await callControlHttp(pathname, {
       env,
       fetchImpl: options.fetchImpl,
       config: options.config,
-      session: getSession(),
+      session: sessionUsed,
       timeoutMs: options.timeoutMs,
       ...callOptions,
     });
+    if (response.ok || response.code !== "login_required" || !retryOnLoginRequired) {
+      return response;
+    }
+    if (typeof refreshSession !== "function") {
+      return response;
+    }
+    let refreshed;
+    try {
+      refreshed = await refreshSession(sessionUsed);
+    } catch {
+      return response;
+    }
+    if (!refreshed?.ok) {
+      return refreshed || response;
+    }
+    return call(pathname, callOptions, false);
   }
 
   return {
@@ -770,8 +794,12 @@ function createCloudAuth(options = {}) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_LOGIN_TIMEOUT_MS;
   const now = options.now ?? (() => Date.now());
   const loginPath = options.loginPath ?? cloudLoginPath(env);
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const refreshTimeoutMs = options.refreshTimeoutMs ?? DEFAULT_TIMEOUT_MS;
+  let refreshInFlight = null;
+  let authInvalidated = false;
 
-  function session() {
+  function readStoredLogin() {
     let raw;
     try {
       raw = fs.readFileSync(loginPath, "utf8");
@@ -791,7 +819,27 @@ function createCloudAuth(options = {}) {
     if (!sessionValue) {
       return typedError("invalid_login_file", "The cloud login file has no session.");
     }
-    const expirySeconds = sessionExpirySeconds(sessionValue);
+    return {
+      ok: true,
+      username: trimmed(parsed?.username) || null,
+      session: sessionValue,
+      url: trimmed(parsed?.url) || null,
+      savedAt: trimmed(parsed?.savedAt) || null,
+    };
+  }
+
+  function session() {
+    const stored = readStoredLogin();
+    if (!stored.ok) {
+      return stored;
+    }
+    if (authInvalidated) {
+      return typedError(
+        "login_required",
+        "Cloud sign-in has expired. Sign in again.",
+      );
+    }
+    const expirySeconds = sessionExpirySeconds(stored.session);
     if (expirySeconds !== null && now() >= expirySeconds * 1000) {
       return typedError(
         "login_required",
@@ -800,12 +848,137 @@ function createCloudAuth(options = {}) {
     }
     return {
       ok: true,
-      username: trimmed(parsed?.username) || null,
-      session: sessionValue,
+      username: stored.username,
+      session: stored.session,
     };
   }
 
+  function sessionExpiresSoon(stored, skewMs = SESSION_REFRESH_SKEW_MS) {
+    const expirySeconds = sessionExpirySeconds(stored.session);
+    return expirySeconds !== null && now() >= expirySeconds * 1000 - skewMs;
+  }
+
+  function nextRefreshDelayMs(stored) {
+    const expirySeconds = sessionExpirySeconds(stored.session);
+    if (expirySeconds === null) {
+      return 60 * 60 * 1000;
+    }
+    const remaining = expirySeconds * 1000 - now();
+    return Math.max(
+      SESSION_REFRESH_MIN_MS,
+      Math.min(remaining - SESSION_REFRESH_SKEW_MS, 60 * 60 * 1000),
+    );
+  }
+
+  async function performRefresh(stored) {
+    const config = resolveControlConfig(env);
+    const base = resolveControlWebBase(config);
+    if (typeof base !== "string") {
+      return base;
+    }
+    const response = await requestControlJson("/api/auth/client/refresh", {
+      env,
+      fetchImpl,
+      config,
+      session: stored.session,
+      timeoutMs: refreshTimeoutMs,
+      method: "POST",
+      defaultErrorCode: "refresh_failed",
+    });
+    if (!response.ok) {
+      if (response.code === "login_required" || response.code === "refresh_failed") {
+        authInvalidated = true;
+        return typedError(
+          "login_required",
+          "Cloud sign-in has expired. Sign in again.",
+          { reason: response.code },
+        );
+      }
+      return typedError(
+        response.code || "refresh_unavailable",
+        response.message || "Cloud session refresh is temporarily unavailable.",
+      );
+    }
+    const body = response.body ?? {};
+    const refreshedSession = trimmed(body.session);
+    const refreshedUsername = trimmed(body.username) || stored.username;
+    if (!refreshedSession || !refreshedUsername) {
+      return typedError("invalid_response", "control service returned no refreshed session.");
+    }
+    const current = readStoredLogin();
+    if (!current.ok) {
+      return typedError("login_required", "Cloud sign-in is required. Sign in again.");
+    }
+    if (current.session !== stored.session) {
+      return { ok: true, username: current.username, session: current.session };
+    }
+    authInvalidated = false;
+    try {
+      writeLoginFile(loginPath, {
+        url: base,
+        username: refreshedUsername,
+        session: refreshedSession,
+        savedAt: new Date(now()).toISOString(),
+      });
+    } catch {
+      return typedError("write_failed", "Could not save the refreshed cloud login.");
+    }
+    return {
+      ok: true,
+      username: refreshedUsername,
+      session: refreshedSession,
+    };
+  }
+
+  async function refreshSession(expectedSession) {
+    const stored = readStoredLogin();
+    if (!stored.ok) {
+      return stored.code === "not_logged_in"
+        ? typedError("login_required", "Cloud sign-in is required. Sign in again.")
+        : stored;
+    }
+    if (expectedSession && stored.session !== expectedSession) {
+      return { ok: true, username: stored.username, session: stored.session };
+    }
+    if (refreshInFlight) {
+      return refreshInFlight;
+    }
+    const pending = performRefresh(stored).finally(() => {
+      if (refreshInFlight === pending) {
+        refreshInFlight = null;
+      }
+    });
+    refreshInFlight = pending;
+    return pending;
+  }
+
+  async function ensureSession() {
+    const stored = readStoredLogin();
+    if (!stored.ok) {
+      return stored.code === "not_logged_in"
+        ? typedError("login_required", "Cloud sign-in is required. Sign in again.")
+        : stored;
+    }
+    if (authInvalidated) {
+      return typedError("login_required", "Cloud sign-in has expired. Sign in again.");
+    }
+    if (!sessionExpiresSoon(stored)) {
+      return {
+        ok: true,
+        username: stored.username,
+        session: stored.session,
+      };
+    }
+    return refreshSession();
+  }
+
   async function logout() {
+    authInvalidated = false;
+    if (refreshInFlight) {
+      const pending = refreshInFlight;
+      refreshInFlight = null;
+      void pending.catch(() => {});
+    }
     try {
       fs.unlinkSync(loginPath);
     } catch (error) {
@@ -819,6 +992,11 @@ function createCloudAuth(options = {}) {
   async function login() {
     if (typeof openExternal !== "function") {
       return typedError("open_failed", "This build cannot open a browser for cloud sign-in.");
+    }
+    if (refreshInFlight) {
+      const pending = refreshInFlight;
+      refreshInFlight = null;
+      void pending.catch(() => {});
     }
     const config = resolveControlConfig(env);
     const base = resolveControlWebBase(config);
@@ -907,9 +1085,9 @@ function createCloudAuth(options = {}) {
           cause: redactUrls(errorMessage(error)),
         });
       }
-      const outcome = await Promise.race([
-        callbackPromise.then(
-          (value) => ({ kind: "callback", value }),
+    const outcome = await Promise.race([
+      callbackPromise.then(
+        (value) => ({ kind: "callback", value }),
           (error) => ({ kind: "error", error }),
         ),
         timeout.then((value) => ({ kind: "timeout", value })),
@@ -921,6 +1099,7 @@ function createCloudAuth(options = {}) {
         return outcome.error;
       }
       const { session: sessionValue, username } = outcome.value;
+      authInvalidated = false;
       try {
         writeLoginFile(loginPath, {
           url: base,
@@ -945,7 +1124,7 @@ function createCloudAuth(options = {}) {
     }
   }
 
-  return { login, logout, session };
+  return { login, logout, session, refresh: refreshSession, ensureSession, nextRefreshDelayMs };
 }
 
 /// `POST <controlBase>/api/instances/{threadId}/connect` with the console
@@ -1008,8 +1187,16 @@ function createCloudProvider(options = {}) {
     now: options.now,
     timeoutMs: options.loginTimeoutMs,
     http: options.http,
+    fetchImpl: options.fetchImpl,
+    refreshTimeoutMs: options.timeoutMs,
   });
   const session = () => cloudAuth.session();
+  const refreshSession = async () => {
+    if (typeof cloudAuth.refresh === "function") {
+      return cloudAuth.refresh();
+    }
+    return typedError("login_required", "Cloud sign-in has expired. Sign in again.");
+  };
   const getSession = options.getSession ?? (() => {
     const current = session();
     return current.ok ? current.session : "";
@@ -1019,24 +1206,36 @@ function createCloudProvider(options = {}) {
     fetchImpl: options.fetchImpl,
     config: options.config,
     getSession,
+    refreshSession,
     timeoutMs: options.timeoutMs,
   });
   // The renderer never sees the session cookie, the connect ticket or the
   // `?jwt_token=` wsUrl: `connectTicket` is consumed by the main-process
   // remote thread registry only.
   const connectTicket = options.connectTicket ?? (async (threadId) => {
-    const current = session();
-    if (!current.ok) {
-      return typedError("login_required", "Sign in to the cloud service first.");
+    const ensured = typeof cloudAuth.ensureSession === "function"
+      ? await cloudAuth.ensureSession()
+      : session();
+    if (!ensured.ok) {
+      return ensured;
     }
-    return requestConnectTicket({
+    const request = (sessionValue) => requestConnectTicket({
       env,
       fetchImpl: options.fetchImpl,
       config: options.config,
       threadId,
-      session: current.session,
+      session: sessionValue,
       timeoutMs: options.connectTimeoutMs,
     });
+    const first = await request(ensured.session);
+    if (first.ok || first.code !== "login_required") {
+      return first;
+    }
+    const refreshed = await refreshSession(ensured.session);
+    if (!refreshed.ok) {
+      return refreshed;
+    }
+    return request(refreshed.session);
   });
   return {
     auth: cloudAuth,

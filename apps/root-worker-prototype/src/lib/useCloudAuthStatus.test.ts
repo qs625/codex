@@ -9,6 +9,12 @@ import {
 
 function installFakeWindow(
   cloudStatus?: () => Promise<{ loggedIn: boolean; username: string | null }>,
+  options: {
+    subscribeCloudAuthChanged?: (listener: (status: {
+      loggedIn: boolean;
+      username: string | null;
+    }) => void) => () => void;
+  } = {},
 ) {
   const listeners = new Map<string, Set<(event: Event) => void>>();
   const statusCalls: string[] = [];
@@ -20,6 +26,9 @@ function installFakeWindow(
           ? cloudStatus()
           : { loggedIn: false, username: null };
       },
+      ...(options.subscribeCloudAuthChanged
+        ? { subscribeCloudAuthChanged: options.subscribeCloudAuthChanged }
+        : {}),
     },
     addEventListener(type: string, listener: (event: Event) => void) {
       const current = listeners.get(type) ?? new Set();
@@ -51,6 +60,13 @@ function installFakeWindow(
 async function flushPromises() {
   await Promise.resolve();
   await Promise.resolve();
+}
+
+async function waitFor(condition: () => boolean, timeoutMs = 500) {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
 }
 
 test("broadcastCloudAuthChanged refreshes once when listeners are present", async () => {
@@ -138,5 +154,83 @@ test("setCloudAuthStatus deduplicates identical updates", () => {
     assert.equal(notifications, 1);
   } finally {
     unsubscribe();
+  }
+});
+
+test("a main-process auth event immediately transitions the store to loggedOut and refreshes", async () => {
+  let emitAuth: (status: { loggedIn: boolean; username: string | null }) => void = () => {};
+  let status = { loggedIn: true, username: "alice" as string | null };
+  const fake = installFakeWindow(async () => status, {
+    subscribeCloudAuthChanged(listener) {
+      emitAuth = listener;
+      return () => {};
+    },
+  });
+  setCloudAuthStatus({ state: "loggedIn", username: "alice" });
+  let notifications = 0;
+  const unsubscribe = subscribeCloudAuthStatus(() => {
+    notifications += 1;
+  });
+  try {
+    await flushPromises();
+    fake.statusCalls.length = 0;
+    notifications = 0;
+
+    status = { loggedIn: false, username: null };
+    emitAuth({ loggedIn: false, username: null });
+    await waitFor(() => notifications >= 1);
+    await waitFor(() => fake.statusCalls.length === 1);
+
+    assert.ok(notifications >= 1);
+    assert.deepEqual(fake.statusCalls, ["cloudStatus"]);
+  } finally {
+    unsubscribe();
+    fake.restore();
+  }
+});
+
+test("periodic refresh picks up a session that expired while idle", async () => {
+  let loggedIn = true;
+  const fake = installFakeWindow(async () =>
+    loggedIn
+      ? { loggedIn: true, username: "alice" }
+      : { loggedIn: false, username: null },
+  );
+  setCloudAuthStatus({ state: "loading", username: null });
+  const originalSetInterval = globalThis.setInterval;
+  const captured: { periodic: (() => void) | null } = { periodic: null };
+  globalThis.setInterval = ((callback: () => void) => {
+    captured.periodic = callback;
+    return { unref() {} } as unknown as ReturnType<typeof setInterval>;
+  }) as typeof setInterval;
+  const unsubscribe = subscribeCloudAuthStatus(() => {});
+  try {
+    await flushPromises();
+    assert.equal(typeof captured.periodic, "function");
+    loggedIn = false;
+    captured.periodic?.();
+    await flushPromises();
+    assert.equal(fake.statusCalls.length, 2);
+  } finally {
+    unsubscribe();
+    globalThis.setInterval = originalSetInterval;
+    fake.restore();
+  }
+});
+
+test("a successful refresh updates the store to loggedIn", async () => {
+  let status = { loggedIn: false, username: null as string | null };
+  const fake = installFakeWindow(async () => status);
+  setCloudAuthStatus({ state: "loggedOut", username: null });
+  const unsubscribe = subscribeCloudAuthStatus(() => {});
+  try {
+    await flushPromises();
+    status = { loggedIn: true, username: "alice" };
+    broadcastCloudAuthChanged();
+    await flushPromises();
+    assert.deepEqual(await window.codexDesktop.cloudStatus(), status);
+  } finally {
+    unsubscribe();
+    fake.restore();
   }
 });
