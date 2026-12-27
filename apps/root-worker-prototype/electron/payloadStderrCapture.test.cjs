@@ -218,3 +218,23 @@ test("default caps stay at the documented values", () => {
   assert.equal(MAX_LIFECYCLE_BYTES, 1024 * 1024);
   assert.equal(MAX_QUEUE_ENTRIES, 256);
 });
+
+test("main initializes diagnostics before recording payload_main_loaded", () => {
+  const main = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const loaded = main.indexOf('writePayloadLifecycle("payload_main_loaded"');
+  assert.ok(loaded >= 0);
+  const startup = main.slice(0, main.indexOf("});", loaded) + 3);
+  const events = [];
+  require("node:vm").runInNewContext(startup, {
+    process,
+    require(id) {
+      if (id === "./morpheusHome.cjs") return { resolveMorpheusHome: () => "test-home" };
+      if (id === "./payloadStderrCapture.cjs") return {
+        configurePayloadDiagnostics: (home) => events.push(home),
+        writePayloadLifecycle: (event) => events.push(event),
+      };
+      return {};
+    },
+  });
+  assert.deepEqual(events, ["test-home", "payload_main_loaded"]);
+});

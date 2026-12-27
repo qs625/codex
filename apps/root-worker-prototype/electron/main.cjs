@@ -48,6 +48,12 @@ const {
   webContents: electronWebContents,
   WebContentsView,
 } = require("electron");
+const { resolveMorpheusHome } = require("./morpheusHome.cjs");
+const {
+  configurePayloadDiagnostics,
+  writeMainDiagnostic,
+  writePayloadLifecycle,
+} = require("./payloadStderrCapture.cjs");
 // Packaged payloads have no terminal (fd 1/2 -> /dev/null), so app-server
 // stderr and key Electron diagnostics are mirrored to bounded files under
 // $MORPHEUS_HOME before anything else can fail.
@@ -273,12 +279,6 @@ const {
   isPackagedApp,
   resolveDefaultWorkspace,
 } = require("./workspace.cjs");
-const { resolveMorpheusHome } = require("./morpheusHome.cjs");
-const {
-  configurePayloadDiagnostics,
-  writeMainDiagnostic,
-  writePayloadLifecycle,
-} = require("./payloadStderrCapture.cjs");
 const { showSystemNotification } = require("./systemNotification.cjs");
 const {
   createAppRelaunchAdapter,
