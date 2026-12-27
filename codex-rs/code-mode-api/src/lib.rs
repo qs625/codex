@@ -24,7 +24,7 @@ const EXEC_DESCRIPTION_TEMPLATE: &str = r#"Run JavaScript code to orchestrate/co
 - Accepts raw JavaScript source text, not JSON, quoted strings, or markdown code fences.
 - You may optionally start the tool input with a first-line pragma like `// @exec: {"max_output_tokens": 1000}`.
 - `max_output_tokens` sets the token budget for direct `exec` results. By default the result is truncated to 10000 tokens.
-- If a cell keeps running after the initial response, later output and its terminal result arrive automatically as cell notifications. Use `poll_event` to wait for new events when needed.
+- If a cell keeps running after the initial response, later output and its terminal result arrive automatically as cell notifications.
 - Use `cancel_exec` with the returned `cell_id` to request cancellation. The cell's terminal notification reports its final status.
 - When the JS code is fully evaluated, the isolate's lifetime ends and unawaited promises are silently discarded, unless a `v8_session` is given.
 - `v8_session` (optional): reuse one persistent V8 isolate across `exec` calls that pass the same id. State shared through `globalThis` survives between calls; top-level `const`/`let` stay isolated per call. Omit it for a one-shot isolate.
@@ -483,6 +483,7 @@ pub fn is_code_mode_nested_tool(tool_name: &str) -> bool {
     // tool specification or description.
     tool_name != crate::PUBLIC_TOOL_NAME && tool_name != "wait"
         && tool_name != crate::CANCEL_TOOL_NAME
+        && tool_name != "poll_event"
 }
 
 pub fn build_cancel_tool_description() -> String {
@@ -949,6 +950,7 @@ mod tests {
     use super::ToolNamespaceDescription;
     use super::augment_tool_definition;
     use super::build_exec_tool_description;
+    use super::is_code_mode_nested_tool;
     use super::normalize_code_mode_identifier;
     use super::parse_exec_source;
     use pretty_assertions::assert_eq;
@@ -1137,6 +1139,26 @@ bar"
         );
         assert!(description.contains("`setTimeout(callback: () => void, delayMs?: number)`"));
         assert!(description.contains("`clearTimeout(timeoutId?: number)`"));
+    }
+
+    #[test]
+    fn poll_event_is_not_a_code_mode_nested_tool() {
+        assert!(!is_code_mode_nested_tool("poll_event"));
+        assert!(!is_code_mode_nested_tool("exec"));
+        assert!(!is_code_mode_nested_tool("wait"));
+        assert!(!is_code_mode_nested_tool("cancel_exec"));
+        assert!(is_code_mode_nested_tool("exec_command"));
+    }
+
+    #[test]
+    fn exec_description_does_not_recommend_nested_poll_event() {
+        let description = build_exec_tool_description(
+            &[],
+            &BTreeMap::new(),
+            /*code_mode_only*/ false,
+            /*deferred_tools_available*/ false,
+        );
+        assert!(!description.contains("Use `poll_event`"));
     }
 
     #[test]

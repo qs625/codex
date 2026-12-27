@@ -15,10 +15,16 @@ use tool_service_api::ToolName;
 use tool_service_api::ToolPayload;
 
 const PUBLIC_TOOL_NAME: &str = code_mode_api::PUBLIC_TOOL_NAME;
+const POLL_EVENT_TOOL_NAME: &str = "poll_event";
 
 /// Returns true for the un-namespaced code-mode `exec` tool.
 fn is_exec_tool_name(tool_name: &ToolName) -> bool {
     tool_name.namespace.is_none() && tool_name.name == PUBLIC_TOOL_NAME
+}
+
+/// Returns true for the un-namespaced built-in `poll_event` tool.
+fn is_poll_event_tool_name(tool_name: &ToolName) -> bool {
+    tool_name.namespace.is_none() && tool_name.name == POLL_EVENT_TOOL_NAME
 }
 
 #[derive(Clone)]
@@ -45,6 +51,11 @@ pub(crate) async fn call_nested_tool(
     if is_exec_tool_name(&tool_name) {
         return Err(FunctionCallError::RespondToModel(format!(
             "{PUBLIC_TOOL_NAME} cannot invoke itself"
+        )));
+    }
+    if is_poll_event_tool_name(&tool_name) {
+        return Err(FunctionCallError::RespondToModel(format!(
+            "{PUBLIC_TOOL_NAME} cannot invoke `{POLL_EVENT_TOOL_NAME}`"
         )));
     }
 
@@ -196,6 +207,11 @@ mod tests {
             .await
             .expect_err("recursive exec");
         assert!(recursion_error.contains("exec cannot invoke itself"));
+        let poll_event_error = host
+            .invoke_tool(nested_call("poll_event"), Box::pin(std::future::pending()))
+            .await
+            .expect_err("nested poll_event must be rejected");
+        assert!(poll_event_error.contains("exec cannot invoke `poll_event`"));
         session.close_code_mode_continuations().await;
         session.join_code_mode_continuations().await.unwrap();
         session.abort_all_tasks(protocol::protocol::TurnAbortReason::Interrupted).await;
