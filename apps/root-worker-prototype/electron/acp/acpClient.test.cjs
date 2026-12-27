@@ -6,6 +6,8 @@ const {
   createAcpClient,
   redactSecrets,
 } = require("./acpClient.cjs");
+const { EventEmitter } = require("node:events");
+const { PassThrough } = require("node:stream");
 
 const FAKE_ADAPTER = path.join(__dirname, "fakeAcpAdapter.cjs");
 
@@ -210,4 +212,73 @@ test("close terminates the adapter process and is idempotent", async () => {
   await client.close();
   await client.close();
   assert.equal(client.exited, true);
+});
+
+function fakeChildProcess() {
+  const child = new EventEmitter();
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.kill = () => {
+    child.emit("exit", null, "SIGTERM");
+  };
+  return child;
+}
+
+test("an oversized stdout line is dropped without echoing it and later lines still parse", async () => {
+  const child = fakeChildProcess();
+  const warnings = [];
+  const notifications = [];
+  const client = createAcpClient({
+    command: "fake-adapter",
+    cwd: __dirname,
+    spawnImpl: () => child,
+    maxStdoutLineChars: 200,
+    warn: (...args) => warnings.push(args.join(" ")),
+    onNotification: (params) => notifications.push(params),
+  });
+  const secret = "x".repeat(500);
+  child.stdout.write(`${secret}\n`);
+  child.stdout.write(
+    `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk" } } })}\n`,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(
+    warnings.some((line) => line.includes("dropped oversized stdout line")),
+    true,
+    "the oversized line must be reported",
+  );
+  assert.equal(
+    warnings.some((line) => line.includes(secret)),
+    false,
+    "the dropped line's contents must not be echoed",
+  );
+  assert.equal(notifications.length, 1, "a normal line after the drop must still parse");
+  await client.close({ sendSessionClose: false });
+});
+
+test("a never-terminated oversized stdout chunk is dropped at the buffer cap and parsing resumes", async () => {
+  const child = fakeChildProcess();
+  const warnings = [];
+  const notifications = [];
+  const client = createAcpClient({
+    command: "fake-adapter",
+    cwd: __dirname,
+    spawnImpl: () => child,
+    maxStdoutLineChars: 200,
+    warn: (...args) => warnings.push(args.join(" ")),
+    onNotification: (params) => notifications.push(params),
+  });
+  // No newline: the partial line grows past the cap and is dropped.
+  // More than maxStdoutLineChars + the 64KB buffer slack, with no newline.
+  child.stdout.write("y".repeat(70 * 1024));
+  assert.equal(warnings.length, 1);
+  // Finish the dropped line, then send a valid notification.
+  child.stdout.write("z\n");
+  child.stdout.write(
+    `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk" } } })}\n`,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(notifications.length, 1, "parsing must resume after the oversized line ends");
+  await client.close({ sendSessionClose: false });
 });

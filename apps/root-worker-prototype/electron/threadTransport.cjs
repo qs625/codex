@@ -76,15 +76,6 @@ function createThreadTransportRouter({ localClient, registry, acpService = null 
     );
   }
 
-  function isKnownAcpThread(threadId) {
-    const service = resolveAcpService();
-    return Boolean(
-      typeof threadId === "string" &&
-        threadId &&
-        service?.isAcpThread?.(threadId),
-    );
-  }
-
   function request(threadId, method, params) {
     if (isAcpThread(threadId)) {
       return resolveAcpService().request(method, params);
@@ -167,7 +158,6 @@ function createThreadTransportRouter({ localClient, registry, acpService = null 
     isRemoteThread,
     isKnownRemoteThread,
     isAcpThread,
-    isKnownAcpThread,
     rememberRemoteThread,
     request,
     respondToServerRequest,

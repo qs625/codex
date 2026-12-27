@@ -13,6 +13,14 @@ const DEFAULT_TIMEOUTS = {
 };
 
 const MAX_STDERR_CHARS = 8_000;
+/// Upper bound on one buffered stdout line. A child that never emits a
+/// newline (or a runaway adapter) must not grow `stdoutBuffer` without bound:
+/// an oversized line is dropped up to its terminating newline and reported
+/// without echoing its contents.
+const MAX_STDOUT_LINE_CHARS = 16 * 1024 * 1024;
+/// Slack above the line cap for the partially-buffered (not yet
+/// newline-terminated) stdout, so the whole buffer stays bounded too.
+const MAX_STDOUT_BUFFER_SLACK_CHARS = 64 * 1024;
 const SECRET_PATTERNS = [
   /Bearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /("?(?:token|authorization|adminToken|accessToken|refreshToken)"?\s*[:=]\s*"?)[^"\s,}]+/gi,
@@ -54,6 +62,7 @@ function createAcpClient({
   spawnImpl = spawn,
   secrets = [],
   clientInfo = { name: "morpheus-desktop", version: "0.1.0" },
+  maxStdoutLineChars = MAX_STDOUT_LINE_CHARS,
 } = {}) {
   if (typeof command !== "string" || !command.trim()) {
     throw new Error("createAcpClient requires a command");
@@ -286,14 +295,41 @@ function createAcpClient({
   }
 
   child.stdout.setEncoding("utf8");
+  const stdoutBufferCap = maxStdoutLineChars + MAX_STDOUT_BUFFER_SLACK_CHARS;
+  let droppingOversizedLine = false;
   child.stdout.on("data", (chunk) => {
-    stdoutBuffer += chunk;
-    let newline = stdoutBuffer.indexOf("\n");
-    while (newline >= 0) {
-      const line = stdoutBuffer.slice(0, newline);
-      stdoutBuffer = stdoutBuffer.slice(newline + 1);
+    let incoming = String(chunk);
+    while (incoming.length > 0) {
+      if (droppingOversizedLine) {
+        // Discard everything up to and including the oversized line's newline.
+        const newline = incoming.indexOf("\n");
+        if (newline < 0) return;
+        droppingOversizedLine = false;
+        incoming = incoming.slice(newline + 1);
+        continue;
+      }
+      const newline = incoming.indexOf("\n");
+      if (newline < 0) {
+        stdoutBuffer += incoming;
+        if (stdoutBuffer.length > stdoutBufferCap) {
+          // The partial line alone exceeds the hard cap: drop it and swallow
+          // input until the next newline so parsing resumes cleanly.
+          stdoutBuffer = "";
+          droppingOversizedLine = true;
+          warn("[acp] dropped oversized stdout line");
+        }
+        return;
+      }
+      const piece = incoming.slice(0, newline);
+      incoming = incoming.slice(newline + 1);
+      if (stdoutBuffer.length + piece.length > maxStdoutLineChars) {
+        stdoutBuffer = "";
+        warn("[acp] dropped oversized stdout line");
+        continue;
+      }
+      const line = stdoutBuffer + piece;
+      stdoutBuffer = "";
       handleLine(line);
-      newline = stdoutBuffer.indexOf("\n");
     }
   });
 

@@ -70,6 +70,16 @@ function createMcpThreadTokenStore({
     return true;
   }
 
+  /// Drop the remembered thread kind so a deleted/archived ACP thread id can
+  /// be reused as a native thread. `revoke` intentionally keeps the kind (a
+  /// revoked ACP thread must not fall back to native tool exposure); this is
+  /// the explicit "thread is gone" escape hatch for archive/delete.
+  function forgetThreadKind(threadId) {
+    const normalizedThreadId = normalizeThreadId(threadId);
+    if (!normalizedThreadId) return false;
+    return kindByThread.delete(normalizedThreadId);
+  }
+
   function resolveEntry(token) {
     if (typeof token !== "string" || !token) return null;
     const candidate = byToken.get(token);
@@ -109,6 +119,7 @@ function createMcpThreadTokenStore({
   return {
     issue,
     revoke,
+    forgetThreadKind,
     resolve,
     resolveEntry,
     kindForThread,
