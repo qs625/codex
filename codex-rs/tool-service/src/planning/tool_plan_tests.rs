@@ -256,6 +256,28 @@ fn code_mode_exec_plan_sorts_namespaced_tools_after_plain_tools() {
     );
 }
 
+#[test]
+fn code_mode_exec_plan_excludes_poll_event_but_keeps_it_in_model_visible_specs() {
+    let specs = vec![
+        ToolSpec::Function(function_tool("poll_event", "Poll events")),
+        ToolSpec::Function(function_tool("exec_command", "Run a command")),
+    ];
+
+    let plan = code_mode_exec_plan_for_specs(&specs);
+
+    assert_eq!(
+        plan.enabled_tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["exec_command"]
+    );
+    assert!(specs.iter().any(|spec| matches!(
+        spec,
+        ToolSpec::Function(tool) if tool.name == "poll_event"
+    )));
+}
+
 fn function_tool(name: &str, description: &str) -> ResponsesApiTool {
     ResponsesApiTool {
         name: name.to_string(),
