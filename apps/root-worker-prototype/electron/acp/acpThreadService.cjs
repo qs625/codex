@@ -155,12 +155,28 @@ function choosePermissionOption(options, decision) {
 
 function formatToolCallForApproval(toolCall = {}) {
   const rawInput = readObject(toolCall.rawInput);
+  const text = (value) =>
+    typeof value === "string" && value.trim() ? value.trim() : null;
+  // Prefer the adapter-provided human title, then the tool name, then an
+  // MCP-style `server: tool` label from rawInput. Codex's `session/request_permission`
+  // for an MCP tool carries `{ toolCallId, kind: "execute", status: "pending" }`
+  // only (no title/name), while the preceding `tool_call` update has both
+  // `title` and `rawInput` — falling back to `rawInput` keeps the approval
+  // strip from degrading to a bare "ACP tool call".
+  const serverTool =
+    text(rawInput.server) && text(rawInput.tool)
+      ? `${text(rawInput.server)}: ${text(rawInput.tool)}`
+      : null;
+  const title =
+    text(toolCall.title) ??
+    text(toolCall.name) ??
+    serverTool ??
+    text(rawInput.tool) ??
+    "ACP tool call";
   const command =
-    typeof rawInput.command === "string"
+    typeof rawInput.command === "string" && rawInput.command.trim()
       ? rawInput.command
-      : typeof toolCall.title === "string"
-        ? toolCall.title
-        : "ACP tool call";
+      : title;
   const content = Array.isArray(toolCall.content)
     ? toolCall.content
         .map((entry) => {
@@ -174,7 +190,52 @@ function formatToolCallForApproval(toolCall = {}) {
         .filter(Boolean)
         .join("\n")
     : "";
-  return { command, rawInput, content };
+  return { command, title, rawInput, content };
+}
+
+/// Fill in the descriptive fields an ACP permission request omits. Codex's
+/// `session/request_permission` for an MCP tool carries only
+/// `{ toolCallId, kind, status }`; the tool call the adapter announced just
+/// before it (`session/update` `tool_call`) has the title and rawInput. Pull
+/// those from the projector so the approval strip names the tool instead of
+/// showing the generic "ACP tool call".
+function enrichToolCallForApproval(toolCall, projector) {
+  const toolCallId =
+    typeof toolCall.toolCallId === "string" && toolCall.toolCallId
+      ? toolCall.toolCallId
+      : null;
+  if (!toolCallId || typeof projector?.toolItemFor !== "function") {
+    return toolCall;
+  }
+  const item = projector.toolItemFor(toolCallId);
+  if (!item) return toolCall;
+  const hasTitle = typeof toolCall.title === "string" && toolCall.title.trim();
+  const hasRawInput =
+    toolCall.rawInput && typeof toolCall.rawInput === "object";
+  if (hasTitle && hasRawInput) return toolCall;
+  const rawInput =
+    hasRawInput
+      ? toolCall.rawInput
+      : item.type === "commandExecution"
+        ? { command: item.command }
+        : item.type === "mcpToolCall"
+          ? {
+              ...(item.arguments && typeof item.arguments === "object"
+                ? item.arguments
+                : {}),
+              server: item.server,
+              tool: item.tool,
+            }
+          : item.arguments ?? null;
+  const title =
+    hasTitle
+      ? toolCall.title
+      : item.type === "mcpToolCall" && item.server && item.tool
+        ? `${item.server}: ${item.tool}`
+        : item.type === "commandExecution" && item.command
+          ? item.command
+          : item.tool ?? toolCall.name ?? toolCall.title;
+  return { ...toolCall, title, rawInput };
 }
 
 function createAcpThreadService({
@@ -572,7 +633,10 @@ function createAcpThreadService({
 
   function permissionApprovalRequest(state, params) {
     const requestId = `acp:${state.threadId}:${++permissionSequence}`;
-    const toolCall = readObject(params.toolCall);
+    const toolCall = enrichToolCallForApproval(
+      readObject(params.toolCall),
+      state.projector,
+    );
     const options = Array.isArray(params.options) ? params.options : [];
     const formatted = formatToolCallForApproval(toolCall);
     const turnId =
@@ -1159,10 +1223,21 @@ function createAcpThreadService({
         return setRunConfig(params);
       case "model/list":
         return { data: [] };
+      // ACP threads have no goal concept. The renderer calls `thread/goal/get`
+      // on every thread selection, so it must answer "no goal" (a rejection
+      // would paint an error strip on every ACP thread); `clear` is a no-op.
+      // `set` is an explicit user action, so it fails loudly rather than
+      // pretending a goal was stored.
       case "thread/goal/get":
         return { goal: null };
       case "thread/goal/clear":
         return { cleared: false };
+      case "thread/goal/set":
+        throw acpError(
+          "acp_unsupported",
+          `ACP threads do not support ${method}`,
+          { method },
+        );
       case "thread/compact/start":
         return { ok: true, skipped: true };
       default:

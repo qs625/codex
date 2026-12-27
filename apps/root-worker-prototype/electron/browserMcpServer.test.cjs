@@ -971,7 +971,9 @@ test("bearer token mismatch and invalid tokens fail closed; revocation closes se
         body: JSON.stringify({ threadId, kind }),
       },
     )).json());
-    const issued = await issue("thread-A");
+    // `thread_mismatch` is a native-thread rule: an ACP bearer token is the
+    // sole authority and ignores `_meta.threadId` (see the ACP test below).
+    const issued = await issue("thread-A", "native");
     const baseHeaders = {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
@@ -1027,6 +1029,113 @@ test("bearer token mismatch and invalid tokens fail closed; revocation closes se
     });
     assert.equal(revoked.status, 401);
     assert.equal(tokenStore.resolve(issued.token), null);
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("ACP bearer token ignores a foreign _meta.threadId (Codex session id) and calls the token thread", async () => {
+  const tokenStore = createMcpThreadTokenStore();
+  const seen = [];
+  const { tools, store } = makeProjectTaskTools({
+    threadCwd: (threadId) => (threadId === "acp-1" ? "/proj" : null),
+  });
+  const wrappedTools = {
+    ...tools,
+    callTool: async (name, args, context) => {
+      seen.push({ name, args, threadId: context?.threadId, kind: context?.kind });
+      return tools.callTool(name, args, context);
+    },
+  };
+  const server = createBrowserMcpServer(wrappedTools, { tokenStore });
+  const endpoint = await server.start();
+  const admin = server.getAdminEnvironment();
+  try {
+    const issued = await (await fetch(admin.MORPHEUS_BROWSER_MCP_INTERNAL_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${admin.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN}`,
+      },
+      body: JSON.stringify({ threadId: "acp-1", kind: "acp" }),
+    })).json();
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${issued.token}`,
+    };
+    const initRes = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2025-06-18" },
+      }),
+    });
+    const sessionId = initRes.headers.get("mcp-session-id");
+    assert.ok(sessionId);
+
+    // codex-mcp-client stamps its own Codex session id into _meta.threadId.
+    const called = await fetch(endpoint, {
+      method: "POST",
+      headers: { ...headers, "Mcp-Session-Id": sessionId },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 2, method: "tools/call",
+        params: {
+          name: "manage_project_tasks",
+          arguments: { action: "list", cwd: "/proj" },
+          _meta: { threadId: "01a2b4f7-f131-7963-a3bc-1a4c46d76dd7" },
+        },
+      }),
+    });
+    assert.equal(called.status, 200);
+    const body = await called.json();
+    assert.equal(body.error, undefined, "ACP call must not fail with thread_mismatch");
+    assert.equal(body.result.isError, false);
+    assert.equal(body.result.structuredContent.ok, true);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].threadId, "acp-1");
+    assert.equal(seen[0].kind, "acp");
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("native bearer token still rejects a foreign _meta.threadId with thread_mismatch", async () => {
+  const tokenStore = createMcpThreadTokenStore();
+  const { tools, store } = makeProjectTaskTools();
+  const server = createBrowserMcpServer(tools, { tokenStore });
+  const endpoint = await server.start();
+  const admin = server.getAdminEnvironment();
+  try {
+    const issued = await (await fetch(admin.MORPHEUS_BROWSER_MCP_INTERNAL_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${admin.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN}`,
+      },
+      body: JSON.stringify({ threadId: "native-1", kind: "native" }),
+    })).json();
+    const mismatch = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${issued.token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: {
+          name: "manage_project_tasks",
+          arguments: { action: "list" },
+          _meta: { threadId: "other-thread" },
+        },
+      }),
+    });
+    assert.equal(mismatch.status, 403);
+    assert.equal((await mismatch.json()).error.data.code, "thread_mismatch");
   } finally {
     await server.stop();
     store.close();

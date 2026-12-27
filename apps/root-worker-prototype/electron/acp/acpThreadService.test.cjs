@@ -295,6 +295,31 @@ test("permission rejection resolves as cancelled", async () => {
   await service.closeAll();
 });
 
+test("permission request without title/rawInput reuses the announced tool call title", async () => {
+  const { service, requests, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const threadId = created.thread.id;
+  await service.sendInput({
+    threadId,
+    input: [{ type: "text", text: "permission-mcp" }],
+  });
+  await waitFor(() => requests.length === 1);
+  const request = requests[0].request;
+  assert.equal(request.method, "item/commandExecution/requestApproval");
+  assert.equal(request.params.itemId, "exec-perm-mcp");
+  assert.equal(request.params.command, "morpheus_browser: manage_project_tasks");
+  assert.equal(request.params.reason, "morpheus_browser: manage_project_tasks");
+  await service.respondServerRequest(request.id, { decision: "accept" });
+  await waitFor(() =>
+    requests.length === 1 &&
+    service.pendingPermissions.size === 0,
+  );
+  await service.closeAll();
+});
+
 test("adapter exit mid-prompt fails the turn and keeps the cached history", async () => {
   const { service, notifications, dir } = makeService();
   const created = await service.createThread({
@@ -414,6 +439,8 @@ test("thread/list, model/list, goal and unsupported methods answer on the ACP ro
   assert.equal(list.data.length, 1);
   assert.equal(list.data[0].id, created.thread.id);
   assert.deepEqual(await service.request("model/list", {}), { data: [] });
+  // `get` runs on every thread selection: a rejection would paint an error
+  // strip on every ACP thread, so it reports "no goal" and `clear` is a no-op.
   assert.deepEqual(
     await service.request("thread/goal/get", { threadId: created.thread.id }),
     { goal: null },
@@ -421,6 +448,18 @@ test("thread/list, model/list, goal and unsupported methods answer on the ACP ro
   assert.deepEqual(
     await service.request("thread/goal/clear", { threadId: created.thread.id }),
     { cleared: false },
+  );
+  // `set` is the only goal RPC a user can trigger and is explicitly unsupported.
+  await assert.rejects(
+    service.request("thread/goal/set", {
+      threadId: created.thread.id,
+      objective: "do the thing",
+      status: "active",
+    }),
+    (error) => {
+      assert.equal(error.code, "acp_unsupported");
+      return true;
+    },
   );
   assert.deepEqual(
     await service.request("thread/compact/start", { threadId: created.thread.id }),
