@@ -419,7 +419,14 @@ test("re-groups tool cells separated by a hidden command output/completed input 
 });
 
 test("does not merge tool cells across a hidden separator when the merge rules forbid it", () => {
-  const replyCard = toolEntry("reply", { replyCard: true });
+  const replyCard = toolEntry("reply", {
+    replyCard: {
+      threadId: "thread-1",
+      status: "delivered",
+      messageId: "om_1",
+      sourceLabel: "Lark",
+    },
+  });
   const interAgent = toolEntry("agent", {
     interAgent: {
       kind: "incoming",
@@ -432,7 +439,12 @@ test("does not merge tool cells across a hidden separator when the merge rules f
   const context = toolEntry("ctx", { toolCategory: "context" });
   const unknownTurnPatch = toolEntry("patch", {
     turnId: undefined,
-    fileChange: { status: "completed", changes: [] },
+    fileChange: {
+      type: "fileChange",
+      id: "patch",
+      status: "completed",
+      changes: [],
+    },
   });
   const otherTurn = toolEntry("turn-2", { turnId: "turn-2" });
   const cases: Array<[string, ConversationEntry]> = [
