@@ -1,10 +1,10 @@
-//! Best-effort archive of the agent subtree behind a successful `close_agent`.
+//! Best-effort archive of the receiving agent thread behind a successful `close_agent`.
 //!
 //! `close_agent` runs entirely inside thread-service: on success it already
-//! shut down and removed the receiver (and its live descendants) from the live
-//! set before the `CollabCloseEnd` event reaches app-server. To make the closed
-//! threads disappear from clients' sidebars we archive the receiver's persisted
-//! agent subtree and broadcast the existing `thread/archived` notification.
+//! shut down and removed the receiver from the live set before the
+//! `CollabCloseEnd` event reaches app-server. To make the closed thread
+//! disappear from clients' sidebars we archive the receiver's persisted thread
+//! and broadcast the existing `thread/archived` notification.
 //!
 //! This is strictly a side effect of an already-successful close. Any error is
 //! logged and swallowed, and the work runs detached so it can never delay or
@@ -121,7 +121,7 @@ impl ThreadArchiveDeps {
     }
 }
 
-/// Runtimes needed to archive a closed agent's subtree.
+/// Runtimes needed to archive a closed agent's receiver thread.
 #[derive(Clone)]
 pub(crate) struct CloseAgentArchiveDeps {
     pub(crate) archive: ThreadArchiveDeps,
@@ -159,30 +159,25 @@ impl CloseAgentArchiveDeps {
         true
     }
 
-    /// Archive `receiver_thread_id` and its persisted agent subtree, emitting
-    /// one `thread/archived` notification per thread actually archived.
+    /// Archive the persisted `receiver_thread_id` thread, emitting one
+    /// `thread/archived` notification when it is actually archived.
     ///
-    /// Idempotent and concurrency-safe: the whole subtree is locked with the
-    /// shared lifecycle locks and every thread is read before archiving, so a
-    /// repeated or concurrent close archives each thread at most once. All
-    /// failures are logged and skipped.
-    pub(crate) async fn archive_closed_agent_subtree(
+    /// Idempotent and concurrency-safe: the receiver's lifecycle is locked and
+    /// read before archiving, so repeated or concurrent closes archive it at
+    /// most once. All failures are logged and skipped.
+    pub(crate) async fn archive_closed_agent_thread(
         &self,
         receiver_thread_id: ThreadId,
     ) -> Vec<ThreadId> {
         // Thread hierarchy is client-owned; the server archives exactly the
-        // receiver and never cascades into a server-side spawn subtree.
-        let thread_ids = vec![receiver_thread_id];
-
-        // Serialize the subtree teardown against concurrent establish/archive of
-        // a child thread. Locks are acquired in ascending thread-id order, so
-        // overlapping subtrees cannot deadlock.
-        let _thread_lifecycle_guards = match self
+        // receiver and never cascades into other threads.
+        // Serialize the receiver's lifecycle against concurrent establish/archive.
+        let _thread_lifecycle_guard = match self
             .thread_lifecycle_locks
-            .acquire_all(thread_ids.iter().copied(), "close_agent/archive")
+            .acquire(receiver_thread_id, "close_agent/archive")
             .await
         {
-            Ok(guards) => guards,
+            Ok(guard) => guard,
             Err(err) => {
                 warn!(
                     "failed to acquire lifecycle lock for closed agent archive: {err:?}"
@@ -192,10 +187,8 @@ impl CloseAgentArchiveDeps {
         };
 
         let mut archived_thread_ids = Vec::new();
-        for thread_id in thread_ids {
-            if !self.thread_needs_archive(thread_id).await {
-                continue;
-            }
+        let thread_id = receiver_thread_id;
+        if self.thread_needs_archive(thread_id).await {
             self.archive.prepare_thread_for_archive(thread_id).await;
             match self
                 .thread_store
@@ -243,7 +236,7 @@ impl CloseAgentArchiveDeps {
     }
 }
 
-/// Fire-and-forget archive of a closed agent's subtree.
+/// Fire-and-forget archive of a closed agent's receiver thread.
 ///
 /// Runs the success check and the archive on a detached task so the caller (the
 /// per-thread listener) never waits on it. The success check happens inside the
@@ -260,7 +253,7 @@ pub(crate) fn spawn_close_agent_archive(
         if !deps.should_archive(receiver_thread_id).await {
             return;
         }
-        deps.archive_closed_agent_subtree(receiver_thread_id).await;
+        deps.archive_closed_agent_thread(receiver_thread_id).await;
     });
 }
 

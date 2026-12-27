@@ -16,6 +16,9 @@ use app_server_protocol::JSONRPCRequest;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
+use app_server_protocol::ThreadUnsubscribeParams;
+use app_server_protocol::ThreadUnsubscribeResponse;
+use app_server_protocol::ThreadUnsubscribeStatus;
 use app_server_protocol::{ThreadReadParams, ThreadReadResponse};
 use app_server_protocol::ThreadInputParams;
 use app_server_protocol::ThreadInputResponse;
@@ -3127,6 +3130,175 @@ fn connection_closed_does_not_wait_for_a_stuck_rpc_handler() -> Result<()> {
 
             stuck.abort();
             let _ = stuck.await;
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn thread_unsubscribe_rejects_pending_unload_without_clearing_thread_state() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "thread_unsubscribe_rejects_pending_unload_without_clearing_thread_state",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            let started = harness
+                .start_thread(/*request_id*/ 62_000, /*trace*/ None)
+                .await;
+            let thread_id = protocol::ThreadId::from_string(&started.thread.id)?;
+            harness
+                .processor
+                .pending_thread_unloads_for_tests()
+                .lock()
+                .await
+                .insert(thread_id);
+
+            let request = request_from_client_request(ClientRequest::ThreadUnsubscribe {
+                request_id: RequestId::Integer(62_001),
+                params: ThreadUnsubscribeParams {
+                    thread_id: thread_id.to_string(),
+                },
+            });
+            harness
+                .processor
+                .process_request(
+                    TEST_CONNECTION_ID,
+                    request,
+                    &AppServerTransport::Stdio,
+                    Arc::clone(&harness.session),
+                )
+                .await;
+
+            loop {
+                let envelope = tokio::time::timeout(
+                    TRACING_TEST_MESSAGE_TIMEOUT,
+                    harness.outgoing_rx.recv(),
+                )
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("outgoing closed"))?;
+                let crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                    connection_id,
+                    message,
+                    ..
+                } = envelope
+                else {
+                    continue;
+                };
+                if connection_id != TEST_CONNECTION_ID {
+                    continue;
+                }
+                if let crate::outgoing_message::OutgoingMessage::Error(error) = message
+                    && error.id == RequestId::Integer(62_001)
+                {
+                    assert!(
+                        error.error.message.contains("is closing"),
+                        "unexpected error: {}",
+                        error.error.message
+                    );
+                    break;
+                }
+            }
+
+            assert!(
+                harness
+                    .processor
+                    .thread_state_manager
+                    .existing_thread_state(thread_id)
+                    .await
+                    .is_some(),
+                "closing unsubscribe must not clear the live thread-state entry"
+            );
+            harness
+                .processor
+                .pending_thread_unloads_for_tests()
+                .lock()
+                .await
+                .remove(&thread_id);
+            let response: ThreadUnsubscribeResponse = harness
+                .request(
+                    ClientRequest::ThreadUnsubscribe {
+                        request_id: RequestId::Integer(62_002),
+                        params: ThreadUnsubscribeParams {
+                            thread_id: thread_id.to_string(),
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            assert_eq!(response.status, ThreadUnsubscribeStatus::Unsubscribed);
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn thread_unsubscribe_not_loaded_rejects_pending_unload_without_finalizing_teardown() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "thread_unsubscribe_not_loaded_rejects_pending_unload_without_finalizing_teardown",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            let thread_id = protocol::ThreadId::new();
+            harness
+                .processor
+                .pending_thread_unloads_for_tests()
+                .lock()
+                .await
+                .insert(thread_id);
+
+            let request = request_from_client_request(ClientRequest::ThreadUnsubscribe {
+                request_id: RequestId::Integer(62_003),
+                params: ThreadUnsubscribeParams {
+                    thread_id: thread_id.to_string(),
+                },
+            });
+            harness
+                .processor
+                .process_request(
+                    TEST_CONNECTION_ID,
+                    request,
+                    &AppServerTransport::Stdio,
+                    Arc::clone(&harness.session),
+                )
+                .await;
+
+            loop {
+                let envelope = tokio::time::timeout(
+                    TRACING_TEST_MESSAGE_TIMEOUT,
+                    harness.outgoing_rx.recv(),
+                )
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("outgoing closed"))?;
+                let crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                    connection_id,
+                    message,
+                    ..
+                } = envelope
+                else {
+                    continue;
+                };
+                if connection_id != TEST_CONNECTION_ID {
+                    continue;
+                }
+                if let crate::outgoing_message::OutgoingMessage::Error(error) = message
+                    && error.id == RequestId::Integer(62_003)
+                {
+                    assert!(error.error.message.contains("is closing"));
+                    break;
+                }
+            }
+
+            assert!(
+                harness
+                    .processor
+                    .pending_thread_unloads_for_tests()
+                    .lock()
+                    .await
+                    .contains(&thread_id),
+                "closing unsubscribe must not clear the pending unload marker"
+            );
             harness.shutdown().await;
             Ok(())
         },

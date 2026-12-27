@@ -1065,6 +1065,13 @@ impl MessageProcessor {
             .await;
     }
 
+    #[cfg(test)]
+    pub(crate) fn pending_thread_unloads_for_tests(
+        &self,
+    ) -> Arc<tokio::sync::Mutex<HashSet<protocol::ThreadId>>> {
+        Arc::clone(&self.thread_processor.pending_thread_unloads)
+    }
+
     pub(crate) async fn send_initialize_notifications(&self) {
         self.initialize_processor
             .send_initialize_notifications()

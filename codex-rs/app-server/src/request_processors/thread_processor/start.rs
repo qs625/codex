@@ -93,7 +93,7 @@ fn resolve_root_thread_provider(
     catalog_runtime: &dyn thread_service_api::ThreadProviderCatalogRuntime,
     thread_provider: Option<&str>,
     capability: thread_service_api::ThreadProviderRootCapability,
-) -> Result<thread_service_api::RootThreadProviderRoute, JSONRPCErrorError> {
+) -> Result<(), JSONRPCErrorError> {
     catalog_runtime
         .resolve_root_thread_provider(thread_provider, capability)
         .map_err(|error| match error {
@@ -115,7 +115,7 @@ fn resolve_root_thread_provider(
 }
 
 #[cfg(test)]
-mod root_thread_provider_route_tests {
+mod root_thread_provider_resolution_tests {
     use super::*;
     use crate::error_code::INVALID_REQUEST_ERROR_CODE;
 
@@ -154,12 +154,9 @@ mod root_thread_provider_route_tests {
             &self,
             provider_id: Option<&str>,
             capability: thread_service_api::ThreadProviderRootCapability,
-        ) -> Result<
-            thread_service_api::RootThreadProviderRoute,
-            thread_service_api::RootThreadProviderResolutionError,
-        > {
+        ) -> Result<(), thread_service_api::RootThreadProviderResolutionError> {
             let Some(provider_id) = provider_id else {
-                return Ok(thread_service_api::RootThreadProviderRoute::Native);
+                return Ok(());
             };
             let Some(descriptor) = self
                 .list_thread_providers()
@@ -181,23 +178,20 @@ mod root_thread_provider_route_tests {
                     },
                 );
             }
-            Ok(thread_service_api::RootThreadProviderRoute::Native)
+            Ok(())
         }
     }
 
     #[test]
-    fn resolves_missing_and_native_provider_to_native_route() {
+    fn resolves_missing_and_native_provider() {
         let catalog = FakeThreadProviderCatalog;
         for provider in [None, Some("native")] {
-            assert_eq!(
-                resolve_root_thread_provider(
-                    &catalog,
-                    provider,
-                    thread_service_api::ThreadProviderRootCapability::StartThread,
-                )
-                .unwrap(),
-                thread_service_api::RootThreadProviderRoute::Native
-            );
+            resolve_root_thread_provider(
+                &catalog,
+                provider,
+                thread_service_api::ThreadProviderRootCapability::StartThread,
+            )
+            .expect("missing and native providers should resolve");
         }
     }
 
@@ -353,11 +347,7 @@ impl ThreadRequestProcessor {
     ) -> Result<(), JSONRPCErrorError> {
         let request_thread_id = ThreadId::from_string(&params.thread_id).ok();
         if let Some(thread_id) = request_thread_id
-            && self
-                .pending_thread_unloads
-                .lock()
-                .await
-                .contains(&thread_id)
+            && pending_thread_unload_is_closing(&self.pending_thread_unloads, thread_id).await
         {
             self.outgoing
                 .send_error(
@@ -993,7 +983,8 @@ impl ThreadRequestProcessor {
         // the full read still supplies the ordinary errors and diagnostics.
         // The cold full read below derives restart history from the items it
         // parses and returns it, so the caller does not scan the segment again.
-        let pending_unload = self.pending_thread_unloads.lock().await.contains(&thread_id);
+        let pending_unload =
+            pending_thread_unload_is_closing(&self.pending_thread_unloads, thread_id).await;
         let finished = if !pending_unload
             && let Some(owner) = live_thread_listener_handle_or_warn(
                 self.live_thread_listener.as_ref(),
@@ -1111,12 +1102,7 @@ impl ThreadRequestProcessor {
         // Single gate for this path: when tracing is off, drop the timings
         // handle so none of the buckets below read a clock.
         let mut timings = timings.filter(|timings| timings.trace_enabled);
-        if self
-            .pending_thread_unloads
-            .lock()
-            .await
-            .contains(&thread_id)
-        {
+        if pending_thread_unload_is_closing(&self.pending_thread_unloads, thread_id).await {
             return Err(thread_closing_error(thread_id));
         }
         let store_read_started = timings.as_ref().map(|_| std::time::Instant::now());
@@ -1142,11 +1128,8 @@ impl ThreadRequestProcessor {
                 if let Some(live_before_present) = live_no_rollout
                     && live_no_rollout_fallback(live_before_present, no_rollout, live_now)
                 {
-                    if self
-                        .pending_thread_unloads
-                        .lock()
+                    if pending_thread_unload_is_closing(&self.pending_thread_unloads, thread_id)
                         .await
-                        .contains(&thread_id)
                     {
                         return Err(thread_closing_error(thread_id));
                     }
@@ -1272,7 +1255,8 @@ impl ThreadRequestProcessor {
     ) -> Result<NativeResumeOutcome, JSONRPCErrorError> {
         let projected = expected_owner.is_some();
         if let Some(owner) = &expected_owner {
-            let pending_unload = self.pending_thread_unloads.lock().await.contains(&thread_id);
+            let pending_unload =
+                pending_thread_unload_is_closing(&self.pending_thread_unloads, thread_id).await;
             if pending_unload
                 || !live_thread_listener_handle_or_warn(
                     self.live_thread_listener.as_ref(),
@@ -1478,7 +1462,7 @@ impl ThreadRequestProcessor {
             .await
         {
             if let Some(owner) = expected_owner.as_ref() {
-                if self.pending_thread_unloads.lock().await.contains(&thread_id)
+                if pending_thread_unload_is_closing(&self.pending_thread_unloads, thread_id).await
                     || !live_thread_listener_handle_or_warn(
                         self.live_thread_listener.as_ref(),
                         thread_id,
@@ -1825,24 +1809,6 @@ impl ThreadRequestProcessor {
         }))
     }
 
-    pub(super) fn stored_thread_to_api_thread(
-        &self,
-        stored_thread: StoredThread,
-        fallback_provider: &str,
-        include_turns: bool,
-    ) -> Thread {
-        let (mut thread, history) =
-            thread_from_stored_thread(stored_thread, fallback_provider, &self.config.cwd);
-        if include_turns && let Some(history) = history {
-            populate_thread_turns_from_history(
-                &mut thread,
-                &history.items,
-                /*active_turn*/ None,
-            );
-        }
-        thread
-    }
-
     pub(super) async fn read_stored_thread_for_new_fork(
         &self,
         thread_id: ThreadId,
@@ -2140,55 +2106,48 @@ impl ThreadRequestProcessor {
 
         // Persistent forks materialize their own rollout immediately. Ephemeral forks stay
         // pathless, so they rebuild their visible history from the copied source history instead.
-        let mut ephemeral_config_snapshot = None;
-        let mut thread = if session_configured.rollout_path.is_some() {
+        let config_snapshot = self
+            .live_thread_inspection
+            .live_thread_config_snapshot(thread_id)
+            .await
+            .map_err(|err| internal_error(format!("error forking thread: {err}")))?;
+        let (mut thread, thread_history_items, use_source_presentation) =
+            if session_configured.rollout_path.is_some() {
             let stored_thread = self
                 .read_stored_thread_for_new_fork(thread_id, include_turns)
                 .await?;
-            self.stored_thread_to_api_thread(
+            let (thread, history) = thread_from_stored_thread(
                 stored_thread,
                 fallback_model_provider.as_str(),
-                include_turns,
+                &self.config.cwd,
+            );
+            (
+                thread,
+                history.map(|history| history.items).unwrap_or_default(),
+                false,
             )
         } else {
-            let config_snapshot = self
-                .live_thread_inspection
-                .live_thread_config_snapshot(thread_id)
-                .await
-                .map_err(|err| internal_error(format!("error forking thread: {err}")))?;
             // forked thread names do not inherit the source thread name
-            let mut thread = build_thread_from_snapshot(
-                thread_id,
-                session_configured.session_id.to_string(),
-                &config_snapshot,
-                /*path*/ None,
-            );
-            thread.preview = preview_from_rollout_items(&history_items);
-            thread.forked_from_id = Some(source_thread_id.to_string());
-            if include_turns {
-                populate_thread_turns_from_history(
-                    &mut thread,
-                    &history_items,
-                    /*active_turn*/ None,
-                );
-            }
-            apply_fork_config_metadata(&mut thread, &config_snapshot);
-            ephemeral_config_snapshot = Some(config_snapshot);
-            thread
+            (
+                build_thread_from_snapshot(
+                    thread_id,
+                    session_configured.session_id.to_string(),
+                    &config_snapshot,
+                    /*path*/ None,
+                ),
+                history_items.clone(),
+                true,
+            )
         };
+        finalize_fork_thread(
+            &mut thread,
+            &thread_history_items,
+            source_thread_id,
+            use_source_presentation,
+            include_turns,
+        );
         thread.session_id = session_configured.session_id.to_string();
-        let config_snapshot = match ephemeral_config_snapshot {
-            Some(config_snapshot) => config_snapshot,
-            None => {
-                let config_snapshot = self
-                    .live_thread_inspection
-                    .live_thread_config_snapshot(thread_id)
-                    .await
-                    .map_err(|err| internal_error(format!("error forking thread: {err}")))?;
-                apply_fork_config_metadata(&mut thread, &config_snapshot);
-                config_snapshot
-            }
-        };
+        apply_fork_config_metadata(&mut thread, &config_snapshot);
         let usage_snapshot = super::context_usage_replay::usage_snapshot_for_rollout(
             self.live_thread_usage.as_ref(),
             thread_id,
@@ -2286,6 +2245,26 @@ fn apply_fork_config_metadata(
 ) {
     thread.thread_source = config_snapshot.thread_source.map(Into::into);
     overlay_live_root_agent_metadata(thread, config_snapshot);
+}
+
+fn finalize_fork_thread(
+    thread: &mut Thread,
+    history_items: &[RolloutItem],
+    source_thread_id: ThreadId,
+    use_source_presentation: bool,
+    include_turns: bool,
+) {
+    // Ephemeral forks have no stored thread projection to preserve, so they
+    // derive preview and parent identity from the copied source history.
+    // Persistent forks keep the fields projected from their materialized store
+    // row, matching the previous persistent-only read path.
+    if use_source_presentation {
+        thread.preview = preview_from_rollout_items(history_items);
+        thread.forked_from_id = Some(source_thread_id.to_string());
+    }
+    if include_turns {
+        populate_thread_turns_from_history(thread, history_items, /*active_turn*/ None);
+    }
 }
 
 #[cfg(test)]

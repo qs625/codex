@@ -56,7 +56,7 @@ pub(super) struct ListenerTaskContext {
     pub(super) pending_thread_unloads: Arc<Mutex<HashSet<ThreadId>>>,
     pub(super) thread_watch_manager: ThreadWatchManager,
     pub(super) thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks,
-    /// Best-effort archive of a closed agent's subtree, spawned from the
+    /// Best-effort archive of a closed agent's receiver thread, spawned from the
     /// per-thread listener when a successful `CollabCloseEnd` arrives.
     pub(super) close_agent_archive: Option<CloseAgentArchiveDeps>,
     pub(super) codex_home: PathBuf,
@@ -189,6 +189,21 @@ pub(super) enum EnsureConversationListenerResult {
     ConnectionClosed,
 }
 
+pub(super) async fn pending_thread_unload_is_closing(
+    pending_thread_unloads: &Arc<Mutex<HashSet<ThreadId>>>,
+    thread_id: ThreadId,
+) -> bool {
+    let pending_thread_unloads = pending_thread_unloads.lock().await;
+    thread_is_closing(&pending_thread_unloads, thread_id)
+}
+
+pub(super) fn thread_is_closing(
+    pending_thread_unloads: &HashSet<ThreadId>,
+    thread_id: ThreadId,
+) -> bool {
+    pending_thread_unloads.contains(&thread_id)
+}
+
 #[expect(
     clippy::await_holding_invalid_type,
     reason = "listener subscription must be serialized against pending unloads"
@@ -200,7 +215,7 @@ pub(super) async fn ensure_conversation_listener(
 ) -> Result<EnsureConversationListenerResult, JSONRPCErrorError> {
     {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
-        if pending_thread_unloads.contains(&conversation_id) {
+        if thread_is_closing(&pending_thread_unloads, conversation_id) {
             return Err(thread_closing_error(conversation_id));
         }
     }
@@ -226,7 +241,7 @@ pub(super) async fn ensure_conversation_listener(
         && thread_state.lock().await.listener_matches(session_id)
     {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
-        if pending_thread_unloads.contains(&conversation_id) {
+        if thread_is_closing(&pending_thread_unloads, conversation_id) {
             return Err(thread_closing_error(conversation_id));
         }
         return match listener_task_context
@@ -256,7 +271,7 @@ pub(super) async fn ensure_conversation_listener(
     };
     let (thread_state, inserted_subscription) = {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
-        if pending_thread_unloads.contains(&conversation_id) {
+        if thread_is_closing(&pending_thread_unloads, conversation_id) {
             return Err(thread_closing_error(conversation_id));
         }
         let Some(subscription) = listener_task_context
@@ -484,7 +499,7 @@ pub(super) async fn ensure_listener_task_running(
                         && let EventMsg::CollabCloseEnd(end_event) = &event.msg
                     {
                         // `close_agent` already published its ItemCompleted item
-                        // above; archiving the receiver's subtree is a detached
+                        // above; archiving the receiver thread is a detached
                         // side effect so a slow or failing archive can never
                         // delay or fail the close result.
                         spawn_close_agent_archive(
@@ -550,7 +565,7 @@ pub(super) async fn ensure_listener_task_running(
                     }
                     {
                         let mut pending_thread_unloads = pending_thread_unloads.lock().await;
-                        if pending_thread_unloads.contains(&conversation_id) {
+                        if thread_is_closing(&pending_thread_unloads, conversation_id) {
                             continue;
                         }
                         if !unloading_state.should_unload_now() {
@@ -584,7 +599,7 @@ pub(super) async fn ensure_listener_task_running(
         // owns the thread state's teardown. Reclaiming it here would race ahead
         // of a timed-out shutdown and recreate the state/session mismatch that
         // the timeout path is required to preserve.
-        if pending_thread_unloads.lock().await.contains(&conversation_id) {
+        if thread_is_closing(&pending_thread_unloads.lock().await, conversation_id) {
             return;
         }
         // A listener is the last owner of a thread entry once its connections
@@ -829,7 +844,7 @@ pub(super) async fn handle_pending_thread_resume_request(
 
     {
         let pending_thread_unloads = pending_thread_unloads.lock().await;
-        if pending_thread_unloads.contains(&conversation_id) {
+        if thread_is_closing(&pending_thread_unloads, conversation_id) {
             drop(pending_thread_unloads);
             outgoing
                 .send_error(

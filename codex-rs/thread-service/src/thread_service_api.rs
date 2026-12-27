@@ -15,7 +15,6 @@ use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
 use thread_service_api::PersistedThreadMetadataRuntime;
 use thread_service_api::RootThreadProviderResolutionError;
-use thread_service_api::RootThreadProviderRoute;
 use thread_service_api::ThreadAgentDeletionRuntime;
 use thread_service_api::ThreadModelCatalogEntry;
 use thread_service_api::ThreadModelSelection;
@@ -92,9 +91,9 @@ fn runtime_thread_provider_descriptors() -> Vec<ThreadProviderRuntimeDescriptor>
 fn resolve_runtime_root_thread_provider(
     provider_id: Option<&str>,
     capability: ThreadProviderRootCapability,
-) -> Result<RootThreadProviderRoute, RootThreadProviderResolutionError> {
+) -> Result<(), RootThreadProviderResolutionError> {
     let Some(provider_id) = provider_id else {
-        return Ok(RootThreadProviderRoute::Native);
+        return Ok(());
     };
     let Some(descriptor) = runtime_thread_provider_descriptors()
         .into_iter()
@@ -112,7 +111,7 @@ fn resolve_runtime_root_thread_provider(
         });
     }
     match descriptor.kind {
-        ThreadProviderRuntimeKind::Native => Ok(RootThreadProviderRoute::Native),
+        ThreadProviderRuntimeKind::Native => Ok(()),
     }
 }
 
@@ -336,7 +335,7 @@ impl ThreadProviderCatalogRuntime for ThreadService {
         &self,
         provider_id: Option<&str>,
         capability: ThreadProviderRootCapability,
-    ) -> Result<RootThreadProviderRoute, RootThreadProviderResolutionError> {
+    ) -> Result<(), RootThreadProviderResolutionError> {
         resolve_runtime_root_thread_provider(provider_id, capability)
     }
 }
@@ -485,14 +484,11 @@ mod tests {
                 capability: ThreadProviderRootCapability::StartThread,
             }
         );
-        assert_eq!(
-            resolve_runtime_root_thread_provider(
-                Some("native"),
-                ThreadProviderRootCapability::RestoreSnapshot,
-            )
-            .unwrap(),
-            RootThreadProviderRoute::Native
-        );
+        resolve_runtime_root_thread_provider(
+            Some("native"),
+            ThreadProviderRootCapability::RestoreSnapshot,
+        )
+        .expect("native provider should support snapshot restore");
         assert_eq!(
             resolve_runtime_root_thread_provider(
                 Some("unknown"),

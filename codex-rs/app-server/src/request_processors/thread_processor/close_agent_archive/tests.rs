@@ -224,7 +224,7 @@ async fn archives_receiver_once_and_notifies() {
     assert!(harness.deps.should_archive(receiver).await);
     let archived = harness
         .deps
-        .archive_closed_agent_subtree(receiver)
+        .archive_closed_agent_thread(receiver)
         .await;
     assert_eq!(archived, vec![receiver]);
 
@@ -248,7 +248,7 @@ async fn archives_receiver_once_and_notifies() {
     let calls_before = store.calls().await.archive_thread;
     let again = harness
         .deps
-        .archive_closed_agent_subtree(receiver)
+        .archive_closed_agent_thread(receiver)
         .await;
     assert!(again.is_empty());
     assert_eq!(store.calls().await.archive_thread, calls_before);
@@ -296,7 +296,7 @@ async fn archives_based_on_liveness_without_edge_state() {
     assert!(
         harness
             .deps
-            .archive_closed_agent_subtree(receiver)
+            .archive_closed_agent_thread(receiver)
             .await
             .is_empty(),
         "a missing persisted thread has nothing to archive"
@@ -331,14 +331,14 @@ async fn archive_skips_missing_thread_and_still_notifies_archived_receiver() {
     assert!(
         harness
             .deps
-            .archive_closed_agent_subtree(missing)
+            .archive_closed_agent_thread(missing)
             .await
             .is_empty(),
         "a missing thread must be skipped, not propagated as an error"
     );
     let archived = harness
         .deps
-        .archive_closed_agent_subtree(receiver)
+        .archive_closed_agent_thread(receiver)
         .await;
     assert_eq!(archived, vec![receiver]);
     assert_eq!(
