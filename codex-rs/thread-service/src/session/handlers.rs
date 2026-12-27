@@ -7,6 +7,7 @@ use crate::session::QueuedSubmission;
 use crate::session::SessionSettingsUpdate;
 use crate::session::SteerInputError;
 use crate::session::SubmissionReceiver;
+use crate::session::MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS;
 use crate::session::shutdown_mcp_connection_runtime;
 use crate::session::session::Session;
 
@@ -184,14 +185,23 @@ pub(super) async fn user_input_or_turn_inner(
                     .set_responsesapi_client_metadata(responsesapi_client_metadata);
             }
             current_context.session_telemetry.user_prompt(&items);
-            sess.services
+            if let Err(err) = sess
+                .services
                 .mcp_service
                 .refresh_servers_if_requested(
                     sess.as_ref(),
                     current_context.as_ref(),
                     Some(sess.mcp_elicitation_reviewer()),
                 )
+                .await
+            {
+                sess.send_event_raw(Event {
+                    id: sub_id,
+                    msg: EventMsg::Error(err.to_error_event(None)),
+                })
                 .await;
+                return;
+            }
             sess.spawn_task(
                 Arc::clone(&current_context),
                 items,
@@ -720,12 +730,6 @@ async fn shutdown_session_runtime(
 /// Only emit the shutdown phase breakdown when teardown is actually slow; a
 /// routine teardown should not add a log line.
 const SHUTDOWN_PHASE_SLOW_THRESHOLD_MS: u64 = 200;
-/// Upper bound on waiting for the MCP connection manager write lock during
-/// session teardown. Several read-only MCP paths hold the read guard across
-/// awaits; if one is wedged, teardown must still proceed and let the manager's
-/// clients be dropped by the session owner.
-const MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS: u64 = 1;
-
 /// Named laps of [`shutdown_session_runtime`], in execution order.
 ///
 /// Every field stays `None` when the performance-timings marker is off, so a normal

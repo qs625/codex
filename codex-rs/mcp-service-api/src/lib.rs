@@ -149,6 +149,14 @@ pub trait McpToolRuntime: Send + Sync {
 pub trait McpConnectionRuntime: McpToolRuntime {
     fn has_servers(&self) -> bool;
 
+    /// Cheap, owned snapshot of the runtime's shared state.
+    ///
+    /// Session code acquires the manager lock only long enough to take this
+    /// snapshot and then releases the guard before awaiting any MCP I/O. The
+    /// snapshot shares the underlying server state, but shutting down the
+    /// manager invalidates it so a stale snapshot cannot restart a child.
+    fn snapshot(&self) -> Arc<dyn McpConnectionRuntime>;
+
     fn set_approval_policy(&self, approval_policy: &Constrained<AskForApproval>);
 
     fn set_permission_profile(&self, permission_profile: PermissionProfile);
@@ -378,9 +386,9 @@ impl McpAuthRuntime for DisabledMcpAuthRuntime {
 }
 
 /// No-op MCP connection runtime used by composition-light callers.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct DisabledMcpConnectionRuntime {
-    elicitations_auto_deny: AtomicBool,
+    elicitations_auto_deny: Arc<AtomicBool>,
 }
 
 impl McpToolRuntime for DisabledMcpConnectionRuntime {
@@ -417,6 +425,10 @@ impl McpToolRuntime for DisabledMcpConnectionRuntime {
 impl McpConnectionRuntime for DisabledMcpConnectionRuntime {
     fn has_servers(&self) -> bool {
         false
+    }
+
+    fn snapshot(&self) -> Arc<dyn McpConnectionRuntime> {
+        Arc::new(self.clone())
     }
 
     fn set_approval_policy(&self, _approval_policy: &Constrained<AskForApproval>) {}

@@ -8,6 +8,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -116,16 +118,16 @@ pub struct McpConnectionManager {
     ///   short-circuiting on a stale "already tried" flag.
     /// - A concurrent caller waits for the in-flight launch instead of
     ///   returning early with an empty catalog.
-    startup: tokio::sync::Mutex<StartupState>,
+    startup: Arc<tokio::sync::Mutex<StartupState>>,
     /// Inputs the first launch needs. `None` for managers built by
     /// `new_uninitialized`, which never launch anything on their own.
-    startup_plan: Option<McpStartupPlan>,
+    startup_plan: Arc<std::sync::Mutex<Option<McpStartupPlan>>>,
     /// Last time each server was actually used for a tool/resource request.
     ///
     /// Distinct from "is the thread loaded": this is the signal an idle
     /// release policy needs, and it is diagnostics-only until that policy
     /// exists. Missing entries mean "never used since startup".
-    last_used_at: std::sync::Mutex<HashMap<String, Instant>>,
+    last_used_at: Arc<std::sync::Mutex<HashMap<String, Instant>>>,
     /// Manager start, used as the "not used yet" baseline for idle time.
     started_at: Instant,
     /// Last `mcp_child_idle` state emitted per server.
@@ -135,9 +137,15 @@ pub struct McpConnectionManager {
     /// a steady idle fleet stays silent instead of writing one line per server
     /// per scan. A child's first sighting and its `ready` flip are silent too;
     /// `mcp_child_lifecycle`/`mcp_child_ready` already record those.
-    last_idle_sample: std::sync::Mutex<HashMap<String, IdleSampleState>>,
+    last_idle_sample: Arc<std::sync::Mutex<HashMap<String, IdleSampleState>>>,
     elicitation_requests: ElicitationRequestManager,
     startup_cancellation_token: CancellationToken,
+    closed: Arc<AtomicBool>,
+    /// Whether dropping this instance owns the shared server state.
+    ///
+    /// Snapshots share the manager's state but must not cancel it when they
+    /// are dropped; only the original manager tears down children.
+    owns_state: bool,
     /// Owning thread, recorded once at construction so the lifecycle events for
     /// both `start` and `shutdown` carry the same identity. Diagnostics only.
     thread_id: Option<String>,
@@ -190,6 +198,7 @@ impl IdleSampleState {
 
 /// Everything the deferred first launch needs that is not already on the
 /// entries themselves.
+#[derive(Clone)]
 struct McpStartupPlan {
     tx_event: Sender<Event>,
     submit_id: String,
@@ -197,6 +206,7 @@ struct McpStartupPlan {
 }
 
 /// One configured MCP server, which may or may not have a live child.
+#[derive(Clone)]
 pub(crate) struct ServerEntry {
     /// Name and owning thread, kept so a restart can record the same
     /// lifecycle event shape as the first launch. Diagnostics only.
@@ -210,7 +220,7 @@ pub(crate) struct ServerEntry {
     /// The catalog is kept across a release so turn assembly still sees the
     /// full tool set; dropping it would make the model lose tools until the
     /// next real request, and would also force an immediate reconnect.
-    state: tokio::sync::Mutex<ServerState>,
+    state: Arc<tokio::sync::Mutex<ServerState>>,
     /// In-flight tool/resource requests. A release must not interrupt these.
     in_flight: Arc<std::sync::atomic::AtomicUsize>,
     /// Serializes restart so concurrent callers share one startup.
@@ -332,13 +342,13 @@ impl ServerEntry {
             server_name: server_name.into(),
             thread_id,
             starter,
-            state: tokio::sync::Mutex::new(ServerState {
+            state: Arc::new(tokio::sync::Mutex::new(ServerState {
                 client: Some(client),
                 catalog: None,
                 spawned_at: Instant::now(),
                 failure_logged: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 auth_recovery_remaining: AUTH_RECOVERY_RELAUNCH_BUDGET,
-            }),
+            })),
             in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             restart: Arc::new(tokio::sync::Mutex::new(())),
             cancel_root,
@@ -372,13 +382,13 @@ impl ServerEntry {
             server_name,
             thread_id,
             starter,
-            state: tokio::sync::Mutex::new(ServerState {
+            state: Arc::new(tokio::sync::Mutex::new(ServerState {
                 client: None,
                 catalog: None,
                 spawned_at: Instant::now(),
                 failure_logged: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 auth_recovery_remaining: AUTH_RECOVERY_RELAUNCH_BUDGET,
-            }),
+            })),
             in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             restart: Arc::new(tokio::sync::Mutex::new(())),
             cancel_root,
@@ -446,10 +456,13 @@ impl ServerEntry {
         clippy::await_holding_invalid_type,
         reason = "restart guard must serialize the full startup, so it is held across the state lock"
     )]
-    async fn start_client_if_needed(&self) {
+    async fn start_client_if_needed(&self, manager_closed: &AtomicBool) {
         let _restart = self.restart.lock().await;
         let mut state = self.state.lock().await;
-        if state.client.is_some() {
+        if manager_closed.load(Ordering::Acquire)
+            || self.cancel_root.is_cancelled()
+            || state.client.is_some()
+        {
             return;
         }
         emit_mcp_child_lifecycle(
@@ -482,6 +495,9 @@ impl ServerEntry {
         {
             let _restart = self.restart.lock().await;
             let mut state = self.state.lock().await;
+            if self.cancel_root.is_cancelled() {
+                return state.catalog.clone();
+            }
             let auth_failed = state.client.as_ref().is_some_and(|client| {
                 client.startup_failed.load(std::sync::atomic::Ordering::Acquire)
                     && client
@@ -523,6 +539,9 @@ impl ServerEntry {
         let _restart = self.restart.lock().await;
         let (client, failure_logged) = {
             let mut state = self.state.lock().await;
+            if self.cancel_root.is_cancelled() {
+                return Err(StartupOutcomeError::Cancelled);
+            }
             match state.client.clone() {
                 Some(client) => (client, Arc::clone(&state.failure_logged)),
                 None => {
@@ -755,23 +774,25 @@ impl McpConnectionManager {
         Self {
             servers: HashMap::new(),
             server_metadata: HashMap::new(),
-            startup: tokio::sync::Mutex::new(StartupState::NotStarted),
-            startup_plan: None,
-            last_used_at: std::sync::Mutex::new(HashMap::new()),
+            startup: Arc::new(tokio::sync::Mutex::new(StartupState::NotStarted)),
+            startup_plan: Arc::new(std::sync::Mutex::new(None)),
+            last_used_at: Arc::new(std::sync::Mutex::new(HashMap::new())),
             started_at: Instant::now(),
-            last_idle_sample: std::sync::Mutex::new(HashMap::new()),
+            last_idle_sample: Arc::new(std::sync::Mutex::new(HashMap::new())),
             elicitation_requests: ElicitationRequestManager::new(
                 approval_policy.value(),
                 permission_profile.clone(),
                 /*reviewer*/ None,
             ),
             startup_cancellation_token: CancellationToken::new(),
+            closed: Arc::new(AtomicBool::new(false)),
+            owns_state: true,
             thread_id: None,
         }
     }
 
     pub fn has_servers(&self) -> bool {
-        !self.servers.is_empty()
+        !self.closed.load(Ordering::Acquire) && !self.servers.is_empty()
     }
 
     /// Test-only: install a pre-built client under `server`.
@@ -821,7 +842,10 @@ impl McpConnectionManager {
     /// Test-only: make `ensure_started` able to launch the installed entries.
     #[cfg(test)]
     fn install_startup_plan(&mut self, tx_event: Sender<Event>) {
-        self.startup_plan = Some(McpStartupPlan {
+        *self
+            .startup_plan
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(McpStartupPlan {
             tx_event,
             submit_id: "test-submit".to_string(),
             auth_entries: HashMap::new(),
@@ -847,6 +871,14 @@ impl McpConnectionManager {
         entry.cancel_root = root;
     }
 
+    fn close_shared_state(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.startup_cancellation_token.cancel();
+        for entry in self.servers.values() {
+            entry.cancel_root.cancel();
+        }
+    }
+
     /// Drain all MCP clients from this manager and return a future that stops
     /// them and terminates their stdio server processes.
     ///
@@ -858,7 +890,7 @@ impl McpConnectionManager {
         &mut self,
         reason: McpChildShutdownReason,
     ) -> impl std::future::Future<Output = ()> + Send + 'static {
-        self.startup_cancellation_token.cancel();
+        self.close_shared_state();
         // Answer every pending server elicitation with `Cancel` so an rmcp
         // request task cannot stay blocked on a responder whose UI/thread is
         // already gone. The map is cleared before any client shutdown is
@@ -868,7 +900,10 @@ impl McpConnectionManager {
         self.server_metadata.clear();
         // Nothing may launch after a shutdown: drop the plan so a later
         // `ensure_started` is a no-op instead of spawning an empty completion.
-        self.startup_plan = None;
+        *self
+            .startup_plan
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         let thread_id = self.thread_id.clone();
         async move {
             // Cancel every child and collect its shutdown future first so a
@@ -876,7 +911,8 @@ impl McpConnectionManager {
             // the same deadline.
             let mut clients = Vec::new();
             for (server, entry) in servers {
-                let client = entry.state.into_inner().client;
+                let mut state = entry.state.lock().await;
+                let client = state.client.take();
                 let Some(client) = client else {
                     continue;
                 };
@@ -1214,17 +1250,19 @@ impl McpConnectionManager {
         let manager = Self {
             servers,
             server_metadata,
-            startup: tokio::sync::Mutex::new(StartupState::NotStarted),
-            startup_plan: Some(McpStartupPlan {
+            startup: Arc::new(tokio::sync::Mutex::new(StartupState::NotStarted)),
+            startup_plan: Arc::new(std::sync::Mutex::new(Some(McpStartupPlan {
                 tx_event,
                 submit_id,
                 auth_entries,
-            }),
-            last_used_at: std::sync::Mutex::new(HashMap::new()),
+            }))),
+            last_used_at: Arc::new(std::sync::Mutex::new(HashMap::new())),
             started_at: Instant::now(),
-            last_idle_sample: std::sync::Mutex::new(HashMap::new()),
+            last_idle_sample: Arc::new(std::sync::Mutex::new(HashMap::new())),
             elicitation_requests: elicitation_requests,
             startup_cancellation_token: cancel_token.clone(),
+            closed: Arc::new(AtomicBool::new(false)),
+            owns_state: true,
             thread_id,
         };
         (manager, cancel_token)
@@ -1250,14 +1288,22 @@ impl McpConnectionManager {
         reason = "startup guard must serialize the whole startup sequence, so it is held across nested awaits"
     )]
     async fn ensure_started(&self) {
-        let Some(plan) = self.startup_plan.as_ref() else {
+        if self.closed.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(plan) = self
+            .startup_plan
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        else {
             return;
         };
         let mut state = self.startup.lock().await;
-        if *state == StartupState::Done {
+        if self.closed.load(Ordering::Acquire) || *state == StartupState::Done {
             return;
         }
-        self.launch_all_servers(plan).await;
+        self.launch_all_servers(&plan).await;
         *state = StartupState::Done;
     }
 
@@ -1273,6 +1319,9 @@ impl McpConnectionManager {
         // round rather than a server that silently never finished.
         let mut snapshot_ready = Vec::new();
         for (server_name, entry) in &self.servers {
+            if self.closed.load(Ordering::Acquire) {
+                break;
+            }
             let cancel_token = entry.cancel_root.clone();
             // A server whose catalog is persisted can serve this turn's tool
             // directory without a child. Skipping the fork here is what keeps
@@ -1324,6 +1373,9 @@ impl McpConnectionManager {
             let async_managed_client = {
                 let _restart = entry.restart.lock().await;
                 let mut state = entry.state.lock().await;
+                if self.closed.load(Ordering::Acquire) || entry.cancel_root.is_cancelled() {
+                    break;
+                }
                 match state.client.clone() {
                     Some(client) => (client, Arc::clone(&state.failure_logged)),
                     None => {
@@ -1473,7 +1525,13 @@ impl McpConnectionManager {
     /// Returns all tools with model-visible names normalized.
     #[instrument(level = "trace", skip_all)]
     pub async fn list_all_tools(&self) -> Vec<ToolInfo> {
+        if self.closed.load(Ordering::Acquire) {
+            return Vec::new();
+        }
         self.ensure_started().await;
+        if self.closed.load(Ordering::Acquire) {
+            return Vec::new();
+        }
         // Turn assembly already walks every client; piggyback the diagnostics
         // snapshot here instead of adding a second polling task. Gated by the
         // opt-in marker, so a normal install only pays one atomic load.
@@ -1540,6 +1598,9 @@ impl McpConnectionManager {
         let Some(entry) = self.servers.get(server_name) else {
             return Vec::new();
         };
+        if self.closed.load(Ordering::Acquire) {
+            return Vec::new();
+        }
         // Start only this server instead of `ensure_started()`, which launches
         // every server and synchronously parses each one's on-disk catalog
         // (the ~10MB `rea` schema costs ~130ms). The apps/connectors section
@@ -1553,8 +1614,13 @@ impl McpConnectionManager {
         // `ensure_started` is a no-op when no startup plan is installed (a
         // disabled or already-shut-down manager), so keep that property here:
         // never fork a child that the manager would not have launched anyway.
-        if self.startup_plan.is_some() {
-            entry.start_client_if_needed().await;
+        let has_startup_plan = self
+            .startup_plan
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_some();
+        if has_startup_plan && !self.closed.load(Ordering::Acquire) {
+            entry.start_client_if_needed(self.closed.as_ref()).await;
         }
         let Some(server_tools) = entry.catalog().await else {
             warn!(
@@ -1940,6 +2006,23 @@ impl McpConnectionRuntime for McpConnectionManager {
         McpConnectionManager::has_servers(self)
     }
 
+    fn snapshot(&self) -> Arc<dyn McpConnectionRuntime> {
+        Arc::new(Self {
+            servers: self.servers.clone(),
+            server_metadata: self.server_metadata.clone(),
+            startup: Arc::clone(&self.startup),
+            startup_plan: Arc::clone(&self.startup_plan),
+            last_used_at: Arc::clone(&self.last_used_at),
+            started_at: self.started_at,
+            last_idle_sample: Arc::clone(&self.last_idle_sample),
+            elicitation_requests: self.elicitation_requests.clone(),
+            startup_cancellation_token: self.startup_cancellation_token.clone(),
+            closed: Arc::clone(&self.closed),
+            owns_state: false,
+            thread_id: self.thread_id.clone(),
+        })
+    }
+
     fn set_approval_policy(&self, approval_policy: &Constrained<AskForApproval>) {
         McpConnectionManager::set_approval_policy(self, approval_policy);
     }
@@ -2297,9 +2380,11 @@ fn client_elicitation_capability(support: McpClientElicitationSupport) -> Elicit
 
 impl Drop for McpConnectionManager {
     fn drop(&mut self) {
-        self.startup_cancellation_token.cancel();
-        self.elicitation_requests.cancel_all();
-        self.servers.clear();
+        if self.owns_state {
+            self.close_shared_state();
+            self.elicitation_requests.cancel_all();
+            self.servers.clear();
+        }
     }
 }
 

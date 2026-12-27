@@ -27,6 +27,7 @@ use protocol::mcp::ReadResourceResult;
 use protocol::mcp::RequestId;
 use protocol::mcp::Resource;
 use protocol::mcp::ResourceTemplate;
+use protocol::error::ProtocolResult;
 use protocol::protocol::McpInvocation;
 use protocol::protocol::ReviewDecision;
 use skill_service_api::SkillMetadata;
@@ -137,7 +138,7 @@ impl McpSkillDependencyHost for ServiceMcpSkillDependencyHost<'_> {
         servers: HashMap<String, config_types::McpServerConfig>,
         store_mode: config_types::OAuthCredentialsStoreMode,
         elicitation_reviewer: Option<mcp_types::ElicitationReviewerHandle>,
-    ) -> McpRuntimeFuture<'a, ()> {
+    ) -> McpRuntimeFuture<'a, ProtocolResult<()>> {
         let refresh_config = protocol::protocol::McpServerRefreshConfig {
             mcp_servers: serde_json::to_value(servers)
                 .unwrap_or_else(|_| serde_json::Value::Object(Default::default())),
@@ -166,7 +167,7 @@ impl McpServiceApi for McpService {
         cancellation_token: &'a tokio_util::sync::CancellationToken,
         mentioned_skills: &'a [SkillMetadata],
         elicitation_reviewer: Option<mcp_types::ElicitationReviewerHandle>,
-    ) -> McpRuntimeFuture<'a, ()> {
+    ) -> McpRuntimeFuture<'a, ProtocolResult<()>> {
         let host = ServiceMcpSkillDependencyHost { session, turn };
         let turn_context = McpSkillDependencyTurnContext {
             approval_policy: turn.approval_policy(),
@@ -181,7 +182,7 @@ impl McpServiceApi for McpService {
                 mentioned_skills,
                 elicitation_reviewer,
             )
-            .await;
+            .await
         })
     }
 
@@ -403,11 +404,11 @@ impl McpServiceApi for McpService {
         session: &'a dyn ThreadContextCapability,
         turn: &'a dyn ThreadTurnCapability,
         elicitation_reviewer: Option<mcp_types::ElicitationReviewerHandle>,
-    ) -> McpRuntimeFuture<'a, ()> {
+    ) -> McpRuntimeFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             session
                 .refresh_mcp_servers_if_requested(turn, elicitation_reviewer)
-                .await;
+                .await
         })
     }
 

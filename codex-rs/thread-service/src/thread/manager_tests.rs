@@ -10,6 +10,7 @@ use features::Feature;
 use core_test_support::PathBufExt;
 use core_test_support::PathExt;
 use core_test_support::responses::mount_models_once;
+use futures::FutureExt;
 use model_service_api::ModelCatalogRefresh;
 use pretty_assertions::assert_eq;
 use protocol::AgentPath;
@@ -51,7 +52,13 @@ const TEST_INSTALLATION_ID: &str = "11111111-1111-4111-8111-111111111111";
 async fn agent_delete_termination_wait_returns_on_completion() {
     let thread_id = ThreadId::new();
     let started = std::time::Instant::now();
-    wait_for_agent_delete_termination(thread_id, std::future::ready(())).await;
+    wait_for_bounded_shutdown_termination(
+        thread_id,
+        AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT,
+        "agent deletion",
+        std::future::ready(()),
+    )
+    .await;
     assert!(started.elapsed() < AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT);
 }
 
@@ -59,7 +66,13 @@ async fn agent_delete_termination_wait_returns_on_completion() {
 async fn agent_delete_termination_wait_is_bounded_for_wedged_session_loop() {
     let thread_id = ThreadId::new();
     let started = tokio::time::Instant::now();
-    wait_for_agent_delete_termination(thread_id, std::future::pending::<()>()).await;
+    wait_for_bounded_shutdown_termination(
+        thread_id,
+        AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT,
+        "agent deletion",
+        std::future::pending::<()>(),
+    )
+    .await;
     // Returns instead of hanging, and only after the configured deadline.
     assert_eq!(started.elapsed(), AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT);
 }
@@ -897,6 +910,7 @@ struct StartupPersistenceProbe {
     created_ids: std::sync::Mutex<Vec<ThreadId>>,
     updates: std::sync::atomic::AtomicUsize,
     shutdowns: std::sync::atomic::AtomicUsize,
+    shutdown_notify: tokio::sync::Notify,
     fail_update: AtomicBool,
 }
 
@@ -943,6 +957,7 @@ impl thread_store_api::LiveThreadHandle for StartupProbeHandle {
         Box::pin(async move {
             self.inner.shutdown().await?;
             self.probe.shutdowns.fetch_add(1, Ordering::SeqCst);
+            self.probe.shutdown_notify.notify_one();
             Ok(())
         })
     }
@@ -1119,6 +1134,90 @@ async fn persistent_root_start_checks_metadata_write_and_releases_failed_reserva
     assert_eq!(manager.agent_control().get_agent_metadata(started.thread_id)
         .and_then(|m| m.agent_path), None);
     manager.state.shutdown_live_thread(started.thread_id).await.expect("shutdown");
+}
+
+#[tokio::test(start_paused = true)]
+async fn persistent_root_metadata_failure_bounds_cleanup_of_a_wedged_session_loop() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = temp_dir.path().join("workspace").abs();
+    config.model_catalog = Some(model_service::bundled_models_response().expect("models"));
+    std::fs::create_dir_all(&config.codex_home).expect("home");
+    std::fs::create_dir_all(&config.cwd).expect("cwd");
+    let store = thread_store_from_config(&config, None);
+    let probe = Arc::new(StartupPersistenceProbe::default());
+    probe.fail_update.store(true, Ordering::SeqCst);
+    let manager = test_thread_service_manager_with_startup_factory(
+        &config,
+        AuthManager::from_auth_for_testing(AuthMethod::from_api_key("dummy")),
+        store.clone(),
+        None,
+        TEST_INSTALLATION_ID.to_string(),
+        Arc::new(DisabledApiRuntimeFactory),
+        Arc::new(StartupProbeFactory(probe.clone())),
+    );
+    *manager
+        .state
+        .session_loop_termination_override
+        .lock()
+        .expect("override lock") =
+        Some(futures::future::pending::<()>().boxed().shared());
+    let options = || StartThreadOptions {
+        config: config.clone(),
+        initial_history: InitialHistory::New,
+        session_source: Some(SessionSource::VSCode),
+        agent_metadata: Some(AgentMetadata {
+            agent_role: Some("test-role".into()),
+            ..Default::default()
+        }),
+        thread_source: Some(ThreadSource::User),
+        dynamic_tools: Vec::new(),
+        persist_extended_history: false,
+        metrics_service_name: None,
+        parent_trace: None,
+        environments: Vec::new(),
+    };
+
+    let started = tokio::time::Instant::now();
+    let result = tokio::time::timeout(
+        METADATA_FAILURE_SHUTDOWN_TERMINATION_TIMEOUT + Duration::from_secs(1),
+        manager.start_thread_with_options_and_root_mode(
+            options(),
+            Some(protocol::protocol::RootThreadMode::Project),
+        ),
+    )
+    .await
+    .expect("metadata failure cleanup must not wait forever for a wedged session loop");
+    let error = result
+        .err()
+        .expect("metadata failure must still be returned");
+    assert!(
+        error
+            .to_string()
+            .contains("failed to persist root agent metadata")
+    );
+    assert!(
+        error
+            .to_string()
+            .contains("injected startup metadata failure")
+    );
+    assert!(
+        started.elapsed() >= METADATA_FAILURE_SHUTDOWN_TERMINATION_TIMEOUT,
+        "cleanup must wait up to the configured bounded deadline"
+    );
+    assert!(
+        manager.list_thread_ids().await.is_empty(),
+        "the failed thread must be removed even when its loop never terminates"
+    );
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        probe.shutdown_notify.notified(),
+    )
+    .await
+    .expect("the session loop must complete its persistence shutdown");
+    assert_eq!(probe.updates.load(Ordering::SeqCst), 1);
+    assert_eq!(probe.shutdowns.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

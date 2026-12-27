@@ -1065,7 +1065,7 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    ) -> SessionCapabilityFuture<'a, ()>;
+    ) -> SessionCapabilityFuture<'a, ProtocolResult<()>>;
 
     /// Queue one MCP server refresh configuration on the session.
     fn queue_mcp_server_refresh<'a>(
@@ -1103,7 +1103,7 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
         turn: &'a dyn ThreadTurnCapability,
         refresh_config: McpServerRefreshConfig,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    ) -> SessionCapabilityFuture<'a, ()>;
+    ) -> SessionCapabilityFuture<'a, ProtocolResult<()>>;
 
     /// Cancel any in-flight MCP startup owned by this session.
     fn cancel_mcp_startup<'a>(&'a self) -> SessionCapabilityFuture<'a, ()>;

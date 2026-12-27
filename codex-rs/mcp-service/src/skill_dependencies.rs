@@ -17,6 +17,7 @@ use mcp_types::McpPermissionPromptAutoApproveContext;
 use mcp_types::ResolvedMcpOAuthScopes;
 use mcp_types::mcp_permission_prompt_is_auto_approved;
 use mcp_types::resolve_oauth_scopes;
+use protocol::error::ProtocolResult;
 use protocol::models::PermissionProfile;
 use protocol::protocol::AskForApproval;
 use skill_service_api::SkillMetadata;
@@ -67,7 +68,7 @@ pub trait McpSkillDependencyHost: Send + Sync {
         servers: HashMap<String, McpServerConfig>,
         store_mode: OAuthCredentialsStoreMode,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    ) -> McpRuntimeFuture<'a, ()>;
+    ) -> McpRuntimeFuture<'a, ProtocolResult<()>>;
 }
 
 pub async fn maybe_prompt_and_install_mcp_dependencies(
@@ -77,11 +78,11 @@ pub async fn maybe_prompt_and_install_mcp_dependencies(
     _cancellation_token: &CancellationToken,
     mentioned_skills: &[SkillMetadata],
     elicitation_reviewer: Option<ElicitationReviewerHandle>,
-) {
+) -> ProtocolResult<()> {
     let originator_value = originator().value;
     if !is_first_party_originator(originator_value.as_str()) {
         // Only support first-party clients for now.
-        return;
+        return Ok(());
     }
 
     if mentioned_skills.is_empty()
@@ -89,13 +90,13 @@ pub async fn maybe_prompt_and_install_mcp_dependencies(
             .features
             .enabled(features::Feature::SkillMcpDependencyInstall)
     {
-        return;
+        return Ok(());
     }
 
     let installed = host.configured_servers(config).await;
     let missing = collect_missing_mcp_dependencies(mentioned_skills, &installed);
     if missing.is_empty() {
-        return;
+        return Ok(());
     }
 
     if should_install_mcp_dependencies(turn_context, &missing) {
@@ -106,12 +107,13 @@ pub async fn maybe_prompt_and_install_mcp_dependencies(
             mentioned_skills,
             elicitation_reviewer,
         )
-        .await;
+        .await
     } else {
         warn!(
             "skipping auto-install of missing MCP skill dependencies ({}) because approval is required",
             format_missing_mcp_dependencies(&missing)
         );
+        Ok(())
     }
 }
 
@@ -121,27 +123,27 @@ pub async fn maybe_install_mcp_dependencies(
     config: &Config,
     mentioned_skills: &[SkillMetadata],
     elicitation_reviewer: Option<ElicitationReviewerHandle>,
-) {
+) -> ProtocolResult<()> {
     if mentioned_skills.is_empty()
         || !config
             .features
             .enabled(features::Feature::SkillMcpDependencyInstall)
     {
-        return;
+        return Ok(());
     }
 
     let codex_home = config.codex_home.clone();
     let installed = host.configured_servers(config).await;
     let missing = collect_missing_mcp_dependencies(mentioned_skills, &installed);
     if missing.is_empty() {
-        return;
+        return Ok(());
     }
 
     let mut servers = match load_global_mcp_servers(&codex_home).await {
         Ok(servers) => servers,
         Err(err) => {
             warn!("failed to load MCP servers while installing skill dependencies: {err}");
-            return;
+            return Ok(());
         }
     };
 
@@ -157,7 +159,7 @@ pub async fn maybe_install_mcp_dependencies(
     }
 
     if !updated {
-        return;
+        return Ok(());
     }
 
     if let Err(err) = ConfigEditsBuilder::new(&codex_home)
@@ -166,7 +168,7 @@ pub async fn maybe_install_mcp_dependencies(
         .await
     {
         warn!("failed to persist MCP dependencies for mentioned skills: {err}");
-        return;
+        return Ok(());
     }
 
     for (name, server_config) in added {
@@ -242,7 +244,7 @@ pub async fn maybe_install_mcp_dependencies(
         config.mcp_oauth_credentials_store_mode,
         elicitation_reviewer,
     )
-    .await;
+    .await
 }
 
 fn should_install_mcp_dependencies(

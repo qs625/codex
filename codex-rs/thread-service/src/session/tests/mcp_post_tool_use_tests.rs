@@ -63,6 +63,17 @@ mod mcp_post_tool_use_tests {
         shutdown_hangs: bool,
     }
 
+    impl FakeMcpConnectionRuntime {
+        fn snapshot_runtime(&self) -> Arc<dyn McpConnectionRuntime> {
+            Arc::new(Self {
+                tools: self.tools.clone(),
+                call_result: self.call_result.clone(),
+                shutdown_started: self.shutdown_started.clone(),
+                shutdown_hangs: self.shutdown_hangs,
+            })
+        }
+    }
+
     impl McpToolRuntime for FakeMcpConnectionRuntime {
         fn call_tool<'a>(
             &'a self,
@@ -94,6 +105,10 @@ mod mcp_post_tool_use_tests {
     impl McpConnectionRuntime for FakeMcpConnectionRuntime {
         fn has_servers(&self) -> bool {
             !self.tools.is_empty()
+        }
+
+        fn snapshot(&self) -> Arc<dyn McpConnectionRuntime> {
+            self.snapshot_runtime()
         }
 
         fn set_approval_policy(&self, _approval_policy: &config_types::Constrained<AskForApproval>) {
@@ -446,7 +461,8 @@ mod mcp_post_tool_use_tests {
                         config_types::OAuthCredentialsStoreMode::Auto,
                         None,
                     )
-                    .await;
+                    .await
+                    .expect("refresh should succeed");
             },
         )
         .await
@@ -454,6 +470,65 @@ mod mcp_post_tool_use_tests {
         assert!(
             shutdown_started.load(std::sync::atomic::Ordering::SeqCst),
             "config refresh must reach the previous MCP manager shutdown"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn config_refresh_times_out_when_a_read_guard_blocks_the_manager_write_lock() {
+        let (mut session, turn_context) = make_session_and_context().await;
+        session.services.mcp_auth_runtime = Arc::new(mcp_service_api::DisabledMcpAuthRuntime);
+        let old_token = session.mcp_startup_cancellation_token().await;
+        let shutdown_started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        *session.services.mcp_connection_manager.write().await = Box::new(
+            FakeMcpConnectionRuntime {
+                tools: vec![mcp_tool_info()],
+                call_result: CallToolResult {
+                    content: Vec::new(),
+                    structured_content: None,
+                    is_error: Some(false),
+                    meta: None,
+                },
+                shutdown_started: Some(Arc::clone(&shutdown_started)),
+                shutdown_hangs: true,
+            },
+        );
+
+        let read_guard = session.services.mcp_connection_manager.read().await;
+        let started = tokio::time::Instant::now();
+        let result = tokio::time::timeout(
+            Duration::from_secs(MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS + 1),
+            session.refresh_mcp_servers_now(
+                &turn_context,
+                HashMap::new(),
+                config_types::OAuthCredentialsStoreMode::Auto,
+                None,
+            ),
+        )
+        .await
+        .expect("refresh must not wait forever for the manager write lock");
+
+        assert!(
+            matches!(result, Err(ProtocolErr::Timeout)),
+            "refresh must return a retryable timeout when the write lock is blocked: {result:?}"
+        );
+        assert_eq!(
+            started.elapsed(),
+            Duration::from_secs(MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS),
+            "refresh must wait for the configured bounded lock timeout"
+        );
+        assert!(
+            !old_token.is_cancelled(),
+            "a timed-out refresh must not cancel the existing startup token"
+        );
+        assert!(
+            !shutdown_started.load(std::sync::atomic::Ordering::SeqCst),
+            "a timed-out refresh must not shut down the existing manager"
+        );
+        drop(read_guard);
+        assert_eq!(
+            session.list_all_mcp_tools().await,
+            vec![mcp_tool_info()],
+            "the existing manager must remain usable after the failed refresh"
         );
     }
 
