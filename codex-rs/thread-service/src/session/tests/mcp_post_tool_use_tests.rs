@@ -525,10 +525,19 @@ mod mcp_post_tool_use_tests {
             "a timed-out refresh must not shut down the existing manager"
         );
         drop(read_guard);
+        let tools = session.list_all_mcp_tools().await;
         assert_eq!(
-            session.list_all_mcp_tools().await,
-            vec![mcp_tool_info()],
+            tools.len(),
+            1,
             "the existing manager must remain usable after the failed refresh"
+        );
+        assert_eq!(tools[0].server_name, "demo");
+        assert_eq!(tools[0].callable_name, "echo");
+        assert_eq!(tools[0].tool.name, "echo");
+        assert_eq!(tools[0].tool.description.as_deref(), Some("demo echo tool"));
+        assert_eq!(
+            tools[0].tool.input_schema,
+            json!({"type": "object", "properties": {"text": {"type": "string"}}})
         );
     }
 
