@@ -157,6 +157,13 @@ function extractPromptInputs(payload = {}) {
         type: "text",
         text: `Use the ${input.name} skill${input.path ? ` at ${input.path}` : ""}.`,
       });
+      continue;
+    }
+    if (input.type === "inter_agent") {
+      const text = interAgentEnvelopeText(input);
+      if (text) {
+        prompt.push({ type: "text", text });
+      }
     }
   }
   return prompt;
@@ -167,6 +174,31 @@ function textFromPrompt(prompt) {
     .filter((item) => item.type === "text")
     .map((item) => item.text)
     .join("\n");
+}
+
+// Inter-agent envelopes arrive as the client-owned `inter_agent` input kind.
+// ACP adapters only understand plain prompts, so fold the envelope into the
+// same model-visible text the native runtime uses (`inter_agent_envelope_text`).
+function interAgentEnvelopeText(input) {
+  const author = typeof input.author === "string" ? input.author.trim() : "";
+  const recipient =
+    typeof input.recipient === "string" ? input.recipient.trim() : "";
+  const content = typeof input.content === "string" ? input.content.trim() : "";
+  if (!author || !recipient || !content) {
+    return null;
+  }
+  const operation =
+    typeof input.operation === "string" && input.operation.trim()
+      ? input.operation.trim()
+      : "unknown";
+  return [
+    "Inter-agent communication received.",
+    `Author: ${author}`,
+    `Recipient: ${recipient}`,
+    `Operation: ${operation}`,
+    "Content:",
+    content,
+  ].join("\n");
 }
 
 function permissionKind(option) {

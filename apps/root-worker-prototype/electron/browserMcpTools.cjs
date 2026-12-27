@@ -16,6 +16,7 @@ const {
   executeProjectTaskTool,
 } = require("./projectTaskTool.cjs");
 const {
+  INTER_AGENT_TOOL_NAMES,
   INTER_AGENT_TOOL_SPECS,
   executeInterAgentTool,
   isInterAgentToolName,
@@ -326,6 +327,12 @@ async function callInterAgentTool(toolName, input, { threadId, adapter }) {
       typeof threadId === "string" && threadId
         ? (adapter.threadCwd?.(threadId) ?? null)
         : null,
+    callerRuntime:
+      typeof threadId === "string" && threadId
+        ? (await adapter.threadRuntime?.(threadId)) ?? null
+        : null,
+    resolveProvider: (providerId) =>
+      adapter.resolveAgentProvider?.(providerId) ?? null,
     threads: () => adapter.listThreadsForAgents?.(),
     startThread: (payload) => adapter.startAgentThread?.(payload),
     sendInput: (targetThreadId, text) =>
@@ -567,14 +574,16 @@ const CLOUD_OWNED_TOOL_NAMES = new Set([
   ...SCHEDULE_TOOLS.map((tool) => tool.name),
 ]);
 // ACP agents are ordinary MCP clients running under the Morpheus thread. They
-// have no ACP runtime push/restart path and must not create a parallel
-// subagent tree, so only the tools with a direct ACP meaning are exposed.
+// have no ACP runtime push/restart path, so only the tools with a direct ACP
+// meaning are exposed. Inter-agent tools are included: an ACP agent may spawn
+// and address agents in its own tree (children can run on any provider).
 const ACP_VISIBLE_TOOL_NAMES = new Set([
   "browser",
   PROJECT_TASK_TOOL_NAME,
   ARTIFACT_TOOL_NAME,
   REPLY_TOOL_NAME,
   REQUEST_USER_INPUT_TOOL_NAME,
+  ...INTER_AGENT_TOOL_NAMES,
 ]);
 
 function createBrowserMcpTools(adapter) {

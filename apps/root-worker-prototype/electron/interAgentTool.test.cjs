@@ -25,6 +25,18 @@ function makeDeps(overrides = {}) {
     callerThreadId: "caller-1",
     callerAgentPath: "/self",
     callerCwd: "/repo/main",
+    callerRuntime: null,
+    resolveProvider: async (providerId) =>
+      providerId === "codex-acp"
+        ? { id: "codex-acp", kind: "acp", available: true }
+        : providerId === "claude-acp"
+          ? {
+              id: "claude-acp",
+              kind: "acp",
+              available: false,
+              unavailableReason: "Claude adapter not installed",
+            }
+          : null,
     startThread: async (payload) => {
       started.push(payload);
       const thread = { id: `thread-${nextThread++}`, lifecycleStatus: { type: "active", activeFlags: [] } };
@@ -53,6 +65,7 @@ test("spawn_agent schema no longer offers agent_type", () => {
     "cwd",
     "message",
     "model",
+    "provider",
     "reasoning_effort",
     "service_tier",
     "task_name",
@@ -310,6 +323,8 @@ test("list_agents and read_agent report stored identity plus live status", async
       // No live thread backs the caller's root in this fake, and a missing
       // thread is reported as shutdown rather than running.
       lifecycleStatus: "shutdown",
+      provider: null,
+      model: null,
     },
     {
       agentName: "/self/worker",
@@ -317,6 +332,8 @@ test("list_agents and read_agent report stored identity plus live status", async
       agentRole: null,
       description: null,
       lifecycleStatus: "running",
+      provider: "native",
+      model: null,
     },
   ]);
 
@@ -685,4 +702,142 @@ test("close_agent reports a typed timeout when thread/archive times out and keep
   assert.equal(closed.isError, true);
   assert.equal(closed.structuredContent.error.code, "timeout");
   assert.equal(store.getByPath("/self/worker").closedAt, null);
+});
+
+test("spawn_agent inherits the caller's provider/model/effort/tier when unspecified", async () => {
+  const { deps, started } = makeDeps({
+    deps: {
+      callerRuntime: {
+        providerId: "native",
+        model: "gpt-5",
+        modelProvider: "openai",
+        reasoningEffort: "high",
+        serviceTier: "priority",
+      },
+    },
+  });
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "do it" },
+    deps,
+  );
+  assert.equal(result.isError, false);
+  assert.equal(started[0].model, "gpt-5");
+  assert.equal(started[0].modelProvider, "openai");
+  assert.equal(started[0].reasoningEffort, "high");
+  assert.equal(started[0].serviceTier, "priority");
+  assert.equal(started[0].threadProvider, undefined, "native stays on the native thread/start path");
+  assert.equal(result.structuredContent.provider, "native");
+  assert.equal(result.structuredContent.model, "gpt-5");
+});
+
+test("spawn_agent explicit model/effort/tier overrides the inherited runtime", async () => {
+  const { deps, started } = makeDeps({
+    deps: {
+      callerRuntime: {
+        providerId: "native",
+        model: "gpt-5",
+        modelProvider: "openai",
+        reasoningEffort: "high",
+        serviceTier: "priority",
+      },
+    },
+  });
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "do it", model: "gpt-6", reasoning_effort: "low" },
+    deps,
+  );
+  assert.equal(result.isError, false);
+  assert.equal(started[0].model, "gpt-6");
+  assert.equal(started[0].reasoningEffort, "low");
+  assert.equal(started[0].serviceTier, "priority", "unspecified fields still inherit");
+});
+
+test("spawn_agent provider picks an ACP provider and drops native-only model inheritance", async () => {
+  const { deps, started } = makeDeps({
+    deps: {
+      callerRuntime: {
+        providerId: "native",
+        model: "gpt-5",
+        modelProvider: "openai",
+        reasoningEffort: "high",
+        serviceTier: "priority",
+      },
+    },
+  });
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "do it", provider: "codex-acp" },
+    deps,
+  );
+  assert.equal(result.isError, false);
+  assert.equal(started[0].threadProvider, "codex-acp");
+  assert.equal(started[0].model, undefined);
+  assert.equal(started[0].modelProvider, "codex-acp");
+  assert.equal(started[0].reasoningEffort, undefined);
+  assert.equal(started[0].serviceTier, undefined);
+  assert.equal(result.structuredContent.provider, "codex-acp");
+});
+
+test("spawn_agent inherits an ACP caller's provider and model", async () => {
+  const { deps, started } = makeDeps({
+    deps: {
+      callerRuntime: {
+        providerId: "codex-acp",
+        model: "o3",
+        modelProvider: "codex-acp",
+        reasoningEffort: "medium",
+        serviceTier: null,
+      },
+    },
+  });
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "do it" },
+    deps,
+  );
+  assert.equal(result.isError, false);
+  assert.equal(started[0].threadProvider, "codex-acp");
+  assert.equal(started[0].model, "o3");
+  assert.equal(started[0].modelProvider, "codex-acp");
+  assert.equal(started[0].reasoningEffort, "medium");
+  assert.equal(started[0].serviceTier, undefined);
+});
+
+test("spawn_agent rejects unknown or unavailable providers without reserving a path", async () => {
+  const { deps, started, store } = makeDeps();
+  const unknown = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "do it", provider: "nope-acp" },
+    deps,
+  );
+  assert.equal(unknown.isError, true);
+  assert.equal(unknown.structuredContent.error.code, "unknown_provider");
+  const unavailable = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "do it", provider: "claude-acp" },
+    deps,
+  );
+  assert.equal(unavailable.isError, true);
+  assert.equal(unavailable.structuredContent.error.code, "provider_unavailable");
+  assert.match(unavailable.structuredContent.error.message, /Claude adapter not installed/);
+  assert.deepEqual(started, []);
+  assert.equal(store.getByPath("/self/worker"), null);
+});
+
+test("list_agents and read_agent expose the thread's provider and model", async () => {
+  const { deps, threads } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  const record = deps.store.getByPath("/self/worker");
+  const thread = threads.find((item) => item.id === record.threadId);
+  thread.threadProviderId = "codex-acp";
+  thread.model = "o3";
+  const listed = await executeInterAgentTool("list_agents", {}, deps);
+  const entry = listed.structuredContent.agents.find((agent) => agent.agentName === "/self/worker");
+  assert.equal(entry.provider, "codex-acp");
+  assert.equal(entry.model, "o3");
+  const read = await executeInterAgentTool("read_agent", { target: "/self/worker" }, deps);
+  assert.equal(read.structuredContent.agent.provider, "codex-acp");
+  assert.equal(read.structuredContent.agent.model, "o3");
 });

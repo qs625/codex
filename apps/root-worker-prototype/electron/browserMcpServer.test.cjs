@@ -919,6 +919,11 @@ test("ACP bearer token identifies the thread, binds a session, and scopes tools"
     assert.deepEqual(listed.result.tools.map((tool) => tool.name), [
       "browser",
       "manage_project_tasks",
+      "spawn_agent",
+      "followup_task",
+      "list_agents",
+      "read_agent",
+      "close_agent",
       "publish_artifact",
       "reply",
       "request_user_input",
@@ -1792,6 +1797,8 @@ test("main adapter bounds thread/input, thread/archive, thread/start and thread/
     normalizeThread: (thread) => thread,
     rememberThreadIdentities: () => {},
     rememberThreadCwd: () => {},
+    rememberThreadRuntime: () => {},
+    rememberThreadIdentity: () => {},
     pendingAgentSpawnThreadIds: new Set(),
     buildThreadInputRequest: ({ threadId, input }) => ({ method: "thread/input", params: { threadId, input: [input] } }),
     buildCreateThreadStartParams: () => ({ threadMode: "project" }),
@@ -1802,6 +1809,10 @@ test("main adapter bounds thread/input, thread/archive, thread/start and thread/
     getScheduleStore: () => null,
     broadcast: () => {},
     threadAgentPath: () => null,
+    threadRuntimeById: new Map(),
+    threadTransport: { isAcpThread: () => false },
+    acpProviderCatalog: { has: () => false, get: () => null },
+    acpThreadService: null,
   });
   await adapter.sendAgentInput("thread-1", { type: "text", text: "hi" });
   await adapter.archiveAgentThread("thread-1");
