@@ -256,6 +256,46 @@ fn code_mode_exec_plan_sorts_namespaced_tools_after_plain_tools() {
     );
 }
 
+#[test]
+fn code_mode_exec_plan_excludes_poll_event_but_keeps_it_in_model_visible_specs() {
+    let specs = vec![
+        ToolSpec::Function(function_tool("poll_event", "Poll events")),
+        ToolSpec::Function(function_tool("exec_command", "Run a command")),
+    ];
+
+    let plan = code_mode_exec_plan_for_specs(&specs);
+
+    assert_eq!(
+        plan.enabled_tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["exec_command"]
+    );
+    assert!(specs.iter().any(|spec| matches!(
+        spec,
+        ToolSpec::Function(tool) if tool.name == "poll_event"
+    )));
+}
+
+#[test]
+fn collect_code_mode_tool_definitions_excludes_poll_event() {
+    let specs = vec![
+        ToolSpec::Function(function_tool("poll_event", "Poll events")),
+        ToolSpec::Function(function_tool("exec_command", "Run a command")),
+    ];
+
+    let definitions = crate::collect_code_mode_tool_definitions(specs.iter());
+
+    assert_eq!(
+        definitions
+            .iter()
+            .map(|definition| definition.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["exec_command"]
+    );
+}
+
 fn function_tool(name: &str, description: &str) -> ResponsesApiTool {
     ResponsesApiTool {
         name: name.to_string(),
