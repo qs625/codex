@@ -3090,3 +3090,17 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 118 安装态核对：app.asar electron/interAgentTool.cjs 有 resolveSpawnProvider（2 处）、callerRuntime（11 处）；browserMcpTools.cjs 有 callerRuntime 与 INTER_AGENT_TOOL_NAMES（ACP 暴露 inter-agent）。含 T69-126（+ T69-122/123/120/125/121/128）。
 - 逃逸工单 7724009870143407155 仍 level_2_approval jianwei.shi（audit_status 1）。
 - 在途：T69-124（owner_dev_5，config 重排，60-90 分钟）、T69-113（owner_dev_4，前端两条链路，1-2 小时）、T69-32（待决策+RDS 逃逸）、T66-138 / T66-67 todo。
+
+## 2026-12-28 01:40–02:00 派 T69-130（thread_processor 错误出口统一）；main CI 439 绿；等审批
+
+- 01:45 main CI 439（1278552753154 @4341886df4）succeeded 626s。
+- 01:55 新建 T69-130（73249272-ed36-4003-ab21-67fee9d22837）派 owner_dev（dev checkout，分支 fix/t69-130-thread-processor-error-ownership @4341886df4）：T69-127 P2-1（thread_resume_inner 两套错误出口统一为内层返回 Result、外层唯一 send_error）+ P3-4（单调用方 *_inner 合并/统一约定），行为保持。
+- TOS 探查：`bytedcli tos list-viewable-buckets` 只看到 sia-bytedoc-migration-audit-20261109（auth，bucket_id 25037883）；`bytedcli tos upload-object` 可用（console API），但 tosv.byted.org 匿名 GET 仍 403（auth bucket）。上传探测对象后已 delete。现有 AK/SK（/tmp/tos_creds.json）仍无法建 bucket。等用户选 A/B。
+- 逃逸工单 7724009870143407155 仍 level_2_approval jianwei.shi。
+- T69-124（dev-5）dirty 17 文件在改；T69-113（dev-4）仍定位；T69-130（owner_dev）新派。
+
+## 2026-12-28 02:00–02:40 T69-130 合并；main CI 440 绿；等 T69-124 / T69-113 / 审批
+
+- 02:20 T69-130（owner_dev，e90d5a1df7，5 文件 +96/-234，分支 CI 1278544955138 succeeded 8/8）→ PM review → merge --no-ff → sia/main a98ee81e6c → push → main CI 440（1278560650754）succeeded 705s。T69-130 任务板 73249272 done。
+- 02:40 状态：T69-124（dev-5，feat/t69-124-config-ia @9f234d5852，dirty 18 文件在改，未提交）；T69-113（dev-4，fix/t69-113-compaction-keeps-user-messages @726c746327，工作区干净、仍在定位）；逃逸工单 7724009870143407155 仍 level_2_approval jianwei.shi。
+- 下一步：等 T69-124 / T69-113 交付（review+merge+CI），逃逸通过后 TCE 升级 control 1.0.0.123（/tmp/repo-info-123.json）+ 线上验证 /api/auth/client/refresh 401；之后触发 Capsule 119（@a98ee81e6c，含 T69-129/130）。
