@@ -1162,11 +1162,9 @@ mod tests {
         pending_thread_unloads.lock().await.insert(thread_id);
 
         assert!(pending_thread_unload_is_closing(&pending_thread_unloads, thread_id).await);
-        assert!(thread_is_closing(
-            &pending_thread_unloads.lock().await,
-            thread_id,
-        ));
-        assert!(pending_thread_unloads.lock().await.contains(&thread_id));
+        let pending_thread_unloads = pending_thread_unloads.lock().await;
+        assert!(thread_is_closing(&pending_thread_unloads, thread_id));
+        assert!(pending_thread_unloads.contains(&thread_id));
     }
 
     #[test]

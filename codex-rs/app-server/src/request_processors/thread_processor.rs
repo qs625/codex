@@ -1727,6 +1727,13 @@ impl ThreadRequestProcessor {
         self.thread_watch_manager.clone()
     }
 
+    #[cfg(test)]
+    pub(crate) fn pending_thread_unloads_for_tests(
+        &self,
+    ) -> Arc<Mutex<HashSet<ThreadId>>> {
+        Arc::clone(&self.pending_thread_unloads)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         thread_service: Arc<ThreadService>,

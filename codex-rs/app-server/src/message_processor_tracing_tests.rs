@@ -3149,6 +3149,7 @@ fn thread_unsubscribe_rejects_pending_unload_without_clearing_thread_state() -> 
             let thread_id = protocol::ThreadId::from_string(&started.thread.id)?;
             harness
                 .processor
+                .thread_processor
                 .pending_thread_unloads_for_tests()
                 .lock()
                 .await
@@ -3211,6 +3212,7 @@ fn thread_unsubscribe_rejects_pending_unload_without_clearing_thread_state() -> 
             );
             harness
                 .processor
+                .thread_processor
                 .pending_thread_unloads_for_tests()
                 .lock()
                 .await
@@ -3243,6 +3245,7 @@ fn thread_unsubscribe_not_loaded_rejects_pending_unload_without_finalizing_teard
             let thread_id = protocol::ThreadId::new();
             harness
                 .processor
+                .thread_processor
                 .pending_thread_unloads_for_tests()
                 .lock()
                 .await
@@ -3293,6 +3296,7 @@ fn thread_unsubscribe_not_loaded_rejects_pending_unload_without_finalizing_teard
             assert!(
                 harness
                     .processor
+                    .thread_processor
                     .pending_thread_unloads_for_tests()
                     .lock()
                     .await
