@@ -281,24 +281,30 @@ export function threadProviderShortName(
 }
 
 export type ThreadProviderBadge = {
+  kind: ThreadProviderKind;
   providerId: string | null;
-  /** Short display name, or null when only the kind is known. */
+  /** Short display name, or null when the UI falls back to the kind label. */
   shortName: string | null;
 };
 
 /**
- * Provider badge descriptor for non-native threads. Native threads (and
- * payloads without provider metadata) return null so their presentation is
- * unchanged.
+ * Provider badge descriptor for a thread. Native Morpheus threads carry
+ * `kind: "native"` with no provider id, so the UI renders the Morpheus label;
+ * ACP threads derive their short name from the provider id. Missing threads
+ * (no selection, placeholder nodes) return null and render no badge.
  */
 export function getThreadProviderBadge(
   thread: Thread | null | undefined,
 ): ThreadProviderBadge | null {
-  if (!thread || getThreadProviderKind(thread) !== "acp") {
+  if (!thread) {
     return null;
   }
+  const kind = getThreadProviderKind(thread);
+  if (kind !== "acp") {
+    return { kind, providerId: null, shortName: null };
+  }
   const providerId = thread.threadProviderId?.trim() || null;
-  return { providerId, shortName: threadProviderShortName(providerId) };
+  return { kind, providerId, shortName: threadProviderShortName(providerId) };
 }
 
 function getChatThreadLabel(thread: Thread) {

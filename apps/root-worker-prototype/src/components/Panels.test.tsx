@@ -376,7 +376,7 @@ test("ConversationPanel uses cloud empty copy instead of the local start prompt"
   }
 });
 
-test("ConversationPanel shows an acp provider chip in the composer metadata row", () => {
+test("ConversationPanel shows a provider chip in the composer metadata row", () => {
   const previousLocale = localeStore.getSnapshot().preference;
   try {
     localeStore.setPreference("en");
@@ -393,7 +393,14 @@ test("ConversationPanel shows an acp provider chip in the composer metadata row"
     assert.match(acpMarkup, /cwd: .*alpha/);
 
     const nativeMarkup = renderConversationPanel();
-    assert.doesNotMatch(nativeMarkup, /thread-chip-provider/);
+    assert.match(
+      nativeMarkup,
+      /class="thread-chip thread-chip-provider" title="Thread provider: Morpheus" aria-label="Thread provider: Morpheus">Morpheus<\/span>/,
+    );
+
+    // No selected thread means no provider chip.
+    const noSelectionMarkup = renderConversationPanel({ selectedThread: null });
+    assert.doesNotMatch(noSelectionMarkup, /thread-chip-provider/);
   } finally {
     localeStore.setPreference(previousLocale);
   }
@@ -2125,7 +2132,7 @@ test("SidebarPanel keeps deleting agents disabled with explicit accessible progr
 
   assert.match(markup, /ui-row tree-node-button[^"]*deleting/);
   assert.match(markup, /data-thread-id="owner-alpha"[^>]*disabled/);
-  assert.match(markup, /aria-label="owner_dev, Done, Deleting"/);
+  assert.match(markup, /aria-label="owner_dev, Morpheus, Done, Deleting"/);
 });
 
 test("SidebarPanel keeps the new-thread dialog stable across rerenders", () => {

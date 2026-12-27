@@ -62,16 +62,20 @@ export function AgentTreeNode({
   const providerBadge = node.isPlaceholder
     ? null
     : getThreadProviderBadge(node.thread);
-  const providerBadgeLabel = providerBadge
-    ? tConversation("providerBadge", {
-        provider: providerBadge.shortName ?? tConversation("providerBadgeAcp"),
-      })
+  const providerBadgeName = providerBadge
+    ? (providerBadge.shortName ??
+      tConversation(
+        providerBadge.kind === "native" ? "providerBadgeNative" : "providerBadgeAcp",
+      ))
+    : null;
+  const providerBadgeLabel = providerBadgeName
+    ? tConversation("providerBadge", { provider: providerBadgeName })
     : null;
   // Status label and descendant counts stay in the accessible name, while the
   // visible row is the single-line VS Code-style chevron + status dot + name.
   const accessibleLabel = [
     node.label,
-    providerBadge?.shortName ?? null,
+    providerBadgeName,
     statusLabel,
     count > 0 ? tConversation("descendants", { count }) : null,
     isDeleting ? tConversation("deleting") : null,
@@ -142,7 +146,7 @@ export function AgentTreeNode({
                   title={providerBadgeLabel ?? undefined}
                   aria-label={providerBadgeLabel ?? undefined}
                 >
-                  {providerBadge.shortName ?? tConversation("providerBadgeAcp")}
+                  {providerBadgeName}
                 </span>
               ) : null}
             </span>
