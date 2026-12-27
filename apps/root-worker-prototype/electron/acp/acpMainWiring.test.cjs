@@ -3,6 +3,8 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { createRootAgentPathGate } = require("../rootAgentPathGate.cjs");
+const { InterAgentStore } = require("../interAgentStore.cjs");
 
 const mainSource = readFileSync(join(__dirname, "..", "main.cjs"), "utf8");
 
@@ -98,6 +100,7 @@ test("codex:createThread routes ACP providers to the ACP service and keeps nativ
   const nativeCalls = [];
   const runtime = new Map();
   const identities = [];
+  const store = new InterAgentStore({ filePath: ":memory:", now: () => 1_000 });
   const handler = loadHandler("codex:createThread", {
     app: { getPath: () => "/user-data" },
     fs: { mkdir: async () => {} },
@@ -123,7 +126,11 @@ test("codex:createThread routes ACP providers to the ACP service and keeps nativ
     registerThreadIdentity: (store, thread, options) =>
       identities.push({ store, thread, options }),
     rememberThreadIdentity: (thread) => identities.push({ thread }),
-    getInterAgentStore: () => "store",
+    getInterAgentStore: () => store,
+    rootAgentPathGate: createRootAgentPathGate({
+      getStore: () => store,
+      liveAgentPaths: () => [],
+    }),
     normalizeThread: (thread, value) => ({ ...thread, runtime: value }),
     buildCreateThreadStartParams: (payload) => ({ ...payload }),
     appServerClient: {
@@ -159,10 +166,7 @@ test("codex:createThread routes ACP providers to the ACP service and keeps nativ
       id: entry.thread.id,
       cwd: entry.thread.cwd,
     }))),
-    [
-      { id: "acp-1", cwd: "/project" },
-      { id: "acp-1", cwd: "/project" },
-    ],
+    [{ id: "acp-1", cwd: "/project" }],
     "ACP create threads are remembered with their cwd",
   );
   assert.deepEqual(plain(runtime.get("acp-1")), {
@@ -183,7 +187,7 @@ test("codex:createThread routes ACP providers to the ACP service and keeps nativ
   const nativeResult = await handler({}, {
     threadProvider: "native",
     threadMode: "project",
-    cwd: "/project",
+    cwd: "/native-project",
     name: "Native thread",
   });
   assert.equal(nativeCalls[0].method, "thread/start");
@@ -192,11 +196,192 @@ test("codex:createThread routes ACP providers to the ACP service and keeps nativ
   assert.equal(acpCalls.length, 2, "native providers keep the existing path");
   assert.equal(
     identities.some(
-      (entry) => entry.thread?.id === "native-1" && entry.thread?.cwd === "/project",
+      (entry) => entry.thread?.id === "native-1" && entry.thread?.cwd === "/native-project",
     ),
     true,
     "native create threads are remembered with their cwd too",
   );
+  // Both created roots claimed their client-owned path before returning.
+  assert.equal(store.getByThreadId("acp-1")?.agentPath, "/project");
+  assert.equal(store.getByThreadId("native-1")?.agentPath, "/native_project");
+  store.dispose();
+});
+
+test("codex:createThread rejects a second root for the same cwd and tears down the backend thread", async () => {
+  const store = new InterAgentStore({ filePath: ":memory:", now: () => 1_000 });
+  store.claimRootIdentity({ agentPath: "/source_workspace", threadId: "existing-root" });
+  const acpCalls = [];
+  const archived = [];
+  const deleted = [];
+  const nativeCalls = [];
+  const gate = createRootAgentPathGate({
+    getStore: () => store,
+    liveAgentPaths: () => [],
+  });
+  const handler = loadHandler("codex:createThread", {
+    app: { getPath: () => "/user-data" },
+    fs: { mkdir: async () => {} },
+    ensureDefaultWorkspace: async () => {},
+    buildChatCompatCwd: () => "/chat-cwd",
+    resolveInitialThreadName: (payload) => payload?.name ?? null,
+    acpProviderCatalog: { has: (id) => id === "codex-acp" },
+    acpThreadService: {
+      async createThread(payload) {
+        acpCalls.push(payload);
+        return {
+          thread: {
+            id: "acp-new",
+            name: payload.name,
+            cwd: payload.cwd,
+            model: "gpt-5",
+            modelProvider: "codex-acp",
+          },
+        };
+      },
+      async archiveThread(threadId) {
+        archived.push(threadId);
+      },
+    },
+    rememberThreadRuntime: () => {},
+    registerThreadIdentity: () => {},
+    rememberThreadIdentity: () => {},
+    getInterAgentStore: () => store,
+    rootAgentPathGate: gate,
+    normalizeThread: (thread) => thread,
+    buildCreateThreadStartParams: (payload) => ({ ...payload }),
+    appServerClient: {
+      async request(method, params) {
+        nativeCalls.push({ method, params });
+        return { thread: { id: "native-new", cwd: params.cwd }, model: "native-model" };
+      },
+    },
+  });
+
+  // Pre-check rejects the ACP create before any backend session exists.
+  await assert.rejects(
+    handler({}, {
+      threadProvider: "codex-acp",
+      threadMode: "project",
+      cwd: "/Users/x/source_workspace",
+      name: "Claude ACP",
+    }),
+    (error) => {
+      assert.equal(error.code, "agent_path_conflict");
+      assert.equal(error.agentPath, "/source_workspace");
+      return true;
+    },
+  );
+  assert.deepEqual(acpCalls, [], "conflict must not create an ACP session");
+  assert.deepEqual(archived, []);
+
+  // Same for the native path: no thread/start is issued.
+  await assert.rejects(
+    handler({}, {
+      threadProvider: "native",
+      threadMode: "project",
+      cwd: "/Users/x/source_workspace",
+      name: "Codex thread",
+    }),
+    (error) => error.code === "agent_path_conflict",
+  );
+  assert.deepEqual(nativeCalls, [], "conflict must not start a native thread");
+  assert.equal(store.getByPath("/source_workspace").threadId, "existing-root");
+
+  // A different cwd still creates normally and claims its own path.
+  const created = await handler({}, {
+    threadProvider: "native",
+    threadMode: "project",
+    cwd: "/Users/x/other_project",
+    name: "Other",
+  });
+  assert.equal(created.thread.id, "native-new");
+  assert.equal(store.getByThreadId("native-new").agentPath, "/other_project");
+  store.dispose();
+});
+
+test("codex:createThread rolls back the backend thread when the claim races into a conflict", async () => {
+  const store = new InterAgentStore({ filePath: ":memory:", now: () => 1_000 });
+  const acpArchived = [];
+  const nativeRequests = [];
+  // Simulate a racing create: the path is free during the pre-check, then the
+  // SQLite row is taken before our claim lands.
+  const gate = createRootAgentPathGate({
+    getStore: () => store,
+    liveAgentPaths: () => [],
+  });
+  let racer = 0;
+  const racingGate = {
+    ...gate,
+    checkConflict: (path, options) => {
+      const conflict = gate.checkConflict(path, options);
+      if (!conflict && path) {
+        racer += 1;
+        store.claimRootIdentity({ agentPath: path, threadId: `racing-root-${racer}` });
+      }
+      return conflict;
+    },
+  };
+  const handler = loadHandler("codex:createThread", {
+    app: { getPath: () => "/user-data" },
+    fs: { mkdir: async () => {} },
+    ensureDefaultWorkspace: async () => {},
+    buildChatCompatCwd: () => "/chat-cwd",
+    resolveInitialThreadName: (payload) => payload?.name ?? null,
+    acpProviderCatalog: { has: (id) => id === "codex-acp" },
+    acpThreadService: {
+      async createThread(payload) {
+        return {
+          thread: { id: "acp-race", name: payload.name, cwd: payload.cwd, model: "gpt-5", modelProvider: "codex-acp" },
+        };
+      },
+      async archiveThread(threadId) {
+        acpArchived.push(threadId);
+      },
+    },
+    rememberThreadRuntime: () => {},
+    registerThreadIdentity: () => {},
+    rememberThreadIdentity: () => {},
+    getInterAgentStore: () => store,
+    rootAgentPathGate: racingGate,
+    normalizeThread: (thread) => thread,
+    buildCreateThreadStartParams: (payload) => ({ ...payload }),
+    appServerClient: {
+      async request(method, params) {
+        nativeRequests.push({ method, params });
+        if (method === "agent/delete") return {};
+        return { thread: { id: "native-race", cwd: params.cwd }, model: "native-model" };
+      },
+    },
+  });
+
+  await assert.rejects(
+    handler({}, {
+      threadProvider: "codex-acp",
+      threadMode: "project",
+      cwd: "/Users/x/race_project",
+    }),
+    (error) => error.code === "agent_path_conflict",
+  );
+  assert.deepEqual(acpArchived, ["acp-race"], "ACP session must be torn down on a claim conflict");
+
+  await assert.rejects(
+    handler({}, {
+      threadProvider: "native",
+      threadMode: "project",
+      cwd: "/Users/x/race_native",
+    }),
+    (error) => error.code === "agent_path_conflict",
+  );
+  assert.equal(
+    nativeRequests.some(
+      (entry) => entry.method === "agent/delete" && entry.params.threadId === "native-race",
+    ),
+    true,
+    "native thread must be deleted on a claim conflict",
+  );
+  assert.equal(store.getByThreadId("native-race"), null);
+  assert.equal(store.getByThreadId("acp-race"), null);
+  store.dispose();
 });
 
 test("codex:bootstrap merges cached ACP threads with normalization and identity registration", async () => {
@@ -261,6 +446,7 @@ test("codex:archiveThread revokes the token once: ACP service owns it, main owns
       browserMcpServer: { revokeThreadToken: (id) => revoked.push(id) },
       archiveThreadIdentityCleanup: () => {},
       getInterAgentStore: () => "store",
+      threadAgentPathById: new Map(),
     });
     await handler({}, threadId);
     assert.equal(requests.length, 1);
@@ -284,6 +470,7 @@ test("codex:deleteAgent leaves ACP token revoke to the service and keeps native 
     remoteThreadRegistry: { disconnect: () => {} },
     deleteAgentIdentityCleanup: () => {},
     getInterAgentStore: () => "store",
+    threadAgentPathById: new Map(),
   });
   await handler({}, "acp-1");
   // The ACP service revokes its own thread inside agent/delete; main must not

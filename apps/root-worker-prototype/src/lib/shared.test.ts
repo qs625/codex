@@ -24,3 +24,15 @@ test("byte size labels keep preview and Init Context tabs aligned", () => {
   assert.equal(formatByteSize(10 * 1024), "10 KB");
   assert.equal(formatByteSize(1_572_864), "1.5 MB");
 });
+
+test("IPC rejection envelopes keep the underlying diagnostic visible", () => {
+  assert.equal(
+    toErrorMessage(
+      new Error(
+        "Error invoking remote method 'codex:createThread': Error: Agent path /source_workspace is already in use by thread acp-1.",
+      ),
+    ),
+    "Agent path /source_workspace is already in use by thread acp-1.",
+  );
+  assert.equal(toErrorMessage(new Error("RAW_STABLE_DIAGNOSTIC")), "RAW_STABLE_DIAGNOSTIC");
+});
