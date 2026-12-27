@@ -1040,7 +1040,11 @@ mod tests {
     #[tokio::test]
     async fn http_connect_accept_blocks_in_limited_mode() {
         let policy = {
-            let mut policy = NetworkProxySettings::default();
+            // `allow_local_binding: true` keeps the hostname check off ambient DNS.
+            let mut policy = NetworkProxySettings {
+                allow_local_binding: true,
+                ..NetworkProxySettings::default()
+            };
             policy.set_allowed_domains(vec!["example.com".to_string()]);
             policy
         };
@@ -1215,7 +1219,11 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn http_plain_proxy_attempts_allowed_unix_socket_proxy() {
         let state = Arc::new(network_proxy_state_for_policy({
-            let mut network = NetworkProxySettings::default();
+            // `allow_local_binding: true` keeps the hostname check off ambient DNS.
+            let mut network = NetworkProxySettings {
+                allow_local_binding: true,
+                ..NetworkProxySettings::default()
+            };
             network.set_allow_unix_sockets(vec!["/tmp/test.sock".to_string()]);
             network
         }));
@@ -1237,7 +1245,11 @@ mod tests {
     #[tokio::test]
     async fn http_connect_accept_denies_denylisted_host() {
         let policy = {
-            let mut policy = NetworkProxySettings::default();
+            // `allow_local_binding: true` keeps the hostname check off ambient DNS.
+            let mut policy = NetworkProxySettings {
+                allow_local_binding: true,
+                ..NetworkProxySettings::default()
+            };
             policy.set_allowed_domains(vec!["**.openai.com".to_string()]);
             policy.set_denied_domains(vec!["api.openai.com".to_string()]);
             policy
