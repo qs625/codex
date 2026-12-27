@@ -6,8 +6,7 @@
 // of falling back to the local app-server: the local app-server does not know
 // that thread id (or, worse, could host a local thread that shares it).
 
-const REMOTE_NOT_CONNECTED_MESSAGE =
-  "Cloud thread connection is not open; reconnect and retry.";
+const { REMOTE_NOT_CONNECTED_MESSAGE } = require("./terminalShellShared.cjs");
 
 /// Pure routing decision: `remote` only for a non-empty thread id that is a
 /// cloud thread. Anything else (local thread, missing id) stays local.

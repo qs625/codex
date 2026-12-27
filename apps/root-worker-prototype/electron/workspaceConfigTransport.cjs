@@ -10,8 +10,7 @@
 // A cloud thread whose connection is closed fails loudly instead of falling
 // back to the local app-server (which would read the wrong machine's config).
 
-const REMOTE_NOT_CONNECTED_MESSAGE =
-  "Cloud thread connection is not open; reconnect and retry.";
+const { REMOTE_NOT_CONNECTED_MESSAGE } = require("./terminalShellShared.cjs");
 const REMOTE_UNSUPPORTED_MESSAGE =
   "The cloud sandbox app-server does not support workspace configuration.";
 const MAX_RESOURCE_BYTES = 256 * 1024;

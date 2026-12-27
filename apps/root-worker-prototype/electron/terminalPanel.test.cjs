@@ -279,7 +279,7 @@ test("terminal routing caches before filtering panels and preserves global deliv
     "function routeTerminalNotification(notification)",
   );
   const routeEnd = mainSource.indexOf(
-    "function cacheTerminalNotification(notification)",
+    "function applyTerminalNotification(",
     routeStart,
   );
   const routeSource = mainSource.slice(routeStart, routeEnd);
@@ -300,11 +300,14 @@ test("terminal routing caches before filtering panels and preserves global deliv
   assert.notEqual(listenerStart, -1);
   assert.notEqual(listenerEnd, -1);
   assert.notEqual(requestEnd, -1);
-  assert.match(routeSource, /cacheTerminalNotification\(notification\)/);
+  assert.match(
+    routeSource,
+    /cacheTerminalNotification\(\{ commandOutputCache \}, notification\)/,
+  );
   assert.match(routeSource, /isTerminalRelevantNotification\(notification\)/);
   assert.match(routeSource, /terminalPanels\(\)/);
   assert.ok(
-    routeSource.indexOf("cacheTerminalNotification(notification)") <
+    routeSource.indexOf("cacheTerminalNotification({ commandOutputCache }") <
       routeSource.indexOf("isTerminalRelevantNotification(notification)"),
   );
   assert.ok(

@@ -174,7 +174,9 @@ test("a window reuses its terminal buckets across create and write RPCs", () => 
   const bucketsStart = source.indexOf("function disposeWindowTerminalPanels(");
   const bucketsEnd = source.indexOf("function terminalPanelState(", bucketsStart);
   const requireStart = source.indexOf("function requireTerminalTab(");
-  const requireEnd = source.indexOf("function terminalControlThreadId(", requireStart);
+  // The shared control-target helpers now live in terminalShellShared.cjs, so
+  // the slice ends at the next function main.cjs still defines locally.
+  const requireEnd = source.indexOf("function terminalTabBelongsToPanel(", requireStart);
   assert.ok(bucketsStart >= 0 && bucketsEnd > bucketsStart);
   assert.ok(requireStart >= 0 && requireEnd > requireStart);
 
@@ -288,7 +290,7 @@ test("main.cjs routes every terminal RPC through a per-thread bucket", () => {
 
   // Notifications iterate every thread bucket, not a single window panel.
   const route = source.indexOf("function routeTerminalNotification(");
-  const routeEnd = source.indexOf("function terminalNotificationNeedsFallbackRefresh(", route);
+  const routeEnd = source.indexOf("function applyTerminalNotification(", route);
   assert.match(source.slice(route, routeEnd), /for \(const panel of terminalPanels\(\)\)/);
 });
 
@@ -392,4 +394,46 @@ test("sessionsFor prunes owners whose shells are no longer listed", () => {
 
   assert.deepEqual(buckets.sessionsFor(a, []), []);
   assert.deepEqual(buckets.sessionsFor(b, [shell]), [shell]);
+});
+
+test("a detached model-command key never hides a user shell that shares its process id", () => {
+  const { buckets } = bucketsFixture();
+  const a = buckets.get("thread-a");
+  const b = buckets.get("thread-b");
+  // Thread A detached a model command whose commandItemId equals a user shell
+  // process id. `model-command:<threadId>:<commandItemId>` shares the detached
+  // set with `user::<processId>:<generation>`; a naive split(":")[2] would read
+  // the command item id as a process id and wrongly treat the shell as owned by
+  // thread A.
+  a.state.detachedSessionKeys.add(
+    ["model-command", "thread-a", "shell-shared"].join(":"),
+  );
+  const shell = {
+    origin: "user",
+    threadId: null,
+    processId: "shell-shared",
+    generation: "g1",
+    sessionId: "user:shell-shared",
+  };
+
+  assert.deepEqual(buckets.sessionsFor(b, [shell]), [shell]);
+
+  // A detached user key still belongs to the thread that closed it.
+  const c = buckets.get("thread-c");
+  c.state.detachedSessionKeys.add(
+    terminalSessionKey({
+      origin: "user",
+      threadId: null,
+      processId: "shell-closed",
+      generation: "g1",
+    }),
+  );
+  const closedShell = {
+    origin: "user",
+    threadId: null,
+    processId: "shell-closed",
+    generation: "g2",
+    sessionId: "user:shell-closed",
+  };
+  assert.deepEqual(buckets.sessionsFor(b, [closedShell]), []);
 });
