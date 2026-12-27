@@ -967,7 +967,12 @@ pub async fn run_main_with_transport_options(
                                 {
                                     break;
                                 }
-                                processor.connection_closed(connection_id, &connection_state.session).await;
+                                processor
+                                    .connection_closed_nonblocking(
+                                        connection_id,
+                                        &connection_state.session,
+                                    )
+                                    .await;
                                 if shutdown_when_no_connections && connections.is_empty() {
                                     break;
                                 }

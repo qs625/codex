@@ -835,8 +835,16 @@ pub(crate) async fn apply_bespoke_event_handling(
                             /*wait_event_subscription*/ false,
                         )
                         .await;
-                    let _thread_lifecycle_guard =
-                        thread_lifecycle_locks.acquire(conversation_id).await;
+                    let _thread_lifecycle_guard = match thread_lifecycle_locks
+                        .acquire(conversation_id, "thread/rollback")
+                        .await
+                    {
+                        Ok(guard) => guard,
+                        Err(err) => {
+                            outgoing.send_error(request_id, err).await;
+                            return;
+                        }
+                    };
                     let live_thread_snapshot = match live_thread_inspection
                         .live_thread_snapshot(conversation_id)
                         .await

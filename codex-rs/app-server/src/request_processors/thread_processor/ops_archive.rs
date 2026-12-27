@@ -41,8 +41,8 @@ impl ThreadRequestProcessor {
         let lifecycle_thread_ids = vec![thread_id];
         let _thread_lifecycle_guards = self
             .thread_lifecycle_locks
-            .acquire_all(lifecycle_thread_ids)
-            .await;
+            .acquire_all(lifecycle_thread_ids, "agent/delete")
+            .await?;
         let result = self
             .thread_agent_deletion_runtime
             .delete_agent_subtree(thread_id)
@@ -84,7 +84,10 @@ impl ThreadRequestProcessor {
 
         // Serialize teardown of this thread against any concurrent establish of
         // a child thread.
-        let _thread_lifecycle_guards = self.thread_lifecycle_locks.acquire(thread_id).await;
+        let _thread_lifecycle_guards = self
+            .thread_lifecycle_locks
+            .acquire(thread_id, "thread/archive")
+            .await?;
 
         // Thread hierarchy is client-owned; the server archives exactly this
         // thread and never cascades into a server-side spawn subtree.

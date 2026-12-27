@@ -423,7 +423,11 @@ impl ThreadRequestProcessor {
         // resolved thread id), so resuming one thread no longer blocks
         // resumes/reads of unrelated threads.
         let _thread_lifecycle_guard = match resolved_thread_id {
-            Some(thread_id) => Some(self.thread_lifecycle_locks.acquire(thread_id).await),
+            Some(thread_id) => Some(
+                self.thread_lifecycle_locks
+                    .acquire(thread_id, "thread/resume")
+                    .await?,
+            ),
             None => None,
         };
         match self

@@ -35,10 +35,24 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Weak;
+use std::time::Duration;
 
+use app_server_protocol::JSONRPCErrorError;
 use protocol::ThreadId;
 use tokio::sync::Mutex;
 use tokio::sync::OwnedMutexGuard;
+use tracing::warn;
+
+use crate::error_code::internal_error;
+
+/// T69-88: a lifecycle lock holder must not be able to block every other
+/// lifecycle operation on the same thread forever. The longest legitimate
+/// holder is an archive/agent-delete teardown (10s shutdown + store I/O), so
+/// this budget is deliberately above that while still bounded.
+pub(crate) const THREAD_LIFECYCLE_LOCK_TIMEOUT: Duration = Duration::from_secs(30);
+/// Any lifecycle-lock wait at or above this is logged as a WARN so contention
+/// is visible before it turns into a timeout.
+pub(crate) const THREAD_LIFECYCLE_LOCK_SLOW_WARN: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Default)]
 pub(crate) struct ThreadLifecycleLocks {
@@ -57,9 +71,54 @@ impl ThreadLifecycleLocks {
     /// upgrade failure simply allocates a fresh lock, which is safe because a
     /// dropped lock has no waiters. The 1024-entry sweep reclaims dead slots so
     /// the steady-state cost stays off the hot path.
-    pub(crate) async fn acquire(&self, thread_id: ThreadId) -> OwnedMutexGuard<()> {
+    pub(crate) async fn acquire(
+        &self,
+        thread_id: ThreadId,
+        phase: &str,
+    ) -> Result<OwnedMutexGuard<()>, JSONRPCErrorError> {
+        self.acquire_with_timeout(
+            thread_id,
+            phase,
+            THREAD_LIFECYCLE_LOCK_TIMEOUT,
+            THREAD_LIFECYCLE_LOCK_SLOW_WARN,
+        )
+        .await
+    }
+
+    pub(crate) async fn acquire_with_timeout(
+        &self,
+        thread_id: ThreadId,
+        phase: &str,
+        timeout: Duration,
+        slow_warn: Duration,
+    ) -> Result<OwnedMutexGuard<()>, JSONRPCErrorError> {
+        let deadline = std::time::Instant::now() + timeout;
+        self.acquire_before(thread_id, phase, deadline, timeout, slow_warn)
+            .await
+    }
+
+    async fn acquire_before(
+        &self,
+        thread_id: ThreadId,
+        phase: &str,
+        deadline: std::time::Instant,
+        timeout: Duration,
+        slow_warn: Duration,
+    ) -> Result<OwnedMutexGuard<()>, JSONRPCErrorError> {
+        let started = std::time::Instant::now();
         let lock = {
-            let mut locks = self.locks.lock().await;
+            let remaining = deadline
+                .checked_duration_since(std::time::Instant::now())
+                .unwrap_or_default();
+            if remaining.is_zero() {
+                return Err(log_lifecycle_lock_timeout(thread_id, phase, timeout));
+            }
+            let mut locks = match tokio::time::timeout(remaining, self.locks.lock()).await {
+                Ok(locks) => locks,
+                Err(_) => {
+                    return Err(log_lifecycle_lock_timeout(thread_id, phase, timeout));
+                }
+            };
             if locks.len() >= 1024 {
                 locks.retain(|_, lock| lock.strong_count() != 0);
             }
@@ -72,7 +131,29 @@ impl ThreadLifecycleLocks {
                 }
             }
         };
-        lock.lock_owned().await
+        let remaining = deadline
+            .checked_duration_since(std::time::Instant::now())
+            .unwrap_or_default();
+        if remaining.is_zero() {
+            return Err(log_lifecycle_lock_timeout(thread_id, phase, timeout));
+        }
+        match tokio::time::timeout(remaining, lock.lock_owned()).await {
+            Ok(guard) => {
+                let waited = started.elapsed();
+                if waited >= slow_warn {
+                    warn!(
+                        target: "app_server.performance",
+                        event = "thread_lifecycle_lock_slow",
+                        thread_id = %thread_id,
+                        phase,
+                        wait_ms = waited.as_secs_f64() * 1000.0,
+                        "waited for thread lifecycle lock"
+                    );
+                }
+                Ok(guard)
+            }
+            Err(_) => Err(log_lifecycle_lock_timeout(thread_id, phase, timeout)),
+        }
     }
 
     /// Acquire lifecycle locks for every id in `thread_ids`, in ascending
@@ -85,16 +166,63 @@ impl ThreadLifecycleLocks {
     pub(crate) async fn acquire_all(
         &self,
         thread_ids: impl IntoIterator<Item = ThreadId>,
-    ) -> Vec<OwnedMutexGuard<()>> {
+        phase: &str,
+    ) -> Result<Vec<OwnedMutexGuard<()>>, JSONRPCErrorError> {
+        self.acquire_all_with_timeout(
+            thread_ids,
+            phase,
+            THREAD_LIFECYCLE_LOCK_TIMEOUT,
+            THREAD_LIFECYCLE_LOCK_SLOW_WARN,
+        )
+        .await
+    }
+
+    pub(crate) async fn acquire_all_with_timeout(
+        &self,
+        thread_ids: impl IntoIterator<Item = ThreadId>,
+        phase: &str,
+        timeout: Duration,
+        slow_warn: Duration,
+    ) -> Result<Vec<OwnedMutexGuard<()>>, JSONRPCErrorError> {
         let mut sorted: Vec<ThreadId> = thread_ids.into_iter().collect();
         sorted.sort_unstable_by_key(ToString::to_string);
         sorted.dedup();
+        let deadline = std::time::Instant::now() + timeout;
         let mut guards = Vec::with_capacity(sorted.len());
         for thread_id in sorted {
-            guards.push(self.acquire(thread_id).await);
+            guards.push(
+                self.acquire_before(thread_id, phase, deadline, timeout, slow_warn)
+                    .await?,
+            );
         }
-        guards
+        Ok(guards)
     }
+}
+
+fn log_lifecycle_lock_timeout(
+    thread_id: ThreadId,
+    phase: &str,
+    timeout: Duration,
+) -> JSONRPCErrorError {
+    warn!(
+        target: "app_server.performance",
+        event = "thread_lifecycle_lock_timeout",
+        thread_id = %thread_id,
+        phase,
+        timeout_ms = timeout.as_secs_f64() * 1000.0,
+        "timed out waiting for thread lifecycle lock"
+    );
+    thread_lifecycle_lock_timeout_error(&thread_id.to_string(), phase, timeout)
+}
+
+pub(crate) fn thread_lifecycle_lock_timeout_error(
+    thread_id: &str,
+    phase: &str,
+    timeout: Duration,
+) -> JSONRPCErrorError {
+    internal_error(format!(
+        "timed out after {timeout:?} waiting for thread lifecycle lock ({phase}) for thread {thread_id}"
+    ))
 }
 
 #[cfg(test)]
@@ -106,10 +234,10 @@ mod tests {
     async fn same_thread_lock_is_exclusive_and_serializes_holders() {
         let locks = ThreadLifecycleLocks::new();
         let thread_id = ThreadId::new();
-        let first = locks.acquire(thread_id).await;
+        let first = locks.acquire(thread_id, "test").await.expect("lock");
         let second_locks = locks.clone();
         let task = tokio::spawn(async move {
-            let _second = second_locks.acquire(thread_id).await;
+            let _second = second_locks.acquire(thread_id, "test").await;
         });
         // The second acquire must not complete while the first guard is held.
         assert!(
@@ -126,11 +254,12 @@ mod tests {
         let locks = ThreadLifecycleLocks::new();
         let thread_a = ThreadId::new();
         let thread_b = ThreadId::new();
-        let _guard_a = locks.acquire(thread_a).await;
+        let _guard_a = locks.acquire(thread_a, "test").await.expect("lock");
         // A different thread's lock is independent and must be acquired promptly.
-        tokio::time::timeout(Duration::from_millis(50), locks.acquire(thread_b))
+        tokio::time::timeout(Duration::from_millis(50), locks.acquire(thread_b, "test"))
             .await
-            .expect("different thread lifecycle lock must not be blocked");
+            .expect("different thread lifecycle lock must not be blocked")
+            .expect("lock");
     }
 
     #[tokio::test]
@@ -139,13 +268,13 @@ mod tests {
         let a = ThreadId::new();
         let b = ThreadId::new();
         let c = ThreadId::new();
-        let guards = locks.acquire_all([a, c, b, a]).await;
+        let guards = locks.acquire_all([a, c, b, a], "test").await.expect("lock");
         assert_eq!(guards.len(), 3, "duplicate ids collapse to one guard each");
         // While held, acquiring any member from another task blocks.
         for id in [a, b, c] {
             let other = locks.clone();
             let task = tokio::spawn(async move {
-                let _guard = other.acquire(id).await;
+                let _guard = other.acquire(id, "test").await;
             });
             assert!(
                 tokio::time::timeout(Duration::from_millis(30), task)
@@ -165,11 +294,11 @@ mod tests {
         let left = locks.clone();
         let right = locks.clone();
         let left_task = tokio::spawn(async move {
-            let _g = left.acquire_all([a, b, c]).await;
+            let _g = left.acquire_all([a, b, c], "test").await;
             tokio::time::sleep(Duration::from_millis(20)).await;
         });
         let right_task = tokio::spawn(async move {
-            let _g = right.acquire_all([c, b]).await;
+            let _g = right.acquire_all([c, b], "test").await;
         });
         tokio::time::timeout(Duration::from_millis(500), async {
             left_task.await.expect("left subtree task");
@@ -189,13 +318,16 @@ mod tests {
         let child = ThreadId::new();
 
         // Archive acquires the whole subtree (parent + child).
-        let archive_guards = locks.acquire_all([parent, child]).await;
+        let archive_guards = locks
+            .acquire_all([parent, child], "test")
+            .await
+            .expect("lock");
 
         // A concurrent child establish (resume/read) must block until archive
         // releases the child lock.
         let establish_locks = locks.clone();
         let establish = tokio::spawn(async move {
-            let _guard = establish_locks.acquire(child).await;
+            let _guard = establish_locks.acquire(child, "test").await;
         });
         assert!(
             tokio::time::timeout(Duration::from_millis(50), establish)
@@ -216,11 +348,55 @@ mod tests {
         let thread_b = ThreadId::new();
 
         // Hold A's lifecycle lock (as a long resume would).
-        let _guard_a = locks.acquire(thread_a).await;
+        let _guard_a = locks.acquire(thread_a, "test").await.expect("lock");
 
         // Establishing B must proceed immediately, not wait on A.
-        tokio::time::timeout(Duration::from_millis(50), locks.acquire(thread_b))
+        tokio::time::timeout(Duration::from_millis(50), locks.acquire(thread_b, "test"))
             .await
-            .expect("unrelated thread establish must not queue behind another thread");
+            .expect("unrelated thread establish must not queue behind another thread")
+            .expect("lock");
+    }
+
+    #[tokio::test]
+    async fn held_lock_times_out_with_a_typed_error() {
+        let locks = ThreadLifecycleLocks::new();
+        let thread_id = ThreadId::new();
+        let _held = locks.acquire(thread_id, "test").await.expect("lock");
+        let error = locks
+            .acquire_with_timeout(
+                thread_id,
+                "thread/archive",
+                Duration::from_millis(10),
+                Duration::from_secs(60),
+            )
+            .await
+            .expect_err("held lifecycle lock must time out");
+        assert!(
+            error.message.contains("timed out after 10ms waiting for thread lifecycle lock (thread/archive)"),
+            "unexpected error message: {}",
+            error.message
+        );
+    }
+
+    #[tokio::test]
+    async fn acquire_all_times_out_when_a_later_member_is_held() {
+        let locks = ThreadLifecycleLocks::new();
+        let first = ThreadId::new();
+        let second = ThreadId::new();
+        let _held = locks.acquire(second, "test").await.expect("lock");
+        let error = locks
+            .acquire_all_with_timeout(
+                [first, second],
+                "agent/delete",
+                Duration::from_millis(10),
+                Duration::from_secs(60),
+            )
+            .await
+            .expect_err("a held subtree member must time out");
+        assert!(
+            error.message.contains("thread lifecycle lock (agent/delete)"),
+            "unexpected error message: {}",
+            error.message
+        );
     }
 }

@@ -1912,7 +1912,10 @@ impl ThreadRequestProcessor {
         let Some(name) = thread_service::util::normalize_thread_name(&name) else {
             return Err(invalid_request("thread name must not be empty"));
         };
-        let _thread_lifecycle_guard = self.thread_lifecycle_locks.acquire(thread_id).await;
+        let thread_lifecycle_guard = self
+            .thread_lifecycle_locks
+            .acquire(thread_id, "thread/name/set")
+            .await?;
         let Some(thread_state) = self
             .thread_state_manager
             .existing_thread_state(thread_id)
@@ -1923,6 +1926,7 @@ impl ThreadRequestProcessor {
             let response = self
                 .thread_set_name_response_inner(thread_id, name.clone())
                 .await?;
+            drop(thread_lifecycle_guard);
             self.outgoing
                 .send_response(request_id.clone(), response)
                 .await;
@@ -1936,14 +1940,19 @@ impl ThreadRequestProcessor {
                 .await;
             return Ok(None);
         };
-        let mut thread_state = thread_state.lock().await;
-        let response = self
-            .thread_set_name_response_inner(thread_id, name.clone())
-            .await?;
+        let (response, name_changed) = {
+            let mut thread_state = thread_state.lock().await;
+            let response = self
+                .thread_set_name_response_inner(thread_id, name.clone())
+                .await?;
+            let name_changed = thread_state.reconcile_thread_name_projection(Some(name.clone()));
+            (response, name_changed)
+        };
+        drop(thread_lifecycle_guard);
         self.outgoing
             .send_response(request_id.clone(), response)
             .await;
-        if thread_state.reconcile_thread_name_projection(Some(name.clone())) {
+        if name_changed {
             self.outgoing
                 .send_server_notification(ServerNotification::ThreadNameUpdated(
                     ThreadNameUpdatedNotification {
@@ -2293,7 +2302,10 @@ impl ThreadRequestProcessor {
                 // A concurrent resume may load the thread while we wait for the
                 // lifecycle lock; retry the live path before persisting to an
                 // unloaded thread.
-                let _thread_lifecycle_guard = self.thread_lifecycle_locks.acquire(thread_id).await;
+                let _thread_lifecycle_guard = self
+                    .thread_lifecycle_locks
+                    .acquire(thread_id, "thread/runConfig/set")
+                    .await?;
                 match self
                     .live_thread_turn
                     .update_live_thread_run_config(thread_id, run_config.clone())

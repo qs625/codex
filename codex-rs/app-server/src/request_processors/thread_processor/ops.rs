@@ -257,8 +257,9 @@ impl ThreadRequestProcessor {
     pub(super) async fn acquire_thread_lifecycle_lock(
         &self,
         thread_id: ThreadId,
-    ) -> tokio::sync::OwnedMutexGuard<()> {
-        self.thread_lifecycle_locks.acquire(thread_id).await
+        phase: &str,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, JSONRPCErrorError> {
+        self.thread_lifecycle_locks.acquire(thread_id, phase).await
     }
 
     pub(super) async fn set_app_server_client_info(
@@ -910,7 +911,9 @@ impl ThreadRequestProcessor {
         };
 
         let updated_thread = {
-            let _thread_lifecycle_guard = self.acquire_thread_lifecycle_lock(thread_uuid).await;
+            let _thread_lifecycle_guard = self
+                .acquire_thread_lifecycle_lock(thread_uuid, "thread/metadata/update")
+                .await?;
             self.persisted_thread_metadata_runtime
                 .update_persisted_thread_metadata(
                     thread_uuid,
@@ -970,7 +973,9 @@ impl ThreadRequestProcessor {
         params: ThreadUnarchiveParams,
     ) -> Result<(ThreadUnarchiveResponse, ThreadUnarchivedNotification), JSONRPCErrorError> {
         let thread_id = parse_thread_id(&params.thread_id)?;
-        let _thread_lifecycle_guard = self.acquire_thread_lifecycle_lock(thread_id).await;
+        let _thread_lifecycle_guard = self
+            .acquire_thread_lifecycle_lock(thread_id, "thread/unarchive")
+            .await?;
         let (response, thread_id) = self.thread_unarchive_response(thread_id).await?;
         Ok((response, ThreadUnarchivedNotification { thread_id }))
     }
