@@ -1133,15 +1133,13 @@ impl McpConnectionManager {
     }
 
     pub fn set_approval_policy(&self, approval_policy: &Constrained<AskForApproval>) {
-        if let Ok(mut policy) = self.elicitation_requests.approval_policy.lock() {
-            *policy = approval_policy.value();
-        }
+        self.elicitation_requests
+            .set_approval_policy(approval_policy.value());
     }
 
     pub fn set_permission_profile(&self, permission_profile: PermissionProfile) {
-        if let Ok(mut profile) = self.elicitation_requests.permission_profile.lock() {
-            *profile = permission_profile;
-        }
+        self.elicitation_requests
+            .set_permission_profile(permission_profile);
     }
 
     pub fn elicitations_auto_deny(&self) -> bool {

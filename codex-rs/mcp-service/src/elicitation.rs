@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
+use std::time::Duration;
 
 use crate::mcp::McpPermissionPromptAutoApproveContext;
 use crate::mcp::mcp_permission_prompt_is_auto_approved;
@@ -32,6 +33,15 @@ use rmcp::model::RequestId as RmcpRequestId;
 use rmcp_client::SendElicitation;
 use tokio::sync::oneshot;
 
+/// A pending elicitation that no one answers within this window is answered
+/// with `Cancel` and removed from the responder map. Without it a server that
+/// keeps sending elicitations (or a client that keeps cancelling the turn)
+/// grows the map forever and leaves the rmcp request task alive until shutdown.
+const DEFAULT_ELICITATION_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// Hard cap on concurrent pending elicitations. At the cap a new request is
+/// declined immediately instead of evicting a live user prompt.
+pub(crate) const MAX_PENDING_ELICITATIONS: usize = 128;
+
 #[derive(Clone)]
 pub(crate) struct ElicitationRequestManager {
     requests: Arc<StdMutex<ResponderMap>>,
@@ -39,6 +49,7 @@ pub(crate) struct ElicitationRequestManager {
     pub(crate) permission_profile: Arc<StdMutex<PermissionProfile>>,
     auto_deny: Arc<StdMutex<bool>>,
     reviewer: Option<ElicitationReviewerHandle>,
+    timeout: Duration,
 }
 
 impl ElicitationRequestManager {
@@ -53,20 +64,31 @@ impl ElicitationRequestManager {
             permission_profile: Arc::new(StdMutex::new(permission_profile)),
             auto_deny: Arc::new(StdMutex::new(false)),
             reviewer,
+            timeout: DEFAULT_ELICITATION_TIMEOUT,
         }
+    }
+
+    /// Test seam: shorten the pending-elicitation timeout.
+    #[cfg(test)]
+    pub(crate) fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     pub(crate) fn auto_deny(&self) -> bool {
-        self.auto_deny
-            .lock()
-            .map(|auto_deny| *auto_deny)
-            .unwrap_or(false)
+        *lock_or_recover(&self.auto_deny)
     }
 
     pub(crate) fn set_auto_deny(&self, auto_deny: bool) {
-        if let Ok(mut current) = self.auto_deny.lock() {
-            *current = auto_deny;
-        }
+        *lock_or_recover(&self.auto_deny) = auto_deny;
+    }
+
+    pub(crate) fn set_approval_policy(&self, approval_policy: AskForApproval) {
+        *lock_or_recover(&self.approval_policy) = approval_policy;
+    }
+
+    pub(crate) fn set_permission_profile(&self, permission_profile: PermissionProfile) {
+        *lock_or_recover(&self.permission_profile) = permission_profile;
     }
 
     pub(crate) async fn resolve(
@@ -75,13 +97,7 @@ impl ElicitationRequestManager {
         id: ProtocolRequestId,
         response: ElicitationResponse,
     ) -> Result<()> {
-        let sender = {
-            let mut requests = match self.requests.lock() {
-                Ok(guard) => guard,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            requests.remove(&(server_name, id))
-        };
+        let sender = { lock_or_recover(&self.requests).remove(&(server_name, id)) };
         sender
             .ok_or_else(|| anyhow!("elicitation request not found"))?
             .send(response)
@@ -95,13 +111,7 @@ impl ElicitationRequestManager {
     /// request task alive after the manager is torn down. Returns the number
     /// of pending requests cancelled.
     pub(crate) fn cancel_all(&self) -> usize {
-        let pending: Vec<_> = {
-            let mut requests = match self.requests.lock() {
-                Ok(guard) => guard,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            requests.drain().collect()
-        };
+        let pending: Vec<_> = { lock_or_recover(&self.requests).drain().collect() };
         let count = pending.len();
         for (_, tx) in pending {
             let _ = tx.send(ElicitationResponse {
@@ -115,11 +125,38 @@ impl ElicitationRequestManager {
 
     #[cfg(test)]
     pub(crate) fn pending_count(&self) -> usize {
-        let requests = match self.requests.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
+        lock_or_recover(&self.requests).len()
+    }
+
+    /// Test seam: poison every lock in this manager by panicking while holding
+    /// it, so tests can assert the recovery policy.
+    #[cfg(test)]
+    pub(crate) fn poison_all_locks_for_test(&self) {
+        let poison = |poison: &dyn Fn()| {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(poison));
         };
-        requests.len()
+        poison(&|| {
+            let _guard = self.auto_deny.lock().unwrap_or_else(|e| e.into_inner());
+            panic!("poison auto_deny");
+        });
+        poison(&|| {
+            let _guard = self
+                .approval_policy
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            panic!("poison approval_policy");
+        });
+        poison(&|| {
+            let _guard = self
+                .permission_profile
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            panic!("poison permission_profile");
+        });
+        poison(&|| {
+            let _guard = self.requests.lock().unwrap_or_else(|e| e.into_inner());
+            panic!("poison requests");
+        });
     }
 
     pub(crate) fn make_sender(
@@ -132,6 +169,7 @@ impl ElicitationRequestManager {
         let permission_profile = self.permission_profile.clone();
         let auto_deny = self.auto_deny.clone();
         let reviewer = self.reviewer.clone();
+        let timeout = self.timeout;
         Box::new(move |id, elicitation| {
             let elicitation_requests = elicitation_requests.clone();
             let tx_event = tx_event.clone();
@@ -141,10 +179,7 @@ impl ElicitationRequestManager {
             let auto_deny = auto_deny.clone();
             let reviewer = reviewer.clone();
             async move {
-                let auto_deny = auto_deny
-                    .lock()
-                    .map(|auto_deny| *auto_deny)
-                    .unwrap_or(false);
+                let auto_deny = *lock_or_recover(&auto_deny);
                 if auto_deny {
                     return Ok(ElicitationResponse {
                         action: ElicitationAction::Decline,
@@ -153,14 +188,8 @@ impl ElicitationRequestManager {
                     });
                 }
 
-                let approval_policy = approval_policy
-                    .lock()
-                    .map(|policy| *policy)
-                    .unwrap_or(AskForApproval::Never);
-                let permission_profile = permission_profile
-                    .lock()
-                    .map(|profile| profile.clone())
-                    .unwrap_or_default();
+                let approval_policy = *lock_or_recover(&approval_policy);
+                let permission_profile = lock_or_recover(&permission_profile).clone();
                 if mcp_permission_prompt_is_auto_approved(
                     approval_policy,
                     &permission_profile,
@@ -198,10 +227,23 @@ impl ElicitationRequestManager {
                 let request = protocol_elicitation_request(&elicitation)?;
                 let (tx, rx) = oneshot::channel();
                 {
-                    let mut lock = match elicitation_requests.lock() {
-                        Ok(guard) => guard,
-                        Err(poisoned) => poisoned.into_inner(),
-                    };
+                    let mut lock = lock_or_recover(&elicitation_requests);
+                    // Drop entries whose receiver is already gone: a cancelled
+                    // turn closes the oneshot receiver, and the sender would
+                    // otherwise linger in the map until shutdown.
+                    lock.retain(|_, sender| !sender.is_closed());
+                    if lock.len() >= MAX_PENDING_ELICITATIONS {
+                        tracing::warn!(
+                            server_name = %server_name,
+                            pending = lock.len(),
+                            "MCP elicitation limit reached; declining request"
+                        );
+                        return Ok(ElicitationResponse {
+                            action: ElicitationAction::Decline,
+                            content: None,
+                            meta: None,
+                        });
+                    }
                     lock.insert((server_name.clone(), protocol_id.clone()), tx);
                 }
                 if let Err(err) = tx_event
@@ -216,15 +258,25 @@ impl ElicitationRequestManager {
                     })
                     .await
                 {
-                    let mut lock = match elicitation_requests.lock() {
-                        Ok(guard) => guard,
-                        Err(poisoned) => poisoned.into_inner(),
-                    };
-                    lock.remove(&(server_name, protocol_id));
+                    lock_or_recover(&elicitation_requests).remove(&(server_name, protocol_id));
                     return Err(anyhow!("failed to send elicitation request event: {err:?}"));
                 }
-                rx.await
-                    .context("elicitation request channel closed unexpectedly")
+                match tokio::time::timeout(timeout, rx).await {
+                    Ok(result) => {
+                        result.context("elicitation request channel closed unexpectedly")
+                    }
+                    Err(_elapsed) => {
+                        // Timed out waiting for a user decision: answer Cancel
+                        // and drop the entry so it cannot leak.
+                        lock_or_recover(&elicitation_requests)
+                            .remove(&(server_name, protocol_id));
+                        Ok(ElicitationResponse {
+                            action: ElicitationAction::Cancel,
+                            content: None,
+                            meta: None,
+                        })
+                    }
+                }
             }
             .boxed()
         })
@@ -245,6 +297,21 @@ pub(crate) fn elicitation_is_rejected_by_policy(approval_policy: AskForApproval)
 }
 
 type ResponderMap = HashMap<(String, ProtocolRequestId), oneshot::Sender<ElicitationResponse>>;
+
+/// Every lock in this module uses the same poison policy: recover the inner
+/// value and keep the configured policy. A poisoned mutex means an unrelated
+/// panic happened while a lock was held; silently flipping `auto_deny` off or
+/// downgrading the approval policy would change the security posture, so the
+/// recovered value is used uniformly (and the recover is visible in one place).
+fn lock_or_recover<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
+    match mutex.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            tracing::warn!("MCP elicitation state lock was poisoned; recovering inner value");
+            poisoned.into_inner()
+        }
+    }
+}
 
 fn protocol_request_id(id: &RmcpRequestId) -> ProtocolRequestId {
     match id {

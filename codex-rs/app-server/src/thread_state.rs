@@ -24,6 +24,12 @@ use tokio::sync::oneshot;
 use tokio::sync::watch;
 use tracing::error;
 
+/// Pending `turn/interrupt` replies waiting for the turn's terminal event.
+/// `ConnectionRequestId` is unique per client request, so a `Vec` is enough for
+/// ordering; the queue is capped so a client that spams `turn/interrupt` for a
+/// thread with no listener cannot grow it without bound.
+const MAX_PENDING_INTERRUPTS: usize = 64;
+
 type PendingInterruptQueue = Vec<ConnectionRequestId>;
 
 pub(crate) struct PendingThreadResumeRequest {
@@ -204,6 +210,33 @@ mod tests {
         assert!(state.reconcile_thread_name_projection(Some("First title".to_string())));
         assert!(!state.reconcile_thread_name_projection(Some("First title".to_string())));
         assert!(state.reconcile_thread_name_projection(Some("Explicit rename".to_string())));
+    }
+
+    #[test]
+    fn pending_interrupts_are_deduplicated_and_bounded() {
+        let mut state = ThreadState::default();
+        let request_id = |id: i64| ConnectionRequestId {
+            connection_id: ConnectionId(1),
+            request_id: RequestId::Integer(id),
+        };
+        state.push_pending_interrupt(request_id(1));
+        state.push_pending_interrupt(request_id(1));
+        state.push_pending_interrupt(request_id(1));
+        assert_eq!(state.pending_interrupts.len(), 1, "same request id is idempotent");
+
+        for id in 2..=(MAX_PENDING_INTERRUPTS as i64 + 10) {
+            state.push_pending_interrupt(request_id(id));
+        }
+        assert_eq!(state.pending_interrupts.len(), MAX_PENDING_INTERRUPTS);
+        // Oldest entries are dropped first, newest kept.
+        assert_eq!(
+            state.pending_interrupts.last().unwrap().request_id,
+            RequestId::Integer(MAX_PENDING_INTERRUPTS as i64 + 10)
+        );
+        assert_eq!(
+            state.pending_interrupts.first().unwrap().request_id,
+            RequestId::Integer(11)
+        );
     }
 
     #[tokio::test]
@@ -515,6 +548,24 @@ impl ThreadState {
     /// (status `Interrupted`) and still counts as present until it is finished.
     pub(crate) fn has_active_in_progress_turn(&self) -> bool {
         self.current_turn_history.has_active_turn()
+    }
+
+    /// Park `request_id` until the turn's terminal event replies to it. Repeats
+    /// of the same request id are ignored (idempotent) and the queue is capped
+    /// at [`MAX_PENDING_INTERRUPTS`]; when full the oldest entry is dropped
+    /// (its client request has already been superseded by newer ones).
+    pub(crate) fn push_pending_interrupt(&mut self, request_id: ConnectionRequestId) {
+        if self
+            .pending_interrupts
+            .iter()
+            .any(|pending| pending == &request_id)
+        {
+            return;
+        }
+        if self.pending_interrupts.len() >= MAX_PENDING_INTERRUPTS {
+            self.pending_interrupts.remove(0);
+        }
+        self.pending_interrupts.push(request_id);
     }
 
     #[cfg(test)]

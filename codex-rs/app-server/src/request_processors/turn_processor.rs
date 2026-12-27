@@ -1374,7 +1374,7 @@ impl TurnRequestProcessor {
                 {
                     return Err(invalid_request("no active turn to interrupt"));
                 }
-                thread_state.pending_interrupts.push(request_id.clone());
+                thread_state.push_pending_interrupt(request_id.clone());
             }
 
             self.outgoing
