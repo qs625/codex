@@ -5,6 +5,7 @@ import { buildComposerContextUsage } from "../lib/contextUsage";
 import type { Thread } from "../types";
 import { useI18n } from "../i18n/react";
 import { formatCompactTokenCount } from "../lib/shared";
+import { ContextCategorySwatch } from "./ui";
 import "../i18n/catalogs/usage";
 
 type UsagePanel = "context" | "cache" | "generation";
@@ -300,7 +301,7 @@ export function ComposerUsageFooter({
               <ul className="composer-context-legend">
                 {context.categories.map((category) => (
                   <li key={category.id}>
-                    <i style={{ background: category.color }} />
+                    <ContextCategorySwatch color={category.color} size="sm" />
                     <span>{category.label}</span>
                     <span>{context.percent == null ? t("ofMix", { percent: (category.fraction * 100).toFixed(1) })
                       : `${(category.fraction * context.percent).toFixed(1)}%`}</span>

@@ -153,8 +153,11 @@ import { useI18n } from "../i18n/react";
 import { workspaceText } from "../i18n/catalogs/workspace";
 import { initText } from "../i18n/catalogs/initContext";
 import { filesText } from "../i18n/catalogs/files";
-import { Badge, Button } from "./ui";
-import type { ContextUsageAnalysis } from "../lib/contextUsage";
+import { Badge, Button, ContextCategorySwatch } from "./ui";
+import {
+  contextCategoryColor,
+  type ContextUsageAnalysis,
+} from "../lib/contextUsage";
 import {
   formatGoalActionProgress,
   formatGoalStatus,
@@ -926,7 +929,8 @@ const CONTEXT_TOP_CATEGORY_COUNT = 4;
 /**
  * Context window section: big percent, segmented bar (category shares from
  * `sharePercent`, colours from the `--ctx-*` tokens), auto-compact marker, and
- * a Top-4 summary that expands in place to every category (original order).
+ * a Top-4 summary that expands in place to the remaining categories (original
+ * order).
  */
 export function ContextUsageSection({
   contextUsage,
@@ -942,6 +946,7 @@ export function ContextUsageSection({
   const hasBudget = contextUsage.hasBudgetData;
   const categories = contextUsage.categories;
   const topCategories = categories.slice(0, CONTEXT_TOP_CATEGORY_COUNT);
+  const hiddenCategories = categories.slice(CONTEXT_TOP_CATEGORY_COUNT);
   const markerPercent = contextCompactMarkerPercent(contextUsage);
   const percentLabel = hasBudget
     ? `${contextUsage.budgetUsedPercent}%`
@@ -995,11 +1000,7 @@ export function ContextUsageSection({
             <div className="ta__ctx-top">
               {topCategories.map((category) => (
                 <span key={category.id} className="ta__ctx-top-item">
-                  <span
-                    className="ta__ctx-swatch"
-                    style={{ background: contextCategoryColor(category.id) }}
-                    aria-hidden="true"
-                  />
+                  <ContextCategorySwatch color={contextCategoryColor(category.id)} />
                   <span>{category.label}</span>
                   <span className="ta__ctx-top-value">
                     {category.sharePercent}%
@@ -1008,7 +1009,7 @@ export function ContextUsageSection({
               ))}
             </div>
           ) : null}
-          {categories.length > 0 ? (
+          {hiddenCategories.length > 0 ? (
             <>
               <button
                 type="button"
@@ -1020,17 +1021,13 @@ export function ContextUsageSection({
                 <span className="ta__link-chevron" aria-hidden="true" />
                 {expanded
                   ? t("hideContextBreakdown")
-                  : t("showAllCategories", { count: categories.length })}
+                  : t("showAllCategories", { count: hiddenCategories.length })}
               </button>
               {expanded ? (
                 <div id={detailId} className="ta__ctx-detail">
-                  {categories.map((category) => (
+                  {hiddenCategories.map((category) => (
                     <span key={category.id} className="ta__ctx-detail-row">
-                      <span
-                        className="ta__ctx-swatch"
-                        style={{ background: contextCategoryColor(category.id) }}
-                        aria-hidden="true"
-                      />
+                      <ContextCategorySwatch color={contextCategoryColor(category.id)} />
                       <span className="ta__ctx-detail-label" title={category.label}>
                         {category.label}
                       </span>
@@ -1071,27 +1068,6 @@ function contextCompactMarkerPercent(contextUsage: ContextUsageAnalysis) {
     return null;
   }
   return clampPercent((trigger / window) * 100);
-}
-
-const CONTEXT_CATEGORY_COLORS: Record<string, string> = {
-  compact: "var(--ctx-compact)",
-  skillsMetadata: "var(--ctx-skills-metadata)",
-  concreteSkills: "var(--ctx-concrete-skills)",
-  toolsMetadata: "var(--ctx-tools-metadata)",
-  toolCalls: "var(--ctx-tool-calls)",
-  fileWrites: "var(--ctx-file-writes)",
-  fileReads: "var(--ctx-file-reads)",
-  commands: "var(--ctx-commands)",
-  interAgent: "var(--ctx-inter-agent)",
-  searchMedia: "var(--ctx-search-media)",
-  otherTools: "var(--ctx-other-tools)",
-  userMessages: "var(--ctx-user-messages)",
-  llmMessages: "var(--ctx-llm-messages)",
-  reasoning: "var(--ctx-reasoning)",
-};
-
-function contextCategoryColor(categoryId: string) {
-  return CONTEXT_CATEGORY_COLORS[categoryId] ?? "var(--ctx-other-tools)";
 }
 
 function initContextSectionTypeLabel(type: string): string {

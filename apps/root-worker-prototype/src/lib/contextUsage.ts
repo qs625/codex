@@ -143,6 +143,9 @@ const CATEGORY_COLORS: Record<ContextUsageCategoryId, string> = {
   reasoning: "var(--ctx-reasoning)",
 };
 
+export function contextCategoryColor(categoryId: string): string {
+  return CATEGORY_COLORS[categoryId as ContextUsageCategoryId] ?? "var(--ctx-other-tools)";
+}
 
 function toolBreakdownOrder(): Array<{
   id: ContextUsageToolBreakdownId;
@@ -336,7 +339,7 @@ export function buildComposerContextUsage(
     .map((category) => ({
       ...category,
       fraction: raw.rawCategoryUnits[category.id] / total,
-      color: CATEGORY_COLORS[category.id],
+      color: contextCategoryColor(category.id),
     })) : [];
   const compactTrigger = contextUsage ? compactTriggerTokens(contextUsage) : null;
   // Where the auto-compact threshold sits on the progress bar, as a 0..100

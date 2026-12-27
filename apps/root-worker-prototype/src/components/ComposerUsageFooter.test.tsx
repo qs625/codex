@@ -7,6 +7,8 @@ import {
   compactText,
   findNodes,
   jsxElements,
+  jsxPropExpression,
+  jsxStringProp,
   parseSourceFile,
 } from "../test/tsxSource";
 import React from "react";
@@ -99,6 +101,19 @@ test("context popover no longer renders the compact threshold text block", () =>
   // text block and its class must be gone from the component.
   const source = parseSourceFile(new URL("./ComposerUsageFooter.tsx", import.meta.url));
   assertStringsAbsent(source, ["composer-context-compact-threshold"]);
+});
+
+test("context legend uses the shared square category swatch", () => {
+  const source = parseSourceFile(new URL("./ComposerUsageFooter.tsx", import.meta.url));
+  const legend = jsxElements(source, "ul").find(
+    (element) => jsxStringProp(element, "className") === "composer-context-legend",
+  );
+  assert.ok(legend, "context legend is rendered");
+  const swatches = jsxElements(legend!, "ContextCategorySwatch");
+  assert.equal(swatches.length, 1);
+  assert.equal(jsxPropExpression(swatches[0]!, "color")?.getText(), "category.color");
+  assert.equal(jsxStringProp(swatches[0]!, "size"), "sm");
+  assert.equal(jsxElements(legend!, "i").length, 0, "legend no longer renders a round <i> dot");
 });
 
 test("usage popovers keep only values: no titles, close buttons or explanations", () => {

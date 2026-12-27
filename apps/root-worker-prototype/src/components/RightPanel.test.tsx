@@ -5,6 +5,7 @@ import React from "react";
 import ts from "typescript";
 import {
   assertCssDeclarations,
+  assertCssSelectorAbsent,
   readCss,
 } from "../test/cssSource";
 import {
@@ -7645,7 +7646,7 @@ test("cloud threads scope their task board from the instance path in both runtim
 
 // --- Thread analysis hierarchy (T69-77) -----------------------------------
 
-test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expands to every category in order", () => {
+test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expands to the remaining categories in order", () => {
   const categories: Array<{ id: ContextUsageCategoryId; label: string; sharePercent: number }> = [
     { id: "compact", label: "Compact", sharePercent: 22 },
     { id: "toolsMetadata", label: "Tools Metadata", sharePercent: 30 },
@@ -7684,13 +7685,15 @@ test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expand
   assert.match(collapsed, />90%<\/span>/);
   // Top-4 only, in categories order, with exact sharePercent values.
   assert.equal((collapsed.match(/class="ta__ctx-top-item"/g) ?? []).length, 4);
+  assert.equal((collapsed.match(/class="ui-context-swatch"/g) ?? []).length, 4);
+  assert.match(collapsed, /class="ui-context-swatch" style="background:var\(--ctx-compact\)"/);
   assert.match(collapsed, /Compact<\/span><span class="ta__ctx-top-value">22%<\/span>/);
   assert.match(collapsed, /User Messages<\/span><span class="ta__ctx-top-value">14%<\/span>/);
   assert.doesNotMatch(collapsed, /Reasoning/);
-  // Disclosure is a real button with aria-expanded and the total category count.
+  // Disclosure is a real button with aria-expanded and only the hidden count.
   assert.match(
     collapsed,
-    /class="ta__link" aria-expanded="false" aria-controls="[^"]+"><span class="ta__link-chevron" aria-hidden="true"><\/span>Show all 6 categories<\/button>/,
+    /class="ta__link" aria-expanded="false" aria-controls="[^"]+"><span class="ta__link-chevron" aria-hidden="true"><\/span>Show 2 more categories<\/button>/,
   );
   assert.doesNotMatch(collapsed, /class="ta__ctx-detail"/);
 
@@ -7703,17 +7706,54 @@ test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expand
   );
   assert.match(expanded, /aria-expanded="true"/);
   assert.match(expanded, />Hide breakdown<\/button>/);
-  assert.equal((expanded.match(/class="ta__ctx-detail-row"/g) ?? []).length, 6);
-  // Order follows categories exactly (not sorted by share).
-  const order = ["Compact", "Tools Metadata", "File Reads", "User Messages", "Reasoning", "Commands"]
-    .map((label) => expanded.indexOf(`>${label}</span>`));
+  assert.equal((expanded.match(/class="ta__ctx-top-item"/g) ?? []).length, 4);
+  assert.equal((expanded.match(/class="ta__ctx-detail-row"/g) ?? []).length, 2);
+  const detail = expanded.slice(expanded.indexOf('class="ta__ctx-detail"'));
+  const order = ["Reasoning", "Commands"]
+    .map((label) => detail.indexOf(`>${label}</span>`));
   assert.ok(order.every((position, index) => position >= 0 && (index === 0 || position > order[index - 1]!)));
+  for (const label of ["Compact", "Tools Metadata", "File Reads", "User Messages"]) {
+    assert.doesNotMatch(detail, new RegExp(`>${label}</span>`));
+  }
   assert.match(expanded, /Reasoning<\/span><span class="ta__ctx-detail-value">1%<\/span>/);
+  assert.match(expanded, /class="ui-context-swatch" style="background:var\(--ctx-reasoning\)"/);
   // Top-4 sum stays a subset of the full breakdown (no normalisation).
   const topSum = categories.slice(0, 4).reduce((sum, category) => sum + category.sharePercent, 0);
   const allSum = categories.reduce((sum, category) => sum + category.sharePercent, 0);
   assert.equal(topSum, 92);
   assert.equal(allSum, 95);
+});
+
+test("ContextUsageSection hides the disclosure when every category fits in Top-4", () => {
+  const categories: Array<{ id: ContextUsageCategoryId; label: string; sharePercent: number }> = [
+    { id: "compact", label: "Compact", sharePercent: 22 },
+    { id: "toolsMetadata", label: "Tools Metadata", sharePercent: 30 },
+    { id: "fileReads", label: "File Reads", sharePercent: 26 },
+    { id: "userMessages", label: "User Messages", sharePercent: 14 },
+  ];
+  const contextUsage = {
+    hasBudgetData: true,
+    budgetUsedPercent: 51,
+    usedTokens: 258_300,
+    contextWindowTokens: 500_000,
+    compactTriggerTokens: 450_000,
+    loadedSkills: 2,
+    totalSkills: 55,
+    categories,
+    loadedConcreteSkills: [],
+  };
+  for (const expanded of [false, true]) {
+    const markup = renderToStaticMarkup(
+      <ContextUsageSection
+        contextUsage={contextUsage}
+        expanded={expanded}
+        onToggleExpanded={() => {}}
+      />,
+    );
+    assert.equal((markup.match(/class="ta__ctx-top-item"/g) ?? []).length, 4);
+    assert.doesNotMatch(markup, /class="ta__link"/);
+    assert.doesNotMatch(markup, /class="ta__ctx-detail"/);
+  }
 });
 
 test("ContextUsageSection empty state renders a dash and no bar segments", () => {
@@ -7834,4 +7874,5 @@ test("ThreadAnalysis.css is token-only and does not hardcode light-only colours"
     "grid-template-columns": "repeat(2, minmax(0, 1fr))",
   });
   assertCssDeclarations(parsed, ".ta__ctx-bar", { height: "6px" });
+  assertCssSelectorAbsent(parsed, ".ta__ctx-swatch");
 });

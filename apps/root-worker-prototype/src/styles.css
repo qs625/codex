@@ -4528,7 +4528,6 @@ button.input-fact-content {
 .composer-context-legend li { display: flex; align-items: center; gap: 7px; margin: 8px 0; }
 .composer-context-legend li:first-child { margin-top: 0; }
 .composer-context-legend li:last-child { margin-bottom: 0; }
-.composer-context-legend li i { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
 .composer-context-legend li span:last-child { margin-left: auto; white-space: nowrap; }
 .sr-only {
   position: absolute;

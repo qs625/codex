@@ -13,6 +13,7 @@ import {
   Button,
   Checkbox,
   Chip,
+  ContextCategorySwatch,
   Dot,
   Field,
   HoverRow,
@@ -284,6 +285,25 @@ test("Badge, Chip and Dot render all P1 visual variants and accessible labels", 
   assert.match(status, /role="img"/);
   assert.match(status, /aria-label="Needs approval"/);
   assert.doesNotMatch(status, /aria-hidden/);
+});
+
+test("ContextCategorySwatch renders a shared square swatch with color and size variants", () => {
+  const md = renderToStaticMarkup(
+    <ContextCategorySwatch color="var(--ctx-compact)" />,
+  );
+  assert.match(md, /class="ui-context-swatch"/);
+  assert.match(md, /style="background:var\(--ctx-compact\)"/);
+  assert.match(md, /aria-hidden="true"/);
+
+  const sm = renderToStaticMarkup(
+    <ContextCategorySwatch
+      color="var(--ctx-file-reads)"
+      size="sm"
+      className="legend-swatch"
+    />,
+  );
+  assert.match(sm, /class="ui-context-swatch ui-context-swatch--sm legend-swatch"/);
+  assert.match(sm, /style="background:var\(--ctx-file-reads\)"/);
 });
 
 test("HoverRow renders selected/current semantics, depth and actions", () => {

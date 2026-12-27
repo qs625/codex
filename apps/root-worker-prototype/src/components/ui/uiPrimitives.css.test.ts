@@ -169,6 +169,16 @@ test("primitive geometry follows the P1 control and row tokens", () => {
   assertCssDeclarations(primitives, ".ui-field", {
     "grid-template-columns": "128px minmax(0, 1fr)",
   });
+  assertCssDeclarations(primitives, ".ui-context-swatch", {
+    width: "8px",
+    height: "8px",
+    "border-radius": "2px",
+    background: "var(--ctx-other-tools)",
+  });
+  assertCssDeclarations(primitives, ".ui-context-swatch--sm", {
+    width: "7px",
+    height: "7px",
+  });
 });
 
 test("state recipes match hover, active, selected, error and invalid contracts", () => {
@@ -226,6 +236,7 @@ test("all P1 primitive class families are present", () => {
     ".ui-field",
     ".ui-badge",
     ".ui-chip",
+    ".ui-context-swatch",
     ".ui-dot",
     ".ui-row",
   ]) {
