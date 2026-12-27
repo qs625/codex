@@ -119,11 +119,7 @@ function createTerminalTransportRouter({
     };
   }
 
-  function request(threadId, method, params) {
-    return transportFor(threadId).request(method, params);
-  }
-
-  return { isRemoteThread, kindFor, transportFor, request };
+  return { isRemoteThread, transportFor };
 }
 
 module.exports = {

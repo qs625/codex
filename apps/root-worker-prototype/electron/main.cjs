@@ -490,22 +490,7 @@ const cloudProvider = createCloudProvider({
 const cloudAuth = cloudProvider.auth;
 const acpProviderCatalog = createAcpProviderCatalog();
 const remoteThreadRegistry = createRemoteThreadRegistry({
-  connectTicket: async (threadId) => {
-    const ticket = await cloudProvider.connectTicket(threadId);
-    if (!ticket.ok) {
-      return ticket;
-    }
-    // Only the connectable facts leave this closure; `wsUrl` already carries
-    // the user's ByteCloud JWT, so it never reaches the renderer or logs.
-    return {
-      ok: true,
-      threadId: ticket.threadId,
-      wsUrl: ticket.wsUrl,
-      ticket: ticket.ticket,
-      expiresAt: ticket.expiresAt,
-      identity: ticket.identity,
-    };
-  },
+  connectTicket: cloudProvider.connectTicket,
   createClient: (options) => new RemoteAppServerClient(options),
   onNotification: (threadId, notification) => {
     routeRemoteNotification(threadId, notification);
@@ -545,15 +530,6 @@ const threadTransport = createThreadTransportRouter({
   registry: remoteThreadRegistry,
   acpService: () => acpThreadService,
 });
-// True for a cloud thread the client has seen at any point, even if its socket
-// is closed right now. Kept above the terminal router wiring so terminal
-// routing stays the only consumer of the router's own transport checks.
-function isKnownCloudThread(threadId) {
-  return (
-    typeof threadTransport.isKnownRemoteThread === "function" &&
-    threadTransport.isKnownRemoteThread(threadId)
-  );
-}
 // Terminal panel RPCs route by thread the same way: a cloud thread's terminal
 // lives on its sandbox app-server, a local thread's on the local stdio one.
 // The thread transport owns the set of cloud thread ids seen so far.
@@ -574,7 +550,7 @@ const browserMcpAdapter = {
   // Cloud threads get the control-plane MCP (which owns schedule_* and
   // manage_project_tasks there, T69-32 step 7); the client server hides its
   // own twins for those threads. Local threads keep the client tools.
-  isCloudThread: (threadId) => isKnownCloudThread(threadId),
+  isCloudThread: threadId => threadTransport.isKnownRemoteThread(threadId),
   isAcpThread: (threadId) =>
     typeof browserMcpThreadTokens !== "undefined" &&
     Boolean(browserMcpThreadTokens?.isAcpThread?.(threadId)),
@@ -2081,7 +2057,7 @@ ipcMain.handle("codex:listModels", async (_event, threadId) => {
   // A cloud thread whose socket is not open right now must never fall back to
   // the local catalog: its providers and credentials live in the sandbox. Fail
   // loudly so the renderer retries instead of showing local models.
-  if (typeof threadId === "string" && threadId && isKnownCloudThread(threadId)) {
+  if (typeof threadId === "string" && threadId && threadTransport.isKnownRemoteThread(threadId)) {
     const error = new Error(
       "the cloud thread is not connected; its model catalog is unavailable",
     );
@@ -3433,19 +3409,7 @@ function requireAttachedBrowserTab(panel, options) {
 }
 
 function disposeWindowTerminalPanels(entry) {
-  if (!entry) {
-    return;
-  }
-  if (typeof entry.dispose === "function") {
-    entry.dispose();
-    return;
-  }
-  const panels = entry instanceof Map ? [...entry.values()] : [entry];
-  for (const panel of panels) {
-    panel?.fallbackRefreshScheduler?.dispose?.();
-    panel?.state?.detachedSessionKeys?.clear?.();
-    panel?.userTerminalResumeTokens?.clear?.();
-  }
+  entry?.dispose?.();
 }
 
 /// Every terminal panel is scoped to one thread: a window owns a bucket map
@@ -3453,16 +3417,8 @@ function disposeWindowTerminalPanels(entry) {
 /// thread can never leak into another thread's panel.
 function terminalPanels() {
   const panels = [];
-  for (const entry of terminalPanelsByWindowId.values()) {
-    if (entry instanceof Map) {
-      panels.push(...entry.values());
-    } else if (typeof entry?.values === "function") {
-      panels.push(...entry.values());
-    } else if (entry?.buckets instanceof Map) {
-      panels.push(...entry.buckets.values());
-    } else if (entry) {
-      panels.push(entry);
-    }
+  for (const buckets of terminalPanelsByWindowId.values()) {
+    panels.push(...buckets.values());
   }
   return panels;
 }
@@ -3477,12 +3433,7 @@ function terminalPanelForEvent(event) {
 
 function terminalPanelBucketsForWindow(window) {
   const existing = terminalPanelsByWindowId.get(window.id);
-  if (
-    existing &&
-    typeof existing.get === "function" &&
-    typeof existing.forTab === "function" &&
-    typeof existing.values === "function"
-  ) {
+  if (existing) {
     return existing;
   }
   const buckets = createTerminalPanelBuckets({

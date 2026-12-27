@@ -1,7 +1,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { RemoteAppServerClient, CLIENT_INFO } = require("./remoteAppServerClient.cjs");
+const { RemoteAppServerClient } = require("./remoteAppServerClient.cjs");
+const { CLIENT_INFO } = require("./remoteAppServerClient.cjs").__test;
 const {
   rejectUpgrade,
   startFakeWebSocketServer,

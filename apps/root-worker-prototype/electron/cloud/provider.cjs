@@ -12,11 +12,14 @@
 const { errorMessage } = require("../errorMessage.cjs");
 const { trimmed, typedError } = require("../textNormalize.cjs");
 const { resolveMorpheusHome } = require("../morpheusHome.cjs");
+const fs = require("node:fs");
+const path = require("node:path");
 
 // --- Console HTTP primitives (previously cloudControlHttp.cjs) ---
 
 const SESSION_COOKIE_NAME = "morpheus_session";
 const DEFAULT_TIMEOUT_MS = 20_000;
+const CONTROL_TIMEOUT_MESSAGE = "control service did not respond in time";
 const CONTROL_URL_ERROR_MESSAGE =
   "control service URL must be an http(s) URL without credentials, query parameters or a fragment";
 
@@ -49,19 +52,20 @@ function validateControlUrl(rawUrl) {
   return { ok: true, url };
 }
 
-/// Strips the `/mcp` MCP suffix so the same configured control URL can address
-/// the web routes (`/api/auth/client/start`, `/api/instances/{id}/connect`).
-function controlWebBase(rawUrl) {
-  const validated = validateControlUrl(rawUrl);
-  if (!validated.ok) {
-    return "";
-  }
-  let base = validated.url;
+function controlWebBaseFromValidatedUrl(url) {
+  let base = url;
   base = base.replace(/\/+$/, "");
   if (base.endsWith("/mcp")) {
     base = base.slice(0, -"/mcp".length).replace(/\/+$/, "");
   }
   return base;
+}
+
+/// Strips the `/mcp` MCP suffix so the same configured control URL can address
+/// the web routes (`/api/auth/client/start`, `/api/instances/{id}/connect`).
+function controlWebBase(rawUrl) {
+  const validated = validateControlUrl(rawUrl);
+  return validated.ok ? controlWebBaseFromValidatedUrl(validated.url) : "";
 }
 
 /// Turns a resolved control config into the web base URL, or a typed error
@@ -83,7 +87,7 @@ function resolveControlWebBase(config) {
   if (!validated.ok) {
     return validated;
   }
-  const base = controlWebBase(validated.url);
+  const base = controlWebBaseFromValidatedUrl(validated.url);
   return base || typedError("not_configured", "control service is not configured");
 }
 
@@ -133,12 +137,12 @@ async function requestControlJson(pathname, options = {}) {
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-    const error = new Error("control service did not respond in time");
+    const error = new Error(CONTROL_TIMEOUT_MESSAGE);
     error.name = "AbortError";
     rejectDeadline(error);
   }, timeoutMs);
   const timeoutFailure = () =>
-    typedError("timeout", "control service did not respond in time");
+    typedError("timeout", CONTROL_TIMEOUT_MESSAGE);
   try {
     let response;
     try {
@@ -215,6 +219,7 @@ const CONTROL_CONFIG_FILE = "cloud-control.json";
 /// Production control service used when neither the environment nor
 /// `$MORPHEUS_HOME/cloud-control.json` supplies a URL.
 const DEFAULT_CONTROL_URL = "https://sia-workflow.byted.org/morpheus";
+const DEFAULT_CONTROL_MCP_URL = `${DEFAULT_CONTROL_URL}${DEFAULT_MCP_PATH}`;
 /// The single-server host every deployment has (matches the control plane's
 /// `DEFAULT_SERVER_ID`). Returned by `listServers` when the registry has no
 /// rows or the request fails.
@@ -232,7 +237,7 @@ function readSecret(env, name) {
   const filePath = trimmed(env[fileVar]);
   if (filePath) {
     try {
-      return require("node:fs").readFileSync(filePath, "utf8").trim();
+      return fs.readFileSync(filePath, "utf8").trim();
     } catch {
       return "";
     }
@@ -267,17 +272,13 @@ function controlMcpUrl(rawUrl) {
 }
 
 function controlConfigPath(env = process.env) {
-  return require("node:path").join(
-    resolveMorpheusHome(env),
-    CONTROL_CONFIG_FILE,
-  );
+  return path.join(resolveMorpheusHome(env), CONTROL_CONFIG_FILE);
 }
 
 /// Reads the optional on-disk config. Returns `{}` when the file is absent and
 /// a typed error when it exists but cannot be used. The api key is never echoed
 /// into the message.
 function readConfigFile(configPath) {
-  const fs = require("node:fs");
   let raw;
   try {
     raw = fs.readFileSync(configPath, "utf8");
@@ -372,11 +373,7 @@ function resolveControlConfig(env = process.env) {
   }
 
   if (!url) {
-    const normalizedDefault = controlMcpUrl(DEFAULT_CONTROL_URL);
-    if (!normalizedDefault.ok) {
-      return normalizedDefault;
-    }
-    url = normalizedDefault.url;
+    url = DEFAULT_CONTROL_MCP_URL;
   }
   return { ok: true, url, ...(apiKey ? { apiKey } : {}) };
 }
@@ -387,8 +384,6 @@ async function callControlHttp(pathname, options = {}) {
   const response = await requestControlJson(pathname, {
     ...options,
     resolveConfig: resolveControlConfig,
-    timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    defaultErrorCode: "http_error",
   });
   return response.ok ? { ok: true, data: response.body } : response;
 }
@@ -703,9 +698,7 @@ function createCloudAgentApi(options = {}) {
 
 
 const crypto = require("node:crypto");
-const fs = require("node:fs");
 const http = require("node:http");
-const path = require("node:path");
 
 
 const LOGIN_FILE_NAME = "cloud-login.json";

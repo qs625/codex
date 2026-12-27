@@ -4,11 +4,13 @@ const { join } = require("node:path");
 const test = require("node:test");
 const {
   createWorkspaceConfigTransport,
-  workspaceConfigRoute,
   decodeRemoteResource,
   REMOTE_NOT_CONNECTED_MESSAGE,
-  REMOTE_UNSUPPORTED_MESSAGE,
 } = require("./workspaceConfigTransport.cjs");
+const {
+  workspaceConfigRoute,
+  REMOTE_UNSUPPORTED_MESSAGE,
+} = require("./workspaceConfigTransport.cjs").__test;
 
 function harness({ connected = true, known = true, remoteError = null } = {}) {
   const calls = [];
