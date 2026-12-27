@@ -143,6 +143,50 @@ impl Session {
 mod tests {
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn retry_dispatch_durability_gives_up_after_bounded_attempts() {
+        let token = CancellationToken::new();
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let attempts_in_closure = Arc::clone(&attempts);
+        let result = super::super::events_history::retry_dispatch_durability(&token, || {
+            attempts_in_closure.fetch_add(1, Ordering::SeqCst);
+            std::future::ready(Err::<(), _>("flush failed"))
+        })
+        .await;
+        let err = match result {
+            Ok(()) => panic!("a permanently failing barrier must surface an error"),
+            Err(err) => err,
+        };
+        assert!(
+            err.to_string().contains("flush failed"),
+            "error must keep the last failure: {err}"
+        );
+        assert!(
+            matches!(&err, ProtocolErr::DurableCheckpointFailed(_)),
+            "expected DurableCheckpointFailed, got {err:?}"
+        );
+        assert_eq!(attempts.load(Ordering::SeqCst), 10);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retry_dispatch_durability_returns_ok_after_transient_failures() {
+        let token = CancellationToken::new();
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let attempts_in_closure = Arc::clone(&attempts);
+        super::super::events_history::retry_dispatch_durability(&token, || {
+            let attempt = attempts_in_closure.fetch_add(1, Ordering::SeqCst) + 1;
+            let result = if attempt < 3 {
+                Err("flush failed")
+            } else {
+                Ok(())
+            };
+            std::future::ready(result)
+        })
+        .await
+        .expect("a transient failure must recover");
+        assert_eq!(attempts.load(Ordering::SeqCst), 3);
+    }
+
     #[tokio::test]
     async fn failed_pending_barrier_obeys_cancellation_without_dispatch() {
         let token = CancellationToken::new();

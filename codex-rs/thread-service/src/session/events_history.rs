@@ -138,6 +138,18 @@ pub(crate) async fn prepared_dispatch_lineage_facts_for_test(
     Ok((facts.prepared, facts.sibling))
 }
 
+/// Initial delay between retries of the pre-dispatch durability barrier.
+const RETRY_DISPATCH_INITIAL_DELAY: Duration = Duration::from_millis(100);
+/// Upper bound on the delay between retries.
+const RETRY_DISPATCH_MAX_DELAY: Duration = Duration::from_secs(5);
+/// Attempts allowed before the barrier gives up instead of retrying forever.
+///
+/// The delays double from 100ms up to the 5s cap, so ten attempts wait about
+/// 21s in total: long enough to ride out a transient writer/IO failure, short
+/// enough that a permanently broken barrier surfaces as an error instead of
+/// hanging the dispatch path.
+const RETRY_DISPATCH_MAX_ATTEMPTS: usize = 10;
+
 pub(super) async fn retry_dispatch_durability<F, Fut, E>(
     cancellation_token: &CancellationToken,
     mut operation: F,
@@ -147,18 +159,35 @@ where
     Fut: std::future::Future<Output = Result<(), E>>,
     E: std::fmt::Display,
 {
+    let mut attempt = 0usize;
+    let mut delay = RETRY_DISPATCH_INITIAL_DELAY;
     loop {
-        tokio::select! {
+        attempt += 1;
+        let result = tokio::select! {
             _ = cancellation_token.cancelled() => return Err(ProtocolErr::TurnAborted),
-            result = operation() => match result {
-                Ok(()) => return Ok(()),
-                Err(err) => warn!("retrying pre-dispatch durability barrier: {err}"),
+            result = operation() => result,
+        };
+        match result {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                if attempt >= RETRY_DISPATCH_MAX_ATTEMPTS {
+                    error!(
+                        "pre-dispatch durability barrier failed after {attempt} attempts: {err}"
+                    );
+                    return Err(ProtocolErr::DurableCheckpointFailed(format!(
+                        "pre-dispatch durability barrier failed after {attempt} attempts: {err}"
+                    )));
+                }
+                warn!(
+                    "retrying pre-dispatch durability barrier after attempt {attempt}/{RETRY_DISPATCH_MAX_ATTEMPTS} in {delay:?}: {err}"
+                );
             }
         }
         tokio::select! {
             _ = cancellation_token.cancelled() => return Err(ProtocolErr::TurnAborted),
-            _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+            _ = tokio::time::sleep(delay) => {}
         }
+        delay = (delay * 2).min(RETRY_DISPATCH_MAX_DELAY);
     }
 }
 

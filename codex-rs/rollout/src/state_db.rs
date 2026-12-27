@@ -32,10 +32,17 @@ use tracing::warn;
 /// Core-facing handle to the SQLite-backed state runtime.
 pub type StateDbHandle = SharedStateDbRuntime;
 
+/// First wait between backfill-gate polls. The wait doubles up to
+/// [`STARTUP_BACKFILL_MAX_POLL_INTERVAL`] so a startup that is waiting on
+/// another worker's lease does not spin every second.
 #[cfg(not(test))]
-const STARTUP_BACKFILL_POLL_INTERVAL: Duration = Duration::from_secs(1);
+const STARTUP_BACKFILL_INITIAL_POLL_INTERVAL: Duration = Duration::from_millis(100);
 #[cfg(test)]
-const STARTUP_BACKFILL_POLL_INTERVAL: Duration = Duration::from_millis(10);
+const STARTUP_BACKFILL_INITIAL_POLL_INTERVAL: Duration = Duration::from_millis(10);
+#[cfg(not(test))]
+const STARTUP_BACKFILL_MAX_POLL_INTERVAL: Duration = Duration::from_secs(1);
+#[cfg(test)]
+const STARTUP_BACKFILL_MAX_POLL_INTERVAL: Duration = Duration::from_millis(100);
 #[cfg(not(test))]
 const STARTUP_BACKFILL_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(test)]
@@ -181,6 +188,7 @@ async fn wait_for_backfill_gate(
 ) -> anyhow::Result<()> {
     let wait_started = Instant::now();
     let mut reported_wait = false;
+    let mut poll_interval = STARTUP_BACKFILL_INITIAL_POLL_INTERVAL;
     loop {
         let backfill_state = runtime.get_backfill_state().await.map_err(|err| {
             anyhow::anyhow!(
@@ -233,7 +241,8 @@ async fn wait_for_backfill_gate(
             emit_startup_warning(&message);
             reported_wait = true;
         }
-        tokio::time::sleep(STARTUP_BACKFILL_POLL_INTERVAL).await;
+        tokio::time::sleep(poll_interval).await;
+        poll_interval = (poll_interval * 2).min(STARTUP_BACKFILL_MAX_POLL_INTERVAL);
     }
 }
 
@@ -504,6 +513,10 @@ pub async fn reconcile_rollout(
             }
         };
     let mut metadata = outcome.metadata;
+    // Older rollouts predate the `memory_mode` field. `threads.memory_mode`
+    // defaults to 'enabled' (migration 0018) and threads created without an
+    // explicit mode were enabled, so reconciling such a rollout must keep that
+    // established compatibility default instead of clearing the column.
     let memory_mode = outcome.memory_mode.unwrap_or_else(|| "enabled".to_string());
     metadata.cwd = normalize_cwd_for_state_db(&metadata.cwd);
     // Merge the stored row and upsert in one IMMEDIATE transaction so a
@@ -561,6 +574,7 @@ pub async fn read_repair_rollout_path(
     thread_id: Option<ThreadId>,
     archived_only: Option<bool>,
     rollout_path: &Path,
+    default_provider: Option<&str>,
 ) {
     let Some(ctx) = context else {
         return;
@@ -613,15 +627,14 @@ pub async fn read_repair_rollout_path(
     if !saw_existing_metadata {
         warn!("state db discrepancy during read_repair_rollout_path: upsert_needed (slow path)");
     }
-    let default_provider = crate::list::read_session_meta_line(rollout_path)
-        .await
-        .ok()
-        .and_then(|meta| meta.meta.model_provider)
-        .unwrap_or_default();
+    // `reconcile_rollout` extracts the rollout's own provider from the same
+    // single parse, so there is no need to pre-read the leading session_meta
+    // here. Callers that know the configured default pass it; the reconcile
+    // only falls back to `default_provider` when the rollout declares none.
     reconcile_rollout(
         Some(ctx),
         rollout_path,
-        default_provider.as_str(),
+        default_provider.unwrap_or_default(),
         /*builder*/ None,
         &[],
         archived_only,

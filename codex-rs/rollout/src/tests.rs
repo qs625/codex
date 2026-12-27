@@ -1090,6 +1090,7 @@ async fn test_list_conversations_latest_first() {
                 path: p1,
                 agent_path: None,
                 thread_id: Some(thread_id_from_uuid(u3)),
+                forked_from_id: None,
                 first_user_message: Some("Hello from user".to_string()),
                 preview: Some("Hello from user".to_string()),
                 title: None,
@@ -1113,6 +1114,7 @@ async fn test_list_conversations_latest_first() {
                 path: p2,
                 agent_path: None,
                 thread_id: Some(thread_id_from_uuid(u2)),
+                forked_from_id: None,
                 first_user_message: Some("Hello from user".to_string()),
                 preview: Some("Hello from user".to_string()),
                 title: None,
@@ -1136,6 +1138,7 @@ async fn test_list_conversations_latest_first() {
                 path: p3,
                 agent_path: None,
                 thread_id: Some(thread_id_from_uuid(u1)),
+                forked_from_id: None,
                 first_user_message: Some("Hello from user".to_string()),
                 preview: Some("Hello from user".to_string()),
                 title: None,
@@ -1287,6 +1290,7 @@ async fn test_pagination_cursor() {
                 path: p5,
                 agent_path: None,
                 thread_id: Some(thread_id_from_uuid(u5)),
+                forked_from_id: None,
                 first_user_message: Some("Hello from user".to_string()),
                 preview: Some("Hello from user".to_string()),
                 title: None,
@@ -1310,6 +1314,7 @@ async fn test_pagination_cursor() {
                 path: p4,
                 agent_path: None,
                 thread_id: Some(thread_id_from_uuid(u4)),
+                forked_from_id: None,
                 first_user_message: Some("Hello from user".to_string()),
                 preview: Some("Hello from user".to_string()),
                 title: None,
@@ -1370,6 +1375,7 @@ async fn test_pagination_cursor() {
                 path: p3,
                 agent_path: None,
                 thread_id: Some(thread_id_from_uuid(u3)),
+                forked_from_id: None,
                 first_user_message: Some("Hello from user".to_string()),
                 preview: Some("Hello from user".to_string()),
                 title: None,
@@ -1393,6 +1399,7 @@ async fn test_pagination_cursor() {
                 path: p2,
                 agent_path: None,
                 thread_id: Some(thread_id_from_uuid(u2)),
+                forked_from_id: None,
                 first_user_message: Some("Hello from user".to_string()),
                 preview: Some("Hello from user".to_string()),
                 title: None,
@@ -1444,6 +1451,7 @@ async fn test_pagination_cursor() {
             path: p1,
             agent_path: None,
             thread_id: Some(thread_id_from_uuid(u1)),
+            forked_from_id: None,
             first_user_message: Some("Hello from user".to_string()),
             preview: Some("Hello from user".to_string()),
             title: None,
@@ -1620,6 +1628,7 @@ async fn test_get_thread_contents() {
             path: expected_path,
             agent_path: None,
             thread_id: Some(thread_id_from_uuid(uuid)),
+            forked_from_id: None,
             first_user_message: Some("Hello from user".to_string()),
             preview: Some("Hello from user".to_string()),
             title: None,
@@ -1978,6 +1987,7 @@ async fn test_cursor_paginates_same_second_filesystem_ties() {
                 path: p3,
                 agent_path: None,
                 thread_id: Some(thread_id_from_uuid(u3)),
+                forked_from_id: None,
                 first_user_message: Some("Hello from user".to_string()),
                 preview: Some("Hello from user".to_string()),
                 title: None,
@@ -2001,6 +2011,7 @@ async fn test_cursor_paginates_same_second_filesystem_ties() {
                 path: p2,
                 agent_path: None,
                 thread_id: Some(thread_id_from_uuid(u2)),
+                forked_from_id: None,
                 first_user_message: Some("Hello from user".to_string()),
                 preview: Some("Hello from user".to_string()),
                 title: None,
@@ -2052,6 +2063,7 @@ async fn test_cursor_paginates_same_second_filesystem_ties() {
             path: p1,
             agent_path: None,
             thread_id: Some(thread_id_from_uuid(u1)),
+            forked_from_id: None,
             first_user_message: Some("Hello from user".to_string()),
             preview: Some("Hello from user".to_string()),
             title: None,
@@ -2864,6 +2876,10 @@ async fn head_summary_skips_large_irrelevant_lines_without_changing_facts() {
         .await
         .expect("head summary");
     assert_eq!(item.thread_id, Some(thread_id_from_uuid(uuid)));
+    assert_eq!(
+        item.forked_from_id,
+        Some(thread_id_from_uuid(Uuid::from_u128(999)))
+    );
     assert_eq!(item.first_user_message.as_deref(), Some("Hello from user"));
     assert_eq!(item.preview.as_deref(), Some("Hello from user"));
     assert_eq!(item.cwd.as_deref(), Some(Path::new("/tmp/project")));

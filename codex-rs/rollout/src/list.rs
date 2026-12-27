@@ -48,6 +48,8 @@ pub struct ThreadItem {
     pub path: PathBuf,
     /// Thread ID from session metadata.
     pub thread_id: Option<ThreadId>,
+    /// Source thread id when this rollout was created by forking another thread.
+    pub forked_from_id: Option<ThreadId>,
     /// First user message captured for this thread, if any.
     pub first_user_message: Option<String>,
     /// Best available user-facing preview for discovery and list display.
@@ -94,6 +96,7 @@ pub struct ThreadItem {
 pub(crate) struct HeadTailSummary {
     saw_session_meta: bool,
     thread_id: Option<ThreadId>,
+    forked_from_id: Option<ThreadId>,
     first_user_message: Option<String>,
     preview: Option<String>,
     cwd: Option<PathBuf>,
@@ -171,6 +174,7 @@ impl HeadSummaryAccumulator {
                     self.summary.agent_role = session_meta_line.meta.agent_role.clone();
                     self.summary.model_provider = session_meta_line.meta.model_provider.clone();
                     self.summary.thread_id = Some(session_meta_line.meta.id);
+                    self.summary.forked_from_id = session_meta_line.meta.forked_from_id;
                     self.summary.cwd = Some(session_meta_line.meta.cwd.clone());
                     self.summary.git_branch = session_meta_line
                         .git
@@ -574,6 +578,7 @@ fn thread_item_from_summary(
     }
     let HeadTailSummary {
         thread_id,
+        forked_from_id,
         first_user_message,
         preview,
         cwd,
@@ -595,6 +600,7 @@ fn thread_item_from_summary(
     Some(ThreadItem {
         path,
         thread_id,
+        forked_from_id,
         first_user_message,
         preview,
         title: None,
@@ -2100,6 +2106,7 @@ async fn find_thread_path_by_id_str_in_subdir(
             Some(thread_id),
             archived_only,
             found_path.as_path(),
+            /*default_provider*/ None,
         )
         .await;
     }

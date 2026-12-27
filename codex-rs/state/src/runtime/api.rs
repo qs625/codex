@@ -43,6 +43,13 @@ impl ThreadStateRuntime for StateRuntime {
         Box::pin(async move { StateRuntime::get_thread(self, thread_id).await })
     }
 
+    fn get_threads<'a>(
+        &'a self,
+        thread_ids: &'a [ThreadId],
+    ) -> StateApiFuture<'a, Vec<ThreadMetadata>> {
+        Box::pin(async move { StateRuntime::get_threads(self, thread_ids).await })
+    }
+
     fn insert_thread_if_absent(&self, metadata: ThreadMetadata) -> StateApiFuture<'_, bool> {
         Box::pin(async move { StateRuntime::insert_thread_if_absent(self, &metadata).await })
     }

@@ -99,12 +99,28 @@ async fn apply_listing_metadata_overlays(
             .collect::<HashSet<_>>();
         metadata_overlays.reserve(thread_ids.len());
         if let Some(state_db_ctx) = state_db {
-            for &thread_id in &thread_ids {
-                let Ok(Some(metadata)) = state_db_ctx.get_thread(thread_id).await else {
-                    continue;
-                };
-                metadata_overlays
-                    .insert(thread_id, ThreadMetadataOverlay::from_metadata(&metadata));
+            let ids: Vec<ThreadId> = thread_ids.iter().copied().collect();
+            match state_db_ctx.get_threads(&ids).await {
+                Ok(rows) => {
+                    for metadata in rows {
+                        metadata_overlays
+                            .insert(metadata.id, ThreadMetadataOverlay::from_metadata(&metadata));
+                    }
+                }
+                Err(err) => {
+                    // Preserve the per-row best-effort behavior when the batch
+                    // query itself fails: one bad row must not drop the rest.
+                    tracing::warn!(
+                        "state db batch get_threads failed while overlaying listing metadata: {err}"
+                    );
+                    for &thread_id in &thread_ids {
+                        let Ok(Some(metadata)) = state_db_ctx.get_thread(thread_id).await else {
+                            continue;
+                        };
+                        metadata_overlays
+                            .insert(thread_id, ThreadMetadataOverlay::from_metadata(&metadata));
+                    }
+                }
             }
         }
     }

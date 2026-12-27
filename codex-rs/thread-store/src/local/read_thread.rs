@@ -721,25 +721,17 @@ async fn read_thread_from_rollout_path(
         return stored_thread_from_session_meta(store, path).await;
     };
     let archived = rollout_path_is_archived(store.config.codex_home.as_path(), path.as_path());
-    let mut thread = stored_thread_from_rollout_item(
+    // The head scan that produced `item` already read the leading `session_meta`
+    // record, which is where `forked_from_id` and the rollout provider come from.
+    // Reusing it avoids a second byte-identical scan of the same file.
+    stored_thread_from_rollout_item(
         item,
         archived,
         store.config.default_model_provider_id.as_str(),
     )
     .ok_or_else(|| ThreadStoreError::Internal {
         message: format!("failed to read thread id from {}", path.display()),
-    })?;
-    if let Ok(meta_line) = read_session_meta_line(path.as_path()).await {
-        thread.forked_from_id = meta_line.meta.forked_from_id;
-        if let Some(model_provider) = meta_line
-            .meta
-            .model_provider
-            .filter(|provider| !provider.is_empty())
-        {
-            thread.model_provider = model_provider;
-        }
-    }
-    Ok(thread)
+    })
 }
 
 async fn read_thread_with_history_from_rollout_path(

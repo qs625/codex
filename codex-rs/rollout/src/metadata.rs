@@ -391,6 +391,8 @@ pub(crate) async fn backfill_sessions_with_lease(
                     }
                     let mut metadata = outcome.metadata;
                     metadata.cwd = normalize_cwd_for_state_db(&metadata.cwd);
+                    // Legacy rollouts without a declared mode reconcile as
+                    // 'enabled', matching the `threads.memory_mode` default.
                     let memory_mode = outcome.memory_mode.unwrap_or_else(|| "enabled".to_string());
                     if rollout.archived && metadata.archived_at.is_none() {
                         let fallback_archived_at = metadata.updated_at;

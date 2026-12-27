@@ -48,6 +48,16 @@ pub trait ThreadStateRuntime: Send + Sync {
 
     fn get_thread(&self, thread_id: ThreadId) -> StateApiFuture<'_, Option<ThreadMetadata>>;
 
+    /// Batch variant of [`Self::get_thread`].
+    ///
+    /// Returns the metadata rows that exist; ids with no stored row are
+    /// omitted. A row that cannot be decoded is logged and skipped so one
+    /// corrupt row cannot hide the rest of the batch.
+    fn get_threads<'a>(
+        &'a self,
+        thread_ids: &'a [ThreadId],
+    ) -> StateApiFuture<'a, Vec<ThreadMetadata>>;
+
     fn insert_thread_if_absent(&self, metadata: ThreadMetadata) -> StateApiFuture<'_, bool>;
 
     fn get_dynamic_tools(

@@ -412,7 +412,7 @@ pub(super) fn stored_thread_from_rollout_item(
     Some(StoredThread {
         thread_id,
         rollout_path: Some(item.path),
-        forked_from_id: None,
+        forked_from_id: item.forked_from_id,
         preview,
         name: item.title,
         model_provider: item
