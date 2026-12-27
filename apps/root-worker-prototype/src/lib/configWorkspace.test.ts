@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
   buildWorkspaceWrite, canRemoveProvider, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
-  configWorkspaceLayer, configWorkspaceRequestThreadId, configWorkspaceSections,
+  configNavGroups, configNavItem, configWorkspaceLayer, configWorkspaceRequestThreadId, configWorkspaceSections,
+  defaultConfigSubpage, normalizeConfigSubpage,
   effectiveContextOverride, mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
   pruneDraft, snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
@@ -589,4 +590,32 @@ test("an unpinned config request names the selected thread only when the transpo
   assert.equal(configWorkspaceRequestThreadId(null, false, true), null);
   assert.equal(configWorkspaceRequestThreadId("cloud-1", true, true), "cloud-1");
   assert.equal(configWorkspaceRequestThreadId("local-1", false, true), "local-1");
+});
+
+test("config navigation groups keep four groups and ten items while tagging the local items of a thread view", () => {
+  const user = configNavGroups(false);
+  assert.deepEqual(user.map((group) => group.id), ["account", "model", "agent", "application"]);
+  assert.deepEqual(user.map((group) => group.items.length), [1, 2, 4, 3]);
+  assert.equal(user.flatMap((group) => group.items).some((item) => item.localOnly), false);
+
+  const thread = configNavGroups(true, false);
+  assert.deepEqual(
+    thread.flatMap((group) => group.items).filter((item) => item.localOnly).map((item) => item.id),
+    ["config-section-account", "config-section-providers", "config-section-application", "config-sub-terminal", "config-sub-mobile"],
+  );
+  // A cloud thread's Providers item edits the sandbox User layer, not the local file.
+  const cloud = configNavGroups(true, true);
+  assert.deepEqual(
+    cloud.flatMap((group) => group.items).filter((item) => item.localOnly).map((item) => item.id),
+    ["config-section-account", "config-section-application", "config-sub-terminal", "config-sub-mobile"],
+  );
+  // Legacy sections map to their default sub-pages; the sub-page is not persisted.
+  assert.equal(defaultConfigSubpage("config"), "model");
+  assert.equal(defaultConfigSubpage("application"), "appearance");
+  assert.equal(defaultConfigSubpage("providers"), null);
+  assert.equal(normalizeConfigSubpage("config", "execution"), "execution");
+  assert.equal(normalizeConfigSubpage("application", "mobile"), "mobile");
+  assert.equal(configNavItem("config", null, false).id, "config-section-config");
+  assert.equal(configNavItem("config", "execution", false).id, "config-sub-execution");
+  assert.equal(configNavItem("application", "terminal", false).id, "config-sub-terminal");
 });

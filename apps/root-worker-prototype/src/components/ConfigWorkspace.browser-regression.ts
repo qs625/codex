@@ -30,7 +30,7 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     const model = page.locator("#config-field-model");
     await model.waitFor();
-    assert.equal(await page.locator(".config-workspace-header").count(), 0);
+    assert.match(await page.locator(".config-workspace-header").innerText(), /Local defaults/);
     assert.match(await page.locator(".config-workspace-target").innerText(), /Target: \/home\/config.toml/);
     assert.doesNotMatch(await page.locator(".config-workspace-target").innerText(), /Shared file/);
     await page.getByRole("button", { name: "Delay next read", exact: true }).click();
@@ -91,7 +91,7 @@ test("Config keeps the original draft through context changes, conflict and read
 
     // Resource selection owns its preview, including late completion and retry.
     await page.getByRole("heading", { name: "First source", exact: true }).waitFor();
-    assert.equal(await page.locator(".config-workspace-header").count(), 0);
+    assert.match(await page.locator(".config-workspace-header").innerText(), /Local defaults/);
     assert.equal(await page.getByLabel("Sources", { exact: true }).innerText(), "Sources\n/home/instructions");
     assert.doesNotMatch(await page.getByLabel("Selected source preview").innerText(), /\/home\/instructions\/first.md/);
     assert.equal(await page.getByRole("button", { name: "Copy path", exact: true }).count(), 0);
@@ -127,7 +127,7 @@ test("Config keeps the original draft through context changes, conflict and read
     assert.ok(resourceAlignment.smallOffset <= 8.5, `skill path hugs the row's 8px left padding, got ${resourceAlignment.smallOffset}`);
     assert.ok(resourceAlignment.strongWidth > resourceAlignment.rowWidth - 30, "skill label fills the row instead of collapsing to max-content");
     assert.doesNotMatch(await page.locator(".config-resources").innerText(), /Read-only disk preview|Running thread loaded|Discovery sources & limitations|historical injection|Disk discovery/);
-    assert.equal(await page.locator(".config-workspace-target").count(), 0);
+    assert.match(await page.locator(".config-workspace-target").innerText(), /Target: \/home\/config.toml/);
     assert.equal(await page.locator(".config-workspace-footer").count(), 0);
     await page.getByRole("button", { name: "Delay next resource", exact: true }).click();
     await page.getByRole("button", { name: /instructions second/ }).click();
@@ -161,7 +161,7 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
     assert.equal(await page.getByRole("button", { name: /skills second/ }).getAttribute("aria-pressed"), "true");
-    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.getByRole("tab", { name: "Models & reasoning", exact: true }).click();
     await page.setViewportSize({ width: 1728, height: 1085 });
     await page.getByRole("button", { name: "Pane 410", exact: true }).click();
     await page.waitForFunction(() => document.querySelector('[aria-label="Configuration sections"]')?.getAttribute("aria-orientation") === "horizontal");
@@ -197,7 +197,7 @@ test("Config keeps the original draft through context changes, conflict and read
     const explanations = /Saved defaults do not change|Disk preview basis|Read-only disk preview|Running thread loaded|Discovery sources & limitations|historical injection|does not prove|Variable name only|References are not changed automatically/;
     assert.doesNotMatch(await page.locator(".config-workspace-provider-editor").innerText(), explanations);
     assert.equal(await page.getByLabel("Provider for custom-model", { exact: true }).getAttribute("aria-invalid"), "true");
-    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.getByRole("tab", { name: "Models & reasoning", exact: true }).click();
     assert.equal(await page.getByLabel("Default provider", { exact: true }).getAttribute("aria-invalid"), "true");
     assert.ok(await page.getByLabel("Default provider", { exact: true }).getAttribute("aria-describedby"));
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
@@ -214,7 +214,7 @@ test("Config keeps the original draft through context changes, conflict and read
     assert.equal(await page.getByLabel("Provider ID / reference key", { exact: true }).inputValue(), "custom");
 
     // Conflict keeps the draft and pauses saving until the user reloads.
-    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.getByRole("tab", { name: "Models & reasoning", exact: true }).click();
     await selectUiOption(model, "draft-C");
     await page.getByRole("button", { name: "Toggle conflict", exact: true }).click();
     await page.locator(".config-workspace-conflict").waitFor();
@@ -255,7 +255,7 @@ test("Config keeps the original draft through context changes, conflict and read
     assert.equal(await page.getByRole("alertdialog").count(), 0);
     assert.doesNotMatch(await page.locator(".config-workspace-resource").innerText(), /does not prove|Running thread Compact source|disk preview/);
     assert.deepEqual((await calls()).writes.at(-1)!.fields, { model: "section-save" });
-    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.getByRole("tab", { name: "Models & reasoning", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 750 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     const root = await page.locator(".config-workspace").boundingBox();

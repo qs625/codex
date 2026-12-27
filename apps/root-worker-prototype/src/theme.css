@@ -3174,13 +3174,16 @@
   border-bottom-color: var(--border-subtle);
 }
 
+/* The Config navigation tabs follow the shared `.ui-tab` recipe in both
+   themes: resting `--bg-hover`, hover `--bg-active`, selected `--accent-soft`
+   + `--accent-text` with the inset accent ring. */
 [data-resolved-theme="dark"] .config-workspace-nav [role="tab"] {
-  background: transparent;
+  background: var(--bg-hover);
   color: var(--text-secondary);
 }
 
-[data-resolved-theme="dark"] .config-workspace-nav [role="tab"]:hover {
-  background: var(--bg-hover);
+[data-resolved-theme="dark"] .config-workspace-nav [role="tab"]:not([aria-selected="true"]):hover {
+  background: var(--bg-active);
   color: var(--text-primary);
 }
 
@@ -3306,10 +3309,6 @@
 [data-resolved-theme="dark"] .config-provider-auth .settings-auth-pending {
   border-color: rgba(111, 168, 255, 0.24);
   background: var(--status-info-bg);
-}
-
-[data-resolved-theme="dark"] .config-execution {
-  color: var(--text-secondary);
 }
 
 [data-resolved-theme="dark"] .config-workspace-conflict {

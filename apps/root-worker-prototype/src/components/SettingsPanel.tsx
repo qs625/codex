@@ -3,7 +3,6 @@ import { useI18n } from "../i18n/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
-import { ApplicationSettings } from "./ApplicationSettings";
 import { CopyIcon, RefreshIcon } from "./icons";
 
 import {
@@ -387,7 +386,6 @@ export function SettingsPanel({
       {notice && <p role="status">{notice()}</p>}
     </>}
     {embeddedSection === "application" && <>
-      <ApplicationSettings />
       <AndroidConnectionSection connectionInfo={androidConnectionInfo} endpoint={androidDraft.endpoint} token={androidDraft.token}
         onEndpointChange={(endpoint) => setAndroidDraft((draft) => ({ ...draft, endpoint }))}
         onTokenChange={(token) => setAndroidDraft((draft) => ({ ...draft, token }))} />
