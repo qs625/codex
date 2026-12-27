@@ -85,7 +85,7 @@
 ## Working Style
 - 性能优化默认优先小而局部的高收益改动，避免大规模重构或上千行 diff；大改动须单独论证必要性、风险和收益上限，已有大 diff 建议拆成多个小 MR。每个热点最终报告必须记录改动规模（文件数与增删行数）。
 - 优先直接修改代码或文档，不要只停留在分析。
-- 对当前项目的 PM/owner 协作规则，由各 thread 的持久化 role（update_role 维护）承载；`.morpheus/agents/*.agent.md` 已于 2026-12-23 按用户要求删除，不再从仓库文件扫描角色规则。
+- 对当前项目的 PM/owner 协作规则，由各 thread 的 `role.md` 承载；`.morpheus/agents/*.agent.md` 已于 2026-12-23 按用户要求删除，不再从仓库文件扫描角色规则。
 - 工作过程中如果识别到新的稳定用户偏好或长期项目事实，应通过对应维护 skill 分别更新 `.morpheus/memory/user-preferences.md` 和 `.morpheus/memory/project-understanding.md`；不在配置中注册 instruction_files，也不放入 instructions 目录。
 - 用户明确稳定的项目规范或工作偏好后，应及时同步到相应 memory，并同步检查 PM/owner agent 规则是否需要一致更新；不能只留在当前 conversation、临时 progress 或一次性 owner brief 中。
 - 以后开发新功能前要先说清楚实现方式；如果需求、语义边界或实现细节有不清楚的地方，先问清楚再推进。

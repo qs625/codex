@@ -3041,3 +3041,36 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户：「现在spawn agent 时provider 和模型继承是怎么做的」「应该能获取每个agent 支持的provider和模型, 不指定agent provider 模型时应该继承当前agent的配置」→ 已查现状并回复（spawn_agent 无 provider 参数；不传 model 落全局默认非调用方 runtime；ACP 线程看不到 spawn_agent）→ 派 T69-126（owner_dev_2，feat/t69-126-spawn-inherit-provider-model @bd20e378b3）。
 - 在途：T69-113（dev-4）、T69-121（dev-7）、T69-122（dev-3）、T69-123（dev-6）、T69-124（dev-5）、T69-125（dev-8）、T69-126（dev-2）、T69-32。
 
+
+## 2026-12-27 22:30–23:30 合并 T69-125/121/128/123；Capsule 115 failed 修复；派 T69-127/129；control T69-123 合并
+
+- 22:48 T69-125（owner_dev_8，b3a3d5cc70，3 文件 +61/-1，CI 1278273786882 8/8）→ merge a8eaa2ee83 → main CI 433 succeeded 619s。T69-125 done。amended 90b22ada4a 只加 collect_code_mode_tool_definitions 测试，未合（有冲突）。
+- 22:32 触发 Capsule 115（run 1278370982402 @bd20e378b3）→ failed：failed to interpret environment variables: execute template of key 'MORPHEUS_CODESIGN_IDENTITY'（Bits 不支持 envs 自引用）。派 T69-128（owner_dev_8，fix/t69-120-capsule-env @a8eaa2ee83，86de411412，删 capsule.yaml 那行 envs，CI 1278382855426 8/8）→ merge e2c5c8d5b1 → 触发 Capsule 116（run 1278383532546 @e2c5c8d5b1，running）+ main CI 435。
+- 23:00 T69-121（owner_dev_7，8e3f2e3fd9，7 文件 +2987，CI 1278504620034 succeeded 1421s，service-crate 首轮 flaky retry）→ PM review（clientUpdateFeed.cjs + runtimeLauncher selectCandidate + IPC codex:clientUpdateCheck/Install + preload/electron.d.ts；默认 opt-in）→ merge 78cd6cc797 → main CI 434。
+- 23:10 T69-123（owner_dev_6）：client 3fac0df7f2（8 文件 +786/-42，CI 1278477183746 succeeded），control b573dbb（src/web.rs +144 POST /api/auth/client/refresh + user_token.rs refresh_access_token + tests，control CI 1278460521986 succeeded）→ 分别 merge：client 9f98af99e9 → main CI 436；control d712453 → push origin main → control CI 78 运行中（需要后续 SCM build + TCE 升级才能生效）。T69-123 done（control 侧待发布）。
+- T69-127（owner_dev 只读审计，/tmp/t69-127-report.md）：P1=2（resolve_root_thread_provider 丢弃 route / missing rollout 错误契约不统一）、P2=5、P3=4。已派 T69-129（owner_dev，fix/t69-129-thread-processor-cleanup @78cd6cc797）修 P1-1 + P2-2 + P2-3 + P3-2/P3-3。
+- 在途：T69-113（dev-4）、T69-122（dev-3）、T69-124（dev-5）、T69-126（dev-2）、T69-129（owner_dev）、T69-32。
+
+
+## 2026-12-27 23:30–24:00 合并 T69-122；main CI 436/437 绿；Capsule 116 运行中；control 1.0.0.123 TCE 升级被 ByteTree 策略拦截 → 已提逃逸工单
+
+- 23:40 T69-122（owner_dev_3，520be96e2b，10 文件 +716/-57，CI 1278347753474 8/8）→ PM review → merge --no-ff → sia/main 42382ffa9e，push sia/main → 手动触发 main CI 437（run 1278534036994 @42382ffa9e）→ succeeded。main CI 436（9f98af99e9）retry 后 succeeded，435（e2c5c8d5b1）retry 后 succeeded。T69-122 任务板 30b986a8 done。T69-128 任务板 b8a9e589 done（Capsule 116 已越过 env 解析）。
+- Capsule 116（run 1278383532546 @e2c5c8d5b1，含 T69-120/125/121/128/123）23:40 仍 running（timeCostSec ~1544，macOS capsule 正常 20-30 分钟）。完成后需 download artifact → 解包 → incoming → select-candidate → request_runtime_restart → 安装态验收。
+- 控制面：SCM sia/cp/morpheus_control_svc @d712453 产出 1.0.0.123（build_ok 23:37，另 1.0.0.122 同 commit）；写 /tmp/repo-info-123.json → `bytedcli tce cluster upgrade --service-id 212187630 --cluster-id 221149752 --repo-info-file /tmp/repo-info-123.json --note 'control 1.0.0.123: T69-123 client session refresh' --yes` → **HTTP 477 UnauthorizedOperation.BlockByPolicy**：SCP 策略 1666-prod-基础设施26年12月封禁策略 - S - ByteTree（policy_uid d1c1b20f-f993-47fd-983a-7a76e3af763b，node_id 28426881，permission tce.cluster.upgrade，12 月封禁；policy_desc 文档 wiki Ilf5w1JXbikB3SkW7j2cXjDxnmd）。
+- 已用 `bytedcli iam policy exception submit --apply --policy-uid d1c1b20f-f993-47fd-983a-7a76e3af763b --exception-user qushuo.625 --node-id 28426881 --permission tce.cluster.upgrade --psm-exists --duration 3h --reason 'T69-123 control 1.0.0.123 online upgrade (client session refresh)' --yes` 提交逃逸申请：工单 7724009870143407155（申请服务策略逃逸，audit_status=1 审批中，当前节点 level_1_approval 审批人 francis.yuan，下一节点 level_2_approval jianwei.shi）。等审批通过后重跑 tce cluster upgrade。
+- 在途：T69-113（dev-4）、T69-124（dev-5）、T69-126（dev-2）、T69-129（owner_dev）、T69-32；等用户选 TOS 方案；等逃逸审批 + Capsule 116。
+
+
+## 2026-12-28 00:00–00:10 Capsule 116 安装生效；触发 Capsule 117；逃逸工单审批中
+
+- 00:00 Capsule 116（run 1278383532546 @e2c5c8d5b1）succeeded 1995s → 下载 /tmp/capsule116/3820943252/morpheus-capsule-e2c5c8d5b-arm64.tar.gz（197MB）→ 两层解包 capsule-1798386945753-d3833d5c5f884840（releaseId sha256:9867a4c4e24b14725e5fce3a0a196d2f35ca3d76b62d0e6e5fdb59c403a3c28d，sourceCommit e2c5c8d5b1）→ incoming → MorpheusLauncher select-candidate（/tmp/select-candidate-c116.json）rev 553546 → request_runtime_restart（aborted by user 但客户端已重启）→ 生效 rev 553548，directChild pid 72174（00:02:37 启动），externalPrevious 5a44901c（Capsule 114）。
+- 安装态验收（Capsule 116）：app.asar 含 electron/clientUpdateFeed.cjs + main.cjs 引用 clientUpdateFeed / codex:clientUpdateCheck（T69-121）；app-server 二进制已无「Use poll_event to wait」（T69-125，poll_event 仍在但 exec 描述已改）。**注意：Capsule 116 @e2c5c8d5b1 不含 T69-123（9f98af99e9）与 T69-122（42382ffa9e）**——git merge-base --is-ancestor 9f98af99e9 e2c5c8d5b1 为假；app.asar 的 electron/cloud/provider.cjs 无 auth/client/refresh。两者都在 Capsule 117 @42382ffa9e 内。
+- 00:05 触发 Capsule 117（run 1278390188802 @42382ffa9e，含 T69-122 agent path 冲突）。
+- 逃逸工单 7724009870143407155 仍审批中（audit_status 1，level_1_approval francis.yuan）。
+
+## 2026-12-28 00:10–00:25 Capsule 117 安装生效（含 T69-122 + T69-123）；逃逸过一级审批
+
+- Capsule 117（run 1278390188802 @42382ffa9e）succeeded 565s → /tmp/capsule117/3821070667/morpheus-capsule-42382ffa9-arm64.tar.gz → 解包 capsule-1798388059498-93364f3e35a5c6e8（releaseId sha256:01cfbf8117452da0340e616112c941bdae05ec689e6d85d6f43640b095414a7c）→ incoming → select-candidate rev 553549 → request_runtime_restart（aborted by user 但客户端已重启）→ 生效 rev 553551，directChild pid 82371，externalPrevious 9867a4c4（Capsule 116）。
+- Capsule 117 安装态核对：app.asar 有 rootAgentPathGate.cjs / clientUpdateFeed.cjs；main.cjs rootAgentPathGate 10 处引用、codex:cloudAuthChanged 广播；electron/cloud/provider.cjs 有 auth/client/refresh + ensureSession（T69-123）。含 T69-120/125/121/128/123/122。
+- 逃逸工单 7724009870143407155：level_1_approval francis.yuan 已过（status 2），当前 level_2_approval jianwei.shi（status 1）。通过后立刻 `bytedcli tce cluster upgrade --service-id 212187630 --cluster-id 221149752 --repo-info-file /tmp/repo-info-123.json --note 'control 1.0.0.123: T69-123 client session refresh' --yes`。
+- T69-126（owner_dev_2）已提交 6813521a3d（feat/t69-126-spawn-inherit-provider-model），分支 CI run 1278310355970 运行中。T69-124 / T69-113 / T69-129 在 owner 手上（dev-5/dev-4 工作区仍干净、未见提交）。
