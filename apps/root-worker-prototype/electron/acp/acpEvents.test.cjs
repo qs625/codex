@@ -312,6 +312,84 @@ test("plan, reasoning, usage, mode and session_info updates project", () => {
   );
 });
 
+test("usage updates emit the complete renderer context usage shape", () => {
+  const { projector, notifications } = makeProjector();
+  projector.beginPrompt({ userText: "check usage" });
+  update(projector, "usage_update", {
+    used: 120,
+    size: 2000,
+    _meta: { _claude: { model: "claude-x" } },
+  });
+
+  const contextUpdate = notifications.find(
+    (notification) => notification.method === "thread/contextUsage/updated",
+  );
+  assert.ok(contextUpdate);
+  assert.deepEqual(contextUpdate.params.tokenUsage, {
+    total: {
+      totalTokens: 120,
+      inputTokens: 120,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      reasoningOutputTokens: 0,
+    },
+    last: {
+      totalTokens: 120,
+      inputTokens: 120,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      reasoningOutputTokens: 0,
+    },
+    modelContextWindow: 2000,
+  });
+  assert.deepEqual(contextUpdate.params.contextUsage, {
+    totalBytes: 0,
+    budgetUsedPercent: 6,
+    categories: {
+      compact: 0,
+      skillsMetadata: 0,
+      concreteSkills: 0,
+      toolsMetadata: 0,
+      toolCalls: 0,
+      userMessages: 0,
+      llmMessages: 0,
+      reasoning: 0,
+    },
+    loadedSkills: {
+      loadedCount: 0,
+      totalCount: null,
+      skills: [],
+    },
+  });
+});
+
+test("usage updates clamp percent to 0..100 and ignore invalid sizes", () => {
+  const { projector, notifications } = makeProjector();
+  update(projector, "usage_update", { used: 250, size: 100 });
+  let updates = notifications.filter(
+    (notification) => notification.method === "thread/contextUsage/updated",
+  );
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].params.contextUsage.budgetUsedPercent, 100);
+
+  update(projector, "usage_update", { used: -50, size: 100 });
+  updates = notifications.filter(
+    (notification) => notification.method === "thread/contextUsage/updated",
+  );
+  assert.equal(updates.length, 2);
+  assert.equal(updates[1].params.contextUsage.budgetUsedPercent, 0);
+  assert.equal(updates[1].params.tokenUsage.last.totalTokens, 0);
+
+  update(projector, "usage_update", { used: 10, size: 0 });
+  update(projector, "usage_update", { used: 10, size: Number.NaN });
+  assert.equal(
+    notifications.filter(
+      (notification) => notification.method === "thread/contextUsage/updated",
+    ).length,
+    2,
+  );
+});
+
 test("session/load replay dedupes existing turns and appends replayed items once", () => {
   const { projector } = makeProjector();
   projector.setExistingTurns([

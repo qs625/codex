@@ -528,6 +528,63 @@ test("readThread supports cached threads and includeTurns=false", async () => {
   await restarted.service.closeAll();
 });
 
+test("usage updates keep the live and cached ACP thread usage shapes consistent", async () => {
+  const { service, cachePath, dir } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const threadId = created.thread.id;
+  await service.sendInput({
+    threadId,
+    input: [{ type: "text", text: "usage please" }],
+  });
+  await waitFor(() =>
+    service.stateFor(threadId)?.projector?.usage != null &&
+    service.stateFor(threadId)?.activeTurnId == null,
+  );
+
+  const live = await service.readThread(threadId);
+  assert.equal(live.thread.contextUsage.budgetUsedPercent, 5);
+  assert.deepEqual(live.thread.contextUsage.categories, {
+    compact: 0,
+    skillsMetadata: 0,
+    concreteSkills: 0,
+    toolsMetadata: 0,
+    toolCalls: 0,
+    userMessages: 0,
+    llmMessages: 0,
+    reasoning: 0,
+  });
+  assert.deepEqual(live.thread.contextUsage.loadedSkills, {
+    loadedCount: 0,
+    totalCount: null,
+    skills: [],
+  });
+  assert.deepEqual(live.thread.threadUsage, {
+    tokenUsage: live.thread.tokenUsage,
+    contextUsage: live.thread.contextUsage,
+  });
+
+  await service.closeAll();
+  const persisted = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+  assert.deepEqual(
+    persisted.threads[0].contextUsage,
+    live.thread.contextUsage,
+  );
+  assert.deepEqual(persisted.threads[0].tokenUsage, live.thread.tokenUsage);
+
+  const restarted = makeService({ dir });
+  const cached = await restarted.service.readThread(threadId);
+  assert.deepEqual(cached.thread.contextUsage, live.thread.contextUsage);
+  assert.deepEqual(cached.thread.tokenUsage, live.thread.tokenUsage);
+  assert.deepEqual(cached.thread.threadUsage, {
+    tokenUsage: live.thread.tokenUsage,
+    contextUsage: live.thread.contextUsage,
+  });
+  await restarted.service.closeAll();
+});
+
 test("thread/list, model/list, goal and unsupported methods answer on the ACP router", async () => {
   const { service, dir } = makeService();
   const created = await service.createThread({
