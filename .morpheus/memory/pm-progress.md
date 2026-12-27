@@ -3104,3 +3104,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 02:20 T69-130（owner_dev，e90d5a1df7，5 文件 +96/-234，分支 CI 1278544955138 succeeded 8/8）→ PM review → merge --no-ff → sia/main a98ee81e6c → push → main CI 440（1278560650754）succeeded 705s。T69-130 任务板 73249272 done。
 - 02:40 状态：T69-124（dev-5，feat/t69-124-config-ia @9f234d5852，dirty 18 文件在改，未提交）；T69-113（dev-4，fix/t69-113-compaction-keeps-user-messages @726c746327，工作区干净、仍在定位）；逃逸工单 7724009870143407155 仍 level_2_approval jianwei.shi。
 - 下一步：等 T69-124 / T69-113 交付（review+merge+CI），逃逸通过后 TCE 升级 control 1.0.0.123（/tmp/repo-info-123.json）+ 线上验证 /api/auth/client/refresh 401；之后触发 Capsule 119（@a98ee81e6c，含 T69-129/130）。
+
+## 2026-12-28 02:40–03:40 Capsule 119 安装生效（含 T69-129/130）；T69-124 / T69-113 仍在 owner 手上
+
+- 02:50 触发 Capsule 119（run 1278487531522 @a98ee81e6c）→ 03:20 succeeded 1175s → /tmp/capsule119/3821512328/morpheus-capsule-a98ee81e6-arm64.tar.gz → 解包 capsule-1798399571183-d050db893db932ec（releaseId sha256:c026c9c02b45d7093aa6f5cd4a51b5cffbad3a323ff9d56ac5086cbf1ed45ef9，sourceCommit a98ee81e6c）→ incoming → select-candidate rev 553555 → request_runtime_restart（aborted by user 但客户端已重启）→ 生效 rev 553557，directChild pid 25641，externalPrevious df319c46（Capsule 118）。
+- 03:30 催 owner_dev_4 / owner_dev_5：T69-113 仍前端根因定位（重启后 thread/read 快照 vs pendingThreadUpdates 竞争/丢弃），未改代码；T69-124 实现主体完成（configNavGroups 4 组 10 项、子页 state/作用域行/本机层、应用拆 3 页、CSS 统一 .ui-tab、i18n、测试同步），在做最后自检，10-15 分钟后 commit+push。
+- 逃逸工单 7724009870143407155 仍 level_2_approval jianwei.shi。
+- 03:35 已再次催 T69-113（dev-4）和 T69-124（dev-5）。
