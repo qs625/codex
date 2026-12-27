@@ -139,6 +139,105 @@ test("createThread injects a per-thread MCP token and persists the cache", async
   await service.closeAll();
 });
 
+test("Claude createThread resolves auto to default and records session/set_mode", async () => {
+  const dir = tempDir();
+  const stateFile = path.join(dir, "adapter-state.json");
+  const providers = {
+    get(id) {
+      if (id !== "claude-acp") return null;
+      return {
+        id: "claude-acp",
+        displayName: "Claude",
+        kind: "acp",
+        available: true,
+        unavailableReason: null,
+        capabilities: {},
+        adapter: {
+          command: "npx",
+          args: [],
+          env: { NO_BROWSER: "1" },
+          defaultMode: "default",
+        },
+      };
+    },
+    has: (id) => id === "claude-acp",
+    list: () => [],
+  };
+  const { service } = makeService({
+    dir,
+    providers,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER, "--mode", "auto"],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const created = await service.createThread({
+    threadProvider: "claude-acp",
+    cwd: dir,
+  });
+  const state = service.stateFor(created.thread.id);
+  assert.equal(state.projector.modeId, "default");
+  const facts = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  assert.equal(facts.setMode, "default");
+  await service.closeAll();
+});
+
+test("top-level auth status notifications update the thread lifecycle", async () => {
+  const dir = tempDir();
+  const providers = {
+    get(id) {
+      if (id !== "claude-acp") return null;
+      return {
+        id: "claude-acp",
+        displayName: "Claude",
+        kind: "acp",
+        available: true,
+        unavailableReason: null,
+        capabilities: {},
+        adapter: {
+          command: "npx",
+          args: [],
+          env: { NO_BROWSER: "1" },
+          defaultMode: "default",
+        },
+      };
+    },
+    has: (id) => id === "claude-acp",
+    list: () => [],
+  };
+  const { service, notifications } = makeService({
+    dir,
+    providers,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_AUTH_STATUS: "unauthenticated" },
+      }),
+  });
+  const created = await service.createThread({
+    threadProvider: "claude-acp",
+    cwd: dir,
+  });
+  const read = await service.readThread(created.thread.id);
+  assert.deepEqual(read.thread.lifecycleStatus, {
+    type: "final",
+    result: { type: "completed" },
+  });
+  assert.ok(
+    notifications.some(
+      (notification) =>
+        notification.method === "thread/status/changed" &&
+        notification.params.lifecycleStatus.type === "systemError",
+    ),
+  );
+  await service.closeAll();
+});
+
 test("session/new receives the bearer MCP server and env secrets never leak", async () => {
   const dir = tempDir();
   const stateFile = path.join(dir, "adapter-state.json");

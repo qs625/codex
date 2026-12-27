@@ -11,6 +11,7 @@ const args = process.argv.slice(2);
 const stateFile = process.env.FAKE_ACP_STATE_FILE || "";
 const resumeFails = process.env.FAKE_ACP_RESUME_FAIL === "1";
 const failNewSession = process.env.FAKE_ACP_NEW_SESSION_FAIL === "1";
+const authStatusOnInitialize = process.env.FAKE_ACP_AUTH_STATUS || "";
 const modeId = args.includes("--mode") ? args[args.indexOf("--mode") + 1] : "default";
 
 let nextSession = 0;
@@ -235,6 +236,21 @@ function handle(message) {
         },
         authMethods: [],
       });
+      if (authStatusOnInitialize === "unauthenticated") {
+        notify("auth/status_update", { state: "unauthenticated" });
+        notify("_auth/status_update", {
+          authStatus: { kind: "none", label: "Not logged in" },
+        });
+      }
+      if (authStatusOnInitialize === "authenticated") {
+        notify("auth/status_update", {
+          state: "authenticated",
+          accounts: [{ label: "Claude subscription", active: true }],
+        });
+        notify("_auth/status_update", {
+          authStatus: { kind: "account", label: "Claude subscription" },
+        });
+      }
       return;
     case "session/new": {
       if (failNewSession) {

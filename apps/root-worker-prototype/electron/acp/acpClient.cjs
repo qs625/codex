@@ -269,7 +269,7 @@ function createAcpClient({
       if (message.method === "session/update") {
         touchActiveRequests();
         try {
-          onNotification(message.params ?? {});
+          onNotification(message.params ?? {}, message.method);
         } catch (error) {
           warn(
             "[acp] notification handler failed",
@@ -279,7 +279,7 @@ function createAcpClient({
         return;
       }
       try {
-        onNotification(message.params ?? {});
+        onNotification(message.params ?? {}, message.method);
       } catch (error) {
         warn(
           "[acp] notification handler failed",

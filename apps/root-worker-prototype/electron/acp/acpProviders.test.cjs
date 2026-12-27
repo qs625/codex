@@ -78,7 +78,6 @@ test("environment overrides configure adapter commands and Traex opt-in", () => 
       MORPHEUS_ACP_CODEX_COMMAND: "/opt/codex-acp",
       MORPHEUS_ACP_CLAUDE_COMMAND: "/opt/claude-acp",
       MORPHEUS_ACP_TRAEX_ENABLED: "1",
-      ANTHROPIC_API_KEY: "test-key",
     },
     platform: "win32",
     resolver: stubResolver({
@@ -101,24 +100,16 @@ test("environment overrides configure adapter commands and Traex opt-in", () => 
   assert.deepEqual(byId.get("traex-acp").adapter.resolvedDirs, ["/opt/traex"]);
 });
 
-test("Claude availability reflects auth evidence", () => {
-  const withoutHome = defaultProviders({
+test("Claude is available when its adapter resolves without env credentials", () => {
+  const providers = defaultProviders({
     env: {},
     platform: "darwin",
     resolver: stubResolver({ npx: NPX_RESOLVED }),
   });
-  const claudeWithoutHome = withoutHome.find((p) => p.id === "claude-acp");
-  assert.equal(claudeWithoutHome.available, false);
-  assert.match(claudeWithoutHome.unavailableReason, /credentials/i);
-  assert.equal(claudeWithoutHome.unavailableCode, "acp_provider_unavailable");
-
-  const withKey = defaultProviders({
-    env: { ANTHROPIC_API_KEY: "k" },
-    platform: "darwin",
-    resolver: stubResolver({ npx: NPX_RESOLVED }),
-  }).find((p) => p.id === "claude-acp");
-  assert.equal(withKey.available, true);
-  assert.equal(withKey.unavailableReason, null);
+  const claude = providers.find((p) => p.id === "claude-acp");
+  assert.equal(claude.available, true);
+  assert.equal(claude.unavailableCode, null);
+  assert.equal(claude.unavailableReason, null);
 });
 
 test("missing adapters mark providers unavailable with an actionable reason", () => {

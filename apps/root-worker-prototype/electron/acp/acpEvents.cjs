@@ -666,6 +666,33 @@ function createAcpEventProjector({
     }
   }
 
+  function handleAuthStatusUpdate(params = {}) {
+    const authStatus = params.authStatus && typeof params.authStatus === "object"
+      ? params.authStatus
+      : null;
+    if (authStatus) {
+      if (authStatus.kind === "none") {
+        emitThreadStatus({
+          type: "systemError",
+          message: "Authentication required",
+        });
+      }
+      return;
+    }
+    if (params.state === "unauthenticated") {
+      emitThreadStatus({
+        type: "systemError",
+        message: "Authentication required",
+      });
+    }
+  }
+
+  function handleNotification(method, params = {}) {
+    if (method === "auth/status_update" || method === "_auth/status_update") {
+      handleAuthStatusUpdate(params);
+    }
+  }
+
   function handleUpdate(params = {}) {
     if (params.sessionId) sessionId = params.sessionId;
     const update = params.update && typeof params.update === "object"
@@ -906,6 +933,7 @@ function createAcpEventProjector({
     beginPrompt,
     endPrompt,
     handleUpdate,
+    handleNotification,
     threadSnapshot,
     setExistingTurns,
     turnsSnapshot,

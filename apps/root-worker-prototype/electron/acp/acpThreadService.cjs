@@ -465,7 +465,12 @@ function createAcpThreadService({
       ),
       secrets: [browserMcpServer?.getAdminEnvironment?.()?.MORPHEUS_BROWSER_MCP_ADMIN_TOKEN],
       spawnImpl,
-      onNotification: (params) => {
+      onNotification: (params, method) => {
+        if (method === "auth/status_update" || method === "_auth/status_update") {
+          projector.handleNotification(method, params);
+          syncThreadFromProjector(state);
+          return;
+        }
         if (params?.update?.sessionUpdate) {
           projector.handleUpdate(params);
           syncThreadFromProjector(state);
