@@ -1992,18 +1992,17 @@ test("incoming inter-agent messages externalize typed sender without changing bo
   assert.match(markup, /I found the issue/);
   assert.match(markup, /aria-label="From \/self\/owner_dev_2"/);
   assert.match(markup, /data-tool-transaction-id="incoming-message"/);
-  // Icon-only inspect control: accessible name via aria-label/title.
-  assert.match(
-    markup,
-    /<button[^>]*class="ui-icon-btn inter-agent-inspect"[^>]*aria-label="Inspect message"/,
-  );
-  assert.doesNotMatch(markup, />Inspect message</);
-  // Incoming controls sit in the byline header, before the message bubble.
+  // Inspection is triggered by clicking the message bubble; no inspect icon.
+  assert.doesNotMatch(markup, /inter-agent-inspect/);
+  assert.doesNotMatch(markup, /aria-label="Inspect message"/);
+  assert.doesNotMatch(markup, /inter-agent-message-controls/);
   const bylineStart = markup.indexOf('class="inter-agent-byline"');
   const bubbleStart = markup.indexOf('class="message-bubble"');
-  const controlsStart = markup.indexOf("inter-agent-message-controls");
-  assert.ok(bylineStart >= 0 && controlsStart > bylineStart);
-  assert.ok(bubbleStart > controlsStart);
+  assert.ok(bylineStart >= 0 && bubbleStart > bylineStart);
+  assert.match(
+    markup,
+    /class="message-bubble"[^>]*data-tool-transaction-id="incoming-message"/,
+  );
   assert.doesNotMatch(markup, /role="button"/);
   assert.doesNotMatch(markup, /You/);
   assert.doesNotMatch(markup, /-&gt;/);
@@ -2135,8 +2134,8 @@ test("long inter-agent content uses a stable transaction container", () => {
 
   for (const markup of [collapsed, expanded]) {
     assert.match(markup, /data-conversation-entry-ids="long-message"/);
-    assert.match(markup, /aria-label="Inspect message"/);
-    assert.doesNotMatch(markup, />Inspect message</);
+    assert.doesNotMatch(markup, /inter-agent-inspect/);
+    assert.doesNotMatch(markup, /aria-label="Inspect message"/);
   }
   assert.match(collapsed, /aria-label="Show full message"/);
   assert.doesNotMatch(collapsed, />Show full message</);
@@ -2203,7 +2202,7 @@ test("inter-agent messages keep narrow layouts bounded", () => {
   }
 });
 
-test("inter-agent inspect and expand controls render as header icon buttons", () => {
+test("inter-agent messages use the bubble for inspection and keep the expand icon", () => {
   const styles = readCss(new URL("../styles.css", import.meta.url));
   const theme = readCss(new URL("../theme.css", import.meta.url));
   const css = [...styles, ...theme];
@@ -2234,7 +2233,36 @@ test("inter-agent inspect and expand controls render as header icon buttons", ()
       isOpen={false}
     />,
   );
-  assert.match(markup, /class="ui-icon-btn inter-agent-inspect"/);
+  const selectedMarkup = renderToStaticMarkup(
+    <ToolRow
+      entries={[
+        {
+          id: "button-message",
+          kind: "tool",
+          author: "root",
+          role: "system",
+          text: "Sent follow-up.",
+          timestamp: "09:42",
+          attachments: [],
+          toolName: "followup task",
+          toolStatus: "completed",
+          toolCategory: "multiAgent",
+          interAgent: {
+            kind: "followup",
+            direction: "outgoing",
+            targetPaths: ["/root/worker"],
+            primaryPath: "/root/worker",
+            title: "@worker",
+            body: "x".repeat(1_200),
+          },
+        },
+      ]}
+      isOpen={false}
+      selectedEntryId="button-message"
+    />,
+  );
+  assert.doesNotMatch(markup, /inter-agent-inspect/);
+  assert.doesNotMatch(markup, /aria-label="Inspect message"/);
   assert.match(
     markup,
     /<button[^>]*class="ui-icon-btn inter-agent-expand"[^>]*aria-label="Show full message"[^>]*>/,
@@ -2242,8 +2270,15 @@ test("inter-agent inspect and expand controls render as header icon buttons", ()
   assert.match(markup, /aria-expanded="false"/);
   assert.match(markup, /aria-controls="inter-agent-content-button-message"/);
   assert.match(markup, /title="Show full message"/);
-  assert.match(markup, /aria-label="Inspect message"/);
   assert.match(markup, /aria-label="Show full message"/);
+  assert.match(
+    markup,
+    /class="message-bubble"[^>]*data-tool-transaction-id="button-message"/,
+  );
+  assert.match(
+    selectedMarkup,
+    /class="message-bubble selected"[^>]*data-tool-transaction-id="button-message"/,
+  );
   // Outgoing controls sit in the bubble header, above the message content.
   const bubbleStart = markup.indexOf('class="message-bubble"');
   const controlsStart = markup.indexOf("inter-agent-message-controls");
@@ -2257,10 +2292,8 @@ test("inter-agent inspect and expand controls render as header icon buttons", ()
   assertCssDeclarations(css, ".inter-agent-message-controls", {
     display: "flex",
   });
-  assertCssDeclarations(css, ".inter-agent-inspect", {
-    width: "24px",
-    height: "24px",
-    "border-radius": "6px",
+  assertCssDeclarations(css, ".inter-agent-message .message-bubble", {
+    cursor: "pointer",
   });
   assertCssDeclarations(css, ".inter-agent-expand", {
     width: "24px",
@@ -2277,11 +2310,25 @@ test("inter-agent inspect and expand controls render as header icon buttons", ()
     css.some(
       (rule) =>
         rule.selector.includes('[data-resolved-theme="dark"]') &&
-        (rule.selector.includes(".inter-agent-inspect") ||
-          rule.selector.includes(".inter-agent-expand")),
+        rule.selector.includes(".inter-agent-expand"),
     ),
     false,
   );
+  const source = parseSourceFile(new URL("./Conversation.tsx", import.meta.url));
+  const interAgentRow = functionBody(source, "InterAgentMessageRow");
+  const bubble = jsxElements(interAgentRow, "div").find(
+    (element) =>
+      (jsxPropExpression(element, "className")?.getText() ?? "").includes(
+        "message-bubble",
+      ) &&
+      jsxPropExpression(element, "data-tool-transaction-id")?.getText() ===
+        "entry.id",
+  );
+  assert.ok(bubble, "inter-agent bubble element");
+  const bubbleClick = jsxPropExpression(bubble!, "onClick");
+  assert.ok(bubbleClick, "bubble owns the inspect click handler");
+  assert.ok(compactText(bubbleClick!).includes('event.target.closest("a,button")'));
+  assert.ok(compactText(bubbleClick!).includes("onInspectEntry?.(entry.id,event.currentTarget)"));
 });
 
 test("artifact row renders html preview in a sandboxed iframe", () => {

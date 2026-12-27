@@ -680,8 +680,8 @@
   color: var(--accent-text);
 }
 
-[data-resolved-theme="dark"] .inter-agent-message-content:hover,
-[data-resolved-theme="dark"] .inter-agent-message-content.selected {
+[data-resolved-theme="dark"] .inter-agent-message .message-bubble:hover,
+[data-resolved-theme="dark"] .inter-agent-message .message-bubble.selected {
   background: var(--bg-hover);
   box-shadow: 0 0 0 4px var(--bg-hover);
 }
@@ -3760,7 +3760,7 @@
 }
 
 [data-resolved-theme="dark"] .app-annotation-editor textarea:focus-visible,
-[data-resolved-theme="dark"] .inter-agent-message-content:focus-visible,
+[data-resolved-theme="dark"] .inter-agent-message .message-bubble:focus-visible,
 [data-resolved-theme="dark"] .inter-agent-mention:focus-visible,
 [data-resolved-theme="dark"] .tool-v3-header:focus-visible,
 [data-resolved-theme="dark"] .tool-v3-row:focus-visible,

@@ -273,35 +273,34 @@ test(
         await mention.getAttribute("data-agent-path"),
         "/self/owner_dev_2",
       );
-      const content = message.locator(".inter-agent-message-content");
+      const bubble = message.locator(".message-bubble");
       const expand = message.getByRole("button", { name: "Show full message" });
       assert.equal(await message.getAttribute("data-expanded"), "false");
       assert.equal(
         await message.locator(".inter-agent-image-placeholder").count(),
         2,
       );
-      await content.click();
+      await bubble.click();
       assert.equal(
         await page.getByTestId("inspected-entry").textContent(),
         "browser-image",
       );
       assert.equal(await page.getByTestId("inspect-count").textContent(), "1");
-      const inspector = message.getByRole("button", {
-        name: "Inspect message",
-      });
-      // Both controls are icon-only buttons in the outgoing bubble header.
+      assert.equal(
+        await message.getByRole("button", { name: "Inspect message" }).count(),
+        0,
+      );
+      // Only the expand icon remains in the outgoing bubble header.
       assert.equal(
         await message.locator(".message-bubble .inter-agent-outgoing-head .inter-agent-message-controls .ui-icon-btn").count(),
-        2,
+        1,
       );
       assert.equal(
         await message.locator(".inter-agent-byline .inter-agent-message-controls").count(),
         0,
       );
-      assert.equal(await inspector.textContent(), "");
       assert.equal(await expand.textContent(), "");
-      await inspector.focus();
-      await page.keyboard.press("Enter");
+      await bubble.click({ position: { x: 120, y: 20 } });
       assert.equal(
         await page.getByTestId("inspected-entry").textContent(),
         "browser-image",
