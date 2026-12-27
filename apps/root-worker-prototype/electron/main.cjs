@@ -48,6 +48,14 @@ const {
   webContents: electronWebContents,
   WebContentsView,
 } = require("electron");
+// Packaged payloads have no terminal (fd 1/2 -> /dev/null), so app-server
+// stderr and key Electron diagnostics are mirrored to bounded files under
+// $MORPHEUS_HOME before anything else can fail.
+const payloadDiagnostics = configurePayloadDiagnostics(resolveMorpheusHome());
+writePayloadLifecycle("payload_main_loaded", {
+  pid: process.pid,
+  releaseId: process.env.RUNTIME_CAPSULE_RELEASE_ID ?? null,
+});
 // Fatal shutdown may briefly await evidence/child cleanup. Do not admit new
 // renderer work during that bounded interval; use the existing fatal latch.
 const ipcMain = {
@@ -266,6 +274,11 @@ const {
   resolveDefaultWorkspace,
 } = require("./workspace.cjs");
 const { resolveMorpheusHome } = require("./morpheusHome.cjs");
+const {
+  configurePayloadDiagnostics,
+  writeMainDiagnostic,
+  writePayloadLifecycle,
+} = require("./payloadStderrCapture.cjs");
 const { showSystemNotification } = require("./systemNotification.cjs");
 const {
   createAppRelaunchAdapter,
@@ -360,7 +373,16 @@ const computerUseHttpSupervisor =
   !isComputerUseDisabled() && packagedComputerUseHelper?.executablePath
   ? createComputerUseHttpSupervisor({
       executablePath: packagedComputerUseHelper.executablePath,
-      logger: console,
+      logger: {
+        error: (...args) => {
+          writeMainDiagnostic(...args);
+          console.error(...args);
+        },
+        warn: (...args) => {
+          writeMainDiagnostic(...args);
+          console.warn(...args);
+        },
+      },
     })
   : null;
 // The app-server is configured once at spawn with a URL and token, but the
@@ -459,6 +481,13 @@ async function stopRootWorkerDirectChildrenOnce(reason) {
 
 async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
   freezeBrowserNavigationForQuit();
+  writePayloadLifecycle("payload_exit", {
+    code,
+    reason: reason ?? null,
+    pid: process.pid,
+    releaseId: process.env.RUNTIME_CAPSULE_RELEASE_ID ?? null,
+    appServerPid: appServerClient?.status?.pid ?? null,
+  });
   try {
     await stopRootWorkerDirectChildren(reason);
     closeProjectTaskStoreForQuit();
@@ -466,6 +495,19 @@ async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
     app.exit(code);
     return true;
   } catch (error) {
+    writePayloadLifecycle("payload_exit_blocked", {
+      code,
+      reason: reason ?? null,
+      error: errorMessage(error),
+    });
+    writeMainDiagnostic(
+      "[prototype] payload exit blocked by direct child shutdown",
+      JSON.stringify({
+        code,
+        reason,
+        error: errorMessage(error),
+      }),
+    );
     console.error(
       "[prototype] payload exit blocked by direct child shutdown",
       JSON.stringify({
@@ -479,6 +521,10 @@ async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
 }
 const appServerClient = new AppServerClient({
   autoStart: false,
+  // Packaged payloads have no terminal: mirror the app-server's stderr
+  // (Rust panics included) into the bounded diagnostics log.
+  onStderr: (chunk, { pid } = {}) =>
+    payloadDiagnostics.stderr(chunk, { label: "app-server", pid }),
 });
 // Cloud threads live on sandbox app-servers reached over one authenticated
 // WebSocket each. The control service mints a short-lived ticket per connect;
@@ -868,6 +914,12 @@ const appRelaunch = createAppRelaunchAdapter({
   beforeExit: (reason) =>
     stopRootWorkerDirectChildren(reason ?? "application relaunch").then(
       (result) => {
+        writePayloadLifecycle("app_relaunch_exit", {
+          reason: reason ?? null,
+          pid: process.pid,
+          releaseId: process.env.RUNTIME_CAPSULE_RELEASE_ID ?? null,
+          appServerPid: appServerClient?.status?.pid ?? null,
+        });
         closeProjectTaskStoreForQuit();
         modelCacheWatcher.close();
         return result;
@@ -883,10 +935,35 @@ const appServerSupervisor = createAppServerSupervisor({
       `app-server crashed (attempt ${attempt}/${maxAttempts}, exit ${lastExit?.code ?? "null"} / ${lastExit?.signal ?? "null"})`,
     ),
   escalate: async (facts) => {
+    writePayloadLifecycle("supervisor_escalate", {
+      reason: facts?.reason ?? null,
+      attempts: facts?.attempts ?? 0,
+      lastExit: {
+        code: facts?.code ?? null,
+        signal: facts?.signal ?? null,
+        pid: facts?.pid ?? null,
+        at: facts?.at ?? null,
+        reason: facts?.reason ?? null,
+      },
+      restartFailure: facts?.restartFailure ?? null,
+      releaseId: process.env.RUNTIME_CAPSULE_RELEASE_ID ?? null,
+      pid: process.pid,
+      appServerPid: appServerClient?.status?.pid ?? null,
+    });
+    writeMainDiagnostic(
+      "[prototype] app-server supervision escalating to Host relaunch",
+      JSON.stringify({ reason: facts?.reason ?? null, attempts: facts?.attempts ?? 0 }),
+    );
     console.error(
       "[prototype] app-server supervision escalating to Host relaunch",
       JSON.stringify({ reason: facts?.reason ?? null, attempts: facts?.attempts ?? 0 }),
     );
+    writePayloadLifecycle("app_relaunch_requested", {
+      reason: facts?.reason ?? "app-server supervision failed",
+      pid: process.pid,
+      releaseId: process.env.RUNTIME_CAPSULE_RELEASE_ID ?? null,
+      appServerPid: appServerClient?.status?.pid ?? null,
+    });
     const relaunch = await appRelaunch.requestRelaunch(
       facts?.reason ?? "app-server supervision failed",
     );
@@ -895,10 +972,19 @@ const appServerSupervisor = createAppServerSupervisor({
     }
     // Without Launcher relaunch support (for example a dev `electron .` run)
     // the Host still has to exit so an outer supervisor can rebuild the tree.
+    writeMainDiagnostic(
+      "[prototype] app-server supervision relaunch unavailable; exiting Host",
+      JSON.stringify({ reason: relaunch?.reason ?? null }),
+    );
     console.error(
       "[prototype] app-server supervision relaunch unavailable; exiting Host",
       JSON.stringify({ reason: relaunch?.reason ?? null }),
     );
+    writePayloadLifecycle("supervisor_relaunch_unavailable", {
+      reason: relaunch?.reason ?? null,
+      releaseId: process.env.RUNTIME_CAPSULE_RELEASE_ID ?? null,
+      pid: process.pid,
+    });
     await exitPayloadAfterOwnedChildrenStopped(
       1,
       "app-server supervision failed",
@@ -918,7 +1004,16 @@ const appServerSupervisor = createAppServerSupervisor({
     return null;
   },
   broadcastStatus: broadcastRuntimeStatus,
-  logger: console,
+  logger: {
+    error: (...args) => {
+      writeMainDiagnostic(...args);
+      console.error(...args);
+    },
+    warn: (...args) => {
+      writeMainDiagnostic(...args);
+      console.warn(...args);
+    },
+  },
 });
 const windows = new Set();
 function hasLiveWindow() {
@@ -1142,6 +1237,16 @@ async function createWindow({ browserSnapshot = null, background = false } = {})
     reloadRenderer: (request) => loadRendererEntry(window, request),
     requestPayloadExit: requestFatalPayloadExit,
     recordEvidence: (record) => {
+      writeMainDiagnostic(
+        "[prototype] renderer process gone",
+        JSON.stringify({
+          reason: record.reason,
+          exitCode: record.exitCode,
+          generation: record.generation,
+          timestamp: record.timestamp,
+          threadId: record.threadId,
+        }),
+      );
       console.error(
         "[prototype] renderer process gone",
         JSON.stringify({

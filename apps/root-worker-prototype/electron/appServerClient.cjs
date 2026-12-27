@@ -68,6 +68,7 @@ class AppServerClient extends EventEmitter {
   constructor(options = {}) {
     super();
     this.spawnProcess = options.spawnProcess ?? spawn;
+    this.onStderr = typeof options.onStderr === "function" ? options.onStderr : null;
     this.privateEnvironment = { ...(options.privateEnvironment ?? {}) };
     this.environmentOptions = { ...(options.environmentOptions ?? {}) };
     this.gracefulShutdownTimeoutMs =
@@ -449,6 +450,15 @@ class AppServerClient extends EventEmitter {
 
     child.stderr.on("data", (chunk) => {
       process.stderr.write(chunk);
+      if (this.onStderr) {
+        try {
+          this.onStderr(chunk, {
+            pid: typeof child.pid === "number" ? child.pid : null,
+          });
+        } catch {
+          // Diagnostics must never break the app-server stdio plumbing.
+        }
+      }
     });
 
     // The stream can report EPIPE after the process has emitted exit.

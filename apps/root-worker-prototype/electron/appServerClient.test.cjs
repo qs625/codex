@@ -2000,3 +2000,40 @@ test("app-server client registers the Host lifecycle consumer before becoming re
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+test("app-server client forwards child stderr chunks to the onStderr diagnostics hook", async () => {
+  const child = makeRunningChild({ pid: 4242 });
+  const seen = [];
+  const client = new AppServerClient({
+    autoStart: false,
+    spawnProcess: () => child,
+    onStderr: (chunk, info) => seen.push({ chunk: String(chunk), info }),
+  });
+  client.initialize = async () => {};
+  client.startMobileConnectionRefresh = () => {};
+  await client.start();
+
+  child.stderr.write("thread 'main' panicked at src/main.rs:1:1\n");
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(seen.length, 1);
+  assert.match(seen[0].chunk, /panicked at src\/main\.rs/);
+  assert.deepEqual(seen[0].info, { pid: 4242 });
+});
+
+test("a throwing onStderr hook never breaks the app-server stderr stream", async () => {
+  const child = makeRunningChild({ pid: 4243 });
+  const client = new AppServerClient({
+    autoStart: false,
+    spawnProcess: () => child,
+    onStderr: () => {
+      throw new Error("diagnostics disk full");
+    },
+  });
+  client.initialize = async () => {};
+  client.startMobileConnectionRefresh = () => {};
+  await client.start();
+
+  assert.doesNotThrow(() => child.stderr.write("panic line\n"));
+  await new Promise((resolve) => setImmediate(resolve));
+});
