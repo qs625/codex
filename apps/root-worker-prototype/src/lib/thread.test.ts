@@ -7946,6 +7946,94 @@ test("non-active compact head rejects untimed missing-turn user items", () => {
   );
 });
 
+test("timestamp-free compact head accepts missing-turn user input for a live turn", () => {
+  // A replayed segment can start at `compacted` with no clock on the compact
+  // turn or item (contextCompaction.created_at_ms is None on replay). The
+  // in-flight turn that receives the user input can still be absent from the
+  // snapshot while it has no items, so the boundary has neither a timestamp
+  // nor a turn entry for the item. Live input must still land, or the user's
+  // message is dropped until the next compaction hides it.
+  const compactedThread = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+    turns: [
+      {
+        ...makeTurn("turn-compact", [
+          makeCompactItem("compact-1"),
+          makeAgentMessage("compact-1:summary", "compact summary"),
+        ]),
+        status: "running" as const,
+        startedAt: null,
+        completedAt: null,
+        durationMs: null,
+      },
+    ],
+    stats: { compactionCount: 1 },
+  } satisfies Thread;
+
+  const withRecovery = updateThreadItem(
+    compactedThread,
+    "turn-live",
+    makeUserMessage("user-recovery", "Morpheus 客户端已完成重启"),
+    { completedAtMs: 13_000 },
+  );
+  const withFollowup = updateThreadItem(
+    withRecovery,
+    "turn-live",
+    makeUserMessage("user-followup", "为啥现在发消息都不显示了"),
+    { completedAtMs: 14_000 },
+  );
+  const entries = buildConversationState(withFollowup).entries;
+
+  assert.deepEqual(
+    withFollowup.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-1", "compact-1:summary", "user-recovery", "user-followup"],
+  );
+  assert.equal(withFollowup.turns.at(-1)?.id, "turn-live");
+  assert.deepEqual(
+    entries.map((entry) => entry.id),
+    ["compact-1", "compact-1:summary", "user-recovery", "user-followup"],
+  );
+  assert.equal(
+    entries.find((entry) => entry.id === "user-followup")?.text,
+    "为啥现在发消息都不显示了",
+  );
+});
+
+test("timestamp-free compact head still rejects untimed missing-turn items", () => {
+  // Without a boundary clock the only proof an item is post-compact is the
+  // item's own timestamp. An untimed item for a turn absent from the snapshot
+  // has no such proof and stays rejected, as before this change.
+  const compactedThread = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+    turns: [
+      {
+        ...makeTurn("turn-compact", [
+          makeCompactItem("compact-1"),
+          makeAgentMessage("compact-1:summary", "compact summary"),
+        ]),
+        status: "running" as const,
+        startedAt: null,
+        completedAt: null,
+        durationMs: null,
+      },
+    ],
+    stats: { compactionCount: 1 },
+  } satisfies Thread;
+
+  const updated = updateThreadItem(
+    compactedThread,
+    "turn-unknown",
+    makeUserMessage("untimed-user", "no clock on the item"),
+  );
+
+  assert.deepEqual(
+    updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-1", "compact-1:summary"],
+  );
+});
+
 test("active compact head rejects missing-turn user item at compact boundary", () => {
   const compactedThread = {
     ...makeThread(),
