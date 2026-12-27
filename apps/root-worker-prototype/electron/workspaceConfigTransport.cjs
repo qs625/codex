@@ -170,10 +170,12 @@ function createWorkspaceConfigTransport({
 
 module.exports = {
   createWorkspaceConfigTransport,
-  workspaceConfigRoute,
   decodeRemoteResource,
-  remoteWorkspaceError,
   REMOTE_NOT_CONNECTED_MESSAGE,
-  REMOTE_UNSUPPORTED_MESSAGE,
   MAX_RESOURCE_BYTES,
+};
+
+module.exports.__test = {
+  workspaceConfigRoute,
+  REMOTE_UNSUPPORTED_MESSAGE,
 };

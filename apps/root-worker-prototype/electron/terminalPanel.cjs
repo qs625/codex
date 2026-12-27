@@ -56,6 +56,7 @@ function terminalTabSupports(tab, control) {
     case "terminate":
       return tab.canTerminate === true;
     default:
+      // Defensive fallback: callers only pass write, resize or terminate.
       return false;
   }
 }
@@ -806,8 +807,6 @@ module.exports = {
   appendTerminalOutput,
   applyCommandOutputCacheToDescriptor,
   commandFocusDescriptorForTerminalFocus,
-  commandFocusDescriptorFromRequest,
-  commandFocusDescriptorFromLiveSession,
   focusCommandTerminal,
   closeTerminalTab,
   createTerminalRefreshScheduler,
@@ -831,7 +830,12 @@ module.exports = {
   terminalTabNeedsLiveSessionRefresh,
   terminalTabsNeedLiveSessionRefresh,
   terminalTabSupports,
-  terminalCommandItemKey,
   detachedKeyMatchesUserProcessId,
   terminalSessionKey,
+};
+
+module.exports.__test = {
+  commandFocusDescriptorFromRequest,
+  commandFocusDescriptorFromLiveSession,
+  terminalCommandItemKey,
 };

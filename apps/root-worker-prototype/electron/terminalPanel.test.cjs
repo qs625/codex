@@ -14,8 +14,6 @@ const {
   applyCommandOutputCacheToDescriptor,
   closeTerminalTab,
   commandFocusDescriptorForTerminalFocus,
-  commandFocusDescriptorFromRequest,
-  commandFocusDescriptorFromLiveSession,
   createTerminalPanelState,
   createTerminalRefreshScheduler,
   deleteCommandOutputCache,
@@ -33,13 +31,18 @@ const {
   selectTerminalTab,
   terminalSafeTruncatedReplay,
   terminalPanelSnapshot,
-  terminalCommandItemKey,
   detachedKeyMatchesUserProcessId,
   terminalSessionKey,
   terminalTabNeedsLiveSessionRefresh,
   terminalTabsNeedLiveSessionRefresh,
   terminalTabSupports,
 } = terminalPanel;
+
+const {
+  commandFocusDescriptorFromRequest,
+  commandFocusDescriptorFromLiveSession,
+  terminalCommandItemKey,
+} = terminalPanel.__test;
 
 test("terminal panel preserves replay exports from the dedicated owner", () => {
   for (const name of [
@@ -1795,8 +1798,7 @@ test("electron main filters resume tokens and clears terminal state on close and
   const disposeEnd = source.indexOf("function terminalPanels()", disposeStart);
   assert.ok(disposeStart > 0 && disposeEnd > disposeStart);
   const disposeSource = source.slice(disposeStart, disposeEnd);
-  assert.match(disposeSource, /panel\?\.state\?\.detachedSessionKeys\?\.clear\?\.\(\)/);
-  assert.match(disposeSource, /panel\?\.userTerminalResumeTokens\?\.clear\?\.\(\)/);
+  assert.match(disposeSource, /entry\?\.dispose\?\.\(\)/);
 });
 
 test("electron main guards a missing resumeToken before recording it", () => {

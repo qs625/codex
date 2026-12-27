@@ -335,5 +335,6 @@ class RemoteAppServerClient extends EventEmitter {
 
 module.exports = {
   RemoteAppServerClient,
-  CLIENT_INFO,
 };
+
+module.exports.__test = { CLIENT_INFO };

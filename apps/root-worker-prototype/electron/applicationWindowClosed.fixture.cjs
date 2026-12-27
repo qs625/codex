@@ -74,7 +74,7 @@ app.whenReady().then(async () => {
     devToolsController: { closeAll() { counters.devtools++; } } };
   const browserPanelsByWindowId = new Map([[id, panel], [otherId, {}]]);
   const terminalPanelsByWindowId = new Map([[id, {
-    fallbackRefreshScheduler: { dispose() { counters.terminal++; } },
+    dispose() { counters.terminal++; },
   }], [otherId, {}]]);
   const rendererRecoveryByWindowId = new Map([[id, {}], [otherId, {}]]);
   const rendererThreadContextByWindowId = new Map([[id, "test-thread"], [otherId, "other"]]);

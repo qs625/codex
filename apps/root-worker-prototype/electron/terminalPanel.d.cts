@@ -173,11 +173,6 @@ export declare function terminalSessionKey(value: {
   processId: string;
   generation: string;
 }): string;
-export declare function terminalCommandItemKey(value: {
-  origin: TerminalOrigin;
-  threadId?: string | null;
-  commandItemId?: string | null;
-}): string | null;
 export declare function detachedKeyMatchesUserProcessId(
   key: string,
   processId: string,
@@ -200,13 +195,6 @@ export declare function commandFocusDescriptorForTerminalFocus(
   liveSession: TerminalPanelTab | null,
   options?: { liveSessionRefreshed?: boolean },
 ): TerminalSessionDescriptor | null;
-export declare function commandFocusDescriptorFromRequest(
-  command: TerminalFocusCommand,
-): TerminalSessionDescriptor | null;
-export declare function commandFocusDescriptorFromLiveSession(
-  command: TerminalFocusCommand,
-  session: TerminalPanelTab,
-): TerminalSessionDescriptor;
 export declare function replayBufferFromDescriptor(descriptor: {
   replayBase64?: string | null;
   replayTruncated?: boolean;

@@ -36,21 +36,21 @@ function fakeRouter({ remoteThreads = [], known = [], failRemote = false } = {})
   return { calls, router, remote, knownSet };
 }
 
-test("kindFor picks remote only for a non-empty cloud thread id", () => {
+test("transportFor picks remote only for a non-empty cloud thread id", () => {
   const { router } = fakeRouter({ remoteThreads: ["cloud-1"] });
-  assert.equal(router.kindFor("cloud-1"), "remote");
-  assert.equal(router.kindFor("local-1"), "local");
-  assert.equal(router.kindFor(null), "local");
-  assert.equal(router.kindFor(undefined), "local");
-  assert.equal(router.kindFor(""), "local");
+  assert.equal(router.transportFor("cloud-1").kind, "remote");
+  assert.equal(router.transportFor("local-1").kind, "local");
+  assert.equal(router.transportFor(null).kind, "local");
+  assert.equal(router.transportFor(undefined).kind, "local");
+  assert.equal(router.transportFor("").kind, "local");
 });
 
 test("local threads and a panel with no thread keep the local stdio client", async () => {
   const { calls, router } = fakeRouter({ remoteThreads: ["cloud-1"] });
-  assert.equal(router.kindFor("local-1"), "local");
-  assert.equal(router.kindFor(null), "local");
-  await router.request("local-1", "terminal/session/list", { threadId: "local-1" });
-  await router.request(null, "command/exec", { command: ["/bin/zsh"] });
+  assert.equal(router.transportFor("local-1").kind, "local");
+  assert.equal(router.transportFor(null).kind, "local");
+  await router.transportFor("local-1").request("terminal/session/list", { threadId: "local-1" });
+  await router.transportFor(null).request("command/exec", { command: ["/bin/zsh"] });
   assert.deepEqual(
     calls.map((call) => call.kind),
     ["local", "local"],
@@ -59,7 +59,7 @@ test("local threads and a panel with no thread keep the local stdio client", asy
 
 test("cloud threads route every terminal RPC to their remote app-server", async () => {
   const { calls, router } = fakeRouter({ remoteThreads: ["cloud-1"] });
-  assert.equal(router.kindFor("cloud-1"), "remote");
+  assert.equal(router.transportFor("cloud-1").kind, "remote");
   for (const method of [
     "terminal/session/list",
     "terminal/session/write",
@@ -67,7 +67,7 @@ test("cloud threads route every terminal RPC to their remote app-server", async 
     "terminal/preferredSize/update",
     "command/exec",
   ]) {
-    await router.request("cloud-1", method, { threadId: "cloud-1" });
+    await router.transportFor("cloud-1").request(method, { threadId: "cloud-1" });
   }
   assert.deepEqual(
     calls.map((call) => [call.kind, call.threadId, call.method]),
@@ -104,9 +104,9 @@ test("a cloud thread whose connection is not open fails instead of using the loc
   // Seen as cloud earlier, connection since dropped: must not silently reach
   // the local app-server.
   const { calls, router } = fakeRouter({ known: ["cloud-1"] });
-  assert.equal(router.kindFor("cloud-1"), "remote");
+  assert.equal(router.transportFor("cloud-1").kind, "remote");
   await assert.rejects(
-    router.request("cloud-1", "terminal/session/list", { threadId: "cloud-1" }),
+    router.transportFor("cloud-1").request("terminal/session/list", { threadId: "cloud-1" }),
     (error) => /Cloud thread connection is not open/.test(error.message),
   );
   assert.deepEqual(calls, []);
@@ -116,9 +116,9 @@ test("terminalTransport reads known remote threads from the thread transport", a
   // The thread transport owns the known-remote set; a thread remembered there
   // stays remote for the terminal panel even with no open connection.
   const { calls, router } = fakeRouter({ remoteThreads: [], known: ["cloud-2"] });
-  assert.equal(router.kindFor("cloud-2"), "remote");
+  assert.equal(router.transportFor("cloud-2").kind, "remote");
   await assert.rejects(
-    router.request("cloud-2", "terminal/session/list", { threadId: "cloud-2" }),
+    router.transportFor("cloud-2").request("terminal/session/list", { threadId: "cloud-2" }),
     (error) => /Cloud thread connection is not open/.test(error.message),
   );
   assert.deepEqual(calls, []);
@@ -127,7 +127,7 @@ test("terminalTransport reads known remote threads from the thread transport", a
 test("a remote request error propagates to the caller", async () => {
   const { router } = fakeRouter({ remoteThreads: ["cloud-1"], failRemote: true });
   await assert.rejects(
-    router.request("cloud-1", "command/exec", { command: ["/bin/zsh"] }),
+    router.transportFor("cloud-1").request("command/exec", { command: ["/bin/zsh"] }),
     /not open/,
   );
 });
@@ -225,8 +225,12 @@ test("main.cjs routes terminal RPCs by thread and never falls back for a cloud t
   // The known-remote set lives on the thread transport, not in main.cjs.
   assert.doesNotMatch(main, /knownRemoteThreadIds/);
   assert.match(main, /threadTransport\.rememberRemoteThread\(/);
+  const routerStart = main.indexOf("const terminalTransport = createTerminalTransportRouter({");
+  assert.ok(routerStart > 0);
+  const routerEnd = main.indexOf("});", routerStart);
+  assert.ok(routerEnd > routerStart);
   assert.doesNotMatch(
-    main,
-    /createTerminalTransportRouter\(\{[\s\S]*?isKnownRemoteThread/,
+    main.slice(routerStart, routerEnd),
+    /isKnownRemoteThread/,
   );
 });
