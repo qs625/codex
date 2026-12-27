@@ -9875,6 +9875,42 @@ button.input-fact-content {
   position: relative;
 }
 
+/* The row actions are absolutely positioned over the right end of the row, so
+   the row reserves no right gutter at rest and the label keeps the full width.
+   While revealed, a scrim behind the icons paints an opaque surface matching
+   the hovered (or selected) row, so the label underneath never shows through
+   the icons and nothing shifts when the actions fade in. */
+.sidebar .tree-node-row:has(> .tree-delete-button)::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 0;
+  width: 56px;
+  height: 24px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background:
+    linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-sidebar);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+  z-index: 1;
+}
+
+.sidebar .tree-node-row:has(> .tree-node-button.selected):has(> .tree-delete-button)::after {
+  background:
+    linear-gradient(var(--bg-active), var(--bg-active)), var(--bg-sidebar);
+}
+
+.sidebar .tree-node-row:has(> .tree-node-button.selected):hover::after {
+  background:
+    linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-sidebar);
+}
+
+.sidebar .tree-node > .tree-node-row:has(> .tree-delete-button):hover::after,
+.sidebar .tree-node > .tree-node-row:has(> .tree-delete-button):focus-within::after {
+  opacity: 1;
+}
+
 .sidebar .tree-node > .tree-node-row > .tree-node-button {
   position: relative;
   display: flex;
@@ -9883,7 +9919,7 @@ button.input-fact-content {
   width: calc(100% - var(--tree-guide-x) - 1px);
   min-height: 32px;
   margin-left: calc(var(--tree-guide-x) + 1px);
-  padding: 4px 56px 4px 7px;
+  padding: 4px 8px 4px 7px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -9932,6 +9968,12 @@ button.input-fact-content {
   white-space: nowrap;
 }
 
+/* The provider badge yields to the label: AgentTreeNode only keeps it when
+   the row has spare width for both the full name and the badge. */
+.sidebar .tree-node-provider-badge--hidden {
+  display: none;
+}
+
 .sidebar .tree-inline-status {
   flex: 0 0 7px;
   width: 7px;
@@ -9973,10 +10015,13 @@ button.input-fact-content {
   background: #d97706;
 }
 
-/* All thread rows (root + every subagent) reveal the delete button on hover or
-   keyboard focus; the name column reserves the right gutter so it never covers
-   the label. */
+/* All thread rows (root + every subagent) reveal the config/delete actions on
+   hover or keyboard focus. The actions are absolutely positioned over the
+   right end of the row: at rest the row reserves no right gutter so the label
+   keeps the full width, and while revealed the buttons paint an opaque surface
+   matching the hovered row so the label underneath never shows through. */
 .sidebar .tree-node > .tree-node-row:hover > .tree-delete-button:not(:disabled),
+.sidebar .tree-node > .tree-node-row:focus-within > .tree-delete-button:not(:disabled),
 .sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-config-button + .tree-delete-button:not(:disabled),
 .sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible + .tree-config-button + .tree-delete-button:not(:disabled),
 .sidebar .tree-node > .tree-node-row > .tree-delete-button:not(:disabled):focus-visible {
@@ -9985,6 +10030,7 @@ button.input-fact-content {
 }
 
 .sidebar .tree-node > .tree-node-row:hover > .tree-config-button:not(:disabled),
+.sidebar .tree-node > .tree-node-row:focus-within > .tree-config-button:not(:disabled),
 .sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-config-button:not(:disabled),
 .sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible + .tree-config-button:not(:disabled),
 .sidebar .tree-node > .tree-node-row > .tree-config-button:not(:disabled):focus-visible {
@@ -9995,11 +10041,13 @@ button.input-fact-content {
 .sidebar .tree-node > .tree-node-row > .tree-delete-button {
   top: 4px;
   right: 6px;
+  z-index: 2;
 }
 
 .sidebar .tree-node > .tree-node-row > .tree-config-button {
   top: 4px;
   right: 32px;
+  z-index: 2;
 }
 
 .chat-section {

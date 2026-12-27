@@ -1,7 +1,7 @@
 import "../i18n/catalogs/conversation";
 import "../i18n/catalogs/composer";
 import { useI18n } from "../i18n/react";
-import type { CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 import {
   getThreadProviderBadge,
@@ -92,6 +92,62 @@ export function AgentTreeNode({
       : tComposer("deleteAgent");
   const archiveNode = isRootRow ? onArchiveRootThread : onArchiveThread;
   const configLabel = tComposer("threadConfigNamed", { name: node.label });
+  const identityRef = useRef<HTMLSpanElement | null>(null);
+  const badgeWidthRef = useRef(0);
+  // The provider badge yields to the label: when the row cannot fit the full
+  // name plus the badge, the badge hides so the name keeps its full width
+  // instead of being truncated. The provider still reaches assistive tech
+  // through the row's accessible name (see `accessibleLabel`).
+  const [providerBadgeCollapsed, setProviderBadgeCollapsed] = useState(false);
+
+  useLayoutEffect(() => {
+    badgeWidthRef.current = 0;
+    setProviderBadgeCollapsed(false);
+  }, [providerBadgeName]);
+
+  useLayoutEffect(() => {
+    const identity = identityRef.current;
+    if (!identity || !providerBadge) {
+      return;
+    }
+    const measure = () => {
+      const label = identity.querySelector<HTMLElement>("strong");
+      const badge = identity.querySelector<HTMLElement>(
+        ".tree-node-provider-badge",
+      );
+      if (!label || !badge) {
+        return;
+      }
+      const visibleBadgeWidth = badge.getBoundingClientRect().width;
+      if (visibleBadgeWidth > 0) {
+        badgeWidthRef.current = visibleBadgeWidth;
+      }
+      const badgeWidth = badgeWidthRef.current;
+      if (badgeWidth <= 0) {
+        return;
+      }
+      const identityStyle = getComputedStyle(identity);
+      const gap =
+        Number.parseFloat(identityStyle.columnGap) ||
+        Number.parseFloat(identityStyle.gap) ||
+        6;
+      const status = identity.querySelector<HTMLElement>(".tree-inline-status");
+      const statusWidth = status ? status.getBoundingClientRect().width : 0;
+      const spaceWithBadge =
+        identity.clientWidth - statusWidth - gap * 2 - badgeWidth;
+      const shouldCollapse = label.scrollWidth > spaceWithBadge;
+      setProviderBadgeCollapsed((current) =>
+        current === shouldCollapse ? current : shouldCollapse,
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(identity);
+    return () => observer.disconnect();
+  }, [providerBadge, providerBadgeName, providerBadgeCollapsed]);
 
   return (
     <div
@@ -133,7 +189,7 @@ export function AgentTreeNode({
             )}
           </span>
           <span className="tree-node-copy">
-            <span className="tree-node-identity">
+            <span className="tree-node-identity" ref={identityRef}>
               <span
                 className={`tree-inline-status ${statusClass}`}
                 title={statusLabel}
@@ -142,7 +198,7 @@ export function AgentTreeNode({
               <strong title={node.label}>{displayLabel}</strong>
               {providerBadge ? (
                 <span
-                  className="tree-node-provider-badge"
+                  className={`tree-node-provider-badge${providerBadgeCollapsed ? " tree-node-provider-badge--hidden" : ""}`}
                   title={providerBadgeLabel ?? undefined}
                   aria-label={providerBadgeLabel ?? undefined}
                 >
