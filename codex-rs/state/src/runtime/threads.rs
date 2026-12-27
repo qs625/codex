@@ -19,6 +19,7 @@ const AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE: usize = 100;
 const DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE: usize = 100;
 const THREAD_SUBTREE_DELETE_CHUNK_SIZE: usize = 100;
 const THREAD_SKILLS_INSERT_CHUNK_SIZE: usize = 100;
+const THREAD_BATCH_SELECT_CHUNK_SIZE: usize = 100;
 
 #[path = "threads_agent_deletion.rs"]
 mod threads_agent_deletion;
@@ -42,6 +43,42 @@ where
 impl StateRuntime {
     pub async fn get_thread(&self, id: ThreadId) -> anyhow::Result<Option<crate::ThreadMetadata>> {
         get_thread_with_executor(self.pool.as_ref(), id).await
+    }
+
+    /// Batch lookup of thread metadata rows by id.
+    ///
+    /// Ids without a row are omitted. A row that cannot be decoded is logged
+    /// and skipped instead of failing the whole batch, matching the per-id
+    /// callers that skip an unreadable row while keeping the others.
+    pub async fn get_threads(
+        &self,
+        ids: &[ThreadId],
+    ) -> anyhow::Result<Vec<crate::ThreadMetadata>> {
+        let mut metadata = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(THREAD_BATCH_SELECT_CHUNK_SIZE) {
+            let mut builder = QueryBuilder::<Sqlite>::new("");
+            push_thread_select_columns(&mut builder);
+            builder.push(" FROM threads WHERE threads.id IN (");
+            {
+                let mut separated = builder.separated(", ");
+                for id in chunk {
+                    separated.push_bind(id.to_string());
+                }
+            }
+            builder.push(")");
+            let rows = builder.build().fetch_all(self.pool.as_ref()).await?;
+            for row in rows {
+                match ThreadRow::try_from_row(&row).and_then(crate::ThreadMetadata::try_from) {
+                    Ok(row_metadata) => metadata.push(row_metadata),
+                    Err(err) => {
+                        tracing::warn!(
+                            "failed to decode thread metadata row during batch lookup: {err}"
+                        );
+                    }
+                }
+            }
+        }
+        Ok(metadata)
     }
 
     pub async fn update_thread_rollout_path(
@@ -1667,6 +1704,36 @@ mod tests {
             serde_json::from_str(serialized.as_deref().expect("serialized subscriptions"))
                 .expect("serialized subscriptions must parse back");
         assert_eq!(round_tripped, subscriptions);
+    }
+
+    #[tokio::test]
+    async fn get_threads_returns_existing_rows_and_omits_missing_ids() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let present_id = ThreadId::new();
+        let missing_id = ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, present_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("thread metadata should persist");
+
+        assert!(
+            runtime
+                .get_threads(&[])
+                .await
+                .expect("empty batch should succeed")
+                .is_empty()
+        );
+        let rows = runtime
+            .get_threads(&[present_id, missing_id])
+            .await
+            .expect("batch lookup should succeed");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, present_id);
+        assert_eq!(rows[0].title, metadata.title);
     }
 
     #[tokio::test]

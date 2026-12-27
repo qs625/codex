@@ -493,12 +493,15 @@ pub(super) async fn persist_thread_memory_mode_update(
     mode: ThreadMemoryMode,
 ) -> anyhow::Result<()> {
     let live_thread = sess.live_thread_for_persistence("update thread memory mode")?;
+    // `persist` materializes a deferred rollout and writes every queued item,
+    // so the memory-mode update can read the rollout's leading session_meta.
     live_thread.persist().await?;
-    live_thread.flush().await?;
+    // `update_memory_mode` flushes pending metadata itself, commits SQLite in
+    // one transaction, and appends the rollout session_meta directly to disk;
+    // the extra flushes this handler used to issue around it were redundant.
     live_thread
         .update_memory_mode(mode, /*include_archived*/ false)
         .await?;
-    live_thread.flush().await?;
     Ok(())
 }
 

@@ -317,6 +317,7 @@ async fn read_repair_fast_path_updates_rollout_path_and_cwd() {
         Some(thread_id),
         /*archived_only*/ None,
         rollout_path.as_path(),
+        Some("test-provider"),
     )
     .await;
 
@@ -346,6 +347,7 @@ async fn read_repair_slow_path_rebuilds_missing_row_from_rollout() {
         Some(thread_id),
         /*archived_only*/ None,
         rollout_path.as_path(),
+        Some("test-provider"),
     )
     .await;
 
@@ -388,6 +390,7 @@ async fn read_repair_is_a_noop_when_row_already_matches() {
         Some(thread_id),
         /*archived_only*/ None,
         rollout_path.as_path(),
+        Some("test-provider"),
     )
     .await;
 

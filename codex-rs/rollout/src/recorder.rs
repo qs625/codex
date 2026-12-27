@@ -507,6 +507,7 @@ impl RolloutRecorder {
                     item.thread_id,
                     Some(archived),
                     item.path.as_path(),
+                    Some(default_provider),
                 )
                 .await;
             }
@@ -2788,6 +2789,7 @@ fn fill_missing_thread_item_metadata(item: &mut ThreadItem, state_item: ThreadIt
     let ThreadItem {
         path: _state_path,
         thread_id: _state_thread_id,
+        forked_from_id: _state_forked_from_id,
         first_user_message,
         preview,
         title,
@@ -4201,6 +4203,7 @@ fn thread_item_from_state_metadata(item: state_api::ThreadMetadata) -> ThreadIte
     ThreadItem {
         path: item.rollout_path,
         thread_id: Some(item.id),
+        forked_from_id: None,
         first_user_message: item.first_user_message,
         preview: item.preview,
         title,

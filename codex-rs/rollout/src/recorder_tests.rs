@@ -4369,6 +4369,7 @@ fn fill_missing_thread_item_metadata_preserves_identity_and_prefers_state_git_fi
         path: filesystem_path.clone(),
         agent_path: None,
         thread_id: Some(filesystem_thread_id),
+        forked_from_id: None,
         first_user_message: Some("filesystem message".to_string()),
         preview: Some("filesystem preview".to_string()),
         title: None,
@@ -4391,6 +4392,7 @@ fn fill_missing_thread_item_metadata_preserves_identity_and_prefers_state_git_fi
     let state_item = ThreadItem {
         path: state_path,
         thread_id: Some(state_thread_id),
+        forked_from_id: None,
         first_user_message: Some("state message".to_string()),
         preview: Some("state preview".to_string()),
         title: Some("state title".to_string()),
