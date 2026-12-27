@@ -658,3 +658,102 @@ test("outer signing does not recursively mutate the sealed Seed Capsule", () => 
     ["--verify", "--deep", "--strict", "/tmp/Outer.app"],
   ]);
 });
+
+test("finalizeMacRuntimeBundle signs and validates an injected identity", () => {
+  const commands = [];
+  const plan = {
+    appIconResourcePath: "/tmp/Outer.app/Contents/Resources/morpheus-icon.icns",
+    appBundleInfoPlistPath: "/tmp/Outer.app/Contents/Info.plist",
+    appBundlePath: "/tmp/Outer.app",
+    launcherExecutablePath: "/tmp/Outer.app/Contents/MacOS/MorpheusLauncher",
+    seedCapsuleDir: "/tmp/Outer.app/Contents/Resources/seed-capsule",
+    sourceAppDir: "/repo",
+  };
+  finalizeMacRuntimeBundle(
+    plan,
+    { releaseId: `sha256:${"a".repeat(64)}` },
+    {
+      env: { MORPHEUS_CODESIGN_IDENTITY: "Codex Dev Local Signer" },
+      fsOps: {
+        lstatSync() {
+          return { isFile: () => true };
+        },
+        existsSync() {
+          return false;
+        },
+      },
+      runCommand(command, args, options) {
+        commands.push({ command, args, options });
+        if (args[0] === "-dvv") {
+          return "Authority=Codex Dev Local Signer\nflags=0x10000(runtime)";
+        }
+        return "";
+      },
+    },
+  );
+  assert.deepEqual(commands.map(({ command, args }) => [command, args]), [
+    ["codesign", ["--force", "--sign", "Codex Dev Local Signer", "/tmp/Outer.app"]],
+    ["codesign", ["--verify", "--deep", "--strict", "/tmp/Outer.app"]],
+    ["codesign", ["-dvv", "/tmp/Outer.app"]],
+  ]);
+  assert.equal(commands[2].options.capture, true);
+});
+
+test("prepareSeedCapsule injects identity into deep signing and diagnostic pin", (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "seed-identity-")));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  const cwd = path.join(root, "apps", "root-worker-prototype");
+  fs.mkdirSync(cwd, { recursive: true });
+  fs.writeFileSync(path.join(root, "package.json"), "{}\n");
+  fs.writeFileSync(path.join(cwd, "package.json"), "{}\n");
+  const plan = buildMacAppPackagePlan({
+    cwd,
+    diagnosticMalloc: true,
+  });
+  const bytes = Buffer.alloc(64);
+  bytes.writeUInt32LE(0xfeedfacf, 0);
+  bytes.writeUInt32LE(2, 12);
+  for (const file of [
+    path.join(plan.payloadBundlePath, "Contents", "Resources", "bin", "app-server"),
+    path.join(plan.payloadBundlePath, "Contents", "MacOS", "Root Worker Runtime"),
+  ]) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, bytes, { mode: 0o755 });
+  }
+  const commands = [];
+  prepareSeedCapsule(plan, {
+    env: { MORPHEUS_CODESIGN_IDENTITY: "Codex Dev Local Signer" },
+    runCommand(command, args, options) {
+      commands.push({ command, args, options });
+      if (args[0] === "-dvv") {
+        return "Authority=Codex Dev Local Signer\nflags=0x10000(runtime)";
+      }
+      return "";
+    },
+    sourceCommit: "deadbeef",
+  });
+  const signCommands = commands.filter(
+    ({ command, args }) => command === "codesign" && args[0] === "--force",
+  );
+  assert.equal(signCommands.length, 3);
+  for (const { args } of signCommands) {
+    assert.equal(args[args.indexOf("--sign") + 1], "Codex Dev Local Signer");
+  }
+  assert.ok(
+    commands.some(
+      ({ command, args }) =>
+        command === "codesign" &&
+        args[0] === "--force" &&
+        !args.includes("--deep") &&
+        args.at(-1) === plan.seedPayloadPath,
+    ),
+  );
+  assert.ok(
+    commands.some(
+      ({ command, args }) =>
+        command === "codesign" &&
+        args[0] === "-dvv" &&
+        args.at(-1) === plan.seedPayloadPath,
+    ),
+  );
+});

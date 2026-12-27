@@ -13,6 +13,7 @@ const {
 const {
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   PAYLOAD_RELATIVE_PATH,
+  resolveCodesignIdentity,
   resolveRuntimeLauncherStateRoot,
   verifyRuntimeBundleWithComputerUseHelper,
 } = require("../electron/installedArtifactUpdate.cjs");
@@ -50,8 +51,13 @@ function packageMacCapsule({
   const normalizedActivationId = normalizeActivationId(
     activationId ?? env.MORPHEUS_RUNTIME_CAPSULE_ACTIVATION_ID,
   );
+  const identity = resolveCodesignIdentity(env);
   try {
-    const { manifest, sourceCommit } = packageRuntimeCapsule(plan, { electronZipDir });
+    const { manifest, sourceCommit } = packageRuntimeCapsule(plan, {
+      electronZipDir,
+      env,
+      runCommand,
+    });
     const resolvedActivationId =
       normalizedActivationId ?? defaultActivationId(manifest.releaseId, now());
     const incomingRoot = path.join(stateRoot, "incoming", resolvedActivationId);
@@ -76,6 +82,7 @@ function packageMacCapsule({
         ),
         outerAppPath: incomingPayloadPath,
         cwd: plan.sourceAppDir,
+        identity,
         runCommand,
       });
       assertCopiedRuntimeCapsule(incomingRoot, manifest, fsOps);
@@ -162,11 +169,12 @@ function printCapsuleResult(result) {
 }
 
 function run(command, args, options = {}) {
+  const captureOutput = options.capture === true;
   const result = (options.spawnSync ?? spawnSync)(command, args, {
     cwd: options.cwd,
     encoding: "utf8",
     env: options.env ?? process.env,
-    stdio: "inherit",
+    stdio: captureOutput ? "pipe" : "inherit",
   });
   if (result.error) {
     throw result.error;
@@ -174,6 +182,11 @@ function run(command, args, options = {}) {
   if (result.status !== 0) {
     throw new Error(`${command} ${args.join(" ")} exited with ${result.status}`);
   }
+  if (!captureOutput) {
+    return "";
+  }
+  const stdout = result.stdout ?? "";
+  return options.captureStderr ? `${stdout}${result.stderr ?? ""}` : stdout;
 }
 
 if (require.main === module) {
