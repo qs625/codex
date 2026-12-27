@@ -185,7 +185,7 @@ impl CloseAgentArchiveDeps {
             Ok(guards) => guards,
             Err(err) => {
                 warn!(
-                    "failed to acquire lifecycle lock for closed agent archive: {err}"
+                    "failed to acquire lifecycle lock for closed agent archive: {err:?}"
                 );
                 return Vec::new();
             }
