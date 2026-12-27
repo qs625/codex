@@ -1,6 +1,7 @@
 use super::*;
 use crate::declared_openai_file_input_param_names;
 use crate::elicitation::ElicitationRequestManager;
+use crate::elicitation::MAX_PENDING_ELICITATIONS;
 use crate::elicitation::elicitation_is_rejected_by_policy;
 use crate::rmcp_client::AsyncManagedClient;
 use crate::rmcp_client::ManagedClient;
@@ -454,6 +455,226 @@ async fn elicitation_sender_cleans_pending_entry_when_event_receiver_is_closed()
         0,
         "failed event send must remove the pending responder"
     );
+}
+
+#[tokio::test]
+async fn elicitation_timeout_cancels_and_removes_pending_entry() {
+    let manager = ElicitationRequestManager::new(
+        AskForApproval::OnRequest,
+        PermissionProfile::default(),
+        /*reviewer*/ None,
+    )
+    .with_timeout(Duration::from_millis(50));
+    let (tx_event, rx_event) = async_channel::bounded(1);
+    let sender = manager.make_sender("server".to_string(), tx_event);
+
+    let pending = tokio::spawn(async move {
+        sender(
+            NumberOrString::Number(11),
+            CreateElicitationRequestParams::FormElicitationParams {
+                meta: None,
+                message: "What should I say?".to_string(),
+                requested_schema: rmcp::model::ElicitationSchema::builder()
+                    .required_property(
+                        "message",
+                        rmcp::model::PrimitiveSchema::String(rmcp::model::StringSchema::new()),
+                    )
+                    .build()
+                    .expect("schema should build"),
+            },
+        )
+        .await
+        .expect("timeout should cancel instead of hanging")
+    });
+
+    let _event = tokio::time::timeout(Duration::from_secs(1), rx_event.recv())
+        .await
+        .expect("elicitation event timed out")
+        .expect("expected elicitation event");
+    assert_eq!(manager.pending_count(), 1);
+
+    let response = tokio::time::timeout(Duration::from_secs(1), pending)
+        .await
+        .expect("pending elicitation task timed out")
+        .expect("pending elicitation task panicked");
+    assert_eq!(
+        response,
+        ElicitationResponse {
+            action: ElicitationAction::Cancel,
+            content: None,
+            meta: None,
+        }
+    );
+    assert_eq!(
+        manager.pending_count(),
+        0,
+        "timed-out elicitation must be removed from the pending map"
+    );
+}
+
+#[tokio::test]
+async fn cancelled_elicitation_receiver_is_pruned_from_pending_map() {
+    let manager = ElicitationRequestManager::new(
+        AskForApproval::OnRequest,
+        PermissionProfile::default(),
+        /*reviewer*/ None,
+    );
+    let (tx_event, rx_event) = async_channel::bounded(1);
+    let sender = manager.make_sender("server".to_string(), tx_event.clone());
+
+    // Simulate a cancelled turn: the request is parked, then the awaiting task
+    // is dropped (its oneshot receiver closes). The sender must not linger.
+    let pending = tokio::spawn(async move {
+        sender(
+            NumberOrString::Number(12),
+            CreateElicitationRequestParams::FormElicitationParams {
+                meta: None,
+                message: "What should I say?".to_string(),
+                requested_schema: rmcp::model::ElicitationSchema::builder()
+                    .required_property(
+                        "message",
+                        rmcp::model::PrimitiveSchema::String(rmcp::model::StringSchema::new()),
+                    )
+                    .build()
+                    .expect("schema should build"),
+            },
+        )
+        .await
+    });
+    let _event = tokio::time::timeout(Duration::from_secs(1), rx_event.recv())
+        .await
+        .expect("elicitation event timed out")
+        .expect("expected elicitation event");
+    assert_eq!(manager.pending_count(), 1);
+
+    pending.abort();
+    let _ = pending.await;
+    // A subsequent elicitation prunes closed senders before inserting.
+    let sender = manager.make_sender("server".to_string(), tx_event);
+    let next = tokio::spawn(async move {
+        sender(
+            NumberOrString::Number(13),
+            CreateElicitationRequestParams::FormElicitationParams {
+                meta: None,
+                message: "Second?".to_string(),
+                requested_schema: rmcp::model::ElicitationSchema::builder()
+                    .required_property(
+                        "message",
+                        rmcp::model::PrimitiveSchema::String(rmcp::model::StringSchema::new()),
+                    )
+                    .build()
+                    .expect("schema should build"),
+            },
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while manager.pending_count() != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("second elicitation should be pending");
+    assert_eq!(
+        manager.pending_count(),
+        1,
+        "the closed receiver from the cancelled turn must be pruned"
+    );
+    next.abort();
+    let _ = next.await;
+    manager.cancel_all();
+}
+
+#[tokio::test]
+async fn elicitation_pending_map_is_capped_and_declines_excess() {
+    let manager = ElicitationRequestManager::new(
+        AskForApproval::OnRequest,
+        PermissionProfile::default(),
+        /*reviewer*/ None,
+    );
+    // Unbounded so every sender can reach the pending map before we sample it.
+    let (tx_event, _rx_event) = async_channel::unbounded();
+
+    let mut pending = Vec::new();
+    for id in 0..(MAX_PENDING_ELICITATIONS as i64) {
+        let sender = manager.make_sender("server".to_string(), tx_event.clone());
+        pending.push(tokio::spawn(async move {
+            sender(
+                NumberOrString::Number(id),
+                CreateElicitationRequestParams::FormElicitationParams {
+                    meta: None,
+                    message: "Fill".to_string(),
+                    requested_schema: rmcp::model::ElicitationSchema::builder()
+                        .required_property(
+                            "message",
+                            rmcp::model::PrimitiveSchema::String(rmcp::model::StringSchema::new()),
+                        )
+                        .build()
+                        .expect("schema should build"),
+                },
+            )
+            .await
+        }));
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while manager.pending_count() < MAX_PENDING_ELICITATIONS {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("pending map should fill to the cap");
+
+    let overflow_sender = manager.make_sender("server".to_string(), tx_event);
+    let overflow = overflow_sender(
+        NumberOrString::Number(9_999),
+        CreateElicitationRequestParams::FormElicitationParams {
+            meta: None,
+            message: "Overflow".to_string(),
+            requested_schema: rmcp::model::ElicitationSchema::builder()
+                .required_property(
+                    "message",
+                    rmcp::model::PrimitiveSchema::String(rmcp::model::StringSchema::new()),
+                )
+                .build()
+                .expect("schema should build"),
+        },
+    )
+    .await
+    .expect("overflow request should be declined");
+    assert_eq!(
+        overflow,
+        ElicitationResponse {
+            action: ElicitationAction::Decline,
+            content: None,
+            meta: None,
+        }
+    );
+    assert_eq!(manager.pending_count(), MAX_PENDING_ELICITATIONS);
+
+    manager.cancel_all();
+    for handle in pending {
+        handle.abort();
+    }
+}
+
+#[test]
+fn poisoned_elicitation_locks_recover_configured_policy() {
+    let manager = ElicitationRequestManager::new(
+        AskForApproval::Never,
+        PermissionProfile::Disabled,
+        /*reviewer*/ None,
+    );
+    // Poison every lock by panicking while holding it.
+    manager.poison_all_locks_for_test();
+
+    // Policy is recovered as configured (not silently flipped to a permissive
+    // default), and auto_deny can still be toggled.
+    assert!(!manager.auto_deny());
+    manager.set_auto_deny(true);
+    assert!(manager.auto_deny());
+    manager.set_auto_deny(false);
+    assert_eq!(manager.pending_count(), 0);
+    manager.cancel_all();
 }
 
 #[tokio::test]

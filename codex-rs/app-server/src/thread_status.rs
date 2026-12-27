@@ -11,14 +11,17 @@ use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadLifecycleWaitReason;
 use app_server_protocol::ThreadStatusChangedNotification;
 use protocol::ThreadId;
+use std::collections::VecDeque;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
 use std::sync::Weak;
 use tokio::sync::Mutex;
 #[cfg(test)]
 use tokio::sync::mpsc;
+use tokio::sync::oneshot;
 use tokio::sync::watch;
 use tracing::warn;
 
@@ -29,10 +32,16 @@ type PersistThreadStatusFn =
 #[derive(Clone)]
 pub(crate) struct ThreadWatchManager {
     state: Arc<Mutex<ThreadWatchState>>,
-    transition_locks: Arc<Mutex<HashMap<String, Weak<Mutex<()>>>>>,
+    /// `thread_id -> Weak<Mutex<()>>`. The map itself is a short-lived
+    /// synchronous critical section so it can also be reached from the
+    /// synchronous `ThreadWatchActiveGuard::drop` path.
+    transition_locks: Arc<StdMutex<HashMap<String, Weak<Mutex<()>>>>>,
     outgoing: Option<Arc<OutgoingMessageSender>>,
     persist_status: Option<PersistThreadStatusFn>,
     running_turn_count_tx: watch::Sender<usize>,
+    /// Per-thread FIFO publish queues. Notifications and persistence run here,
+    /// outside the per-thread transition lock (see `mutate_and_publish`).
+    publish_queues: Arc<StdMutex<HashMap<String, Arc<StdMutex<PublishQueue>>>>>,
 }
 
 pub(crate) struct ThreadWatchActiveGuard {
@@ -53,12 +62,44 @@ impl ThreadWatchActiveGuard {
 
 impl Drop for ThreadWatchActiveGuard {
     fn drop(&mut self) {
+        // Apply the decrement synchronously when the per-thread locks are free.
+        // A spawned task is dropped unrun when the runtime shuts down, which
+        // would otherwise leave the thread stuck in `WaitingOnApproval`; the
+        // spawned path is only the contended fallback.
+        if self.manager.try_release_active_guard_now(&self.thread_id) {
+            return;
+        }
         let manager = self.manager.clone();
         let thread_id = self.thread_id.clone();
         self.handle.spawn(async move {
             manager.note_active_guard_released(thread_id).await;
         });
     }
+}
+
+/// One notification/persistence unit of work produced under the per-thread
+/// transition lock and executed outside it.
+struct PublishTask {
+    thread_id: String,
+    broadcast: Option<ThreadStatusChangedNotification>,
+    persist: Option<(ThreadId, ThreadLifecycleStatus)>,
+}
+
+struct PublishJob {
+    task: PublishTask,
+    done: Option<oneshot::Sender<()>>,
+}
+
+#[derive(Default)]
+struct PublishQueue {
+    jobs: VecDeque<PublishJob>,
+    worker_running: bool,
+}
+
+fn lock_std<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl Default for ThreadWatchManager {
@@ -72,10 +113,11 @@ impl ThreadWatchManager {
         let (running_turn_count_tx, _running_turn_count_rx) = watch::channel(0);
         Self {
             state: Arc::new(Mutex::new(ThreadWatchState::default())),
-            transition_locks: Arc::new(Mutex::new(HashMap::new())),
+            transition_locks: Arc::new(StdMutex::new(HashMap::new())),
             outgoing: None,
             persist_status: None,
             running_turn_count_tx,
+            publish_queues: Arc::new(StdMutex::new(HashMap::new())),
         }
     }
 
@@ -113,10 +155,11 @@ impl ThreadWatchManager {
         let (running_turn_count_tx, _running_turn_count_rx) = watch::channel(0);
         Self {
             state: Arc::new(Mutex::new(ThreadWatchState::default())),
-            transition_locks: Arc::new(Mutex::new(HashMap::new())),
+            transition_locks: Arc::new(StdMutex::new(HashMap::new())),
             outgoing: Some(outgoing),
             persist_status,
             running_turn_count_tx,
+            publish_queues: Arc::new(StdMutex::new(HashMap::new())),
         }
     }
 
@@ -359,13 +402,13 @@ impl ThreadWatchManager {
         &self,
         thread_id: String,
     ) -> tokio::sync::OwnedMutexGuard<()> {
-        self.transition_lock(thread_id).await.lock_owned().await
+        self.transition_lock(thread_id).lock_owned().await
     }
 
-    async fn transition_lock(&self, thread_id: String) -> Arc<Mutex<()>> {
+    fn transition_lock(&self, thread_id: String) -> Arc<Mutex<()>> {
         const MAX_RETAINED_TRANSITION_LOCK_KEYS: usize = 1024;
 
-        let mut transition_locks = self.transition_locks.lock().await;
+        let mut transition_locks = lock_std(&self.transition_locks);
         if transition_locks.len() >= MAX_RETAINED_TRANSITION_LOCK_KEYS {
             transition_locks.retain(|_, transition_lock| transition_lock.strong_count() > 0);
         }
@@ -378,8 +421,8 @@ impl ThreadWatchManager {
     }
 
     #[cfg(test)]
-    async fn retained_transition_lock_key_count(&self) -> usize {
-        self.transition_locks.lock().await.len()
+    fn retained_transition_lock_key_count(&self) -> usize {
+        lock_std(&self.transition_locks).len()
     }
 
     pub(crate) async fn note_permission_requested(
@@ -395,44 +438,183 @@ impl ThreadWatchManager {
         ThreadWatchActiveGuard::new(self.clone(), thread_id.to_string())
     }
 
+    /// Apply a status mutation under the per-thread transition lock, then run
+    /// the notification and persistence outside it.
+    ///
+    /// The transition lock only serializes the in-memory state snapshot and
+    /// the enqueue order (so a newer transition can never publish ahead of an
+    /// older one). The slow part — `send_server_notification` and the state-db
+    /// write — runs on a per-thread FIFO queue after the lock is released, so a
+    /// slow client or slow database can no longer block the next transition of
+    /// the same thread (or a teardown waiting on `lock_status_transition`).
+    /// This method still awaits its own publish job completing, so callers
+    /// keep their previous "notification/persist done when I return" contract.
     #[expect(
         clippy::await_holding_invalid_type,
-        reason = "the per-thread transition guard is held across the state mutation and the published notification so status transitions for one thread stay serialized and ordered"
+        reason = "the per-thread transition guard is held only across the in-memory state snapshot and the enqueue; notification and persistence run on the per-thread publish queue after the lock is released"
     )]
     async fn mutate_and_publish<F>(&self, thread_id: String, mutate: F)
     where
         F: FnOnce(&mut ThreadWatchState) -> Option<ThreadStatusChangedNotification>,
     {
-        let transition_lock = self.transition_lock(thread_id).await;
-        let _transition_guard = transition_lock.lock().await;
-        let (notification, running_turn_count) = {
-            let mut state = self.state.lock().await;
-            let notification = mutate(&mut state);
-            let running_turn_count = state
-                .runtime_by_thread_id
-                .values()
-                .filter(|runtime| runtime.running)
-                .count();
-            (notification, running_turn_count)
-        };
-        let _ = self.running_turn_count_tx.send(running_turn_count);
+        // The enqueue happens while the transition lock is still held: that is
+        // what fixes the publish order to the transition order. The lock is
+        // released before any `.await` on the notification or the persistence
+        // write, so slow I/O never blocks the next transition.
+        let enqueued = {
+            let transition_lock = self.transition_lock(thread_id.clone());
+            let _transition_guard = transition_lock.lock().await;
+            let (notification, running_turn_count) = {
+                let mut state = self.state.lock().await;
+                let notification = mutate(&mut state);
+                let running_turn_count = state
+                    .runtime_by_thread_id
+                    .values()
+                    .filter(|runtime| runtime.running)
+                    .count();
+                (notification, running_turn_count)
+            };
+            let _ = self.running_turn_count_tx.send(running_turn_count);
 
-        let Some(notification) = notification else {
+            // The transient `Waiting{Retrying}` status is live-only (not
+            // persisted) but must still reach connected clients so the console
+            // can show the retry. Persistable statuses keep their previous
+            // broadcast+persist path.
+            notification
+                .and_then(|notification| self.publish_task_for(notification))
+                .map(|task| self.push_publish_job(task))
+        };
+        let Some((queue, done_rx, became_worker)) = enqueued else {
             return;
         };
-        let thread_id = notification.thread_id.clone();
-
-        // The transient `Waiting{Retrying}` status is live-only (not persisted)
-        // but must still reach connected clients so the console can show the
-        // retry. Persistable statuses keep their previous broadcast+persist path.
-        let broadcastable = broadcastable_thread_lifecycle_status(&notification.lifecycle_status);
-        let persistable = persistable_thread_lifecycle_status(&notification.lifecycle_status)
-            .cloned();
-        if !broadcastable && persistable.is_none() {
-            return;
+        if became_worker {
+            self.drain_publish_queue(queue).await;
         }
+        let _ = done_rx.await;
+    }
+
+    fn publish_queue(&self, thread_id: &str) -> Arc<StdMutex<PublishQueue>> {
+        let mut queues = lock_std(&self.publish_queues);
+        if let Some(queue) = queues.get(thread_id) {
+            return queue.clone();
+        }
+        // Bound the map: drop queues whose worker is done and whose job list is
+        // empty (nothing can enqueue into a queue we hold an Arc for, so a
+        // queue observed idle here stays idle).
+        if queues.len() >= 1024 {
+            queues.retain(|_, queue| {
+                let queue = lock_std(queue);
+                queue.worker_running || !queue.jobs.is_empty()
+            });
+        }
+        let queue = Arc::new(StdMutex::new(PublishQueue::default()));
+        queues.insert(thread_id.to_string(), queue.clone());
+        queue
+    }
+
+    /// Push one publish job onto the thread's FIFO queue without awaiting. The
+    /// caller that observes an idle queue (`became_worker`) must drain it.
+    fn push_publish_job(
+        &self,
+        task: PublishTask,
+    ) -> (
+        Arc<StdMutex<PublishQueue>>,
+        oneshot::Receiver<()>,
+        bool,
+    ) {
+        let queue = self.publish_queue(&task.thread_id);
+        let (done_tx, done_rx) = oneshot::channel();
+        let became_worker = {
+            let mut queue = lock_std(&queue);
+            queue.jobs.push_back(PublishJob {
+                task,
+                done: Some(done_tx),
+            });
+            let became_worker = !queue.worker_running;
+            if became_worker {
+                queue.worker_running = true;
+            }
+            became_worker
+        };
+        (queue, done_rx, became_worker)
+    }
+
+    async fn drain_publish_queue(&self, queue: Arc<StdMutex<PublishQueue>>) {
+        struct WorkerGuard {
+            manager: ThreadWatchManager,
+            queue: Arc<StdMutex<PublishQueue>>,
+            current: Option<PublishJob>,
+            completed: bool,
+        }
+        impl Drop for WorkerGuard {
+            fn drop(&mut self) {
+                if self.completed {
+                    return;
+                }
+                // The drain future was cancelled mid-job. Put the interrupted
+                // job back at the head of the queue so its caller still gets
+                // a publish. This guard is the current worker, so keep
+                // `worker_running` set and spawn the replacement: clearing the
+                // flag here would let a concurrent enqueue start a second
+                // worker and break per-thread ordering.
+                let has_pending = {
+                    let mut queue = lock_std(&self.queue);
+                    if let Some(job) = self.current.take() {
+                        queue.jobs.push_front(job);
+                    }
+                    if queue.jobs.is_empty() {
+                        queue.worker_running = false;
+                        false
+                    } else {
+                        true
+                    }
+                };
+                if has_pending {
+                    let queue = self.queue.clone();
+                    let manager = self.manager.clone();
+                    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                        handle.spawn(async move {
+                            manager.drain_publish_queue(queue).await;
+                        });
+                    } else {
+                        lock_std(&queue).worker_running = false;
+                    }
+                }
+            }
+        }
+        let mut guard = WorkerGuard {
+            manager: self.clone(),
+            queue: queue.clone(),
+            current: None,
+            completed: false,
+        };
+        loop {
+            let job = {
+                let mut queue = lock_std(&queue);
+                let job = queue.jobs.pop_front();
+                if job.is_none() {
+                    queue.worker_running = false;
+                }
+                job
+            };
+            let Some(job) = job else {
+                guard.completed = true;
+                return;
+            };
+            guard.current = Some(job);
+            if let Some(job) = guard.current.as_ref() {
+                self.run_publish_task(&job.task).await;
+            }
+            let finished = guard.current.take();
+            if let Some(done) = finished.and_then(|mut job| job.done.take()) {
+                let _ = done.send(());
+            }
+        }
+    }
+
+    async fn run_publish_task(&self, task: &PublishTask) {
         if let Some(outgoing) = &self.outgoing
-            && broadcastable
+            && let Some(notification) = &task.broadcast
         {
             outgoing
                 .send_server_notification(ServerNotification::ThreadStatusChanged(
@@ -440,18 +622,10 @@ impl ThreadWatchManager {
                 ))
                 .await;
         }
-
-        let Some(lifecycle_status) = persistable else {
-            return;
-        };
-        if let Some(persist_status) = &self.persist_status {
-            match ThreadId::from_string(&thread_id) {
-                Ok(thread_id) => persist_status(thread_id, lifecycle_status).await,
-                Err(err) => warn!(
-                    "failed to persist thread status for invalid thread id {}: {err}",
-                    thread_id
-                ),
-            }
+        if let Some(persist_status) = &self.persist_status
+            && let Some((thread_id, lifecycle_status)) = &task.persist
+        {
+            persist_status(thread_id.clone(), lifecycle_status.clone()).await;
         }
     }
 
@@ -468,6 +642,91 @@ impl ThreadWatchManager {
                 runtime.pending_permission_requests.saturating_sub(1);
         })
         .await;
+    }
+
+    /// Synchronous release path used by `ThreadWatchActiveGuard::drop`.
+    ///
+    /// The in-memory decrement must happen even when the tokio runtime is
+    /// shutting down (a spawned task would be dropped unrun). If the state lock
+    /// is contended, return `false` so the caller can fall back to spawning.
+    fn try_release_active_guard_now(&self, thread_id: &str) -> bool {
+        let enqueued = {
+            // Take the per-thread transition lock synchronously (both it and
+            // the state lock are only held for in-memory work) so the guard's
+            // decrement stays ordered with concurrent transitions.
+            let transition_lock = self.transition_lock(thread_id.to_string());
+            let Ok(_transition_guard) = transition_lock.try_lock() else {
+                return false;
+            };
+            let Ok(mut state) = self.state.try_lock() else {
+                return false;
+            };
+            let notification = state.release_permission_request(thread_id);
+            let running_turn_count = state
+                .runtime_by_thread_id
+                .values()
+                .filter(|runtime| runtime.running)
+                .count();
+            let _ = self.running_turn_count_tx.send(running_turn_count);
+            drop(state);
+            // Enqueue under the transition lock so publish order matches
+            // transition order (same rule as `mutate_and_publish`).
+            notification
+                .and_then(|notification| self.publish_task_for(notification))
+                .map(|task| self.push_publish_job(task))
+        };
+        if let Some((queue, _done_rx, became_worker)) = enqueued
+            && became_worker
+        {
+            self.spawn_drain(queue);
+        }
+        true
+    }
+
+    /// Build the publish unit for `notification`, or `None` when neither a
+    /// broadcast nor a persistence write applies (e.g. `NotLoaded`).
+    fn publish_task_for(&self, notification: ThreadStatusChangedNotification) -> Option<PublishTask> {
+        let thread_id = notification.thread_id.clone();
+        let broadcastable = broadcastable_thread_lifecycle_status(&notification.lifecycle_status);
+        let persistable =
+            persistable_thread_lifecycle_status(&notification.lifecycle_status).cloned();
+        if !broadcastable && persistable.is_none() {
+            return None;
+        }
+        let broadcast = broadcastable.then_some(notification);
+        let persist = persistable.and_then(|lifecycle_status| {
+            match ThreadId::from_string(&thread_id) {
+                Ok(thread_id) => Some((thread_id, lifecycle_status)),
+                Err(err) => {
+                    warn!(
+                        "failed to persist thread status for invalid thread id {}: {err}",
+                        thread_id
+                    );
+                    None
+                }
+            }
+        });
+        Some(PublishTask {
+            thread_id,
+            broadcast,
+            persist,
+        })
+    }
+
+    /// Spawn a drain worker for `queue` when no other task is draining it.
+    /// Fire-and-forget: used from synchronous contexts (guard drop) that
+    /// cannot await completion.
+    fn spawn_drain(&self, queue: Arc<StdMutex<PublishQueue>>) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            // No runtime to drive the drain: clear the worker flag so the queue
+            // does not look permanently busy.
+            lock_std(&queue).worker_running = false;
+            return;
+        };
+        let manager = self.clone();
+        handle.spawn(async move {
+            manager.drain_publish_queue(queue).await;
+        });
     }
 
     async fn update_runtime_for_thread<F>(&self, thread_id: &str, update: F)
@@ -591,6 +850,14 @@ impl ThreadWatchState {
         let previous_status = self.status_for(thread_id);
         self.runtime_by_thread_id.remove(thread_id);
         self.update_status_watcher(thread_id, &ThreadLifecycleStatus::NotLoaded);
+        // The thread is gone: drop its watcher entry unconditionally. Waiting
+        // for `receiver_count() == 0` leaked the entry forever when a receiver
+        // outlived `remove_thread` (the listener's `UnloadingState` can still
+        // hold one), because a later receiver drop never re-enters this map.
+        // Live receivers keep their own `watch::Receiver`; they just see the
+        // final `NotLoaded` value and a closed channel once their last sibling
+        // drops.
+        self.status_watcher_by_thread_id.remove(thread_id);
         if previous_status.is_some() && previous_status != Some(ThreadLifecycleStatus::NotLoaded) {
             Some(ThreadStatusChangedNotification {
                 thread_id: thread_id.to_string(),
@@ -616,6 +883,21 @@ impl ThreadWatchState {
             .or_default();
         runtime.is_loaded = true;
         mutate(runtime);
+        self.update_status_watcher_for_thread(thread_id);
+        self.status_changed_notification(thread_id.to_string(), previous_status)
+    }
+
+    /// Decrement the pending-permission counter for `thread_id` without
+    /// creating a state entry (the thread may already be gone; a stale guard
+    /// must not resurrect it).
+    fn release_permission_request(
+        &mut self,
+        thread_id: &str,
+    ) -> Option<ThreadStatusChangedNotification> {
+        let previous_status = self.status_for(thread_id);
+        let runtime = self.runtime_by_thread_id.get_mut(thread_id)?;
+        runtime.pending_permission_requests =
+            runtime.pending_permission_requests.saturating_sub(1);
         self.update_status_watcher_for_thread(thread_id);
         self.status_changed_notification(thread_id.to_string(), previous_status)
     }
@@ -663,6 +945,11 @@ impl ThreadWatchState {
         if remove_watcher {
             self.status_watcher_by_thread_id.remove(thread_id);
         }
+    }
+
+    #[cfg(test)]
+    fn watcher_count(&self) -> usize {
+        self.status_watcher_by_thread_id.len()
     }
 
     fn status_changed_notification(
@@ -2417,11 +2704,11 @@ mod tests {
         let manager = ThreadWatchManager::new();
 
         for index in 0..=1024 {
-            drop(manager.transition_lock(format!("thread-{index}")).await);
+            drop(manager.transition_lock(format!("thread-{index}")));
         }
 
         assert!(
-            manager.retained_transition_lock_key_count().await <= 2,
+            manager.retained_transition_lock_key_count() <= 2,
             "inactive weak lock entries should be pruned at the bounded threshold"
         );
     }
@@ -2562,6 +2849,215 @@ mod tests {
         assert_eq!(
             *non_interactive_rx.borrow(),
             ThreadLifecycleStatus::completed(None)
+        );
+    }
+
+    #[tokio::test]
+    async fn remove_thread_drops_watcher_even_when_receiver_outlives_it() {
+        let manager = ThreadWatchManager::new();
+        manager
+            .upsert_thread(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+        let thread_id = ThreadId::from_string(INTERACTIVE_THREAD_ID)
+            .expect("interactive thread id should parse");
+        let mut rx = manager
+            .subscribe(thread_id)
+            .await
+            .expect("watcher should subscribe");
+        assert_eq!(manager.state.lock().await.watcher_count(), 1);
+
+        // A receiver outliving remove_thread (the listener's UnloadingState can
+        // still hold one) must not leak the watcher entry.
+        manager.remove_thread(INTERACTIVE_THREAD_ID).await;
+        assert_eq!(
+            manager.state.lock().await.watcher_count(),
+            0,
+            "remove_thread must drop the watcher entry even with a live receiver"
+        );
+
+        // The receiver still observes the final NotLoaded value; dropping it
+        // leaves nothing behind.
+        let _ = rx.changed().await;
+        assert_eq!(*rx.borrow(), ThreadLifecycleStatus::NotLoaded);
+        drop(rx);
+        assert_eq!(manager.state.lock().await.watcher_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn permission_guard_drop_applies_synchronously_without_yielding() {
+        let manager = ThreadWatchManager::new();
+        manager
+            .upsert_thread(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        let guard = manager
+            .note_permission_requested(INTERACTIVE_THREAD_ID)
+            .await;
+        assert_eq!(
+            manager
+                .state
+                .lock()
+                .await
+                .runtime_by_thread_id[INTERACTIVE_THREAD_ID]
+                .pending_permission_requests,
+            1
+        );
+
+        // Drop must decrement in memory right now, not via a spawned task that
+        // a shutting-down runtime would discard.
+        drop(guard);
+        {
+            let state = manager
+                .state
+                .try_lock()
+                .expect("state lock must be free right after drop");
+            assert_eq!(
+                state.runtime_by_thread_id[INTERACTIVE_THREAD_ID].pending_permission_requests,
+                0
+            );
+        }
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+        );
+    }
+
+    #[tokio::test]
+    async fn permission_guard_drop_after_remove_does_not_resurrect_thread() {
+        let manager = ThreadWatchManager::new();
+        manager
+            .upsert_thread(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+        let guard = manager
+            .note_permission_requested(INTERACTIVE_THREAD_ID)
+            .await;
+        manager.remove_thread(INTERACTIVE_THREAD_ID).await;
+        drop(guard);
+        let state = manager.state.try_lock().expect("state lock free");
+        assert!(
+            !state.runtime_by_thread_id.contains_key(INTERACTIVE_THREAD_ID),
+            "a stale guard must not recreate a removed thread's runtime facts"
+        );
+    }
+
+    #[tokio::test]
+    async fn blocked_persist_does_not_block_next_transition_or_transition_lock() {
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
+        use tokio::sync::Notify;
+
+        let (outgoing_tx, _outgoing_rx) = mpsc::channel(8);
+        let persisted = Arc::new(Mutex::new(Vec::new()));
+        let persist_calls = Arc::new(AtomicUsize::new(0));
+        let first_persist_started = Arc::new(Notify::new());
+        let release_first_persist = Arc::new(Notify::new());
+        let persist_status: PersistThreadStatusFn = Arc::new({
+            let persisted = persisted.clone();
+            let persist_calls = persist_calls.clone();
+            let first_persist_started = first_persist_started.clone();
+            let release_first_persist = release_first_persist.clone();
+            move |_thread_id: ThreadId, lifecycle_status: ThreadLifecycleStatus| {
+                let persisted = persisted.clone();
+                let persist_calls = persist_calls.clone();
+                let first_persist_started = first_persist_started.clone();
+                let release_first_persist = release_first_persist.clone();
+                Box::pin(async move {
+                    if persist_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        first_persist_started.notify_one();
+                        release_first_persist.notified().await;
+                    }
+                    persisted.lock().await.push(lifecycle_status);
+                })
+            }
+        });
+        let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
+            Arc::new(OutgoingMessageSender::new(
+                outgoing_tx,
+                analytics::AnalyticsEventsClient::disabled(),
+            )),
+            Some(persist_status),
+        );
+        manager
+            .upsert_thread_silently(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+
+        let first_transition = {
+            let manager = manager.clone();
+            tokio::spawn(async move {
+                manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+            })
+        };
+        first_persist_started.notified().await;
+
+        let second_transition = {
+            let manager = manager.clone();
+            tokio::spawn(async move {
+                manager
+                    .note_turn_completed(
+                        INTERACTIVE_THREAD_ID,
+                        Some("done".to_string()),
+                        None,
+                        /*wait_child*/ false,
+                        /*wait_command*/ false,
+                        /*wait_event_subscription*/ false,
+                    )
+                    .await;
+            })
+        };
+
+        // The in-memory state moves to the new status without waiting for the
+        // blocked persistence write of the earlier transition.
+        wait_for_status(
+            &manager,
+            INTERACTIVE_THREAD_ID,
+            ThreadLifecycleStatus::completed(Some("done".to_string())),
+        )
+        .await;
+        assert!(
+            !second_transition.is_finished(),
+            "the newer transition still waits for the earlier publish chain (order preserved)"
+        );
+        // The per-thread transition lock is no longer held across the persist.
+        let guard = timeout(
+            Duration::from_secs(1),
+            manager.lock_status_transition(INTERACTIVE_THREAD_ID.to_string()),
+        )
+        .await
+        .expect("transition lock must not be held while persistence is blocked");
+        drop(guard);
+
+        release_first_persist.notify_one();
+        first_transition
+            .await
+            .expect("first transition should finish after release");
+        second_transition
+            .await
+            .expect("second transition should finish after release");
+        assert_eq!(
+            *persisted.lock().await,
+            vec![
+                ThreadLifecycleStatus::Active {
+                    active_flags: vec![ThreadLifecycleActiveFlag::Running],
+                },
+                ThreadLifecycleStatus::completed(Some("done".to_string())),
+            ],
+            "persistence order must match transition order"
         );
     }
 
