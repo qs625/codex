@@ -588,12 +588,23 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
   });
   assert.equal(hasCssSelector(css, ".sidebar .tree-node::after"), false, "no ::after guide");
 
-  // The row button leaves room for the guide and the right-hand action gutter.
+  // The row button leaves room for the guide only: the row actions are
+  // absolutely positioned over the right end of the row, so at rest no right
+  // gutter is reserved and the label keeps the full width.
   assertCssDeclarations(css, ".sidebar .tree-node > .tree-node-row > .tree-node-button", {
     width: "calc(100% - var(--tree-guide-x) - 1px)",
     "margin-left": "calc(var(--tree-guide-x) + 1px)",
-    padding: "4px 56px 4px 7px",
+    padding: "4px 8px 4px 7px",
   });
+  assert.equal(
+    css.some(
+      (rule) =>
+        rule.selector === ".sidebar .tree-node > .tree-node-row > .tree-node-button" &&
+        /56px/.test(rule.declarations.get("padding") ?? ""),
+    ),
+    false,
+    "no resting right gutter for the hover actions",
+  );
   assert.equal(
     css.some((rule) => rule.selector === ".tree-node" && rule.declarations.has("padding-left")),
     false,
@@ -618,6 +629,48 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
     ),
     "hover reveals the delete action",
   );
+  // Revealed actions sit on an opaque scrim so the label underneath never
+  // shows through the icons, and the scrim only appears on hover/focus.
+  assertCssDeclarations(css, ".sidebar .tree-node-row:has(> .tree-delete-button)::after", {
+    content: "\"\"",
+    position: "absolute",
+    top: "4px",
+    right: "0",
+    width: "56px",
+    height: "24px",
+    opacity: "0",
+    "pointer-events": "none",
+  });
+  assert.ok(
+    css.some(
+      (rule) =>
+        rule.selector.includes(
+          ".tree-node-row:has(> .tree-delete-button):hover::after",
+        ) &&
+        rule.declarations.get("opacity") === "1",
+    ),
+    "hover reveals the action scrim",
+  );
+  assert.ok(
+    css.some(
+      (rule) =>
+        rule.selector.includes(
+          ".tree-node-row:has(> .tree-delete-button):focus-within::after",
+        ) &&
+        rule.declarations.get("opacity") === "1",
+    ),
+    "keyboard focus reveals the action scrim",
+  );
+  for (const selector of [
+    ".sidebar .tree-node > .tree-node-row > .tree-config-button",
+    ".sidebar .tree-node > .tree-node-row > .tree-delete-button",
+  ]) {
+    assertCssDeclarations(css, selector, { "z-index": "2" });
+  }
+  // The provider badge yields to the label when the row runs out of width.
+  assertCssDeclarations(css, ".sidebar .tree-node-provider-badge--hidden", {
+    display: "none",
+  });
 });
 
 test("tree inline status CSS restores per-status colors while legacy dead CSS stays absent", () => {
