@@ -51,6 +51,134 @@ export const CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
   "account", "config", "providers", "instructions", "compact", "skills", "application",
 ];
 
+/// Sub-pages that split a legacy section into its own navigation item.
+///
+/// `config` keeps its id and splits into the model defaults (default subpage)
+/// and execution/safety fields; `application` splits into appearance (default),
+/// terminal display and the mobile companion connection.
+export type ConfigWorkspaceSubpage =
+  | "model"
+  | "execution"
+  | "appearance"
+  | "terminal"
+  | "mobile";
+
+export type ConfigNavGroupId = "account" | "model" | "agent" | "application";
+
+/// Catalog keys the grouped navigation can render (all plain labels, so the
+/// caller's translator needs no interpolation arguments).
+export type ConfigNavLabelKey =
+  | "account"
+  | "cloudAccountTitle"
+  | "navGroupModel"
+  | "navModels"
+  | "providers"
+  | "navGroupAgent"
+  | "navExecution"
+  | "instructions"
+  | "navCompact"
+  | "skills"
+  | "application"
+  | "navAppearance"
+  | "navTerminal"
+  | "navMobile"
+  | "localTag"
+  | "localTagLabel";
+
+export type ConfigNavItem = {
+  /// Stable element id used for `aria-labelledby` and roving focus.
+  id: string;
+  section: ConfigWorkspaceSection;
+  subpage: ConfigWorkspaceSubpage | null;
+  labelKey: ConfigNavLabelKey;
+  /// True while a thread is pinned and this item still reads the local layer.
+  localOnly: boolean;
+};
+
+export type ConfigNavGroup = {
+  id: ConfigNavGroupId;
+  labelKey: ConfigNavLabelKey;
+  items: ConfigNavItem[];
+};
+
+export function defaultConfigSubpage(section: ConfigWorkspaceSection): ConfigWorkspaceSubpage | null {
+  if (section === "config") return "model";
+  if (section === "application") return "appearance";
+  return null;
+}
+
+/// Keep a requested subpage only when it belongs to `section`; otherwise fall
+/// back to that section's default subpage. Sections without sub-pages always
+/// normalize to `null`.
+export function normalizeConfigSubpage(
+  section: ConfigWorkspaceSection,
+  subpage: ConfigWorkspaceSubpage | null | undefined,
+): ConfigWorkspaceSubpage | null {
+  if (section === "config") return subpage === "execution" ? "execution" : "model";
+  if (section === "application") return subpage === "terminal" || subpage === "mobile" ? subpage : "appearance";
+  return null;
+}
+
+/// Grouped navigation of the configuration workspace (4 groups, 10 items).
+///
+/// The legacy section ids still decide which config layer owns the content
+/// (see `configWorkspaceLayer`); a pinned thread additionally keeps the local
+/// items visible with `localOnly` so the caller can tag them and read the local
+/// file when they are selected. A cloud thread's Providers item edits its
+/// sandbox User layer, so it is not local-only there.
+export function configNavGroups(isThread: boolean, cloudThread = false): ConfigNavGroup[] {
+  const providersLocal = isThread && !cloudThread;
+  return [
+    {
+      id: "account",
+      labelKey: "account",
+      items: [
+        { id: "config-section-account", section: "account", subpage: null, labelKey: "cloudAccountTitle", localOnly: isThread },
+      ],
+    },
+    {
+      id: "model",
+      labelKey: "navGroupModel",
+      items: [
+        { id: "config-section-config", section: "config", subpage: "model", labelKey: "navModels", localOnly: false },
+        { id: "config-section-providers", section: "providers", subpage: null, labelKey: "providers", localOnly: providersLocal },
+      ],
+    },
+    {
+      id: "agent",
+      labelKey: "navGroupAgent",
+      items: [
+        { id: "config-sub-execution", section: "config", subpage: "execution", labelKey: "navExecution", localOnly: false },
+        { id: "config-section-instructions", section: "instructions", subpage: null, labelKey: "instructions", localOnly: false },
+        { id: "config-section-compact", section: "compact", subpage: null, labelKey: "navCompact", localOnly: false },
+        { id: "config-section-skills", section: "skills", subpage: null, labelKey: "skills", localOnly: false },
+      ],
+    },
+    {
+      id: "application",
+      labelKey: "application",
+      items: [
+        { id: "config-section-application", section: "application", subpage: "appearance", labelKey: "navAppearance", localOnly: isThread },
+        { id: "config-sub-terminal", section: "application", subpage: "terminal", labelKey: "navTerminal", localOnly: isThread },
+        { id: "config-sub-mobile", section: "application", subpage: "mobile", labelKey: "navMobile", localOnly: isThread },
+      ],
+    },
+  ];
+}
+
+export function configNavItem(
+  section: ConfigWorkspaceSection,
+  subpage: ConfigWorkspaceSubpage | null,
+  isThread: boolean,
+  cloudThread = false,
+): ConfigNavItem {
+  const items = configNavGroups(isThread, cloudThread).flatMap((group) => group.items);
+  const wanted = subpage ?? defaultConfigSubpage(section);
+  return items.find((item) => item.section === section && item.subpage === wanted)
+    ?? items.find((item) => item.section === section)
+    ?? items[0]!;
+}
+
 /// A thread's own config only owns the project layer: model/default fields,
 /// instructions, compact and skills. Account, Application and the provider
 /// registry are User-layer concepts and are not shown while a thread is pinned.

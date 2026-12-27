@@ -10,7 +10,7 @@ import {
 import { UserIcon } from "./icons";
 import { Button } from "./ui";
 
-export function ConfigAccount() {
+export function ConfigAccount({ titleSuffix = "" }: { titleSuffix?: string } = {}) {
   useI18n("config");
   const status = useCloudAuthStatus();
   const [pending, setPending] = useState(false);
@@ -103,7 +103,7 @@ export function ConfigAccount() {
 
   return (
     <div className="config-account">
-      <h2 id="config-account-heading">{configT("cloudAccountTitle")}</h2>
+      <h2 id="config-account-heading">{configT("cloudAccountTitle")}{titleSuffix}</h2>
       <div
         className={`config-account-card${pending ? " pending" : ""}`}
         aria-busy={pending ? "true" : undefined}

@@ -124,8 +124,8 @@ test("User model select preserves custom values, uses the existing catalog and s
     await legacy.getByRole("button", { name: "Language English", exact: true }).click();
     await legacy.locator("#config-field-model_provider").waitFor();
     assert.equal(await uiSelectValue(legacy.locator("#config-field-model_provider")), "custom");
+    await legacy.getByRole("tab", { name: "Execution & safety", exact: true }).click();
     const legacyApproval = legacy.locator("#config-field-approval_policy");
-    await legacyApproval.locator("xpath=ancestor::details").locator("summary").click();
     assert.equal(await uiSelectValue(legacyApproval), "__inherit__");
     await legacyApproval.click();
     assert.equal(await legacy.locator('#config-field-approval_policy-listbox [data-value="on-request"] > span:first-child').innerText(), "on-request");
@@ -137,8 +137,8 @@ test("User model select preserves custom values, uses the existing catalog and s
     await defaults.getByRole("button", { name: "Language English", exact: true }).click();
     await defaults.locator("#config-field-model_provider").waitFor();
     assert.equal(await defaults.getByRole("button", { name: "Remove override", exact: true }).count(), 0);
+    await defaults.getByRole("tab", { name: "Execution & safety", exact: true }).click();
     const approval = defaults.locator("#config-field-approval_policy");
-    await approval.locator("xpath=ancestor::details").locator("summary").click();
     assert.equal(await uiSelectValue(approval), "on-request");
     await approval.click();
     assert.equal(await defaults.locator('#config-field-approval_policy-listbox [data-value="on-request"] > span:first-child').innerText(), "on-request (default)");
@@ -157,7 +157,7 @@ test("User model select preserves custom values, uses the existing catalog and s
     await image.getByRole("tab", { name: "Providers", exact: true }).click();
     await image.locator('[data-provider-id="second"] > button.config-provider-option').click();
     await image.locator("#provider-id").fill("second-renamed");
-    await image.getByRole("tab", { name: "Config", exact: true }).click();
+    await image.getByRole("tab", { name: "Models & reasoning", exact: true }).click();
     assert.equal(await imageProviderSelect.getAttribute("aria-invalid"), "true");
     const imageReferenceId = await imageProviderSelect.getAttribute("aria-describedby");
     assert.ok(imageReferenceId);
@@ -165,7 +165,7 @@ test("User model select preserves custom values, uses the existing catalog and s
     assert.equal(await image.locator("#config-image-provider-reference-error").getAttribute("id"), imageReferenceId);
     await image.getByRole("tab", { name: "Providers", exact: true }).click();
     await image.getByRole("button", { name: "Undo rename", exact: true }).click();
-    await image.getByRole("tab", { name: "Config", exact: true }).click();
+    await image.getByRole("tab", { name: "Models & reasoning", exact: true }).click();
     await selectUiOption(imageProviderSelect, "__inherit__");
     await waitForWrites(image, 1);
     await image.locator("#config-field-image_provider").waitFor();

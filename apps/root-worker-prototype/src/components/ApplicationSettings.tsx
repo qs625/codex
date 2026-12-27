@@ -16,22 +16,17 @@ import {
 import { RefreshIcon } from "./icons";
 import { IconButton, Input, Select } from "./ui";
 
-export function ApplicationSettings() {
+/// Language + appearance fields. Shared by the Config "Appearance & language"
+/// sub-page and the standalone `ApplicationSettings` composition used by the
+/// preferences harness.
+export function AppearanceFields() {
   const { t, preference, unsaved } = useI18n("common");
-  const { t: terminalT } = useI18n("terminal");
   const language = useRef<HTMLButtonElement>(null);
   const theme = useRef<HTMLButtonElement>(null);
-  const [terminal, setTerminal] = useState(currentTerminalDisplayPreferences);
   const [themePreference, setThemePreference] = useState(themeStore.getSnapshot());
   const [themeSaved, setThemeSaved] = useState(true);
-  useEffect(() => { document.getElementById("config-application-heading")?.focus(); }, []);
-  useEffect(() => subscribeTerminalDisplayPreferences(setTerminal), []);
   useEffect(() => themeStore.subscribe(setThemePreference), []);
-  function update(patch: Parameters<typeof updateTerminalDisplayPreferences>[1]) {
-    storeTerminalDisplayPreferences(updateTerminalDisplayPreferences(terminal, patch));
-  }
   return <>
-    <h2 tabIndex={-1} id="config-application-heading">{configT("application")}</h2>
     <label className="config-application-field">{t("language")}
       <Select ref={language} ariaLabel={t("language")} value={preference} onChange={(value) => localeStore.setPreference(parseLocalePreference(value))}
         options={[{ value: "system", label: t("system") }, { value: "en", label: "English" }, { value: "zh-CN", label: "简体中文" }]} />
@@ -42,6 +37,18 @@ export function ApplicationSettings() {
         options={[{ value: "system", label: t("themeSystem") }, { value: "light", label: t("themeLight") }, { value: "dark", label: t("themeDark") }]} />
     </label>
     {!themeSaved && <div role="status">{t("themeUnsaved")} <IconButton className="config-open-file" label={t("retryTheme")} title={t("retryTheme")} onClick={() => { if (themeStore.retry()) { setThemeSaved(true); theme.current?.focus(); } }}><RefreshIcon /></IconButton></div>}
+  </>;
+}
+
+/// Terminal font / size / line-height fields with the reset action.
+export function TerminalDisplayFields() {
+  const { t: terminalT } = useI18n("terminal");
+  const [terminal, setTerminal] = useState(currentTerminalDisplayPreferences);
+  useEffect(() => subscribeTerminalDisplayPreferences(setTerminal), []);
+  function update(patch: Parameters<typeof updateTerminalDisplayPreferences>[1]) {
+    storeTerminalDisplayPreferences(updateTerminalDisplayPreferences(terminal, patch));
+  }
+  return <>
     <div className="config-section-heading"><h3>{terminalT("display")}</h3>
       <IconButton className="config-open-file" label={configT("resetTerminalDisplay")} title={configT("resetTerminalDisplay")} onClick={() => resetTerminalDisplayPreferences()}><RefreshIcon /></IconButton>
     </div>
@@ -49,5 +56,34 @@ export function ApplicationSettings() {
       options={TERMINAL_FONT_FAMILIES.map((font) => ({ value: font.id, label: font.id === "system" ? terminalT("systemMonospace") : font.label }))} /></label>
     <label className="config-application-field">{terminalT("fontSize")}<Input type="number" min={10} max={22} step={1} value={terminal.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} /></label>
     <label className="config-application-field">{terminalT("lineHeight")}<Input type="number" min={1} max={2} step={0.05} value={terminal.lineHeight} onChange={(event) => update({ lineHeight: Number(event.target.value) })} /></label>
+  </>;
+}
+
+/// Config "Appearance & language" sub-page: only language and appearance. The
+/// page heading is rendered by the workspace (local view) or the thread scope
+/// heading, so this only adds the group label.
+export function AppearanceSettings() {
+  useI18n("config");
+  return <>
+    <h3 className="config-subpage-heading">{configT("appearanceHeading")}</h3>
+    <AppearanceFields />
+  </>;
+}
+
+/// Config "Terminal" sub-page: terminal display preferences only.
+export function TerminalDisplaySettings() {
+  useI18n("config");
+  return <TerminalDisplayFields />;
+}
+
+/// Standalone composition kept for the preferences harness and any caller that
+/// still wants the whole Application page in one block.
+export function ApplicationSettings() {
+  useI18n("config");
+  useEffect(() => { document.getElementById("config-application-heading")?.focus(); }, []);
+  return <>
+    <h2 tabIndex={-1} id="config-application-heading">{configT("application")}</h2>
+    <AppearanceFields />
+    <TerminalDisplayFields />
   </>;
 }

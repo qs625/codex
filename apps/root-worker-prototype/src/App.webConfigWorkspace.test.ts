@@ -104,18 +104,20 @@ test("ConfigWorkspace hides local-only settings and source-file opening in the w
   const embedded = jsxPropExpression(settingsPanels[0]!, "embeddedSection");
   assert.ok(embedded, "SettingsPanel embeddedSection");
   assert.match(embedded!.getText(), /props\.webRuntime \|\| !props\.isActive/);
-  // Application settings stay available without the local bridge (rendered
-  // directly instead of through the local SettingsPanel portal).
-  const applicationSettings = jsxElements(configWorkspace, "ApplicationSettings");
-  assert.equal(applicationSettings.length, 1);
-  const webConditional = findNodes(configWorkspace, ts.isJsxExpression).find(
+  // The mobile sub-page has no local listener in the web client, so the web
+  // runtime renders the connection card directly from the bridge facts.
+  const mobile = findNodes(configWorkspace, ts.isJsxExpression).find(
     (expression) =>
       expression.expression !== undefined &&
       expression.expression.getText().replace(/\s+/g, "") ===
-        'props.webRuntime&&section==="application"&&<ApplicationSettings/>',
+        'section==="application"&&subpage==="mobile"&&props.webRuntime&&<WebAndroidConnection/>',
   );
-  assert.ok(webConditional, "web application settings conditional");
-  assert.equal(jsxElements(webConditional!, "ApplicationSettings").length, 1);
+  assert.ok(mobile, "web mobile connection conditional");
+  assert.equal(jsxElements(mobile!, "WebAndroidConnection").length, 1);
+  // Appearance/terminal sub-pages are shared with the desktop and only go
+  // through the SettingsPanel portal for the mobile connection card.
+  assert.equal(jsxElements(configWorkspace, "AppearanceSettings").length, 1);
+  assert.equal(jsxElements(configWorkspace, "TerminalDisplaySettings").length, 1);
   // The sandbox config file cannot be opened in a local editor from the web:
   // every open-file affordance is gated on !props.webRuntime.
   const openFileButtons = findNodes(configWorkspace, ts.isJsxElement).filter(

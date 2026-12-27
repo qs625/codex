@@ -108,8 +108,8 @@ test("A live catalog refresh re-reads quietly and keeps model drafts and existin
     assert.equal(after.reads.length, before + 1);
     assert.equal(after.writes.length, 0);
     assert.equal(await liveRow.locator('input[type="number"]').inputValue(), "64000");
-    assert.equal(await page.getByRole("tab", { name: "Config", exact: true }).count(), 1);
-    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    assert.equal(await page.getByRole("tab", { name: "Models & reasoning", exact: true }).count(), 1);
+    await page.getByRole("tab", { name: "Models & reasoning", exact: true }).click();
     assert.equal(await uiSelectValue(page.locator("#config-field-model")), "draft-A");
     // A failed/empty `model/list` keeps the existing catalog rows and draft.
     await page.getByRole("tab", { name: "Providers", exact: true }).click();

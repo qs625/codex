@@ -39,7 +39,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await selectUiOption(model, "raw-dirty-model");
     const originalNode = await model.elementHandle();
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
-    await page.getByRole("heading", { name: "用户 Config", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "模型与推理", exact: true }).waitFor();
     assert.equal(await originalNode!.evaluate((element) => element.isConnected), true);
     assert.equal(await uiSelectValue(model), "raw-dirty-model");
     await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
@@ -48,7 +48,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.getByRole("tab", { name: "Provider", exact: true }).click();
     await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
     await page.locator("#provider-id").fill("raw-renamed-provider");
-    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.getByRole("tab", { name: "模型与推理", exact: true }).click();
     const ref = page.locator("#config-field-model_provider");
     const referenceId = await ref.getAttribute("aria-describedby");
     assert.equal(await ref.getAttribute("aria-invalid"), "true");
@@ -59,7 +59,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.getByRole("button", { name: "Undo rename", exact: true }).waitFor();
     assert.equal(await page.locator("#provider-id").inputValue(), "raw-renamed-provider");
-    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.getByRole("tab", { name: "Models & reasoning", exact: true }).click();
     const englishReferenceError = await page.locator("#config-provider-reference-error").innerText();
     assert.notEqual(englishReferenceError, chineseReferenceError);
     assert.match(englishReferenceError, /custom/);
@@ -86,42 +86,51 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.getByRole("button", { name: "Toggle resource failure", exact: true }).click();
     await page.getByRole("button", { name: "Retry source read", exact: true }).click();
     await page.getByRole("heading", { name: "Second source", exact: true }).waitFor();
-    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.getByRole("tab", { name: "Models & reasoning", exact: true }).click();
     // The settings entry is always the local config; a thread's config is
     // opened explicitly from its sidebar row.
-    assert.equal(await page.locator(".config-workspace-header").count(), 0);
+    assert.match(await page.locator(".config-workspace-header").innerText(), /Local defaults/);
     assert.equal(await page.getByRole("tab", { name: "Current thread context", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Open thread config", exact: true }).click();
-    await page.getByText("Alpha thread", { exact: true }).waitFor();
-    // A thread's own config only shows its project-layer tabs: Account,
-    // Application and Providers are User-layer sections.
+    await page.getByText(/Thread Alpha thread/).waitFor();
+    await page.waitForFunction(() => document.querySelector(".config-workspace-header")?.textContent?.includes("/work/A"));
+    // A thread's view keeps every navigation item; the local ones stay visible
+    // and carry the Local tag while the project-layer items stay untagged.
     assert.deepEqual(
-      await page.locator('[role="tablist"] [role="tab"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-section"))),
-      ["config", "instructions", "compact", "skills"],
+      await page.locator('[role="tablist"] [role="tab"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-tab-id"))),
+      ["config-section-account", "config-section-config", "config-section-providers", "config-sub-execution",
+        "config-section-instructions", "config-section-compact", "config-section-skills",
+        "config-section-application", "config-sub-terminal", "config-sub-mobile"],
     );
-    assert.equal(await page.getByRole("tab", { name: "Account", exact: true }).count(), 0);
-    assert.equal(await page.getByRole("tab", { name: "Providers", exact: true }).count(), 0);
-    assert.equal(await page.getByRole("tab", { name: "Application", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "Cloud account", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("tab", { name: "Providers", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("tab", { name: "Appearance & language", exact: true }).count(), 1);
+    assert.equal(await page.locator(".config-nav-tag").count(), 5);
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
-    await page.getByText("Alpha thread", { exact: true }).waitFor();
+    await page.getByText(/Thread Alpha thread/).waitFor();
+    assert.match(await page.locator(".config-workspace-header").innerText(), /Thread Alpha thread · 项目层/);
     assert.match(await page.locator(".config-workspace-header").innerText(), /\/work\/A/);
     assert.doesNotMatch(await page.locator(".config-workspace-header").innerText(), /Thread：A/);
-    assert.equal(await page.getByRole("tab", { name: "账号", exact: true }).count(), 0);
-    assert.equal(await page.getByRole("tab", { name: "Provider", exact: true }).count(), 0);
-    assert.equal(await page.getByRole("tab", { name: "应用", exact: true }).count(), 0);
-    await page.getByRole("button", { name: "Open local config", exact: true }).click();
-    await page.locator(".config-workspace-header").waitFor({ state: "detached" });
-    // Back on the local config every User-layer tab is present again.
-    assert.equal(await page.getByRole("tab", { name: "账号", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("tab", { name: "云端账号", exact: true }).count(), 1);
     assert.equal(await page.getByRole("tab", { name: "Provider", exact: true }).count(), 1);
-    assert.equal(await page.getByRole("tab", { name: "应用", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("tab", { name: "外观与语言", exact: true }).count(), 1);
+    // A local item opened from a thread view says so in its page heading.
+    await page.getByRole("tab", { name: "云端账号", exact: true }).click();
+    await page.getByRole("heading", { name: "云端账号 · 本机", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Open local config", exact: true }).click();
+    await page.getByText("本机默认", { exact: true }).waitFor();
+    // Back on the local config every item is untagged.
+    assert.equal(await page.getByRole("tab", { name: "云端账号", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("tab", { name: "Provider", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("tab", { name: "外观与语言", exact: true }).count(), 1);
+    assert.equal(await page.locator(".config-nav-tag").count(), 0);
     await page.getByRole("tab", { name: "Provider", exact: true }).click();
     await page.getByRole("tab", { name: "Provider", exact: true }).click();
     await page.locator('[data-provider-id="openai"] > button.config-provider-option').click();
     await page.getByLabel("OpenAI API 密钥", { exact: true }).fill("raw-secret-draft");
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     assert.equal(await page.getByLabel("OpenAI API key", { exact: true }).inputValue(), "raw-secret-draft");
-    await page.getByRole("tab", { name: "Application", exact: true }).click();
+    await page.getByRole("tab", { name: "Mobile", exact: true }).click();
     await page.getByLabel("WebSocket endpoint", { exact: true }).fill("https://invalid.test");
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
     await page.getByRole("button", { name: "Language English", exact: true }).click();
@@ -173,7 +182,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
       await page.getByRole("button", { name: "Language English", exact: true }).click();
     }
     await page.getByRole("button", { name: "Open local config", exact: true }).click();
-    await page.locator(".config-workspace-header").waitFor({ state: "detached" });
+    await page.getByText("Local defaults", { exact: true }).waitFor();
     for (const source of ["builtIn", "error"]) {
       await page.goto(`${url}&compactSource=${source}`);
       await page.getByRole("button", { name: "Language English", exact: true }).click();
@@ -231,15 +240,16 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.setViewportSize({ width: 1200, height: 900 });
     await page.goto(`${url}&fullSettings=1`);
     await page.getByRole("button", { name: "Language English", exact: true }).click();
-    await page.getByRole("tab", { name: "Application", exact: true }).click();
+    await page.getByRole("tab", { name: "Mobile", exact: true }).click();
     const settings = page.locator(".config-connections");
-    await settings.getByRole("heading", { name: "Application", exact: true }).waitFor();
-    const fontSize = settings.getByLabel("Font size", { exact: true });
+    await settings.getByRole("heading", { name: "Android Companion", exact: true }).waitFor();
+    assert.equal(await settings.locator(".android-connect-qr img").count(), 0);
+    await page.getByRole("tab", { name: "Terminal", exact: true }).click();
+    const fontSize = page.getByLabel("Font size", { exact: true });
     await fontSize.fill("16");
     assert.equal(await fontSize.inputValue(), "16");
-    assert.equal(await settings.locator(".android-connect-qr img").count(), 0);
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
-    assert.equal(await settings.locator('input[type="number"]').first().inputValue(), "16");
+    assert.equal(await page.locator('.config-workspace-scroll input[type="number"]').first().inputValue(), "16");
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
     assert.equal(JSON.parse(await page.locator("output").innerText()).settingsReads, 0);
