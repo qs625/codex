@@ -53,6 +53,28 @@ export function buildConversationCells(
   return cells;
 }
 
+/// Whether two entries that ended up adjacent after display filtering may be
+/// grouped into one tool cell. Reuses the exact grouping rules of
+/// `buildConversationCells` so filtering a hidden row can never merge rows the
+/// builder would have kept apart (cross-turn tools, reply cards, inter-agent
+/// rows, context rows, unknown-turn patches, standalone notifications).
+export function canMergeConversationEntries(
+  previousEntry: ConversationEntry,
+  nextEntry: ConversationEntry,
+): boolean {
+  if (previousEntry.kind !== "tool" || nextEntry.kind !== "tool") {
+    return false;
+  }
+  return shouldMergeConversationEntry(
+    "tool",
+    previousEntry,
+    nextEntry,
+    EMPTY_COMPACT_SUMMARY_IDS,
+  );
+}
+
+const EMPTY_COMPACT_SUMMARY_IDS: ReadonlySet<string> = new Set();
+
 function shouldMergeConversationEntry(
   kind: ConversationCell["kind"],
   previousEntry: ConversationEntry,

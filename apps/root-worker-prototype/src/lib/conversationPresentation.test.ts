@@ -352,3 +352,157 @@ test("hides command output/completed input facts but keeps other command notific
     ["failed", "exit", "updated"],
   );
 });
+
+function toolEntry(
+  id: string,
+  overrides: Partial<ConversationEntry> = {},
+): ConversationEntry {
+  return {
+    id,
+    kind: "tool",
+    author: "Morpheus",
+    role: "agent",
+    text: id,
+    timestamp: "now",
+    attachments: [],
+    toolName: "exec_command",
+    toolStatus: "completed",
+    toolCategory: "command",
+    turnId: "turn-1",
+    ...overrides,
+  };
+}
+
+test("re-groups tool cells that a hidden command notification separated", () => {
+  const cells: ConversationCell[] = [
+    { id: "t1", kind: "tool", entries: [toolEntry("t1")] },
+    { id: "n1", kind: "event", entries: [entry("n1", "commandNotification")] },
+    { id: "t2", kind: "tool", entries: [toolEntry("t2")] },
+    { id: "n2", kind: "event", entries: [entry("n2", "commandNotification")] },
+    { id: "t3", kind: "tool", entries: [toolEntry("t3")] },
+  ];
+
+  const filtered = filterConversationCellsForDisplay(cells);
+
+  assert.deepEqual(
+    filtered.map((cell) => [cell.kind, cell.entries.map((e) => e.id)]),
+    [["tool", ["t1", "t2", "t3"]]],
+  );
+  // The merged cell is anchored on the first tool cell and keeps its identity
+  // key (kind:id) stable.
+  assert.equal(filtered[0]!.id, "t1");
+});
+
+test("re-groups tool cells separated by a hidden command output/completed input fact", () => {
+  const fact = (id: string, title: string): ConversationEntry => ({
+    ...eventEntry(id, title),
+    inputFact: {
+      kind: "command",
+      title,
+      detail: null,
+      status: "completed",
+      inspectItemId: "cmd-1",
+    },
+  });
+  const cells: ConversationCell[] = [
+    { id: "t1", kind: "tool", entries: [toolEntry("t1")] },
+    { id: "fact", kind: "event", entries: [fact("f1", "Command completed")] },
+    { id: "t2", kind: "tool", entries: [toolEntry("t2")] },
+  ];
+
+  const filtered = filterConversationCellsForDisplay(cells);
+
+  assert.deepEqual(
+    filtered.map((cell) => [cell.kind, cell.entries.map((e) => e.id)]),
+    [["tool", ["t1", "t2"]]],
+  );
+});
+
+test("does not merge tool cells across a hidden separator when the merge rules forbid it", () => {
+  const replyCard = toolEntry("reply", {
+    replyCard: {
+      threadId: "thread-1",
+      status: "delivered",
+      messageId: "om_1",
+      sourceLabel: "Lark",
+    },
+  });
+  const interAgent = toolEntry("agent", {
+    interAgent: {
+      kind: "incoming",
+      direction: "incoming",
+      targetPaths: [],
+      primaryPath: "/root/child",
+      title: "child",
+    },
+  });
+  const context = toolEntry("ctx", { toolCategory: "context" });
+  const unknownTurnPatch = toolEntry("patch", {
+    turnId: undefined,
+    fileChange: {
+      type: "fileChange",
+      id: "patch",
+      status: "completed",
+      changes: [],
+    },
+  });
+  const otherTurn = toolEntry("turn-2", { turnId: "turn-2" });
+  const cases: Array<[string, ConversationEntry]> = [
+    ["reply card", replyCard],
+    ["inter-agent", interAgent],
+    ["context", context],
+    ["unknown-turn patch", unknownTurnPatch],
+    ["cross-turn", otherTurn],
+  ];
+  for (const [label, second] of cases) {
+    const cells: ConversationCell[] = [
+      { id: "t1", kind: "tool", entries: [toolEntry("t1")] },
+      {
+        id: "n1",
+        kind: "event",
+        entries: [entry("n1", "commandNotification")],
+      },
+      { id: second.id, kind: "tool", entries: [second] },
+    ];
+    const filtered = filterConversationCellsForDisplay(cells);
+    assert.deepEqual(
+      filtered.map((cell) => cell.entries.map((e) => e.id)),
+      [["t1"], [second.id]],
+      label,
+    );
+  }
+});
+
+test("does not merge tool cells that were already adjacent without a hidden separator", () => {
+  const cells: ConversationCell[] = [
+    { id: "t1", kind: "tool", entries: [toolEntry("t1")] },
+    { id: "t2", kind: "tool", entries: [toolEntry("t2")] },
+  ];
+
+  const filtered = filterConversationCellsForDisplay(cells);
+
+  assert.deepEqual(
+    filtered.map((cell) => cell.entries.map((e) => e.id)),
+    [["t1"], ["t2"]],
+  );
+  assert.ok(Object.is(filtered[0], cells[0]));
+  assert.ok(Object.is(filtered[1], cells[1]));
+});
+
+test("keeps an unfiltered trailing tool cell untouched after a dropped notification", () => {
+  const cells: ConversationCell[] = [
+    { id: "t1", kind: "tool", entries: [toolEntry("t1")] },
+    { id: "n1", kind: "event", entries: [entry("n1", "commandNotification")] },
+    { id: "msg", kind: "message", entries: [userEntry("m1", "hi")] },
+  ];
+
+  const filtered = filterConversationCellsForDisplay(cells);
+
+  assert.deepEqual(
+    filtered.map((cell) => [cell.kind, cell.entries.map((e) => e.id)]),
+    [
+      ["tool", ["t1"]],
+      ["message", ["m1"]],
+    ],
+  );
+});
