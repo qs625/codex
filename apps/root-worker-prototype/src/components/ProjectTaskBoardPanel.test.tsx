@@ -16,6 +16,7 @@ import {
   jsxByClassName,
   jsxElements,
   jsxPropExpression,
+  jsxStringProp,
   namedCalls,
   objectLiteralProps,
   parseSourceFile,
@@ -502,22 +503,22 @@ test("long descriptions fold at 210px by clipping height only, with a native exp
   assertCssPropertyAbsent(css, ".project-task-description-body.collapsed", "white-space");
 
   const board = parseSourceFile(new URL("./ProjectTaskBoardPanel.tsx", import.meta.url));
-  // A real <button type="button"> so Enter/Space work without extra handlers.
-  const expand = jsxByClassName(board, "button", "project-task-link project-task-expand");
-  assert.equal(expand.length, 1, "single expand button");
+  const expand = jsxByClassName(
+    board,
+    "Disclosure",
+    "project-task-link project-task-expand",
+  );
+  assert.equal(expand.length, 1, "single expand disclosure");
   assert.equal(
-    jsxPropExpression(expand[0]!, "type")?.getText() ?? "missing",
-    "missing",
-    "type is a literal attribute, not an expression",
+    jsxPropExpression(expand[0]!, "isOpen")?.getText(),
+    "false",
   );
-  const typeAttribute = findNodes(expand[0]!, ts.isJsxAttribute).find(
-    (attribute) => attribute.name.getText() === "type",
+  assert.equal(
+    compactText(jsxPropExpression(expand[0]!, "onClick")!),
+    "()=>setExpanded(true)",
   );
-  assert.equal(typeAttribute?.initializer?.getText(), '"button"');
-  assert.equal(compactText(jsxPropExpression(expand[0]!, "onClick")!), "()=>setExpanded(true)");
-  // The toggle exposes its state to assistive tech.
-  assert.equal(jsxPropExpression(expand[0]!, "aria-expanded")?.getText(), "false");
   assert.equal(jsxPropExpression(expand[0]!, "aria-controls")?.getText(), "bodyId");
+  assert.equal(jsxStringProp(expand[0]!, "size"), "sm");
   // Copy comes from the existing catalog key.
   assert.ok(compactText(expand[0]!).includes('t("expandFullText")'));
 });

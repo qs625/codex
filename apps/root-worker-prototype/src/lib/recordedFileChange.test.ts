@@ -253,7 +253,9 @@ test("renderer retains per-file availability, proposal labels, complete totals a
     assert.match(markup, /old → new/);
     const titleIndex = markup.indexOf("<strong>apply_patch</strong>");
     const summaryIndex = markup.indexOf('class="tool-v3-summary"');
-    const disclosureIndex = markup.indexOf('class="tool-v3-disclosure is-open"');
+    const disclosureIndex = markup.indexOf(
+      'class="ui-disclosure__chevron is-open tool-v3-disclosure"',
+    );
     const headerCopyIndex = markup.indexOf('class="tool-v3-header-copy"');
     assert.ok(titleIndex >= 0 && disclosureIndex > titleIndex);
     assert.ok(

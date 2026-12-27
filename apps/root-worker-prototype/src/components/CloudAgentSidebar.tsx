@@ -15,7 +15,8 @@ import {
   type CloudAgentRow,
   type CloudAgentTreeNode,
 } from "../lib/cloudAgent";
-import { ChevronDownIcon, GearIcon, TrashIcon } from "./icons";
+import { GearIcon, TrashIcon } from "./icons";
+import { DisclosureChevron } from "./ui";
 
 /// The sidebar group is imported eagerly by App so the cloud tree exists on
 /// first paint. It deliberately does not import the console/detail views, which
@@ -259,16 +260,14 @@ function CloudAgentNode({
         title={name}
       >
         {hasChildren ? (
-          <span
-            className={`cloud-agent-sidebar-chevron${isCollapsed ? " collapsed" : ""}`}
-            aria-hidden="true"
+          <DisclosureChevron
+            isOpen={!isCollapsed}
+            className="cloud-agent-sidebar-chevron"
             onClick={(event) => {
               event.stopPropagation();
               onToggle(row.threadId);
             }}
-          >
-            <ChevronDownIcon />
-          </span>
+          />
         ) : (
           <span className="cloud-agent-sidebar-chevron-spacer" aria-hidden="true" />
         )}

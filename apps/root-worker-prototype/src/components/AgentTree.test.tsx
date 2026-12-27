@@ -373,7 +373,10 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
     deleting: ["owner"],
   });
 
-  assert.match(collapsed, /tree-toggle collapsed/);
+  assert.match(
+    collapsed,
+    /class="ui-disclosure__chevron tree-toggle" data-disclosure-state="collapsed"/,
+  );
   assert.match(collapsed, /ui-row tree-node-button [^"]*deleting/);
   assert.match(
     collapsed,
@@ -424,7 +427,10 @@ test("AgentTreeNode expands one level without recursively opening descendants", 
   const markup = renderNode(parent, { collapsed: ["child"] });
 
   assert.match(markup, /\/child/);
-  assert.match(markup, /tree-toggle collapsed/);
+  assert.match(
+    markup,
+    /class="ui-disclosure__chevron tree-toggle" data-disclosure-state="collapsed"/,
+  );
   assert.doesNotMatch(markup, /\/grandchild/);
 });
 

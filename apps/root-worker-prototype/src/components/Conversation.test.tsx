@@ -197,7 +197,9 @@ test("a patch merged with ordinary tools renders as one peer row inside the grou
   assert.equal((markup.match(/class="tool-v3-header"/g) ?? []).length, 1);
   const groupTitleIndex = markup.indexOf("<strong>Tools</strong>");
   const summaryIndex = markup.indexOf('class="tool-v3-summary"');
-  const disclosureIndex = markup.indexOf('class="tool-v3-disclosure"');
+  const disclosureIndex = markup.indexOf(
+    'class="ui-disclosure__chevron tool-v3-disclosure"',
+  );
   const headerCopyIndex = markup.indexOf('class="tool-v3-header-copy"');
   assert.ok(groupTitleIndex >= 0 && disclosureIndex > groupTitleIndex);
   assert.ok(
@@ -209,7 +211,9 @@ test("a patch merged with ordinary tools renders as one peer row inside the grou
   // The grouped patch row's own disclosure follows apply_patch; metadata stays right.
   const patchMarkup = markup.slice(markup.indexOf('data-conversation-entry-ids="patch"'));
   const patchMetaIndex = patchMarkup.indexOf('class="tool-v3-row-meta"');
-  const patchDisclosureIndex = patchMarkup.indexOf('class="tool-v3-disclosure"');
+  const patchDisclosureIndex = patchMarkup.indexOf(
+    'class="ui-disclosure__chevron tool-v3-disclosure"',
+  );
   assert.ok(patchDisclosureIndex >= 0 && patchMetaIndex > patchDisclosureIndex);
   assert.doesNotMatch(markup, /[⌄›]/);
   assert.match(markup, /class="tool-v3-row tool-v3-row-ordinary tool-v3-patch-row blocked"/);
@@ -543,10 +547,14 @@ test("mcp input cluster clamps a long lark quote to three lines and exposes full
   );
   assert.match(markup, /lark-quoted-content is-clamped/);
   assert.match(markup, /title="第 1 行引用内容/);
-  assert.match(markup, /class="ui-icon-btn lark-quoted-toggle"/);
+  assert.match(
+    markup,
+    /class="ui-disclosure ui-disclosure--sm lark-quoted-toggle"/,
+  );
   assert.match(markup, /aria-label="Show full message"/);
   // The control is icon-only: the i18n label is an accessible name, not text.
   assert.doesNotMatch(markup, />Show full message</);
+  assert.match(markup, /aria-expanded="false"/);
   assert.match(markup, /Carol/);
 });
 
@@ -610,12 +618,17 @@ test("activity fold renders a collapsed header with count and in-progress state"
   assert.match(markup, /1 activity/);
   assert.match(markup, /in progress/);
   // Collapsed: chevron points right (no `is-open`), and it is a hidden icon.
-  assert.match(markup, /class="fold-chevron" data-fold-state="collapsed" aria-hidden="true"/);
+  assert.match(
+    markup,
+    /class="ui-disclosure__chevron fold-chevron" data-disclosure-state="collapsed" aria-hidden="true"/,
+  );
   assert.doesNotMatch(markup, /fold-chevron is-open/);
   // Title, then chevron; time is pushed to the far right.
   const titleIndex = markup.indexOf('class="fold-title"');
   const timeIndex = markup.indexOf('class="fold-time"');
-  const chevronIndex = markup.indexOf('class="fold-chevron"');
+  const chevronIndex = markup.indexOf(
+    'class="ui-disclosure__chevron fold-chevron"',
+  );
   assert.ok(titleIndex >= 0 && chevronIndex > titleIndex && timeIndex > chevronIndex);
   assert.match(markup.slice(chevronIndex), /<svg viewBox="0 0 24 24" aria-hidden="true">/);
   assert.doesNotMatch(markup, /fold-dot/);
@@ -654,9 +667,18 @@ test("activity fold chevron points down when expanded", () => {
   );
   assert.match(markup, /aria-expanded="true"/);
   // Expanded: chevron carries `is-open` (points down) and reports expanded.
-  assert.match(markup, /class="fold-chevron is-open" data-fold-state="expanded"/);
-  assert.match(markup, /<span class="fold-chevron is-open" data-fold-state="expanded" aria-hidden="true">/);
-  assert.ok(markup.indexOf('class="fold-chevron is-open"') < markup.indexOf('class="fold-time"'));
+  assert.match(
+    markup,
+    /class="ui-disclosure__chevron is-open fold-chevron" data-disclosure-state="expanded"/,
+  );
+  assert.match(
+    markup,
+    /<span class="ui-disclosure__chevron is-open fold-chevron" data-disclosure-state="expanded" aria-hidden="true">/,
+  );
+  assert.ok(
+    markup.indexOf('class="ui-disclosure__chevron is-open fold-chevron"') <
+      markup.indexOf('class="fold-time"'),
+  );
 });
 
 test("activity fold renders an agent message child cell as a message row", () => {
@@ -2153,7 +2175,10 @@ test("inter-agent inspect and expand controls render as bordered pill buttons", 
     />,
   );
   assert.match(markup, /class="ui-icon-btn inter-agent-inspect"/);
-  assert.match(markup, /class="ui-icon-btn inter-agent-expand/);
+  assert.match(
+    markup,
+    /class="ui-disclosure ui-disclosure--sm inter-agent-expand"/,
+  );
   assert.match(markup, /aria-label="Inspect message"/);
   assert.match(markup, /aria-label="Show full message"/);
   // Controls render inside the message bubble, right-aligned under the body.
@@ -2168,16 +2193,11 @@ test("inter-agent inspect and expand controls render as bordered pill buttons", 
     display: "flex",
     "justify-content": "flex-end",
   });
-  for (const selector of [
-    ".inter-agent-inspect",
-    ".inter-agent-expand",
-  ]) {
-    assertCssDeclarations(css, selector, {
-      width: "24px",
-      height: "24px",
-      "border-radius": "6px",
-    });
-  }
+  assertCssDeclarations(css, ".inter-agent-inspect", {
+    width: "24px",
+    height: "24px",
+    "border-radius": "6px",
+  });
   // Dark theme inherits the shared IconButton tokens; no per-button dark
   // overrides remain for these icon controls.
   assert.equal(

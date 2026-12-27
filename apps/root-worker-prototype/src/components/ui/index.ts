@@ -7,6 +7,12 @@ export {
   type ContextCategorySwatchProps,
   type ContextCategorySwatchSize,
 } from "./ContextCategorySwatch";
+export {
+  Disclosure,
+  DisclosureChevron,
+  type DisclosureProps,
+  type DisclosureSize,
+} from "./Disclosure";
 export { Dot, type DotProps, type DotVariant } from "./Dot";
 export { Field, type FieldProps } from "./Field";
 export { HoverRow, type HoverRowProps } from "./HoverRow";

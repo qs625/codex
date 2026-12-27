@@ -4,7 +4,7 @@ import type { Translator } from "../i18n";
 import "../i18n/catalogs/conversation";
 import { patchFileCounts, patchFileKind, patchFilePath, type RecordedFileChange, type PatchCounts } from "../lib/recordedFileChange";
 import { usePatchCompletionAnnouncement } from "../lib/usePatchCompletionAnnouncement";
-import { ChevronDownIcon } from "./icons";
+import { DisclosureChevron } from "./ui";
 
 export type OpenRecordedPatch = (item: RecordedFileChange, index: number, trigger: HTMLElement) => void;
 
@@ -94,7 +94,7 @@ export const FileChangeRow = memo(function FileChangeRow({ item, isOpen = false,
         onToggleOpen?.(!isOpen);
         }}>
         <strong>apply_patch</strong>
-        {item.changes.length ? <span className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`} data-disclosure-state={isOpen ? "expanded" : "collapsed"} aria-hidden="true"><ChevronDownIcon /></span> : null}
+        {item.changes.length ? <DisclosureChevron isOpen={isOpen} className="tool-v3-disclosure" /> : null}
         <span className="tool-v3-header-copy">{item.changes.length ? t("patchFiles", { count: item.changes.length }) : t("patchNoFiles")}</span>
         <span className="tool-v3-trailing">
           <span className="tool-v3-summary"><span className="patch-state">{label}{status !== "completed" ? ` · ${t("patchProposal")}` : ""}</span>

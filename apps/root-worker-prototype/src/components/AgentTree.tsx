@@ -10,7 +10,8 @@ import {
   treeThreadLifecycleStatusLabelForNode,
 } from "../lib/thread";
 import type { TreeNode } from "../types";
-import { ChevronDownIcon, GearIcon, TrashIcon } from "./icons";
+import { GearIcon, TrashIcon } from "./icons";
+import { DisclosureChevron } from "./ui";
 
 export function formatAgentTreeDisplayLabel(label: string) {
   if (!label.startsWith("/")) {
@@ -119,15 +120,14 @@ export function AgentTreeNode({
         >
           <span className="tree-node-leading">
             {hasChildren ? (
-              <span
-                className={`tree-toggle ${isCollapsed ? "collapsed" : ""}`}
+              <DisclosureChevron
+                isOpen={!isCollapsed}
+                className="tree-toggle"
                 onClick={(event) => {
                   event.stopPropagation();
                   onToggle(node.threadId);
                 }}
-              >
-                <ChevronDownIcon />
-              </span>
+              />
             ) : (
               <span className="tree-spacer" />
             )}

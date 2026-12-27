@@ -179,6 +179,27 @@ test("primitive geometry follows the P1 control and row tokens", () => {
     width: "7px",
     height: "7px",
   });
+  assertCssDeclarations(primitives, ".ui-disclosure", {
+    width: "28px",
+    height: "28px",
+    "border-radius": "var(--radius-sm)",
+  });
+  assertCssDeclarations(primitives, ".ui-disclosure--sm", {
+    width: "var(--control-h-sm)",
+    height: "var(--control-h-sm)",
+    "border-radius": "var(--radius-sm)",
+  });
+  assertCssDeclarations(primitives, ".ui-disclosure__chevron", {
+    width: "16px",
+    height: "16px",
+    transform: "rotate(-90deg)",
+  });
+  assertAnyCssRuleDeclarations(primitives, ".ui-disclosure__chevron", {
+    transition: "transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+  });
+  assertCssDeclarations(primitives, ".ui-disclosure__chevron.is-open", {
+    transform: "rotate(0deg)",
+  });
 });
 
 test("state recipes match hover, active, selected, error and invalid contracts", () => {
@@ -223,6 +244,8 @@ test("all P1 primitive class families are present", () => {
   for (const selector of [
     ".ui-btn",
     ".ui-icon-btn",
+    ".ui-disclosure",
+    ".ui-disclosure__chevron",
     ".ui-select__trigger",
     ".ui-switch",
     ".ui-check__box",

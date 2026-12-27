@@ -3934,9 +3934,13 @@ test("renders thread goal details in thread analysis", () => {
   assert.match(markup, /ui-btn ui-btn--secondary ui-btn--sm[^>]*>Pause<\/button>/);
   assert.match(markup, /Ship the slash goal display\./);
   assert.match(markup, /12K \/ 50K tokens/);
-  // Goal text starts clamped with an aria-expanded disclosure.
+  // Goal text starts clamped with an icon-only aria-expanded disclosure.
   assert.match(markup, /class="ta__goal-objective is-clamped"/);
-  assert.match(markup, /class="ta__link" aria-expanded="false"[^>]*>.*Show full text<\/button>/);
+  assert.match(
+    markup,
+    /class="ui-disclosure ui-disclosure--sm ta__link" aria-label="Show full text" aria-expanded="false" title="Show full text"/,
+  );
+  assert.doesNotMatch(markup, />Show full text</);
 });
 
 test("keeps live commands visible without output while rendering schedules", () => {
@@ -4867,11 +4871,10 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     [".workspace-tab-close {", ".workspace-tab-close:hover"],
     [".workspace-tab-add-button {", ".workspace-tab-add-button:hover"],
     [".workspace-tab-add-menu-item {", ".workspace-tab-add-menu-item:hover"],
-    [".git-section-toggle {", ".git-section-toggle:hover"],
     [".git-icon-button {", ".git-icon-button:hover"],
     [".drag-scroll-region {", ".drag-scroll-region.is-dragging"],
     [".git-graph-row-main {", ".git-graph-lanes"],
-    [".git-change-group-header {", ".git-change-group-header[aria-expanded"],
+    [".git-change-group-header {", ".git-change-count {"],
     [
       ".git-change-row.clickable:hover",
       ".git-change-row.clickable:focus-visible",
@@ -7690,11 +7693,13 @@ test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expand
   assert.match(collapsed, /Compact<\/span><span class="ta__ctx-top-value">22%<\/span>/);
   assert.match(collapsed, /User Messages<\/span><span class="ta__ctx-top-value">14%<\/span>/);
   assert.doesNotMatch(collapsed, /Reasoning/);
-  // Disclosure is a real button with aria-expanded and only the hidden count.
+  // Disclosure is an icon-only button with aria-expanded and only the hidden count.
   assert.match(
     collapsed,
-    /class="ta__link" aria-expanded="false" aria-controls="[^"]+"><span class="ta__link-chevron" aria-hidden="true"><\/span>Show 2 more categories<\/button>/,
+    /class="ui-disclosure ui-disclosure--sm ta__link" aria-label="Show 2 more categories" aria-expanded="false" title="Show 2 more categories"/,
   );
+  assert.match(collapsed, /aria-controls="[^"]+"/);
+  assert.doesNotMatch(collapsed, />Show all 6 categories</);
   assert.doesNotMatch(collapsed, /class="ta__ctx-detail"/);
 
   const expanded = renderToStaticMarkup(
@@ -7705,7 +7710,8 @@ test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expand
     />,
   );
   assert.match(expanded, /aria-expanded="true"/);
-  assert.match(expanded, />Hide breakdown<\/button>/);
+  assert.match(expanded, /aria-label="Hide breakdown"/);
+  assert.doesNotMatch(expanded, />Hide breakdown</);
   assert.equal((expanded.match(/class="ta__ctx-top-item"/g) ?? []).length, 4);
   assert.equal((expanded.match(/class="ta__ctx-detail-row"/g) ?? []).length, 2);
   const detail = expanded.slice(expanded.indexOf('class="ta__ctx-detail"'));
@@ -7809,7 +7815,8 @@ test("GoalDetailPanel clamps the objective to three lines and toggles aria-expan
   );
   assert.match(collapsed, /class="ta__goal-objective is-clamped"/);
   assert.match(collapsed, /aria-expanded="false"/);
-  assert.match(collapsed, />Show full text<\/button>/);
+  assert.match(collapsed, /aria-label="Show full text"/);
+  assert.doesNotMatch(collapsed, />Show full text</);
   assert.match(collapsed, /class="ui-dot ui-dot--run"/);
   assert.match(collapsed, /class="ui-btn ui-btn--secondary ui-btn--sm"/);
   assert.match(collapsed, /class="ui-btn ui-btn--ghost ui-btn--sm"/);
@@ -7819,7 +7826,8 @@ test("GoalDetailPanel clamps the objective to three lines and toggles aria-expan
   );
   assert.doesNotMatch(expanded, /is-clamped/);
   assert.match(expanded, /aria-expanded="true"/);
-  assert.match(expanded, />Collapse<\/button>/);
+  assert.match(expanded, /aria-label="Collapse"/);
+  assert.doesNotMatch(expanded, />Collapse</);
 
   const errored = renderToStaticMarkup(
     <GoalDetailPanel {...baseProps} expanded={false} actionError="boom" />,
