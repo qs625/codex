@@ -36,6 +36,7 @@ import { annotationDisplayContent } from "../lib/conversationUserInput";
 import { isExternalHttpUrl } from "../lib/approvalRequests";
 import { usePatchCompletionAnnouncement } from "../lib/usePatchCompletionAnnouncement";
 import { ZoomableImage } from "./ZoomableImage";
+import { IconButton } from "./ui";
 import {
   Counts,
   PatchFileRows,
@@ -54,6 +55,7 @@ import {
   GearIcon,
   OpenIcon,
   RobotIcon,
+  SearchIcon,
   ShareIcon,
   TerminalIcon,
   UserIcon,
@@ -1500,33 +1502,43 @@ function InterAgentMessageRow({
                     : tConversation("delivered")}
               </div>
             ) : null}
-          </div>
-          <div
-            className={`inter-agent-message-controls ${
-              incoming || neutral ? "incoming" : ""
-            }`}
-          >
-            <button
-              type="button"
-              className="inter-agent-inspect"
-              data-tool-transaction-id={entry.id}
-              onClick={(event) =>
-                onInspectEntry?.(entry.id, event.currentTarget)
-              }
+            <div
+              className={`inter-agent-message-controls ${
+                incoming || neutral ? "incoming" : ""
+              }`}
             >
-              {tConversation("inspectMessage")}
-            </button>
-            {hasLongContent ? (
-              <button
-                type="button"
-                className="inter-agent-expand"
-                aria-expanded={isExpanded}
-                aria-controls={contentId}
-                onClick={() => onToggleOpen?.(!isExpanded)}
+              <IconButton
+                className="inter-agent-inspect"
+                label={tConversation("inspectMessage")}
+                title={tConversation("inspectMessage")}
+                data-tool-transaction-id={entry.id}
+                onClick={(event) =>
+                  onInspectEntry?.(entry.id, event.currentTarget)
+                }
               >
-                {isExpanded ? tConversation("showLess") : tConversation("showFull")}
-              </button>
-            ) : null}
+                <SearchIcon />
+              </IconButton>
+              {hasLongContent ? (
+                <IconButton
+                  className={`inter-agent-expand${isExpanded ? " is-open" : ""}`}
+                  label={
+                    isExpanded
+                      ? tConversation("showLess")
+                      : tConversation("showFull")
+                  }
+                  title={
+                    isExpanded
+                      ? tConversation("showLess")
+                      : tConversation("showFull")
+                  }
+                  aria-expanded={isExpanded}
+                  aria-controls={contentId}
+                  onClick={() => onToggleOpen?.(!isExpanded)}
+                >
+                  <ChevronDownIcon />
+                </IconButton>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>
@@ -2279,16 +2291,23 @@ function LarkQuotedMessageBlock({ quoted }: { quoted: LarkQuotedMessage }) {
             {content}
           </div>
           {isLong ? (
-            <button
-              type="button"
-              className="lark-quoted-toggle"
+            <IconButton
+              className={`lark-quoted-toggle${expanded ? " is-open" : ""}`}
+              label={
+                expanded
+                  ? tConversation("showLess")
+                  : tConversation("showFull")
+              }
+              title={
+                expanded
+                  ? tConversation("showLess")
+                  : tConversation("showFull")
+              }
               aria-expanded={expanded}
               onClick={() => setExpanded((current) => !current)}
             >
-              {expanded
-                ? tConversation("showLess")
-                : tConversation("showFull")}
-            </button>
+              <ChevronDownIcon />
+            </IconButton>
           ) : null}
         </>
       ) : null}
