@@ -143,6 +143,14 @@ fn runtime_teardown_thread_lifecycle_status(
     watch_status: ThreadLifecycleStatus,
     runtime_status: Option<ThreadRuntimeStatus>,
 ) -> ThreadLifecycleStatus {
+    let (terminal_live_agent_status, nonterminal_live_agent_status) = match live_agent_status {
+        Some(status @ AgentStatus::Completed(_))
+        | Some(status @ AgentStatus::Errored(_))
+        | Some(status @ AgentStatus::Interrupted)
+        | Some(status @ AgentStatus::Shutdown)
+        | Some(status @ AgentStatus::NotFound) => (Some(status), None),
+        other => (None, other),
+    };
     match runtime_status {
         Some(ThreadRuntimeStatus::Active) => ThreadLifecycleStatus::Active {
             active_flags: vec![ThreadLifecycleActiveFlag::Running],
@@ -177,23 +185,14 @@ fn runtime_teardown_thread_lifecycle_status(
             reason: ThreadLifecycleWaitReason::EventSubscription,
         },
         Some(ThreadRuntimeStatus::Complete) | None => {
-            if let Some(status) = live_agent_status.filter(|status| {
-                matches!(
-                    status,
-                    AgentStatus::Completed(_)
-                        | AgentStatus::Errored(_)
-                        | AgentStatus::Interrupted
-                        | AgentStatus::Shutdown
-                        | AgentStatus::NotFound
-                )
-            }) {
+            if let Some(status) = terminal_live_agent_status {
                 return terminal_status_preserving_restart(status, &watch_status);
             }
             thread_status_changed_lifecycle_status(
                 None,
-                live_agent_status,
+                nonterminal_live_agent_status,
                 watch_status,
-                matches!(live_agent_status, Some(AgentStatus::Running)),
+                matches!(nonterminal_live_agent_status, Some(AgentStatus::Running)),
             )
         }
     }
@@ -289,6 +288,9 @@ impl ThreadRequestProcessor {
         connection_id: ConnectionId,
     ) -> Result<ThreadUnsubscribeResponse, JSONRPCErrorError> {
         let thread_id = parse_thread_id(&params.thread_id)?;
+        if pending_thread_unload_is_closing(&self.pending_thread_unloads, thread_id).await {
+            return Err(thread_closing_error(thread_id));
+        }
 
         if !self
             .live_thread_inspection
@@ -1153,6 +1155,33 @@ mod tests {
     use super::*;
     use app_server_protocol::ThreadLifecycleWaitReason;
 
+    #[tokio::test]
+    async fn thread_unsubscribe_checks_pending_unload_without_teardown() {
+        let thread_id = ThreadId::new();
+        let pending_thread_unloads = Arc::new(Mutex::new(HashSet::new()));
+        pending_thread_unloads.lock().await.insert(thread_id);
+
+        assert!(pending_thread_unload_is_closing(&pending_thread_unloads, thread_id).await);
+        let pending_thread_unloads = pending_thread_unloads.lock().await;
+        assert!(thread_is_closing(&pending_thread_unloads, thread_id));
+        assert!(pending_thread_unloads.contains(&thread_id));
+    }
+
+    #[test]
+    fn runtime_teardown_complete_preserves_completed_over_stale_waiting_status() {
+        let lifecycle_status = runtime_teardown_thread_lifecycle_status(
+            Some(&AgentStatus::Completed(Some("done".to_string()))),
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::EventSubscription,
+            },
+            Some(ThreadRuntimeStatus::Complete),
+        );
+
+        assert_eq!(
+            lifecycle_status,
+            ThreadLifecycleStatus::completed(Some("done".to_string()))
+        );
+    }
 
     #[test]
     fn duplicate_agent_path_create_error_is_invalid_request() {

@@ -824,11 +824,6 @@ pub struct ThreadProviderRuntimeDescriptor {
     pub capabilities: ThreadProviderRuntimeCapabilities,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RootThreadProviderRoute {
-    Native,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RootThreadProviderResolutionError {
     UnknownProvider {
@@ -848,7 +843,7 @@ pub trait ThreadProviderCatalogRuntime: Send + Sync + 'static {
         &self,
         provider_id: Option<&str>,
         capability: ThreadProviderRootCapability,
-    ) -> Result<RootThreadProviderRoute, RootThreadProviderResolutionError>;
+    ) -> Result<(), RootThreadProviderResolutionError>;
 }
 
 /// Native turn-bound event and workflow progress adapter.
