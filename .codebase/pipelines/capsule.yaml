@@ -42,6 +42,11 @@ jobs:
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
       CARGO_NET_RETRY: "5"
       CARGO_HTTP_TIMEOUT: "60"
+      # Optional code signing identity. Unset/empty keeps the existing adhoc
+      # signature; set it to a keychain identity (for example a self-signed
+      # "Codex Dev Local Signer" installed on the runner) to produce and
+      # validate a non-adhoc signature.
+      MORPHEUS_CODESIGN_IDENTITY: ${{MORPHEUS_CODESIGN_IDENTITY}}
     steps:
       - uses: actions/checkout@feat/mac
       # Pre-create the fixed cache target dirs. actions/cache restores into
@@ -209,12 +214,19 @@ jobs:
           - . "$HOME/.capsule_env"
           - pnpm install --frozen-lockfile
           - pnpm --dir tools/macos-packager --ignore-workspace install --frozen-lockfile --ignore-scripts
+      - name: Report available signing identities
+        commands:
+          - set -Eeo pipefail
+          - echo "MORPHEUS_CODESIGN_IDENTITY=${MORPHEUS_CODESIGN_IDENTITY:-<adhoc>}"
+          - security find-identity -v -p codesigning || true
       - name: Build Runtime Capsule
         commands:
           - set -Eeo pipefail
           - . /etc/profile || true
           - . "$HOME/.capsule_env"
           - git config --global http.proxy "$http_proxy" || true
+          - export MORPHEUS_CODESIGN_IDENTITY="${MORPHEUS_CODESIGN_IDENTITY:-}"
+          - echo "codesign identity=${MORPHEUS_CODESIGN_IDENTITY:-<adhoc>}"
           # `pnpm install` already ran electron's postinstall, which fetched the
           # arm64 electron zip via ELECTRON_MIRROR into the cache root
           # (./.cache/electron, redirected in Enable pnpm).

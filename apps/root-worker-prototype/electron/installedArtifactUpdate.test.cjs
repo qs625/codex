@@ -10,16 +10,36 @@ const {
   COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
   COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH,
   COMPUTER_USE_HELPER_APP_NAME,
+  assertNotAdhocSigned,
+  assertSignedBundle,
   materializeStableComputerUseHelperApp,
   normalizeRuntimeCapsuleTree,
+  resolveCodesignIdentity,
   resolveRuntimeLauncherStateRoot,
+  signRuntimeBundleWithComputerUseHelper,
   stagePayloadResources,
+  verifyRuntimeBundleWithComputerUseHelper,
   __test: {
     COMPUTER_USE_PACKAGED_MCP_CONFIG_RELATIVE_PATH,
     COMPUTER_USE_NATIVE_SCRIPT_FILE,
     resolveInstalledArtifactFileSystem,
   },
 } = require("./installedArtifactUpdate.cjs");
+
+const SIGNED_DVV_OUTPUT = [
+  "Executable=/tmp/Root Worker Runtime.app/Contents/MacOS/Root Worker Runtime",
+  "Identifier=com.openai.root-worker-prototype.runtime.dev",
+  "Format=app bundle with Mach-O thin (arm64)",
+  "CodeDirectory v=20400 size=2909 flags=0x10000(runtime) hashes=84+3 location=embedded",
+  "Authority=Codex Dev Local Signer",
+  "Authority=Codex Dev Local Signer",
+].join("\n");
+
+const ADHOC_DVV_OUTPUT = [
+  "CodeDirectory v=20400 size=2909 flags=0x2(adhoc) hashes=84+3 location=embedded",
+  "Signature=adhoc",
+  "TeamIdentifier=not set",
+].join("\n");
 
 function writeComputerUseHelperSources(workspace, sourceAppDir) {
   const scriptsDir = path.join(workspace, "scripts");
@@ -238,6 +258,216 @@ test("Electron Runtime Capsule operations use original-fs while Node falls back"
       },
     }),
     patchedFs,
+  );
+});
+
+test("resolveCodesignIdentity defaults to adhoc and trims explicit identities", () => {
+  assert.equal(resolveCodesignIdentity({}), "-");
+  assert.equal(resolveCodesignIdentity(undefined), "-");
+  assert.equal(resolveCodesignIdentity({ MORPHEUS_CODESIGN_IDENTITY: "" }), "-");
+  assert.equal(
+    resolveCodesignIdentity({ MORPHEUS_CODESIGN_IDENTITY: "   " }),
+    "-",
+  );
+  assert.equal(
+    resolveCodesignIdentity({
+      MORPHEUS_CODESIGN_IDENTITY: "  Codex Dev Local Signer  ",
+    }),
+    "Codex Dev Local Signer",
+  );
+});
+
+test("assertNotAdhocSigned accepts Authority output and rejects adhoc or authority-less output", () => {
+  assert.equal(assertNotAdhocSigned(SIGNED_DVV_OUTPUT), SIGNED_DVV_OUTPUT);
+  assert.throws(
+    () => assertNotAdhocSigned(ADHOC_DVV_OUTPUT),
+    /adhoc-signed bundle/,
+  );
+  assert.throws(
+    () => assertNotAdhocSigned("CodeDirectory flags=0x10000(runtime)\nTeamIdentifier=not set"),
+    /without a signing Authority/,
+  );
+  assert.throws(() => assertNotAdhocSigned(""), /without a signing Authority/);
+});
+
+test("assertSignedBundle verifies deep strict and requires non-adhoc Authority", () => {
+  const calls = [];
+  const runCommand = (command, args, options) => {
+    calls.push({ command, args, options });
+    if (args[0] === "-dvv") return SIGNED_DVV_OUTPUT;
+    return "";
+  };
+
+  assert.equal(
+    assertSignedBundle({ appPath: "/tmp/Outer.app", cwd: "/repo", runCommand }),
+    SIGNED_DVV_OUTPUT,
+  );
+  assert.deepEqual(calls[0], {
+    command: "codesign",
+    args: ["--verify", "--deep", "--strict", "/tmp/Outer.app"],
+    options: { cwd: "/repo" },
+  });
+  assert.deepEqual(calls[1], {
+    command: "codesign",
+    args: ["-dvv", "/tmp/Outer.app"],
+    options: { cwd: "/repo", capture: true, captureStderr: true },
+  });
+
+  const adhocCalls = [];
+  assert.throws(
+    () =>
+      assertSignedBundle({
+        appPath: "/tmp/Outer.app",
+        runCommand(command, args, options) {
+          adhocCalls.push({ command, args, options });
+          return args[0] === "-dvv" ? { stderr: ADHOC_DVV_OUTPUT } : "";
+        },
+      }),
+    /adhoc-signed bundle/,
+  );
+  assert.equal(adhocCalls.length, 2);
+});
+
+test("signRuntimeBundleWithComputerUseHelper keeps default adhoc argv", () => {
+  const calls = [];
+  signRuntimeBundleWithComputerUseHelper({
+    helperAppPath: "/tmp/helper.app",
+    outerAppPath: "/tmp/Outer.app",
+    cwd: "/repo",
+    runCommand(command, args, options) {
+      calls.push({ command, args, options });
+      return "";
+    },
+  });
+
+  assert.equal(calls.length, 5);
+  assert.deepEqual(calls[0].args, [
+    "--force",
+    "--sign",
+    "-",
+    "--identifier",
+    COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
+    "/tmp/helper.app",
+  ]);
+  assert.deepEqual(calls[1].args, [
+    "--verify",
+    "--deep",
+    "--strict",
+    "--test-requirement",
+    `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`,
+    "/tmp/helper.app",
+  ]);
+  assert.deepEqual(calls[2].args, [
+    "--force",
+    "--deep",
+    "--sign",
+    "-",
+    "/tmp/Outer.app",
+  ]);
+  assert.deepEqual(calls[3].args, [
+    "--verify",
+    "--deep",
+    "--strict",
+    "--test-requirement",
+    `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`,
+    "/tmp/helper.app",
+  ]);
+  assert.deepEqual(calls[4].args, [
+    "--verify",
+    "--deep",
+    "--strict",
+    "/tmp/Outer.app",
+  ]);
+});
+
+test("signRuntimeBundleWithComputerUseHelper injects identity and validates both bundles", () => {
+  const calls = [];
+  signRuntimeBundleWithComputerUseHelper({
+    helperAppPath: "/tmp/helper.app",
+    outerAppPath: "/tmp/Outer.app",
+    cwd: "/repo",
+    identity: "Codex Dev Local Signer",
+    runCommand(command, args, options) {
+      calls.push({ command, args, options });
+      if (args[0] === "-dvv") {
+        return args.at(-1) === "/tmp/helper.app"
+          ? SIGNED_DVV_OUTPUT
+          : { stderr: SIGNED_DVV_OUTPUT };
+      }
+      return "";
+    },
+  });
+
+  assert.deepEqual(calls[0].args, [
+    "--force",
+    "--sign",
+    "Codex Dev Local Signer",
+    "--identifier",
+    COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
+    "/tmp/helper.app",
+  ]);
+  assert.deepEqual(
+    calls.find(
+      ({ args }) => args[0] === "--force" && args.includes("--deep"),
+    ).args,
+    [
+      "--force",
+      "--deep",
+      "--sign",
+      "Codex Dev Local Signer",
+      "/tmp/Outer.app",
+    ],
+  );
+  assert.deepEqual(
+    calls.filter(({ args }) => args[0] === "-dvv").map(({ args }) => args),
+    [
+      ["-dvv", "/tmp/helper.app"],
+      ["-dvv", "/tmp/Outer.app"],
+    ],
+  );
+});
+
+test("signRuntimeBundleWithComputerUseHelper rejects adhoc output for explicit identity", () => {
+  assert.throws(
+    () =>
+      signRuntimeBundleWithComputerUseHelper({
+        helperAppPath: "/tmp/helper.app",
+        outerAppPath: "/tmp/Outer.app",
+        identity: "Codex Dev Local Signer",
+        runCommand(command, args) {
+          return args[0] === "-dvv" ? ADHOC_DVV_OUTPUT : "";
+        },
+      }),
+    /adhoc-signed bundle/,
+  );
+});
+
+test("verifyRuntimeBundleWithComputerUseHelper stays compatible and opts into strict identity validation", () => {
+  const defaultCalls = [];
+  verifyRuntimeBundleWithComputerUseHelper({
+    helperAppPath: "/tmp/helper.app",
+    outerAppPath: "/tmp/Outer.app",
+    runCommand(command, args) {
+      defaultCalls.push(args);
+      return "";
+    },
+  });
+  assert.equal(defaultCalls.length, 2);
+  assert.equal(defaultCalls.some((args) => args[0] === "-dvv"), false);
+
+  const signedCalls = [];
+  verifyRuntimeBundleWithComputerUseHelper({
+    helperAppPath: "/tmp/helper.app",
+    outerAppPath: "/tmp/Outer.app",
+    requireSigned: true,
+    runCommand(command, args) {
+      signedCalls.push(args);
+      return args[0] === "-dvv" ? SIGNED_DVV_OUTPUT : "";
+    },
+  });
+  assert.deepEqual(
+    signedCalls.map((args) => args[0]),
+    ["--verify", "-dvv", "--verify", "-dvv"],
   );
 });
 

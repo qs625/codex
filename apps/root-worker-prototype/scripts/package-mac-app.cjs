@@ -13,6 +13,8 @@ const {
   GENERATED_SOURCE_DIR_NAMES,
   clearExtendedAttributes,
   normalizeRuntimeCapsuleTree,
+  resolveCodesignIdentity,
+  signBundle,
   signRuntimeBundleWithComputerUseHelper,
   stagePayloadResources,
 } = require("../electron/installedArtifactUpdate.cjs");
@@ -189,11 +191,13 @@ function installPayloadAppIcon(plan, { fsOps = fs } = {}) {
 function prepareSeedCapsule(
   plan,
   {
+    env = process.env,
     fsOps = fs,
     runCommand = run,
     sourceCommit,
   } = {},
 ) {
+  const identity = resolveCodesignIdentity(env);
   fsOps.rmSync(plan.seedStagingDir, { force: true, recursive: true });
   fsOps.mkdirSync(path.dirname(plan.seedPayloadPath), {
     recursive: true,
@@ -212,6 +216,7 @@ function prepareSeedCapsule(
     helperAppPath: computerUseHelperAppPath,
     outerAppPath: plan.seedPayloadPath,
     cwd: plan.sourceAppDir,
+    identity,
     runCommand,
   });
   if (plan.diagnosticMalloc) {
@@ -224,10 +229,16 @@ function prepareSeedCapsule(
       `${JSON.stringify({ binary: "bin/app-server", sha256: digest })}\n`,
       { flag: "wx", mode: 0o644 });
     fsOps.chmodSync(path.join(resources, "morpheus-diagnostic-malloc.json"), 0o644);
-    runCommand("codesign", ["--force", "--sign", "-", plan.seedPayloadPath],
-      { cwd: plan.sourceAppDir });
-    runCommand("codesign", ["--verify", "--deep", "--strict", plan.seedPayloadPath],
-      { cwd: plan.sourceAppDir });
+    signBundle({
+      appPath: plan.seedPayloadPath,
+      identity,
+      cwd: plan.sourceAppDir,
+      runCommand,
+    });
+    if (identity === "-") {
+      runCommand("codesign", ["--verify", "--deep", "--strict", plan.seedPayloadPath],
+        { cwd: plan.sourceAppDir });
+    }
     if (hashDiagnosticBinary(binary, fsOps) !== digest) {
       throw new Error("Diagnostic app-server changed after pin signing");
     }
@@ -361,19 +372,23 @@ function assertMacRuntimeLayout(plan, manifest, fsOps = fs) {
 function finalizeMacRuntimeBundle(
   plan,
   manifest,
-  { fsOps = fs, runCommand = run } = {},
+  { env = process.env, fsOps = fs, runCommand = run } = {},
 ) {
+  const identity = resolveCodesignIdentity(env);
   assertMacRuntimeLayout(plan, manifest, fsOps);
-  runCommand(
-    "codesign",
-    ["--force", "--sign", "-", plan.appBundlePath],
-    { cwd: plan.sourceAppDir },
-  );
-  runCommand(
-    "codesign",
-    ["--verify", "--deep", "--strict", plan.appBundlePath],
-    { cwd: plan.sourceAppDir },
-  );
+  signBundle({
+    appPath: plan.appBundlePath,
+    identity,
+    cwd: plan.sourceAppDir,
+    runCommand,
+  });
+  if (identity === "-") {
+    runCommand(
+      "codesign",
+      ["--verify", "--deep", "--strict", plan.appBundlePath],
+      { cwd: plan.sourceAppDir },
+    );
+  }
   return manifest;
 }
 
@@ -426,6 +441,7 @@ function packageMacRuntimeCapsule(
   plan,
   {
     captureCommand = capture,
+    env = process.env,
     fsOps = fs,
     runCommand = run,
     electronZipDir,
@@ -468,6 +484,7 @@ function packageMacRuntimeCapsule(
     cwd: plan.repoRoot,
   }).trim();
   const manifest = prepareSeedCapsule(plan, {
+    env,
     fsOps,
     runCommand,
     sourceCommit,
@@ -507,11 +524,12 @@ function capture(command, args, options) {
 }
 
 function run(command, args, options = {}) {
+  const captureOutput = options.capture === true;
   const result = (options.spawnSync ?? spawnSync)(command, args, {
     cwd: options.cwd,
     encoding: "utf8",
     env: options.env ?? process.env,
-    stdio: options.capture ? "pipe" : "inherit",
+    stdio: captureOutput ? "pipe" : "inherit",
   });
   if (result.error) {
     throw result.error;
@@ -519,7 +537,11 @@ function run(command, args, options = {}) {
   if (result.status !== 0) {
     throw new Error(`${command} ${args.join(" ")} exited with ${result.status}`);
   }
-  return result.stdout ?? "";
+  if (!captureOutput) {
+    return result.stdout ?? "";
+  }
+  const stdout = result.stdout ?? "";
+  return options.captureStderr ? `${stdout}${result.stderr ?? ""}` : stdout;
 }
 
 if (require.main === module) {

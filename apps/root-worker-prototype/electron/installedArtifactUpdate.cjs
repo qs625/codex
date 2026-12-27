@@ -58,6 +58,96 @@ const GENERATED_SOURCE_DIR_NAMES = [
   "dist-capsule-payload",
   "dist-seed-capsule",
 ];
+const CODESIGN_IDENTITY_ENV = "MORPHEUS_CODESIGN_IDENTITY";
+
+function normalizeCodesignIdentity(identity) {
+  if (typeof identity !== "string") {
+    return "-";
+  }
+  const normalized = identity.trim();
+  return normalized.length > 0 ? normalized : "-";
+}
+
+function resolveCodesignIdentity(env = process.env) {
+  return normalizeCodesignIdentity(env?.[CODESIGN_IDENTITY_ENV]);
+}
+
+function assertNotAdhocSigned(codesignDvvOutput) {
+  const output =
+    typeof codesignDvvOutput === "string" ? codesignDvvOutput : "";
+  if (
+    /(?:^|\s)flags=[^\r\n]*\badhoc\b/i.test(output) ||
+    /(?:^|\s)Signature=adhoc\b/i.test(output)
+  ) {
+    throw new Error(
+      "Refusing adhoc-signed bundle: codesign -dvv reported an adhoc signature",
+    );
+  }
+  if (!/(?:^|\r?\n)\s*Authority=\S+/m.test(output)) {
+    throw new Error(
+      "Refusing bundle without a signing Authority: codesign -dvv did not report Authority=",
+    );
+  }
+  return output;
+}
+
+function codesignOutputText(result) {
+  if (typeof result === "string") {
+    return result;
+  }
+  if (result && typeof result === "object") {
+    return `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  }
+  return "";
+}
+
+function assertSignedBundle({
+  appPath,
+  cwd = path.dirname(appPath),
+  runCommand,
+}) {
+  runCommand(
+    "codesign",
+    ["--verify", "--deep", "--strict", appPath],
+    { cwd },
+  );
+  const dvvOutput = codesignOutputText(
+    runCommand("codesign", ["-dvv", appPath], {
+      cwd,
+      capture: true,
+      captureStderr: true,
+    }),
+  );
+  assertNotAdhocSigned(dvvOutput);
+  return dvvOutput;
+}
+
+function signBundle({
+  appPath,
+  identity = "-",
+  cwd = path.dirname(appPath),
+  deep = false,
+  extraArgs = [],
+  runCommand,
+}) {
+  const resolvedIdentity = normalizeCodesignIdentity(identity);
+  runCommand(
+    "codesign",
+    [
+      "--force",
+      ...(deep ? ["--deep"] : []),
+      "--sign",
+      resolvedIdentity,
+      ...extraArgs,
+      appPath,
+    ],
+    { cwd },
+  );
+  if (resolvedIdentity !== "-") {
+    assertSignedBundle({ appPath, cwd, runCommand });
+  }
+}
+
 function verifyComputerUseHelperBundle({
   appPath,
   cwd = path.dirname(appPath),
@@ -80,20 +170,16 @@ function verifyComputerUseHelperBundle({
 function signComputerUseHelperBundle({
   appPath,
   cwd = path.dirname(appPath),
+  identity = "-",
   runCommand,
 }) {
-  runCommand(
-    "codesign",
-    [
-      "--force",
-      "--sign",
-      "-",
-      "--identifier",
-      COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
-      appPath,
-    ],
-    { cwd },
-  );
+  signBundle({
+    appPath,
+    cwd,
+    identity,
+    extraArgs: ["--identifier", COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER],
+    runCommand,
+  });
   verifyComputerUseHelperBundle({ appPath, cwd, runCommand });
 }
 
@@ -101,18 +187,22 @@ function signRuntimeBundleWithComputerUseHelper({
   helperAppPath,
   outerAppPath,
   cwd = path.dirname(outerAppPath),
+  identity = "-",
   runCommand,
 }) {
   signComputerUseHelperBundle({
     appPath: helperAppPath,
     cwd,
+    identity,
     runCommand,
   });
-  runCommand(
-    "codesign",
-    ["--force", "--deep", "--sign", "-", outerAppPath],
-    { cwd },
-  );
+  signBundle({
+    appPath: outerAppPath,
+    cwd,
+    identity,
+    deep: true,
+    runCommand,
+  });
   verifySignedRuntimeBundle({ helperAppPath, outerAppPath, cwd, runCommand });
 }
 
@@ -120,15 +210,25 @@ function verifyRuntimeBundleWithComputerUseHelper({
   helperAppPath,
   outerAppPath,
   cwd = path.dirname(outerAppPath),
+  identity,
+  requireSigned =
+    identity !== undefined && normalizeCodesignIdentity(identity) !== "-",
   runCommand,
 }) {
-  verifySignedRuntimeBundle({ helperAppPath, outerAppPath, cwd, runCommand });
+  verifySignedRuntimeBundle({
+    helperAppPath,
+    outerAppPath,
+    cwd,
+    requireSigned,
+    runCommand,
+  });
 }
 
 function verifySignedRuntimeBundle({
   helperAppPath,
   outerAppPath,
   cwd = path.dirname(outerAppPath),
+  requireSigned = false,
   runCommand,
 }) {
   verifyComputerUseHelperBundle({
@@ -136,6 +236,18 @@ function verifySignedRuntimeBundle({
     cwd,
     runCommand,
   });
+  if (requireSigned) {
+    const helperDvvOutput = codesignOutputText(
+      runCommand("codesign", ["-dvv", helperAppPath], {
+        cwd,
+        capture: true,
+        captureStderr: true,
+      }),
+    );
+    assertNotAdhocSigned(helperDvvOutput);
+    assertSignedBundle({ appPath: outerAppPath, cwd, runCommand });
+    return;
+  }
   runCommand(
     "codesign",
     ["--verify", "--deep", "--strict", outerAppPath],
@@ -1070,7 +1182,11 @@ function runSyncCommand(command, args, options = {}) {
     stdio: options.stdio ?? "pipe",
   });
   assertSuccessfulSpawn(result, `${command} ${args.join(" ")}`);
-  return result.stdout ?? "";
+  const stdout = result.stdout ?? "";
+  if (options.captureStderr) {
+    return `${stdout}${result.stderr ?? ""}`;
+  }
+  return stdout;
 }
 
 function assertSuccessfulSpawn(result, label) {
@@ -1086,6 +1202,7 @@ function assertSuccessfulSpawn(result, label) {
 }
 
 module.exports = {
+  CODESIGN_IDENTITY_ENV,
   COMPUTER_USE_HELPER_APP_NAME,
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
@@ -1095,12 +1212,16 @@ module.exports = {
   GENERATED_SOURCE_DIR_NAMES,
   PAYLOAD_EXECUTABLE_RELATIVE_PATH,
   PAYLOAD_RELATIVE_PATH,
+  assertNotAdhocSigned,
+  assertSignedBundle,
   clearExtendedAttributes,
   isComputerUseHelperBundle,
   materializeStableComputerUseHelperApp,
   normalizeRuntimeCapsuleTree,
+  resolveCodesignIdentity,
   resolveRuntimeLauncherStateRoot,
   runSyncCommand,
+  signBundle,
   stagePayloadResources,
   signRuntimeBundleWithComputerUseHelper,
   verifyRuntimeBundleWithComputerUseHelper,

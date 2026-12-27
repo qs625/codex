@@ -294,6 +294,69 @@ test("mac capsule-only package rejects non-mac platforms before building", () =>
   );
 });
 
+test("mac capsule-only package forwards env and validates non-adhoc signatures", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mac-capsule-identity-"));
+  try {
+    const cwd = path.join(root, "apps", "root-worker-prototype");
+    const stateRoot = path.join(root, "runtime-launcher");
+    fs.mkdirSync(cwd, { recursive: true });
+    const receivedOptions = [];
+    const prepareOptions = [];
+    const commands = [];
+    const result = packageMacCapsule({
+      activationId: "activation-identity",
+      cwd,
+      env: { MORPHEUS_CODESIGN_IDENTITY: "Codex Dev Local Signer" },
+      packageRuntimeCapsule(plan, options) {
+        receivedOptions.push(options);
+        writeSyntheticRuntimeBundle(plan);
+        const manifest = prepareSeedCapsule(plan, {
+          env: options.env,
+          runCommand(command, args, runOptions) {
+            prepareOptions.push({ command, args, runOptions });
+            if (args[0] === "-dvv") {
+              return "Authority=Codex Dev Local Signer\nflags=0x10000(runtime)";
+            }
+            return "";
+          },
+          sourceCommit: "deadbeef",
+        });
+        return {
+          manifest,
+          sourceCommit: "deadbeef",
+        };
+      },
+      platform: "darwin",
+      runCommand(command, args, options) {
+        commands.push({ command, args, options });
+        if (args[0] === "-dvv") {
+          return "Authority=Codex Dev Local Signer\nflags=0x10000(runtime)";
+        }
+        return "";
+      },
+      stateRoot,
+    });
+
+    assert.equal(receivedOptions.length, 1);
+    assert.equal(
+      receivedOptions[0].env.MORPHEUS_CODESIGN_IDENTITY,
+      "Codex Dev Local Signer",
+    );
+    assert.equal(typeof receivedOptions[0].runCommand, "function");
+    assert.ok(commands.some(({ args }) => args[0] === "-dvv"));
+    assert.ok(
+      prepareOptions.some(
+        ({ args }) =>
+          args[0] === "--force" &&
+          args[args.indexOf("--sign") + 1] === "Codex Dev Local Signer",
+      ),
+    );
+    assert.equal(result.activationId, "activation-identity");
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("capsule-only activation ids are stable and bounded", () => {
   const releaseId = `sha256:${"a".repeat(64)}`;
   assert.match(
