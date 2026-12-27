@@ -2,6 +2,11 @@ export { Badge, type BadgeProps, type BadgeVariant } from "./Badge";
 export { Button, type ButtonProps, type ButtonVariant } from "./Button";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
 export { Chip, type ChipProps } from "./Chip";
+export {
+  ContextCategorySwatch,
+  type ContextCategorySwatchProps,
+  type ContextCategorySwatchSize,
+} from "./ContextCategorySwatch";
 export { Dot, type DotProps, type DotVariant } from "./Dot";
 export { Field, type FieldProps } from "./Field";
 export { HoverRow, type HoverRowProps } from "./HoverRow";

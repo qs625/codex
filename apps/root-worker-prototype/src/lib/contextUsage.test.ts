@@ -4,7 +4,11 @@ import assert from "node:assert/strict";
 // source text: no source-text assertions remain in this file.
 import { readFileSync } from "node:fs";
 
-import { buildComposerContextUsage, buildContextUsageAnalysis } from "./contextUsage";
+import {
+  buildComposerContextUsage,
+  buildContextUsageAnalysis,
+  contextCategoryColor,
+} from "./contextUsage";
 import type { Thread } from "../types";
 
 function makeThread(
@@ -69,6 +73,34 @@ test("registered metadata distinguishes an unobserved legacy value from known em
   const empty = buildComposerContextUsage(thread);
   assert.equal(empty.toolsMetadataKnown, true);
   assert.equal(empty.categories.some((category) => category.id === "toolsMetadata"), false);
+});
+
+test("context category colors share the --ctx token mapping and fallback", () => {
+  assert.equal(contextCategoryColor("compact"), "var(--ctx-compact)");
+  assert.equal(contextCategoryColor("reasoning"), "var(--ctx-reasoning)");
+  assert.equal(contextCategoryColor("unknown"), "var(--ctx-other-tools)");
+
+  const thread = makeThread([]);
+  thread.contextUsage = {
+    totalBytes: 2,
+    budgetUsedPercent: null,
+    categories: {
+      compact: 1,
+      skillsMetadata: 0,
+      concreteSkills: 0,
+      toolsMetadata: 0,
+      toolCalls: 0,
+      userMessages: 0,
+      llmMessages: 0,
+      reasoning: 1,
+    },
+    loadedSkills: { loadedCount: 0, totalCount: 0, skills: [] },
+  };
+  const composer = buildComposerContextUsage(thread);
+  assert.deepEqual(
+    composer.categories.map((category) => category.color),
+    ["var(--ctx-compact)", "var(--ctx-reasoning)"],
+  );
 });
 
 test("builds empty analysis when no thread is selected", () => {

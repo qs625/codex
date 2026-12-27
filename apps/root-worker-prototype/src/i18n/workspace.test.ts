@@ -47,3 +47,20 @@ test("workspace catalog parity and display language preserve schedule arguments 
     assert.equal(buildThreadAnalysis(null, 0).monitors.sections[0]?.title, "运行中命令");
   } finally { localeStore.setPreference("en"); }
 });
+
+test("context breakdown disclosure copy names only the hidden categories", () => {
+  try {
+    localeStore.setPreference("en");
+    assert.equal(
+      getTranslator("workspace")("showAllCategories", { count: 2 }),
+      "Show 2 more categories",
+    );
+    localeStore.setPreference("zh-CN");
+    assert.equal(
+      getTranslator("workspace")("showAllCategories", { count: 2 }),
+      "显示其余 2 类",
+    );
+  } finally {
+    localeStore.setPreference("en");
+  }
+});

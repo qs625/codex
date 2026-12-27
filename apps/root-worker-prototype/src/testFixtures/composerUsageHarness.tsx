@@ -13,7 +13,9 @@ import type {
   Thread,
 } from "../types";
 import type { ComposerDraft } from "../lib/composerDraft";
+import "../theme.css";
 import "../styles.css";
+import "../ui-primitives.css";
 
 const known: CacheUsageSnapshot = {
   epochId: "epoch", reportedRequests: "3", endedRequests: "3",

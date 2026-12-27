@@ -268,13 +268,6 @@
   white-space: nowrap;
 }
 
-.ta__ctx-swatch {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-}
-
 .ta__ctx-top-value {
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;

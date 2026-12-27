@@ -272,6 +272,29 @@ test("usage popups open on hover and keep only values", { timeout: 60_000 }, asy
     const context = page.getByRole("dialog");
     await context.waitFor();
     assert.ok(await context.locator(".composer-context-legend li").count() > 0);
+    const legendSwatches = context.locator(".composer-context-legend .ui-context-swatch");
+    assert.equal(
+      await legendSwatches.count(),
+      await context.locator(".composer-context-legend li").count(),
+    );
+    assert.equal(await context.locator(".composer-context-legend i").count(), 0);
+    assert.deepEqual(
+      await legendSwatches.first().evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          width: style.width,
+          height: style.height,
+          borderRadius: style.borderRadius,
+          background: style.backgroundColor,
+        };
+      }),
+      {
+        width: "7px",
+        height: "7px",
+        borderRadius: "2px",
+        background: "rgb(192, 132, 26)",
+      },
+    );
     assert.equal(await context.locator(".composer-context-legend [title]").count(), 0);
     assert.equal(await context.locator("small").count(), 0);
     assert.equal(await context.locator("header").count(), 0);
