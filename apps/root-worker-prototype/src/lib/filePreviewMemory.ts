@@ -1,4 +1,4 @@
-import type { FilePreview, RightPanelView } from "../types";
+import type { FilePanelView, FilePreview, RightPanelView } from "../types";
 
 export type FilePreviewMemoryByRootId = Record<string, FilePreview>;
 
@@ -23,8 +23,11 @@ export function getProjectFilePreview(
   return rootId ? (memory[rootId] ?? null) : null;
 }
 
-export function shouldRestoreProjectFilePreview(rightPanelView: RightPanelView) {
-  return rightPanelView === "preview";
+export function shouldRestoreProjectFilePreview(
+  rightPanelView: RightPanelView,
+  filePanelView: FilePanelView,
+) {
+  return rightPanelView === "preview" && filePanelView === "preview";
 }
 
 /// Guards the preview restore effect. A failed load reports its error and then

@@ -239,9 +239,11 @@ test("App retains panel, workspace, browser, and global error composition", () =
     "preserveRightPanel",
     "setRightPanelView",
     "setIsRightPanelCollapsed",
+    "setFilePanelView",
     "loadPreview",
   ]);
   assert.ok(compactText(loadFilePreview).includes('setRightPanelView("preview")'));
+  assert.ok(compactText(loadFilePreview).includes('setFilePanelView("preview")'));
 
   // Browser preview outcomes: ignored returns, unavailable reports an error,
   // otherwise the URL is opened.
@@ -263,6 +265,7 @@ test("App retains panel, workspace, browser, and global error composition", () =
   // The preview controller never touches the panel/browser shell state.
   assertIdentifiersAbsent(controller, [
     "setRightPanelView",
+    "setFilePanelView",
     "setIsRightPanelCollapsed",
     "setBrowserNavigationRequest",
   ]);

@@ -65,6 +65,7 @@ test("shows the Browser action only for loaded preview-mode HTML files", () => {
 
   assert.equal(
     filePreviewOpenInBrowserActionVisible({
+      filePanelView: "preview",
       preview,
       previewError: null,
       previewLoading: false,
@@ -73,6 +74,16 @@ test("shows the Browser action only for loaded preview-mode HTML files", () => {
   );
   assert.equal(
     filePreviewOpenInBrowserActionVisible({
+      filePanelView: "tree",
+      preview,
+      previewError: null,
+      previewLoading: false,
+    }),
+    false,
+  );
+  assert.equal(
+    filePreviewOpenInBrowserActionVisible({
+      filePanelView: "preview",
       preview,
       previewError: "Failed",
       previewLoading: false,
@@ -81,6 +92,7 @@ test("shows the Browser action only for loaded preview-mode HTML files", () => {
   );
   assert.equal(
     filePreviewOpenInBrowserActionVisible({
+      filePanelView: "preview",
       preview,
       previewError: null,
       previewLoading: true,
@@ -92,6 +104,7 @@ test("shows the Browser action only for loaded preview-mode HTML files", () => {
 test("hides the Browser action until a host-issued local document is available", () => {
   assert.equal(
     filePreviewOpenInBrowserActionVisible({
+      filePanelView: "preview",
       preview: makePreview({ localDocument: null }),
       previewError: null,
       previewLoading: false,
