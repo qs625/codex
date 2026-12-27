@@ -679,8 +679,8 @@ impl FileWatcher {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) async fn send_paths_for_test(&self, paths: Vec<PathBuf>) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn send_paths_for_test(&self, paths: Vec<PathBuf>) {
         Self::notify_subscribers(&self.state, self.inner.as_ref(), &paths).await;
     }
 

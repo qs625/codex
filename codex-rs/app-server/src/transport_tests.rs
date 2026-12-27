@@ -463,7 +463,7 @@ async fn broadcast_does_not_block_on_slow_connection() {
 }
 
 #[tokio::test]
-async fn to_connection_stdio_waits_instead_of_disconnecting_when_writer_queue_is_full() {
+async fn to_connection_without_disconnect_waits_when_writer_queue_is_full() {
     let connection_id = ConnectionId(3);
     let (writer_tx, mut writer_rx) = mpsc::channel(1);
     writer_tx
@@ -516,5 +516,51 @@ async fn to_connection_stdio_waits_instead_of_disconnecting_when_writer_queue_is
         OutgoingMessage::AppServerNotification(ServerNotification::ConfigWarning(
             ConfigWarningNotification { summary, .. }
         )) if summary == "second"
+    ));
+}
+
+#[tokio::test]
+async fn to_connection_disconnects_when_disconnectable_writer_queue_is_full() {
+    let connection_id = ConnectionId(4);
+    let (writer_tx, mut writer_rx) = mpsc::channel(1);
+    writer_tx
+        .send(QueuedOutgoingMessage::new(config_warning_message("queued")))
+        .await
+        .expect("channel should accept the first queued message");
+    let disconnect_token = CancellationToken::new();
+
+    let mut connections = HashMap::new();
+    connections.insert(
+        connection_id,
+        connection_state(
+            writer_tx,
+            /*initialized*/ true,
+            /*experimental_capable*/ true,
+            HashSet::new(),
+            Some(disconnect_token.clone()),
+        ),
+    );
+
+    timeout(
+        Duration::from_millis(100),
+        route_to_connection(
+            &mut connections,
+            connection_id,
+            config_warning_message("second"),
+        ),
+    )
+    .await
+    .expect("routing should not block when a disconnectable writer queue is full");
+
+    assert!(disconnect_token.is_cancelled());
+    assert!(!connections.contains_key(&connection_id));
+    let queued = writer_rx
+        .try_recv()
+        .expect("the previously queued message should remain buffered");
+    assert!(matches!(
+        queued.message,
+        OutgoingMessage::AppServerNotification(ServerNotification::ConfigWarning(
+            ConfigWarningNotification { summary, .. }
+        )) if summary == "queued"
     ));
 }
