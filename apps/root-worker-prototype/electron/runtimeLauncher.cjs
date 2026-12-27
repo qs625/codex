@@ -24,6 +24,20 @@ function createRuntimeLauncher({
           ...invocationOptions,
         }),
       ),
+    selectCandidate: (requestPath) =>
+      normalizeSelectCandidateResult(
+        invokeLauncher(
+          launcherPath,
+          [
+            "--state-root",
+            stateRoot,
+            "select-candidate",
+            "--request",
+            requireRequestPath(requestPath),
+          ],
+          { ...invocationOptions },
+        ),
+      ),
   };
 }
 
@@ -33,6 +47,33 @@ function normalizeStatusResult(response) {
     throw new Error("Runtime launcher status did not return typed control state");
   }
   return result;
+}
+
+function normalizeSelectCandidateResult(response) {
+  const result = response?.result ?? response;
+  if (
+    !result ||
+    typeof result !== "object" ||
+    typeof result.activationId !== "string" ||
+    result.activationId.trim().length === 0 ||
+    typeof result.releaseId !== "string" ||
+    result.releaseId.trim().length === 0 ||
+    !result.control ||
+    typeof result.control !== "object"
+  ) {
+    throw new Error(
+      "Runtime launcher select-candidate did not return a typed selection result",
+    );
+  }
+  return result;
+}
+
+function requireRequestPath(requestPath) {
+  const normalized = normalizeString(requestPath);
+  if (!normalized) {
+    throw new Error("Runtime launcher select-candidate requires a request path");
+  }
+  return normalized;
 }
 
 function resolveRuntimeLauncherPath({

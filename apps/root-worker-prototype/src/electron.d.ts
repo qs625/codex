@@ -173,6 +173,38 @@ declare global {
         code?: string;
         message?: string;
       }>;
+      clientUpdateCheck: (options?: {
+        currentVersion?: string;
+        feedUrl?: string;
+        enabled?: boolean;
+      }) => Promise<{
+        ok: boolean;
+        available?: boolean;
+        reason?: string;
+        code?: string;
+        message?: string;
+        version?: string;
+        zipUrl?: string;
+        sha512?: string;
+        size?: number;
+        currentVersion?: string;
+        feedUrl?: string;
+        checkedAt?: number;
+      }>;
+      clientUpdateInstall: (options: {
+        zipPath: string;
+        activationId?: string;
+      }) => Promise<{
+        ok: boolean;
+        code?: string;
+        message?: string;
+        activationId?: string;
+        releaseId?: string;
+        incomingRoot?: string;
+        authorities?: string[];
+        restartRequired?: boolean;
+        restartSuggested?: boolean;
+      }>;
       cloudLogout: () => Promise<{ ok: boolean; code?: string; message?: string }>;
       cloudStatus: () => Promise<{
         loggedIn: boolean;
