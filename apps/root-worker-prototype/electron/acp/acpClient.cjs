@@ -24,6 +24,12 @@ const MAX_STDOUT_BUFFER_SLACK_CHARS = 64 * 1024;
 const SECRET_PATTERNS = [
   /Bearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /("?(?:token|authorization|adminToken|accessToken|refreshToken)"?\s*[:=]\s*"?)[^"\s,}]+/gi,
+  // `x-api-key: …` / `"x-api-key":"…"` and bare `…_TOKEN=…` / `…_KEY=…`
+  // (e.g. MORPHEUS_BROWSER_MCP_ADMIN_TOKEN=…, ANTHROPIC_API_KEY=…). The
+  // named-field pattern above only matches exact keys, so a prefixed name
+  // would otherwise survive redaction when it is not a known literal secret.
+  /("?x-api-key"?\s*[:=]\s*"?)[^"\s,}]+/gi,
+  /(\b[A-Z][A-Z0-9_]*(?:TOKEN|API_KEY|SECRET)\s*[:=]\s*"?)[^"\s,}]+/g,
 ];
 
 function acpError(code, message, extra = {}) {

@@ -2364,10 +2364,14 @@ ipcMain.handle("codex:startSelfCommand", async (_event, payload = {}) => {
 });
 
 ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
+  // Token revoke has one owner per thread kind: the ACP service revokes (and
+  // forgets the thread kind) inside its own archive; main only revokes native
+  // threads, whose transport never goes through the ACP service.
+  const acpThread = threadTransport.isAcpThread(threadId);
   await threadTransport.request(threadId, "thread/archive", { threadId });
   threadRuntimeById.delete(threadId);
   purgeSchedulesForThread(threadId);
-  browserMcpServer.revokeThreadToken?.(threadId);
+  if (!acpThread) browserMcpServer.revokeThreadToken?.(threadId);
   // Retire the client-owned identity too, or the archived agent keeps being
   // listed/addressable (`closed_at IS NULL`). The server archive cascades to the
   // subtree, so retire the client subtree as well. Idempotent: `close_agent`
@@ -2377,6 +2381,7 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
 });
 
 ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
+  const acpThread = threadTransport.isAcpThread(threadId);
   const response = await threadTransport.request(threadId, "agent/delete", { threadId });
   const deletedThreadIds = Array.isArray(response?.deletedThreadIds)
     ? response.deletedThreadIds
@@ -2384,12 +2389,14 @@ ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
   for (const deletedThreadId of deletedThreadIds) {
     threadRuntimeById.delete(deletedThreadId);
     purgeSchedulesForThread(deletedThreadId);
-    browserMcpServer.revokeThreadToken?.(deletedThreadId);
+    if (!(acpThread && deletedThreadId === threadId)) {
+      browserMcpServer.revokeThreadToken?.(deletedThreadId);
+    }
     if (threadTransport.isRemoteThread(deletedThreadId)) {
       void remoteThreadRegistry.disconnect(deletedThreadId);
     }
   }
-  browserMcpServer.revokeThreadToken?.(threadId);
+  if (!acpThread) browserMcpServer.revokeThreadToken?.(threadId);
   // Always retire the requested thread too: `AlreadyDeleted` returns an empty
   // list, but its client identity (and its subtree) must still be closed (the
   // ghost-agent case).

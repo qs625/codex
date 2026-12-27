@@ -152,6 +152,19 @@ test("codex:createThread routes ACP providers to the ACP service and keeps nativ
   });
   assert.equal(nativeCalls.length, 0, "ACP creation must not hit the native app-server");
   assert.equal(acpResult.thread.id, "acp-1");
+  // The ACP thread's cwd must reach main's threadCwd map (rememberThreadIdentity
+  // calls rememberThreadCwd) or `manage_project_tasks` would have no defaultCwd.
+  assert.deepEqual(
+    plain(identities.filter((entry) => entry.thread).map((entry) => ({
+      id: entry.thread.id,
+      cwd: entry.thread.cwd,
+    }))),
+    [
+      { id: "acp-1", cwd: "/project" },
+      { id: "acp-1", cwd: "/project" },
+    ],
+    "ACP create threads are remembered with their cwd",
+  );
   assert.deepEqual(plain(runtime.get("acp-1")), {
     model: "gpt-5",
     modelProvider: "codex-acp",
@@ -177,6 +190,13 @@ test("codex:createThread routes ACP providers to the ACP service and keeps nativ
   assert.equal(nativeCalls[1].method, "thread/name/set");
   assert.equal(nativeResult.thread.id, "native-1");
   assert.equal(acpCalls.length, 2, "native providers keep the existing path");
+  assert.equal(
+    identities.some(
+      (entry) => entry.thread?.id === "native-1" && entry.thread?.cwd === "/project",
+    ),
+    true,
+    "native create threads are remembered with their cwd too",
+  );
 });
 
 test("codex:bootstrap merges cached ACP threads with normalization and identity registration", async () => {
@@ -219,4 +239,54 @@ test("codex:bootstrap merges cached ACP threads with normalization and identity 
     { store: "store", threadId: "acp-1", options: { deriveRoot: true } },
     { remembered: "acp-1" },
   ]);
+});
+
+test("codex:archiveThread revokes the token once: ACP service owns it, main owns native", async () => {
+  for (const [threadId, acpThread, expectedRevoked] of [
+    ["acp-1", true, []],
+    ["native-1", false, ["native-1"]],
+  ]) {
+    const requests = [];
+    const revoked = [];
+    const handler = loadHandler("codex:archiveThread", {
+      threadTransport: {
+        isAcpThread: (id) => id === "acp-1",
+        request: async (id, method, params) => {
+          requests.push({ id, method, params });
+          return { ok: true };
+        },
+      },
+      threadRuntimeById: new Map(),
+      purgeSchedulesForThread: () => {},
+      browserMcpServer: { revokeThreadToken: (id) => revoked.push(id) },
+      archiveThreadIdentityCleanup: () => {},
+      getInterAgentStore: () => "store",
+    });
+    await handler({}, threadId);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].method, "thread/archive");
+    assert.deepEqual(revoked, expectedRevoked, `threadId=${threadId}`);
+    assert.equal(acpThread, threadId.startsWith("acp-"));
+  }
+});
+
+test("codex:deleteAgent leaves ACP token revoke to the service and keeps native revoke", async () => {
+  const revoked = [];
+  const handler = loadHandler("codex:deleteAgent", {
+    threadTransport: {
+      isAcpThread: (id) => id === "acp-1",
+      isRemoteThread: () => false,
+      request: async () => ({ deletedThreadIds: ["acp-1", "native-child"] }),
+    },
+    threadRuntimeById: new Map(),
+    purgeSchedulesForThread: () => {},
+    browserMcpServer: { revokeThreadToken: (id) => revoked.push(id) },
+    remoteThreadRegistry: { disconnect: () => {} },
+    deleteAgentIdentityCleanup: () => {},
+    getInterAgentStore: () => "store",
+  });
+  await handler({}, "acp-1");
+  // The ACP service revokes its own thread inside agent/delete; main must not
+  // duplicate it, but must still revoke every non-ACP deleted thread.
+  assert.deepEqual(revoked, ["native-child"]);
 });
