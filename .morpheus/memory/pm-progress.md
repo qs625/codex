@@ -3123,3 +3123,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 120（run 1278391387906 @9d70b66c95）succeeded 1653s → /tmp/capsule120/3821600986/morpheus-capsule-9d70b66c9-arm64.tar.gz → 解包 capsule-1798402747410-ddebb2dffe920306（releaseId sha256:f2ae52c31a3e0b02dc359ea5539fe17ff7233472e2269224c5c710ff0d4fcf85，sourceCommit 9d70b66c95）→ incoming → select-candidate rev 553558 → request_runtime_restart（aborted by user 但客户端已重启）→ 生效 rev 553560，directChild pid 36384，externalPrevious c026c9c0（Capsule 119）。
 - 安装态验收（app-ui browser evaluate）：打开设置 → 导航 4 组标题 账号/模型/Agent/应用，10 个 tab 云端账号/模型与推理/Provider/执行与安全/指令/Compact/Skill/外观与语言/终端/移动端；作用域行「本机默认 + 目标：/Users/bytedance/.morpheus/config.toml」；选中态 bg rgba(111,168,255,0.16)、color rgb(156,194,255)、inset ring 1px（.ui-tab 配方），未选中 bg rgba(255,255,255,0.06)（dark --bg-hover）；模型与推理 6 字段（默认 Provider/图片生成 Provider/默认模型/推理强度/回答详细程度/个性）；执行与安全 3 字段（审批策略/沙箱模式/网页搜索）；终端（字体/字号/行高）；移动端（Android 配套应用/WebSocket 地址/Bearer token/显示二维码）；外观与语言（语言/外观）；Provider 列表正常。
 - 04:30 T69-113（dev-4）仍无提交；逃逸工单 7724009870143407155 仍审批中。
+
+## 2026-12-28 04:30–05:40 派 T69-131（archive 顺序+错误契约）；T69-113 owner 仍在长跑定位；逃逸仍二级审批
+
+- 04:35 催办逃逸工单（cloud-approval ticket reminder send）；仍 level_2_approval jianwei.shi。
+- 05:30 检查 owner_dev_4 rollout（~/.morpheus/sessions/rollout-01a2842a-.../compact-000075.jsonl）：仍在读 thread-history/App.tsx 代码推理，约 05:06 compact 过，05:31 还在跑；已两次 followup 要求收敛（15 分钟内按两条最可疑链路做最小修复或锁定现状）。
+- 05:35 新建 T69-131（62e97d59-b32d-4d4a-819a-30beb39365b2）派 owner_dev（dev checkout，分支 fix/t69-131-archive-error-contract @a98ee81e6c）：T69-127 P2-4（thread/archive 先 store 后 teardown，失败不留半拆状态；archived_thread_ids/通知规则明确化）+ P1-2（缺失 rollout 统一 store-error classifier，跨 RPC 契约测试）。
+- 控制面 1.0.0.123 升级仍等逃逸审批。TOS 方案仍等用户选。
