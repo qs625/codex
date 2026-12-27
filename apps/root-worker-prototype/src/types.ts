@@ -1200,6 +1200,8 @@ export type ProjectTaskCreateResult =
       error: { code: string; message: string };
     };
 
+export type FilePanelView = "preview" | "tree";
+
 type FilePreviewImage = {
   path: string;
   mimeType: string;

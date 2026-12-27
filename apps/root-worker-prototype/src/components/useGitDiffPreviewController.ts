@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isChatCompatCwd } from "../lib/chatCompat";
-import type { FilePreview } from "../types";
+import type { FilePanelView, FilePreview } from "../types";
 import { UiError } from "../lib/shared";
 import { filesText } from "../i18n/catalogs/files";
 import {
@@ -319,6 +319,7 @@ export function useGitDiffPreviewController({
   onGitDiffPreviewChange,
   onOpenWorkspaceFiles,
   onSetActiveView,
+  onSetFilePanelView,
   preview,
   previewRootId,
   workspaceTabsEnabled,
@@ -327,6 +328,7 @@ export function useGitDiffPreviewController({
   onGitDiffPreviewChange?: (state: GitDiffPreviewState) => void;
   onOpenWorkspaceFiles?: () => void;
   onSetActiveView: (value: "preview") => void;
+  onSetFilePanelView: (value: "preview") => void;
   preview: FilePreview | null;
   previewRootId: string | null;
   workspaceTabsEnabled: boolean;
@@ -356,6 +358,7 @@ export function useGitDiffPreviewController({
         onGitDiffPreviewChange?.(state);
       },
       onRouteManagerPreview: () => {
+        onSetFilePanelView("preview");
         onSetActiveView("preview");
         onOpenWorkspaceFiles?.();
       },
@@ -369,6 +372,7 @@ export function useGitDiffPreviewController({
     onGitDiffPreviewChange,
     onOpenWorkspaceFiles,
     onSetActiveView,
+    onSetFilePanelView,
     workspaceTabsEnabled,
   ]);
 
@@ -389,8 +393,15 @@ export function useGitDiffPreviewController({
 
   useLayoutEffect(() => () => lifecycle.dispose(), [lifecycle]);
 
+  const fileSourcePanelView: FilePanelView =
+    !workspaceTabsEnabled &&
+    (gitDiffPreview.loading || gitDiffPreview.diff || gitDiffPreview.error)
+      ? "preview"
+      : "tree";
+
   return {
     clearGitDiffPreview: lifecycle.clear,
+    fileSourcePanelView,
     gitDiffPreview,
     openGitCommitFileDiff: lifecycle.openCommitFileDiff,
     openGitFileDiff: lifecycle.openWorktreeDiff,
