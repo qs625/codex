@@ -214,14 +214,14 @@ mod root_thread_provider_resolution_tests {
 }
 
 impl ThreadRequestProcessor {
-    pub(super) async fn thread_start_inner(
+    pub(crate) async fn thread_start(
         &self,
         request_id: ConnectionRequestId,
         params: ThreadStartParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
         request_context: RequestContext,
-    ) -> Result<(), JSONRPCErrorError> {
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let ThreadStartParams {
             thread_provider,
             thread_mode,
@@ -335,37 +335,25 @@ impl ThreadRequestProcessor {
         };
         self.background_tasks
             .spawn(thread_start_task.instrument(request_context.span()));
-        Ok(())
+        Ok(None)
     }
 
-    pub(super) async fn thread_resume_inner(
+    pub(crate) async fn thread_resume(
         &self,
         request_id: ConnectionRequestId,
         params: ThreadResumeParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-    ) -> Result<(), JSONRPCErrorError> {
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let request_thread_id = ThreadId::from_string(&params.thread_id).ok();
         if let Some(thread_id) = request_thread_id
             && pending_thread_unload_is_closing(&self.pending_thread_unloads, thread_id).await
         {
-            self.outgoing
-                .send_error(
-                    request_id,
-                    thread_closing_resume_error(thread_id),
-                )
-                .await;
-            return Ok(());
+            return Err(thread_closing_resume_error(thread_id));
         }
 
         if params.sandbox.is_some() && params.permissions.is_some() {
-            self.outgoing
-                .send_error(
-                    request_id,
-                    permissions_sandbox_conflict_error(),
-                )
-                .await;
-            return Ok(());
+            return Err(permissions_sandbox_conflict_error());
         }
         if params.persist_extended_history {
             self.send_persist_extended_history_deprecation_notice(request_id.connection_id)
@@ -384,20 +372,14 @@ impl ThreadRequestProcessor {
         // under the lock below so the establish observes post-lock (e.g.
         // archived) state.
         let path_probe_source = if params.history.is_none() && params.path.is_some() {
-            match self
-                .read_stored_thread_for_resume(
+            Some(
+                self.read_stored_thread_for_resume(
                     &params.thread_id,
                     params.path.as_ref(),
                     /*include_history*/ false,
                 )
-                .await
-            {
-                Ok(stored_thread) => Some(stored_thread),
-                Err(error) => {
-                    self.outgoing.send_error(request_id, error).await;
-                    return Ok(());
-                }
-            }
+                .await?,
+            )
         } else {
             None
         };
@@ -431,12 +413,9 @@ impl ThreadRequestProcessor {
             )
             .await
         {
-            Ok(true) => return Ok(()),
+            Ok(true) => return Ok(None),
             Ok(false) => {}
-            Err(error) => {
-                self.outgoing.send_error(request_id, error).await;
-                return Ok(());
-            }
+            Err(error) => return Err(error),
         }
 
         let ThreadResumeParams {
@@ -462,35 +441,17 @@ impl ThreadRequestProcessor {
         let include_turns = !exclude_turns;
 
         let (thread_history, resume_source_thread) = if let Some(history) = history {
-            match self.resume_thread_from_history(history.as_slice()).await {
-                Ok(thread_history) => (thread_history, None),
-                Err(error) => {
-                    self.outgoing.send_error(request_id, error).await;
-                    return Ok(());
-                }
-            }
+            (self.resume_thread_from_history(history.as_slice()).await?, None)
         } else {
-            let mut source_thread = match self
+            let mut source_thread = self
                 .read_stored_thread_for_resume(
                     &thread_id,
                     path.as_ref(),
                     /*include_history*/ true,
                 )
-                .await
-            {
-                Ok(stored_thread) => stored_thread,
-                Err(error) => {
-                    self.outgoing.send_error(request_id, error).await;
-                    return Ok(());
-                }
-            };
-            match self.take_stored_thread_initial_history(&mut source_thread).await {
-                Ok(thread_history) => (thread_history, Some(source_thread)),
-                Err(error) => {
-                    self.outgoing.send_error(request_id, error).await;
-                    return Ok(());
-                }
-            }
+                .await?;
+            let thread_history = self.take_stored_thread_initial_history(&mut source_thread).await?;
+            (thread_history, Some(source_thread))
         };
         let resume_session_source = resume_source_thread
             .as_ref()
@@ -560,7 +521,7 @@ impl ThreadRequestProcessor {
         // only when the caller did not pick one itself.
         let persisted_model_provider_override =
             !caller_selected_provider && typesafe_overrides.model_provider.is_some();
-        let config = match load_resume_config(
+        let config = load_resume_config(
             &self.config_manager,
             request_overrides,
             typesafe_overrides,
@@ -572,14 +533,7 @@ impl ThreadRequestProcessor {
             /*prefer_persisted_cwd*/ false,
             persisted_model_provider_override,
         )
-        .await
-        {
-            Ok(config) => config,
-            Err(error) => {
-                self.outgoing.send_error(request_id, error).await;
-                return Ok(());
-            }
-        };
+        .await?;
 
         let instruction_sources = Self::instruction_sources_from_config(&config).await;
         let response_history = thread_history.clone();
@@ -615,23 +569,18 @@ impl ThreadRequestProcessor {
                     session_configured,
                     ..
                 } = thread_processor_new_thread(new_thread);
-                if let Err(err) = self
+                self
                     .set_app_server_client_info(
                         thread_id,
                         app_server_client_name,
                         app_server_client_version,
                     )
-                    .await
-                {
-                    self.outgoing.send_error(request_id, err).await;
-                    return Ok(());
-                }
+                    .await?;
                 let SessionConfiguredEvent { rollout_path, .. } = session_configured;
                 let Some(rollout_path) = rollout_path else {
-                    let error =
-                        internal_error(format!("rollout path missing for thread {thread_id}"));
-                    self.outgoing.send_error(request_id, error).await;
-                    return Ok(());
+                    return Err(internal_error(format!(
+                        "rollout path missing for thread {thread_id}"
+                    )));
                 };
                 // Auto-attach a thread listener when resuming a thread.
                 log_listener_attach_result(
@@ -642,24 +591,15 @@ impl ThreadRequestProcessor {
                     "thread",
                 );
 
-                let (mut thread, usage_snapshot, live_snapshot) = match self
-                    .load_thread_from_resume_source_or_send_internal(
+                let (mut thread, usage_snapshot, live_snapshot) = self
+                    .load_thread_from_resume_source(
                         thread_id,
                         &response_history,
                         rollout_path.as_path(),
                         resume_source_thread,
                         include_turns,
                     )
-                    .await
-                {
-                    Ok(result) => result,
-                    Err(message) => {
-                        self.outgoing
-                            .send_error(request_id, internal_error(message))
-                            .await;
-                        return Ok(());
-                    }
-                };
+                    .await?;
                 let config_snapshot = live_snapshot.config_snapshot;
                 thread.thread_source = config_snapshot.thread_source.map(Into::into);
                 overlay_live_root_agent_metadata(&mut thread, &config_snapshot);
@@ -746,11 +686,10 @@ impl ThreadRequestProcessor {
                     .await;
             }
             Err(err) => {
-                let error = thread_materialization_error("resuming", err);
-                self.outgoing.send_error(request_id, error).await;
+                return Err(thread_materialization_error("resuming", err));
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     pub(super) async fn load_and_apply_persisted_resume_metadata(
@@ -1664,7 +1603,7 @@ impl ThreadRequestProcessor {
         clippy::await_holding_invalid_type,
         reason = "the startup-resume guard is held across the per-thread load so exactly one restore runs per thread and later callers observe the already-loaded thread"
     )]
-    pub(super) async fn restore_active_event_subscription_threads_on_startup_inner(&self) {
+    pub(crate) async fn restore_active_event_subscription_threads_on_startup(&self) {
         let thread_ids = match self
             .thread_store
             .list_thread_ids_with_active_subscriptions()
@@ -1824,26 +1763,26 @@ impl ThreadRequestProcessor {
             .map_err(thread_store_resume_read_error)
     }
 
-    pub(super) async fn load_thread_from_resume_source_or_send_internal(
+    pub(super) async fn load_thread_from_resume_source(
         &self,
         thread_id: ThreadId,
         thread_history: &InitialHistory,
         rollout_path: &Path,
         resume_source_thread: Option<StoredThread>,
         include_turns: bool,
-    ) -> std::result::Result<
+    ) -> Result<
         (
             Thread,
             super::context_usage_replay::ReplayThreadUsageSnapshot,
             thread_service_api::LiveThreadSnapshot,
         ),
-        String,
+        JSONRPCErrorError,
     > {
         let live_snapshot = self
             .live_thread_inspection
             .live_thread_snapshot(thread_id)
             .await
-            .map_err(|err| format!("failed to read live thread snapshot: {err}"))?;
+            .map_err(|err| internal_error(format!("failed to read live thread snapshot: {err}")))?;
         let config_snapshot = &live_snapshot.config_snapshot;
         let session_id = live_snapshot.info.session_id.to_string();
         let thread = match thread_history {
@@ -1875,9 +1814,9 @@ impl ThreadRequestProcessor {
                             &self.config.cwd,
                         )
                         .0),
-                        Err(read_err) => {
-                            Err(format!("failed to read thread from store: {read_err}"))
-                        }
+                        Err(read_err) => Err(internal_error(format!(
+                            "failed to read thread from store: {read_err}"
+                        ))),
                     }
                 }
             }
@@ -1891,9 +1830,9 @@ impl ThreadRequestProcessor {
                 thread.preview = preview_from_rollout_items(items);
                 Ok(thread)
             }
-            InitialHistory::New | InitialHistory::Cleared => Err(format!(
+            InitialHistory::New | InitialHistory::Cleared => Err(internal_error(format!(
                 "failed to build resume response for thread {thread_id}: initial history missing"
-            )),
+            ))),
         };
         let mut thread = thread?;
         thread.id = thread_id.to_string();
@@ -1956,13 +1895,13 @@ impl ThreadRequestProcessor {
         }
     }
 
-    pub(super) async fn thread_fork_inner(
+    pub(crate) async fn thread_fork(
         &self,
         request_id: ConnectionRequestId,
         params: ThreadForkParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-    ) -> Result<(), JSONRPCErrorError> {
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let ThreadForkParams {
             thread_id,
             path,
@@ -2235,7 +2174,7 @@ impl ThreadRequestProcessor {
         self.outgoing
             .send_server_notification(ServerNotification::ThreadStarted(notif))
             .await;
-        Ok(())
+        Ok(None)
     }
 }
 

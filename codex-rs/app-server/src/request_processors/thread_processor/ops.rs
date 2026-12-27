@@ -282,11 +282,12 @@ impl ThreadRequestProcessor {
             .await;
     }
 
-    pub(super) async fn thread_unsubscribe_response_inner(
+    pub(crate) async fn thread_unsubscribe(
         &self,
+        request_id: &ConnectionRequestId,
         params: ThreadUnsubscribeParams,
-        connection_id: ConnectionId,
-    ) -> Result<ThreadUnsubscribeResponse, JSONRPCErrorError> {
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
+        let connection_id = request_id.connection_id;
         let thread_id = parse_thread_id(&params.thread_id)?;
         if pending_thread_unload_is_closing(&self.pending_thread_unloads, thread_id).await {
             return Err(thread_closing_error(thread_id));
@@ -298,9 +299,12 @@ impl ThreadRequestProcessor {
             .await
         {
             self.finalize_thread_teardown(thread_id).await;
-            return Ok(ThreadUnsubscribeResponse {
-                status: ThreadUnsubscribeStatus::NotLoaded,
-            });
+            return Ok(Some(
+                ThreadUnsubscribeResponse {
+                    status: ThreadUnsubscribeStatus::NotLoaded,
+                }
+                .into(),
+            ));
         };
 
         let was_subscribed = self
@@ -313,7 +317,7 @@ impl ThreadRequestProcessor {
         } else {
             ThreadUnsubscribeStatus::NotSubscribed
         };
-        Ok(ThreadUnsubscribeResponse { status })
+        Ok(Some(ThreadUnsubscribeResponse { status }.into()))
     }
 
     pub(super) fn listener_task_context(&self) -> ListenerTaskContext {
@@ -761,10 +765,10 @@ impl ThreadRequestProcessor {
         overrides
     }
 
-    pub(super) async fn thread_increment_elicitation_inner(
+    pub(crate) async fn thread_increment_elicitation(
         &self,
         params: ThreadIncrementElicitationParams,
-    ) -> Result<ThreadIncrementElicitationResponse, JSONRPCErrorError> {
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let thread_id = parse_thread_id(&params.thread_id)?;
         let count = self
             .live_thread_elicitation
@@ -778,16 +782,19 @@ impl ThreadRequestProcessor {
                     "failed to increment out-of-band elicitation counter: {err}"
                 )),
             })?;
-        Ok(ThreadIncrementElicitationResponse {
-            count,
-            paused: count > 0,
-        })
+        Ok(Some(
+            ThreadIncrementElicitationResponse {
+                count,
+                paused: count > 0,
+            }
+            .into(),
+        ))
     }
 
-    pub(super) async fn thread_decrement_elicitation_inner(
+    pub(crate) async fn thread_decrement_elicitation(
         &self,
         params: ThreadDecrementElicitationParams,
-    ) -> Result<ThreadDecrementElicitationResponse, JSONRPCErrorError> {
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let thread_id = parse_thread_id(&params.thread_id)?;
         let count = self
             .live_thread_elicitation
@@ -802,13 +809,16 @@ impl ThreadRequestProcessor {
                     "failed to decrement out-of-band elicitation counter: {err}"
                 )),
             })?;
-        Ok(ThreadDecrementElicitationResponse {
-            count,
-            paused: count > 0,
-        })
+        Ok(Some(
+            ThreadDecrementElicitationResponse {
+                count,
+                paused: count > 0,
+            }
+            .into(),
+        ))
     }
 
-    pub(super) async fn thread_set_name_response_inner(
+    pub(super) async fn thread_set_name_response(
         &self,
         thread_id: ThreadId,
         name: String,
@@ -828,7 +838,7 @@ impl ThreadRequestProcessor {
         Ok(ThreadSetNameResponse {})
     }
 
-    pub(super) async fn thread_memory_mode_set_response_inner(
+    pub(super) async fn thread_memory_mode_set_response(
         &self,
         params: ThreadMemoryModeSetParams,
     ) -> Result<ThreadMemoryModeSetResponse, JSONRPCErrorError> {
@@ -850,7 +860,7 @@ impl ThreadRequestProcessor {
         Ok(ThreadMemoryModeSetResponse {})
     }
 
-    pub(super) async fn memory_reset_response_inner(
+    pub(super) async fn memory_reset_response(
         &self,
     ) -> Result<MemoryResetResponse, JSONRPCErrorError> {
         let state_db = self
@@ -874,7 +884,7 @@ impl ThreadRequestProcessor {
         Ok(MemoryResetResponse {})
     }
 
-    pub(super) async fn thread_metadata_update_response_inner(
+    pub(super) async fn thread_metadata_update_response(
         &self,
         params: ThreadMetadataUpdateParams,
     ) -> Result<ThreadMetadataUpdateResponse, JSONRPCErrorError> {
@@ -970,7 +980,7 @@ impl ThreadRequestProcessor {
         }
     }
 
-    pub(super) async fn thread_unarchive_inner(
+    pub(super) async fn thread_unarchive_response(
         &self,
         params: ThreadUnarchiveParams,
     ) -> Result<(ThreadUnarchiveResponse, ThreadUnarchivedNotification), JSONRPCErrorError> {
@@ -978,11 +988,11 @@ impl ThreadRequestProcessor {
         let _thread_lifecycle_guard = self
             .acquire_thread_lifecycle_lock(thread_id, "thread/unarchive")
             .await?;
-        let (response, thread_id) = self.thread_unarchive_response(thread_id).await?;
+        let (response, thread_id) = self.thread_unarchive_thread(thread_id).await?;
         Ok((response, ThreadUnarchivedNotification { thread_id }))
     }
 
-    pub(super) async fn thread_unarchive_response(
+    pub(super) async fn thread_unarchive_thread(
         &self,
         thread_id: ThreadId,
     ) -> Result<(ThreadUnarchiveResponse, String), JSONRPCErrorError> {
@@ -1009,7 +1019,7 @@ impl ThreadRequestProcessor {
         Ok((ThreadUnarchiveResponse { thread }, thread_id))
     }
 
-    pub(super) async fn thread_rollback_start(
+    pub(super) async fn thread_rollback_response(
         &self,
         request_id: &ConnectionRequestId,
         params: ThreadRollbackParams,
@@ -1089,7 +1099,7 @@ impl ThreadRequestProcessor {
         Ok(())
     }
 
-    pub(super) async fn thread_compact_start_inner(
+    pub(super) async fn thread_compact_start_response(
         &self,
         request_id: &ConnectionRequestId,
         params: ThreadCompactStartParams,
@@ -1107,7 +1117,7 @@ impl ThreadRequestProcessor {
         Ok(ThreadCompactStartResponse {})
     }
 
-    pub(super) async fn thread_background_terminals_clean_inner(
+    pub(super) async fn thread_background_terminals_clean_response(
         &self,
         request_id: &ConnectionRequestId,
         params: ThreadBackgroundTerminalsCleanParams,
@@ -1125,7 +1135,7 @@ impl ThreadRequestProcessor {
         Ok(ThreadBackgroundTerminalsCleanResponse {})
     }
 
-    pub(super) async fn thread_approve_guardian_denied_action_inner(
+    pub(super) async fn thread_approve_guardian_denied_action_response(
         &self,
         request_id: &ConnectionRequestId,
         params: ThreadApproveGuardianDeniedActionParams,

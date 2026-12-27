@@ -1649,7 +1649,7 @@ impl MessageProcessor {
             }
             ClientRequest::AgentDelete { params, .. } => {
                 self.thread_processor
-                    .agent_delete(request_id.clone(), params)
+                    .agent_delete(params)
                     .await
             }
             ClientRequest::ThreadIncrementElicitation { params, .. } => {
