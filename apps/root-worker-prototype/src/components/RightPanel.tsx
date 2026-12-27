@@ -101,10 +101,8 @@ import {
   type InjectedContextItem,
 } from "../lib/contextInspector";
 import type {
-  FilePanelView,
   FileLocation,
   FilePreview,
-  FileTreeEntry,
   RightPanelView,
   Thread,
   ThreadGoal,
@@ -215,15 +213,9 @@ export function RightPanel({
   onSetActiveView,
   onSetCollapsed,
   onSendProjectTaskMessage,
-  onSetFilePanelView,
-  onToggleTreeDirectory,
   onCancelGoal,
   onPauseGoal,
   onResumeGoal,
-  fileTreeEntriesByPath,
-  fileTreeErrorsByPath,
-  fileTreeLoadingPath,
-  expandedTreeDirectories,
   goal,
   goalAction,
   goalActionError,
@@ -294,15 +286,9 @@ export function RightPanel({
   onSetActiveView: (value: RightPanelView) => void;
   onSetCollapsed: (value: boolean) => void;
   onSendProjectTaskMessage?: (text: string) => Promise<void>;
-  onSetFilePanelView: (value: FilePanelView) => void;
-  onToggleTreeDirectory: (path: string) => void;
   onCancelGoal: () => void;
   onPauseGoal: () => void;
   onResumeGoal: () => void;
-  fileTreeEntriesByPath: Record<string, FileTreeEntry[]>;
-  fileTreeErrorsByPath: Record<string, string>;
-  fileTreeLoadingPath: string | null;
-  expandedTreeDirectories: string[];
   goal: ThreadGoal | null;
   goalAction: GoalActionKind | null;
   goalActionError: string | null;
@@ -399,7 +385,6 @@ export function RightPanel({
 
   const {
     clearGitDiffPreview,
-    fileSourcePanelView,
     gitDiffPreview,
     openGitCommitFileDiff,
     openGitFileDiff,
@@ -408,7 +393,6 @@ export function RightPanel({
     onGitDiffPreviewChange,
     onOpenWorkspaceFiles,
     onSetActiveView,
-    onSetFilePanelView,
     preview,
     previewRootId,
     workspaceTabsEnabled,
@@ -601,11 +585,6 @@ export function RightPanel({
               />
             ) : (
               <FilePreviewPanel
-                expandedTreeDirectories={expandedTreeDirectories}
-                filePanelView={fileSourcePanelView}
-                fileTreeEntriesByPath={fileTreeEntriesByPath}
-                fileTreeErrorsByPath={fileTreeErrorsByPath}
-                fileTreeLoadingPath={fileTreeLoadingPath}
                 onNavigateToSymbol={onNavigateToSymbol}
                 onOpenPreviewExternally={onOpenPreviewExternally}
                 onOpenPreviewInBrowser={onOpenPreviewInBrowser}
@@ -621,7 +600,6 @@ export function RightPanel({
                 }
                 onOpenTreeFile={openTreeFileFromPreview}
                 onPreviewUpdated={onPreviewUpdated}
-                onToggleTreeDirectory={onToggleTreeDirectory}
                 preview={preview}
                 previewError={previewError}
                 previewLoading={previewLoading}
@@ -3431,22 +3409,15 @@ export function filePreviewSourceEditorVisible(
 }
 
 export function filePreviewHeaderEditControlsVisible({
-  filePanelView,
   preview,
   previewError,
   previewLoading,
 }: {
-  filePanelView: FilePanelView;
   preview: FilePreview | null;
   previewError: string | null;
   previewLoading: boolean;
 }) {
-  return (
-    filePanelView === "preview" &&
-    !previewLoading &&
-    !previewError &&
-    filePreviewCanEdit(preview)
-  );
+  return !previewLoading && !previewError && filePreviewCanEdit(preview);
 }
 
 export function openCwdTreeFilePreview({
@@ -3514,11 +3485,6 @@ function PreviewHeaderActions({
 
 export function FilePreviewPanel({
   variant = "manager",
-  expandedTreeDirectories,
-  filePanelView,
-  fileTreeEntriesByPath,
-  fileTreeErrorsByPath,
-  fileTreeLoadingPath,
   gitDiffPreview,
   gitDiffPreviewError,
   gitDiffPreviewLoading,
@@ -3528,7 +3494,6 @@ export function FilePreviewPanel({
   onOpenUserLink,
   onOpenTreeFile,
   onPreviewUpdated,
-  onToggleTreeDirectory,
   preview,
   previewError,
   previewLoading,
@@ -3536,11 +3501,6 @@ export function FilePreviewPanel({
   thread,
 }: {
   variant?: "manager" | "workspace";
-  expandedTreeDirectories: string[];
-  filePanelView: FilePanelView;
-  fileTreeEntriesByPath: Record<string, FileTreeEntry[]>;
-  fileTreeErrorsByPath: Record<string, string>;
-  fileTreeLoadingPath: string | null;
   gitDiffPreview: GitDiffPreviewSnapshot | null;
   gitDiffPreviewError: GitDiffPreviewState["error"];
   gitDiffPreviewLoading: boolean;
@@ -3553,7 +3513,6 @@ export function FilePreviewPanel({
   onOpenUserLink?: OpenUserLink;
   onOpenTreeFile: (path: string) => void;
   onPreviewUpdated: (preview: FilePreview, rootId: string | null) => void;
-  onToggleTreeDirectory: (path: string) => void;
   preview: FilePreview | null;
   previewError: string | null;
   previewLoading: boolean;
@@ -3567,10 +3526,9 @@ export function FilePreviewPanel({
   const savePreviewDraftRef = useRef<() => void>(() => {});
   const previewRenderMode = filePreviewRenderMode(preview);
   const showingGitDiffPreview =
-    filePanelView === "preview" &&
-    (gitDiffPreviewLoading ||
-      Boolean(gitDiffPreview) ||
-      Boolean(gitDiffPreviewError));
+    gitDiffPreviewLoading ||
+    Boolean(gitDiffPreview) ||
+    Boolean(gitDiffPreviewError);
   const previewIsEditable = filePreviewCanEdit(preview);
   const {
     cancelEdit,
@@ -3605,14 +3563,12 @@ export function FilePreviewPanel({
       ? gitDiffPreviewLoading
       : previewLoading,
   };
-  const showPreviewHeaderEditControls = filePreviewHeaderEditControlsVisible({
-    filePanelView,
-    ...displayedPreviewInputs,
-  });
-  const showOpenPreviewInBrowserAction = filePreviewOpenInBrowserActionVisible({
-    filePanelView,
-    ...displayedPreviewInputs,
-  });
+  const showPreviewHeaderEditControls = filePreviewHeaderEditControlsVisible(
+    displayedPreviewInputs,
+  );
+  const showOpenPreviewInBrowserAction = filePreviewOpenInBrowserActionVisible(
+    displayedPreviewInputs,
+  );
   const threadRootPath =
     thread && !isChatCompatCwd(thread.cwd) ? thread.cwd : null;
 
@@ -3665,9 +3621,7 @@ export function FilePreviewPanel({
           ? "pdf"
           : preview?.language || "plain";
   const workspaceStatusBar =
-    isWorkspaceVariant &&
-    filePanelView === "preview" &&
-    !showingGitDiffPreview ? (
+    isWorkspaceVariant && !showingGitDiffPreview ? (
       <div className="preview-workspace-status-bar">
         <div className="preview-utility-primary">
           <span className="preview-signal plain" />
@@ -3702,21 +3656,19 @@ export function FilePreviewPanel({
       {!isWorkspaceVariant ? (
         <header className="panel-content-header preview-header">
           <div className="panel-content-copy">
-            <h2 title={filePanelView === "tree" ? threadRootPath ?? undefined : undefined}>
-              {filePanelView === "tree"
-                ? t("workspace")
-                : showingGitDiffPreview && gitDiffPreview?.path
-                  ? gitDiffPreview.path
-                  : preview
-                    ? preview.displayPath
-                    : t("linkedContext")}
+            <h2>
+              {showingGitDiffPreview && gitDiffPreview?.path
+                ? gitDiffPreview.path
+                : preview
+                  ? preview.displayPath
+                  : t("linkedContext")}
             </h2>
           </div>
           <PreviewHeaderActions
             editActions={previewHeaderEditActions}
             showOpenInBrowser={showOpenPreviewInBrowserAction}
             onOpenPreviewInBrowser={onOpenPreviewInBrowser}
-            showOpenInEditor={filePanelView === "preview"}
+            showOpenInEditor
             openInEditor={onOpenPreviewExternally}
             openInEditorDisabled={!preview || showingGitDiffPreview}
             openBrowserLabel={t("openBrowser")}
@@ -3727,20 +3679,7 @@ export function FilePreviewPanel({
       ) : null}
       {workspaceStatusBar}
 
-      {filePanelView === "tree" ? (
-        <CwdFileTreePanel
-          entriesByPath={fileTreeEntriesByPath}
-          errorsByPath={fileTreeErrorsByPath}
-          expandedDirectories={expandedTreeDirectories}
-          loadingPath={fileTreeLoadingPath}
-          onOpenFile={onOpenTreeFile}
-          onToggleDirectory={onToggleTreeDirectory}
-          rootPath={threadRootPath}
-          hasThread={thread !== null}
-        />
-      ) : null}
-      {filePanelView === "tree" ? null : (
-        <>
+      <>
           {showingGitDiffPreview ? (
             <GitDiffPreviewPanel
               diff={gitDiffPreview}
@@ -3950,7 +3889,6 @@ export function FilePreviewPanel({
             </div>
           ) : null}
         </>
-      )}
     </div>
   );
 }
@@ -4086,206 +4024,6 @@ export function GitDiffPreviewPanel({
       )}
     </div>
   );
-}
-
-function CwdFileTreePanel({
-  entriesByPath,
-  errorsByPath,
-  expandedDirectories,
-  loadingPath,
-  onOpenFile,
-  onToggleDirectory,
-  rootPath,
-  hasThread,
-}: {
-  entriesByPath: Record<string, FileTreeEntry[]>;
-  errorsByPath: Record<string, string>;
-  expandedDirectories: string[];
-  loadingPath: string | null;
-  onOpenFile: (path: string) => void;
-  onToggleDirectory: (path: string) => void;
-  rootPath: string | null;
-  hasThread: boolean;
-}) {
-  const { t } = useI18n("files");
-  const expandedDirectoryLookup =
-    buildCwdTreeExpandedDirectoryLookup(expandedDirectories);
-
-  if (!rootPath) {
-    return (
-      <div className="preview-empty">
-        <p>
-          {hasThread
-            ? t("noCwd")
-            : t("selectTree")}
-        </p>
-      </div>
-    );
-  }
-
-  const rootEntries = entriesByPath[rootPath] ?? [];
-  const isLoadingRoot = loadingPath === rootPath && rootEntries.length === 0;
-  const rootError = errorsByPath[rootPath] ?? null;
-
-  if (rootError && rootEntries.length === 0) {
-    return <div className="preview-empty">{rootError}</div>;
-  }
-
-  if (isLoadingRoot) {
-    return <div className="preview-empty">{t("loadingTree")}</div>;
-  }
-
-  return (
-    <div className="preview-tree-shell">
-      <div className="preview-utility-strip">
-        <div className="preview-utility-primary">
-          <span className="preview-signal ready" />
-          <span className="preview-tree-label">cwd</span>
-        </div>
-        <div className="preview-utility-secondary">
-          <span className="preview-utility-cwd">{rootPath}</span>
-        </div>
-      </div>
-      {rootEntries.length > 0 ? (
-        <div
-          className="cwd-tree-list"
-          role="tree"
-          aria-label={t("tree")}
-        >
-          {rootEntries.map((entry) => (
-            <CwdTreeEntryRow
-              key={entry.path}
-              depth={0}
-              entriesByPath={entriesByPath}
-              entry={entry}
-              errorsByPath={errorsByPath}
-              expandedDirectoryLookup={expandedDirectoryLookup}
-              loadingPath={loadingPath}
-              onOpenFile={onOpenFile}
-              onToggleDirectory={onToggleDirectory}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="preview-empty">
-          <p>{t("noFiles")}</p>
-        </div>
-      )}
-      {rootError && rootEntries.length > 0 ? (
-        <div className="cwd-tree-error" role="status">
-          {rootError}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function CwdTreeEntryRow({
-  depth,
-  entriesByPath,
-  entry,
-  errorsByPath,
-  expandedDirectoryLookup,
-  loadingPath,
-  onOpenFile,
-  onToggleDirectory,
-}: {
-  depth: number;
-  entriesByPath: Record<string, FileTreeEntry[]>;
-  entry: FileTreeEntry;
-  errorsByPath: Record<string, string>;
-  expandedDirectoryLookup: ReadonlySet<string>;
-  loadingPath: string | null;
-  onOpenFile: (path: string) => void;
-  onToggleDirectory: (path: string) => void;
-}) {
-  const { t } = useI18n("files");
-  const isDirectory = entry.kind === "directory";
-  const isExpanded = isDirectory && expandedDirectoryLookup.has(entry.path);
-  const childEntries = entriesByPath[entry.path] ?? [];
-  const childError = errorsByPath[entry.path] ?? null;
-  const isLoading = loadingPath === entry.path;
-
-  return (
-    <>
-      <div
-        className="cwd-tree-row"
-        role="treeitem"
-        aria-expanded={isDirectory ? isExpanded : undefined}
-        style={{ paddingLeft: `${12 + depth * 16}px` }}
-      >
-        {isDirectory ? (
-          <button
-            type="button"
-            className="ui-row cwd-tree-button directory"
-            onClick={() => onToggleDirectory(entry.path)}
-          >
-            <span className={`cwd-tree-caret ${isExpanded ? "expanded" : ""}`}>
-              ▸
-            </span>
-            <span className="cwd-tree-name" title={entry.path}>
-              {entry.name}
-            </span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="ui-row cwd-tree-button file"
-            onClick={() => onOpenFile(entry.path)}
-          >
-            <DocumentIcon />
-            <span className="cwd-tree-name" title={entry.path}>
-              {entry.name}
-            </span>
-          </button>
-        )}
-      </div>
-      {isDirectory && isExpanded ? (
-        isLoading && childEntries.length === 0 ? (
-          <div
-            className="cwd-tree-loading"
-            style={{ paddingLeft: `${28 + depth * 16}px` }}
-          >
-            {t("loading")}
-          </div>
-        ) : childEntries.length > 0 ? (
-          childEntries.map((child) => (
-            <CwdTreeEntryRow
-              key={child.path}
-              depth={depth + 1}
-              entriesByPath={entriesByPath}
-              entry={child}
-              errorsByPath={errorsByPath}
-              expandedDirectoryLookup={expandedDirectoryLookup}
-              loadingPath={loadingPath}
-              onOpenFile={onOpenFile}
-              onToggleDirectory={onToggleDirectory}
-            />
-          ))
-        ) : childError ? (
-          <div
-            className="cwd-tree-error"
-            style={{ paddingLeft: `${28 + depth * 16}px` }}
-          >
-            {childError}
-          </div>
-        ) : (
-          <div
-            className="cwd-tree-loading"
-            style={{ paddingLeft: `${28 + depth * 16}px` }}
-          >
-            {t("emptyDirectory")}
-          </div>
-        )
-      ) : null}
-    </>
-  );
-}
-
-export function buildCwdTreeExpandedDirectoryLookup(
-  expandedDirectories: readonly string[],
-) {
-  return new Set(expandedDirectories);
 }
 
 export function SkillLoadBadge({ skill }: {

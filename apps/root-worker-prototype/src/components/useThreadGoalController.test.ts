@@ -210,10 +210,36 @@ test("set command preserves pending, update, draft, and final cleanup ordering",
     "global-error:null",
     "goal:thread-a:active",
     "error:thread-a:null",
-    "action:thread-a:null",
     "draft:thread-a",
     "action:thread-a:null",
   ]);
+});
+
+test("a stale concurrent goal action cannot clear the newer action", async () => {
+  const first = deferred<{ goal: ThreadGoal }>();
+  const second = deferred<{ goal: ThreadGoal }>();
+  const requests = [first, second];
+  const harness = createHarness({
+    setThreadGoal: () => requests.shift()!.promise,
+  });
+  harness.goals.set("thread-a", goal("thread-a"));
+
+  const firstAction = harness.controller.runCommand({ type: "status", status: "paused" });
+  assert.equal(harness.actions.get("thread-a"), "pause");
+  const secondAction = harness.controller.runCommand({ type: "status", status: "active" });
+  assert.equal(harness.actions.get("thread-a"), "resume");
+
+  first.resolve({ goal: goal("thread-a", "paused") });
+  await firstAction;
+  assert.equal(
+    harness.actions.get("thread-a"),
+    "resume",
+    "the older completion must not clear the newer action",
+  );
+
+  second.resolve({ goal: goal("thread-a", "active") });
+  await secondAction;
+  assert.equal(harness.actions.get("thread-a"), null);
 });
 
 test("failed set keeps the goal and reports the scoped error", async () => {

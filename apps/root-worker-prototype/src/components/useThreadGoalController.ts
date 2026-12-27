@@ -44,10 +44,32 @@ export function createThreadGoalController({
   setActionError,
   setThreadGoal,
 }: ThreadGoalControllerDependencies) {
-  const updateGoal = (threadId: string, goal: ThreadGoal | null) => {
+  const activeActionTokens = new Map<string, number>();
+  let actionTokenSequence = 0;
+
+  const clearActionIfCurrent = (threadId: string, token: number) => {
+    if (activeActionTokens.get(threadId) !== token) {
+      return;
+    }
+    activeActionTokens.delete(threadId);
+    setAction(threadId, null);
+  };
+
+  const updateGoal = (
+    threadId: string,
+    goal: ThreadGoal | null,
+    actionToken?: number,
+  ) => {
     applyGoal(threadId, goal);
     setActionError(threadId, null);
-    setAction(threadId, null);
+    // An explicit action completion clears its own loading state in
+    // runGoalAction's finally. Only a typed notification or a refresh with no
+    // token may clear an action directly; otherwise a stale completion could
+    // clear a newer action for the same thread.
+    if (actionToken === undefined) {
+      activeActionTokens.delete(threadId);
+      setAction(threadId, null);
+    }
   };
 
   const refresh = async (threadId: string) => {
@@ -79,18 +101,23 @@ export function createThreadGoalController({
     threadId: string,
     action: ThreadGoalActionKind,
     consumeSubmittedDraft: () => void,
-    execute: () => Promise<void>,
+    execute: (actionToken: number) => Promise<void>,
   ) => {
+    const actionToken = actionTokenSequence + 1;
+    actionTokenSequence = actionToken;
+    activeActionTokens.set(threadId, actionToken);
     setAction(threadId, action);
     setActionError(threadId, null);
     clearGlobalError();
     try {
-      await execute();
+      await execute(actionToken);
       consumeSubmittedDraft();
     } catch (error) {
-      setActionError(threadId, formatError(error));
+      if (activeActionTokens.get(threadId) === actionToken) {
+        setActionError(threadId, formatError(error));
+      }
     } finally {
-      setAction(threadId, null);
+      clearActionIfCurrent(threadId, actionToken);
     }
   };
 
@@ -114,13 +141,13 @@ export function createThreadGoalController({
     }
 
     const consumeSubmittedDraft = captureComposerDraftCleanup(threadId);
-    await runGoalAction(threadId, action, consumeSubmittedDraft, async () => {
+    await runGoalAction(threadId, action, consumeSubmittedDraft, async (actionToken) => {
       const response = await setThreadGoal({
         threadId,
         objective,
         status,
       });
-      updateGoal(threadId, response.goal);
+      updateGoal(threadId, response.goal, actionToken);
     });
   };
 
@@ -131,9 +158,9 @@ export function createThreadGoalController({
     }
 
     const consumeSubmittedDraft = captureComposerDraftCleanup(threadId);
-    await runGoalAction(threadId, "clear", consumeSubmittedDraft, async () => {
+    await runGoalAction(threadId, "clear", consumeSubmittedDraft, async (actionToken) => {
       const response = await clearThreadGoal(threadId);
-      updateGoal(threadId, null);
+      updateGoal(threadId, null, actionToken);
       if (!response.cleared) {
         setActionError(threadId, new UiError("No active goal to cancel.", () => goalText()("cancel")));
       }

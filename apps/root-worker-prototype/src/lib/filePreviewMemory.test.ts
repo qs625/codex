@@ -108,8 +108,7 @@ test("returns no preview for project roots without memory", () => {
 });
 
 test("restores project previews only when the file preview pane is visible", () => {
-  assert.equal(shouldRestoreProjectFilePreview("preview", "preview"), true);
-  assert.equal(shouldRestoreProjectFilePreview("preview", "tree"), false);
-  assert.equal(shouldRestoreProjectFilePreview("skills", "preview"), false);
-  assert.equal(shouldRestoreProjectFilePreview("git", "preview"), false);
+  assert.equal(shouldRestoreProjectFilePreview("preview"), true);
+  assert.equal(shouldRestoreProjectFilePreview("skills"), false);
+  assert.equal(shouldRestoreProjectFilePreview("git"), false);
 });

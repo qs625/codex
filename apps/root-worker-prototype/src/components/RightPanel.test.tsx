@@ -34,9 +34,7 @@ import { applyStoredWorkspaceTabOrder, storeWorkspaceTabOrder, upsertWorkspaceTa
 
 import type {
   InitContextStructured,
-  FilePanelView,
   FilePreview,
-  FileTreeEntry,
   RightPanelView,
   Thread,
   ThreadLifecycleStatus,
@@ -88,7 +86,6 @@ import {
   copyContextText,
   buildGitGraphVisualModel,
   buildGitGraphMainlineAnchors,
-  buildCwdTreeExpandedDirectoryLookup,
   FilePreviewPanel,
   filePreviewCanEdit,
   filePreviewHeaderEditControlsVisible,
@@ -98,7 +95,6 @@ import {
   GitChangeRow,
   GitCommitFileRow,
   GitDiffPreviewPanel,
-  openCwdTreeFilePreview,
   resolveMarkdownPreviewLocalFileTarget,
 } from "./RightPanel";
 import {
@@ -1281,11 +1277,6 @@ function renderRightPanel(
   thread: Thread | null,
   activeView: RightPanelView = "skills",
   options?: {
-    filePanelView?: FilePanelView;
-    fileTreeEntriesByPath?: Record<string, FileTreeEntry[]>;
-    fileTreeErrorsByPath?: Record<string, string>;
-    fileTreeLoadingPath?: string | null;
-    expandedTreeDirectories?: string[];
     isCollapsed?: boolean;
     collapseLocked?: boolean;
     modelContextWindowOverride?: number | null;
@@ -1303,16 +1294,10 @@ function renderRightPanel(
 ) {
   if (
     activeView === "preview" &&
-    options?.filePanelView !== "tree" &&
     (options?.preview || options?.previewError || options?.previewLoading)
   ) {
     return renderToStaticMarkup(
       <FilePreviewPanel
-        expandedTreeDirectories={options?.expandedTreeDirectories ?? []}
-        filePanelView="preview"
-        fileTreeEntriesByPath={options?.fileTreeEntriesByPath ?? {}}
-        fileTreeErrorsByPath={options?.fileTreeErrorsByPath ?? {}}
-        fileTreeLoadingPath={options?.fileTreeLoadingPath ?? null}
         gitDiffPreview={null}
         gitDiffPreviewError={null}
         gitDiffPreviewLoading={false}
@@ -1321,7 +1306,6 @@ function renderRightPanel(
         onOpenPreviewInBrowser={() => {}}
         onOpenTreeFile={() => {}}
         onPreviewUpdated={() => {}}
-        onToggleTreeDirectory={() => {}}
         preview={options?.preview ?? null}
         previewError={options?.previewError ?? null}
         previewLoading={options?.previewLoading ?? false}
@@ -1337,10 +1321,6 @@ function renderRightPanel(
       workspaceTabsEnabled={options?.workspaceTabsEnabled ?? false}
       isCollapsed={options?.isCollapsed ?? false}
       collapseLocked={options?.collapseLocked ?? false}
-      expandedTreeDirectories={options?.expandedTreeDirectories ?? []}
-      fileTreeEntriesByPath={options?.fileTreeEntriesByPath ?? {}}
-      fileTreeErrorsByPath={options?.fileTreeErrorsByPath ?? {}}
-      fileTreeLoadingPath={options?.fileTreeLoadingPath ?? null}
       onNavigateToSymbol={() => {}}
       onOpenPreviewExternally={() => {}}
       onOpenPreviewInBrowser={() => {}}
@@ -1349,8 +1329,6 @@ function renderRightPanel(
       previewRootId="root-1"
       onSetActiveView={() => {}}
       onSetCollapsed={() => {}}
-      onSetFilePanelView={() => {}}
-      onToggleTreeDirectory={() => {}}
       onCancelGoal={() => {}}
       onPauseGoal={() => {}}
       onResumeGoal={() => {}}
@@ -1485,7 +1463,6 @@ function previewHeaderControlsVisible(
   > = {},
 ) {
   return filePreviewHeaderEditControlsVisible({
-    filePanelView: "preview",
     preview: makeMarkdownPreview(),
     previewError: null,
     previewLoading: false,
@@ -1499,7 +1476,6 @@ function previewOpenInBrowserVisible(
   > = {},
 ) {
   return filePreviewOpenInBrowserActionVisible({
-    filePanelView: "preview",
     preview: null,
     previewError: null,
     previewLoading: false,
@@ -3890,10 +3866,6 @@ test("renders thread goal details in thread analysis", () => {
       activeView="skills"
       availableSkillCount={0}
       isCollapsed={false}
-      expandedTreeDirectories={[]}
-      fileTreeEntriesByPath={{}}
-      fileTreeErrorsByPath={{}}
-      fileTreeLoadingPath={null}
       onNavigateToSymbol={() => {}}
       onOpenPreviewExternally={() => {}}
       onOpenPreviewInBrowser={() => {}}
@@ -3901,8 +3873,6 @@ test("renders thread goal details in thread analysis", () => {
       onPreviewUpdated={() => {}}
       onSetActiveView={() => {}}
       onSetCollapsed={() => {}}
-      onSetFilePanelView={() => {}}
-      onToggleTreeDirectory={() => {}}
       onCancelGoal={() => {}}
       onPauseGoal={() => {}}
       onResumeGoal={() => {}}
@@ -4343,8 +4313,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /workspaceTabForFile\(result\.preview, result\.rootId\)/,
     /title: displayPath\.split\("\/"\)\.filter\(Boolean\)\.at\(-1\) \?\? displayPath/,
     /kind: "terminal",[\s\S]*title: "Terminal"/,
-    /filePanelView="preview"/,
-    /useFileTreeController\(\{[\s\S]*cwd: selectedLocalProjectCwd,[\s\S]*previewActive: rightPanelView === "preview"[\s\S]*threadId: selectedThreadId/,
     /function handleOpenTreeFile\(target: string\) \{[\s\S]*openFilePathInWorkspace\(target\)/,
     /if \(rightPanelView === "preview"\) \{[\s\S]*setRightPanelView\("skills"\)/,
     /activeWorkspaceTab\?\.kind !== "file"/,
@@ -4763,12 +4731,11 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   ]);
   assertMatches(rightPanelSource, [
     /useGitDiffPreviewController\(\{[\s\S]*cwd: thread\?\.cwd \?\? null,[\s\S]*workspaceTabsEnabled,[\s\S]*\}\)/,
-    /clearGitDiffPreview,[\s\S]*fileSourcePanelView,[\s\S]*gitDiffPreview,[\s\S]*openGitCommitFileDiff,[\s\S]*openGitFileDiff/,
+    /clearGitDiffPreview,[\s\S]*gitDiffPreview,[\s\S]*openGitCommitFileDiff,[\s\S]*openGitFileDiff/,
     /onOpenCommitFileDiff=\{openGitCommitFileDiff\}/,
     /onOpenDiff=\{openGitFileDiff\}/,
     /clearGitDiffPreview,[\s\S]*openTreeFile: onOpenTreeFile/,
     /gitDiffPreview=\{[\s\S]*workspaceTabsEnabled \? null : gitDiffPreview\.diff[\s\S]*\}/,
-    /filePanelView=\{fileSourcePanelView\}/,
     /export type \{ GitDiffPreviewState \} from "\.\/useGitDiffPreviewController";/,
     /variant = "manager"/,
     /variant\?: "manager" \| "workspace"/,
@@ -5878,18 +5845,6 @@ test("git diff preview clears when normal file preview changes target", () => {
   );
 });
 
-test("cwd tree file opens stay on normal file preview routing", () => {
-  const calls: string[] = [];
-
-  openCwdTreeFilePreview({
-    clearGitDiffPreview: () => calls.push("clear-diff"),
-    openTreeFile: (path: string) => calls.push(`open:${path}`),
-    path: "/repo/src/modified.ts",
-  });
-
-  assert.deepEqual(calls, ["clear-diff", "open:/repo/src/modified.ts"]);
-});
-
 test("cwd tree subscribes to live disk changes with session cleanup", () => {
   const { fileTreeControllerSource } = readSources(["fileTreeController"]);
   assert.match(
@@ -6160,156 +6115,6 @@ test("git graph styles keep a light theme and full-size visible rail overlay", (
   );
 });
 
-test("renders cwd tree inside the preview panel", () => {
-  const thread = makeThread([]);
-  const markup = renderRightPanel(thread, "preview", {
-    filePanelView: "tree",
-    expandedTreeDirectories: ["/tmp/src"],
-    fileTreeEntriesByPath: {
-      "/tmp": [
-        { path: "/tmp/src", name: "src", kind: "directory" },
-        { path: "/tmp/README.md", name: "README.md", kind: "file" },
-      ],
-      "/tmp/src": [{ path: "/tmp/src/App.tsx", name: "App.tsx", kind: "file" }],
-    },
-  });
-
-  assertDoesNotMatchAny(markup, [
-    /aria-label="Show current file"/,
-    /aria-label="Show file tree"/,
-    /CWD Tree/,
-  ]);
-  assertMatches(markup, [
-    /Thread cwd file tree/,
-    /README\.md/,
-    /App\.tsx/,
-    /title="\/tmp\/src"/,
-    /title="\/tmp\/src\/App\.tsx"/,
-  ]);
-});
-
-test("builds cwd tree expanded membership with one indexed read per entry", () => {
-  for (const size of [120, 1_000, 5_000]) {
-    const expandedDirectories = Array.from(
-      { length: size },
-      (_, index) => `/tmp/directory-${index}`,
-    );
-    let indexedReads = 0;
-    const measuredDirectories = new Proxy(expandedDirectories, {
-      get(target, property, receiver) {
-        if (typeof property === "string" && /^\d+$/.test(property)) {
-          indexedReads += 1;
-        }
-        return Reflect.get(target, property, receiver);
-      },
-    });
-
-    const lookup = buildCwdTreeExpandedDirectoryLookup(measuredDirectories);
-
-    assert.equal(indexedReads, size);
-    assert.equal(lookup.size, size);
-    assert.equal(lookup.has(`/tmp/directory-${size - 1}`), true);
-  }
-
-  assert.deepEqual(
-    [...buildCwdTreeExpandedDirectoryLookup(["/tmp/b", "/tmp/a", "/tmp/b"])],
-    ["/tmp/b", "/tmp/a"],
-  );
-});
-
-test("cwd tree expansion preserves deep broad mixed and collapsed rendering", () => {
-  const thread = makeThread([]);
-  const markup = renderRightPanel(thread, "preview", {
-    filePanelView: "tree",
-    expandedTreeDirectories: [
-      "/tmp/src/nested",
-      "/tmp/src",
-      "/tmp/collapsed",
-      "/tmp/src",
-    ],
-    fileTreeEntriesByPath: {
-      "/tmp": [
-        { path: "/tmp/src", name: "src", kind: "directory" },
-        { path: "/tmp/docs", name: "docs", kind: "directory" },
-        { path: "/tmp/collapsed", name: "collapsed", kind: "directory" },
-        { path: "/tmp/README.md", name: "README.md", kind: "file" },
-      ],
-      "/tmp/src": [
-        { path: "/tmp/src/nested", name: "nested", kind: "directory" },
-        { path: "/tmp/src/App.tsx", name: "App.tsx", kind: "file" },
-      ],
-      "/tmp/src/nested": [
-        { path: "/tmp/src/nested/deep.ts", name: "deep.ts", kind: "file" },
-      ],
-      "/tmp/docs": [
-        { path: "/tmp/docs/hidden.md", name: "hidden.md", kind: "file" },
-      ],
-      "/tmp/collapsed": [],
-    },
-  });
-
-  assertMatches(markup, [
-    /aria-expanded="true"[^>]*>[\s\S]*title="\/tmp\/src"/,
-    /title="\/tmp\/src\/nested"/,
-    /title="\/tmp\/src\/nested\/deep\.ts"/,
-    /title="\/tmp\/src\/App\.tsx"/,
-    /title="\/tmp\/README\.md"/,
-    /Empty directory/,
-  ]);
-  assert.doesNotMatch(markup, /hidden\.md/);
-  assert.ok(
-    markup.indexOf('title="/tmp/src"') < markup.indexOf('title="/tmp/docs"'),
-  );
-  assert.ok(
-    markup.indexOf('title="/tmp/docs"') <
-      markup.indexOf('title="/tmp/collapsed"'),
-  );
-  assert.match(markup, /padding-left:44px/);
-});
-
-test("workspace tree heading follows locale while retaining the real root and file access", () => {
-  try {
-    for (const [locale, heading] of [["en", "Workspace"], ["zh-CN", "工作目录"]] as const) {
-      localeStore.setPreference(locale);
-      const markup = renderPreviewPanel({
-        filePanelView: "tree",
-        fileTreeEntriesByPath: {
-          "/tmp": [{ path: "/tmp/README.md", name: "README.md", kind: "file" }],
-        },
-      });
-      assert.match(markup, new RegExp(`<h2 title="/tmp">${heading}</h2>`));
-      assert.match(markup, /class="preview-utility-cwd">\/tmp<\/span>/);
-      assert.match(markup, /title="\/tmp\/README\.md"/);
-      const preview = renderPreviewPanel({ preview: makeMarkdownPreview() });
-      assert.doesNotMatch(preview, new RegExp(`<h2[^>]*>${heading}</h2>`));
-    }
-  } finally { localeStore.setPreference("en"); }
-});
-
-test("cwd tree keeps root and expanded directory loading and empty states", () => {
-  const thread = makeThread([]);
-  const rootLoadingMarkup = renderRightPanel(thread, "preview", {
-    filePanelView: "tree",
-    fileTreeLoadingPath: "/tmp",
-  });
-  const rootEmptyMarkup = renderRightPanel(thread, "preview", {
-    filePanelView: "tree",
-  });
-  const childLoadingMarkup = renderRightPanel(thread, "preview", {
-    filePanelView: "tree",
-    expandedTreeDirectories: ["/tmp/src"],
-    fileTreeEntriesByPath: {
-      "/tmp": [{ path: "/tmp/src", name: "src", kind: "directory" }],
-    },
-    fileTreeLoadingPath: "/tmp/src",
-  });
-
-  assert.match(rootLoadingMarkup, /Loading file tree…/);
-  assert.match(rootEmptyMarkup, /No files found in this cwd\./);
-  assert.match(childLoadingMarkup, /Loading…/);
-  assert.doesNotMatch(childLoadingMarkup, /Empty directory/);
-});
-
 test("renders markdown file previews as markdown content", () => {
   const markup = renderPreviewPanel({
     preview: makePreview({
@@ -6383,7 +6188,6 @@ test("header edit controls appear only for loaded editable previews", () => {
 
   assert.equal(previewHeaderControlsVisible(), true);
   assert.equal(previewHeaderControlsVisible({ preview: editorPreview }), true);
-  assert.equal(previewHeaderControlsVisible({ filePanelView: "tree" }), false);
   assert.equal(previewHeaderControlsVisible({ previewLoading: true }), false);
   assert.equal(previewHeaderControlsVisible({ previewError: "Failed" }), false);
   assert.equal(previewHeaderControlsVisible({ preview: imagePreview }), false);
@@ -6449,22 +6253,12 @@ test("shows the Browser open action only for loaded HTML previews", () => {
     }),
     previewError: "Failed to load",
   });
-  const treeMarkup = renderPreviewPanel({
-    filePanelView: "tree",
-    preview: makePreview({
-      path: "/tmp/docs/share.html",
-      displayPath: "docs/share.html",
-      language: "html",
-    }),
-  });
-
   assert.equal(previewOpenInBrowserVisible({ preview: htmlPreview }), true);
   assert.equal(previewOpenInBrowserVisible({ preview: htmPreview }), true);
   assert.doesNotMatch(nonHtmlMarkup, /Open preview in Browser/);
   assert.match(nonHtmlMarkup, /aria-label="Open preview in system editor"/);
   assert.doesNotMatch(loadingMarkup, /Open preview in Browser/);
   assert.doesNotMatch(errorMarkup, /Open preview in Browser/);
-  assert.doesNotMatch(treeMarkup, /Open preview in Browser/);
   assert.equal(previewOpenInBrowserVisible(), false);
 });
 
@@ -7280,48 +7074,6 @@ test("keeps image file previews on the image path", () => {
 
   assertMatches(markup, [/IMAGE/, /image\/png/, /diagram\.png/]);
   assert.doesNotMatch(markup, /markdown-content/);
-});
-
-test("hides chat compat cwd from the preview tree", () => {
-  const thread = {
-    ...makeThread([]),
-    cwd: `/tmp/root-worker/${CHAT_COMPAT_CWD_BASENAME}`,
-  };
-  const markup = renderRightPanel(thread, "preview", {
-    filePanelView: "tree",
-    fileTreeEntriesByPath: {
-      [thread.cwd]: [
-        {
-          path: `${thread.cwd}/scratch.txt`,
-          name: "scratch.txt",
-          kind: "file",
-        },
-      ],
-    },
-  });
-
-  assert.match(markup, /This chat has no project cwd to browse\./);
-  assertDoesNotMatchAny(markup, [
-    /aria-label="Show file tree"/,
-    /CWD Tree/,
-    /Thread cwd file tree/,
-    /scratch\.txt/,
-  ]);
-});
-
-test("renders directory-specific cwd tree errors instead of empty state", () => {
-  const thread = makeThread([]);
-  const markup = renderRightPanel(thread, "preview", {
-    expandedTreeDirectories: ["/tmp/src"],
-    filePanelView: "tree",
-    fileTreeEntriesByPath: {
-      "/tmp": [{ path: "/tmp/src", name: "src", kind: "directory" }],
-    },
-    fileTreeErrorsByPath: { "/tmp/src": "Permission denied" },
-  });
-
-  assert.match(markup, /Permission denied/);
-  assert.doesNotMatch(markup, /Empty directory/);
 });
 
 test("RightPanel Chinese captions preserve raw Git paths, diagnostics and typed status classes", () => {
