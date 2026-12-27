@@ -22,6 +22,7 @@ const {
 } = require("./projectTaskStore.cjs");
 const { InterAgentStore } = require("./interAgentStore.cjs");
 const { registerThreadIdentity } = require("./threadIdentity.cjs");
+const { createRootAgentPathGate } = require("./rootAgentPathGate.cjs");
 const {
   archiveThreadIdentityCleanup,
   deleteAgentIdentityCleanup,
@@ -1832,6 +1833,21 @@ function getInterAgentStore() {
   return interAgentStore;
 }
 
+// Root agent paths are a client-owned namespace: the backend never sees them,
+// so `codex:createThread` must reject a root whose derived path
+// (`/source_workspace`, `/self`, ...) is already claimed by another live thread
+// instead of silently sharing it.
+const rootAgentPathGate = createRootAgentPathGate({
+  getStore: () => getInterAgentStore(),
+  // The in-memory cache can outlive a `close_agent` that archived the thread
+  // through the MCP tool; only report paths whose identity row is still live.
+  liveAgentPaths: () =>
+    [...threadAgentPathById.entries()].filter(([threadId]) => {
+      const row = getInterAgentStore().getByThreadId(threadId);
+      return !row || row.closedAt == null;
+    }),
+});
+
 function interAgentDatabasePath() {
   return path.join(app.getPath("userData"), "inter-agents.sqlite");
 }
@@ -2386,60 +2402,94 @@ ipcMain.handle("codex:createThread", async (_event, payload) => {
   }
   const requestedProvider =
     typeof payload?.threadProvider === "string" ? payload.threadProvider.trim() : "";
-  if (requestedProvider && acpProviderCatalog?.has?.(requestedProvider)) {
+  const createCwd = payload?.threadMode === "chat" ? chatCompatCwd : payload?.cwd;
+  // Root agent paths are a client-owned namespace: two roots for the same cwd
+  // must not silently share `/source_workspace`. Check before touching the
+  // backend so a conflict never creates an orphan thread.
+  const plannedPath = rootAgentPathGate.planPath({
+    threadMode: payload?.threadMode,
+    cwd: createCwd,
+  });
+  const preConflict = rootAgentPathGate.checkConflict(plannedPath);
+  if (preConflict) {
+    throw rootAgentPathGate.conflictError(plannedPath, preConflict);
+  }
+  const releaseReservation = rootAgentPathGate.reserve(plannedPath);
+  try {
+    if (requestedProvider && acpProviderCatalog?.has?.(requestedProvider)) {
+      const name = resolveInitialThreadName(payload);
+      const created = await acpThreadService.createThread({
+        ...payload,
+        ...(createCwd ? { cwd: createCwd } : {}),
+        name,
+      });
+      const runtime = {
+        model: created.thread.model ?? null,
+        modelProvider: created.thread.modelProvider ?? null,
+        reasoningEffort: created.thread.reasoningEffort ?? null,
+        serviceTier: created.thread.serviceTier ?? null,
+      };
+      rememberThreadRuntime(created.thread.id, runtime);
+      const claimed = rootAgentPathGate.claim(created.thread);
+      if (!claimed.ok) {
+        // Do not leave an unregistered ACP session behind: tear it down before
+        // surfacing the typed conflict.
+        await Promise.resolve(acpThreadService.archiveThread?.(created.thread.id)).catch(
+          () => {},
+        );
+        throw rootAgentPathGate.conflictError(
+          plannedPath,
+          claimed.error?.message ?? "another thread",
+        );
+      }
+      rememberThreadIdentity(created.thread);
+      return { thread: normalizeThread(created.thread, runtime) };
+    }
+    const params = buildCreateThreadStartParams(payload, { chatCompatCwd });
+    const start = await appServerClient.request("thread/start", params);
+
     const name = resolveInitialThreadName(payload);
-    const cwd = payload?.threadMode === "chat" ? chatCompatCwd : payload?.cwd;
-    const created = await acpThreadService.createThread({
-      ...payload,
-      ...(cwd ? { cwd } : {}),
-      name,
-    });
+    if (name) {
+      await appServerClient.request("thread/name/set", {
+        threadId: start.thread.id,
+        name,
+      });
+    }
+
     const runtime = {
-      model: created.thread.model ?? null,
-      modelProvider: created.thread.modelProvider ?? null,
-      reasoningEffort: created.thread.reasoningEffort ?? null,
-      serviceTier: created.thread.serviceTier ?? null,
+      model: start.model ?? null,
+      modelProvider: start.modelProvider ?? null,
+      reasoningEffort: start.reasoningEffort ?? null,
+      serviceTier: start.serviceTier ?? null,
     };
-    rememberThreadRuntime(created.thread.id, runtime);
-    registerThreadIdentity(getInterAgentStore(), created.thread, {
-      deriveRoot: true,
+    rememberThreadRuntime(start.thread.id, runtime);
+    // A UI-created thread is always a root: claim its client identity now (the
+    // server no longer assigns one) so a task tool call in between does not fall
+    // back to the cwd. `normalizeThread` then attaches the stored path.
+    const claimed = rootAgentPathGate.claim({
+      ...start.thread,
+      name: name ?? start.thread.name,
     });
-    rememberThreadIdentity(created.thread);
-    return { thread: normalizeThread(created.thread, runtime) };
+    if (!claimed.ok) {
+      // Roll the backend thread back so a conflict cannot leave an orphan.
+      await Promise.resolve(
+        appServerClient.request("agent/delete", { threadId: start.thread.id }),
+      ).catch(() => {});
+      throw rootAgentPathGate.conflictError(
+        plannedPath,
+        claimed.error?.message ?? "another thread",
+      );
+    }
+    rememberThreadIdentity(start.thread);
+    return {
+      thread: normalizeThread(
+        name ? { ...start.thread, name } : start.thread,
+        runtime,
+      ),
+    };
+  } finally {
+    releaseReservation();
   }
-  const params = buildCreateThreadStartParams(payload, { chatCompatCwd });
-  const start = await appServerClient.request("thread/start", params);
-
-  const name = resolveInitialThreadName(payload);
-  if (name) {
-    await appServerClient.request("thread/name/set", {
-      threadId: start.thread.id,
-      name,
-    });
-  }
-
-  const runtime = {
-    model: start.model ?? null,
-    modelProvider: start.modelProvider ?? null,
-    reasoningEffort: start.reasoningEffort ?? null,
-    serviceTier: start.serviceTier ?? null,
-  };
-  rememberThreadRuntime(start.thread.id, runtime);
-  // A UI-created thread is always a root: derive its client identity now (the
-  // server no longer assigns one) so a task tool call in between does not fall
-  // back to the cwd. `normalizeThread` then attaches the stored path.
-  registerThreadIdentity(
-    getInterAgentStore(),
-    { ...start.thread, name: name ?? start.thread.name },
-    { deriveRoot: true },
-  );
-  rememberThreadIdentity(start.thread);
-  return {
-    thread: normalizeThread(
-      name ? { ...start.thread, name } : start.thread,
-      runtime,
-    ),
-  };
 });
 
 ipcMain.handle("codex:getSelfProject", async () => {
@@ -2488,6 +2538,7 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   // subtree, so retire the client subtree as well. Idempotent: `close_agent`
   // may have closed rows already, and repeat archive must not error.
   archiveThreadIdentityCleanup(getInterAgentStore(), threadId);
+  threadAgentPathById.delete(threadId);
   return { ok: true };
 });
 
@@ -2512,6 +2563,10 @@ ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
   // list, but its client identity (and its subtree) must still be closed (the
   // ghost-agent case).
   deleteAgentIdentityCleanup(getInterAgentStore(), threadId, deletedThreadIds);
+  threadAgentPathById.delete(threadId);
+  for (const deletedThreadId of deletedThreadIds) {
+    threadAgentPathById.delete(deletedThreadId);
+  }
   return response;
 });
 

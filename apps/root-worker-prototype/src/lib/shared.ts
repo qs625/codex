@@ -1,8 +1,19 @@
 export function toErrorMessage(error: unknown) {
   if (error instanceof Error) {
-    return error.message;
+    return unwrapIpcErrorMessage(error.message);
   }
   return String(error);
+}
+
+/// Electron wraps main-process rejections as
+/// `Error invoking remote method 'codex:createThread': Error: <message>`.
+/// The renderer shows the message to the user, so strip only that transport
+/// envelope and keep the underlying typed diagnostic (e.g. agent path conflict).
+function unwrapIpcErrorMessage(message: string) {
+  return message
+    .replace(/^Error invoking remote method '[^']*':\s*/i, "")
+    .replace(/^Error:\s*/i, "")
+    .trim();
 }
 
 // Renderer-local identity: diagnostics remain stable while presentation can reproject.

@@ -137,3 +137,57 @@ test("long project basenames are truncated to a bounded segment and still regist
   assert.equal(store.getByPath(second.agentPath).threadId, "long-2");
   store.dispose();
 });
+
+test("plannedRootAgentPath skips chat roots and derives project roots", () => {
+  const {
+    plannedRootAgentPath,
+  } = require("./threadIdentity.cjs");
+  assert.equal(
+    plannedRootAgentPath({ threadMode: "project", cwd: "/Users/x/source_workspace" }),
+    "/source_workspace",
+  );
+  assert.equal(
+    plannedRootAgentPath({ threadMode: "chat", cwd: "/Users/x/.my-codex-root-worker-chat-cwd" }),
+    null,
+  );
+});
+
+test("claimRootThreadIdentity rejects a second root for the same cwd and keeps the first", () => {
+  const { claimRootThreadIdentity } = require("./threadIdentity.cjs");
+  const store = makeStore();
+  const first = claimRootThreadIdentity(store, {
+    id: "root-a",
+    cwd: "/Users/x/source_workspace",
+  });
+  assert.equal(first.ok, true);
+  assert.equal(first.record.agentPath, "/source_workspace");
+
+  const second = claimRootThreadIdentity(store, {
+    id: "root-b",
+    cwd: "/Users/x/source_workspace",
+  });
+  assert.equal(second.ok, false);
+  assert.equal(second.error.code, "agent_path_conflict");
+  assert.equal(store.getByThreadId("root-b"), null);
+  assert.equal(store.getByPath("/source_workspace").threadId, "root-a");
+  store.dispose();
+});
+
+test("claimRootThreadIdentity keeps existing child paths and legacy rows untouched", () => {
+  const { claimRootThreadIdentity } = require("./threadIdentity.cjs");
+  const store = makeStore();
+  // A legacy child already registered under the shared root path.
+  store.registerIdentity({
+    agentPath: "/source_workspace/worker",
+    threadId: "child-1",
+    parentThreadId: "legacy-root",
+  });
+  const claimed = claimRootThreadIdentity(store, {
+    id: "new-root",
+    cwd: "/Users/x/source_workspace",
+  });
+  assert.equal(claimed.ok, true);
+  assert.equal(store.getByThreadId("child-1").agentPath, "/source_workspace/worker");
+  assert.equal(store.getByThreadId("child-1").parentThreadId, "legacy-root");
+  store.dispose();
+});

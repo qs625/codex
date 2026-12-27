@@ -17,6 +17,18 @@
 
 const { rootAgentPathForThread } = require("./agentIdentity.cjs");
 
+/// Root agent paths are a client-owned namespace: a root thread is addressed by
+/// its derived path (`/self`, `/chat_<id>`, or the cwd basename such as
+/// `/source_workspace`), and two roots must never share one. Returns the path a
+/// thread created from `thread` will claim, or null when it has no root path
+/// (chat roots get a per-thread `/chat_<id>` path and never conflict).
+function plannedRootAgentPath(thread) {
+  if (thread?.threadMode === "chat") {
+    return null;
+  }
+  return rootAgentPathForThread(thread);
+}
+
 function spawnRecord(thread) {
   const source = thread?.source;
   if (!source || typeof source !== "object") {
@@ -97,7 +109,37 @@ function registerThreadIdentity(store, thread, options = {}) {
   return store.getByThreadId(identity.threadId);
 }
 
+/// Claims the derived root path for a brand-new thread, returning a typed
+/// conflict instead of silently dropping the registration. Existing rows for
+/// the same thread are idempotent; rows owned by a different live thread
+/// return `{ ok: false, error: { code: "agent_path_conflict", message } }`.
+function claimRootThreadIdentity(store, thread) {
+  const identity = identityForThread(thread, { deriveRoot: true });
+  if (!identity) {
+    return { ok: true, record: null };
+  }
+  const result = store.claimRootIdentity({
+    agentPath: identity.agentPath,
+    threadId: identity.threadId,
+    parentThreadId: identity.parentThreadId,
+    nickname: identity.nickname,
+    agentRole: identity.agentRole,
+  });
+  if (!result || result.ok === false) {
+    return {
+      ok: false,
+      error: result?.error ?? {
+        code: "store_error",
+        message: "Could not register the root agent identity.",
+      },
+    };
+  }
+  return { ok: true, record: store.getByThreadId(identity.threadId) };
+}
+
 module.exports = {
   identityForThread,
   registerThreadIdentity,
+  claimRootThreadIdentity,
+  plannedRootAgentPath,
 };

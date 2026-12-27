@@ -152,3 +152,54 @@ test("a reserved row (empty thread id) is not addressable until spawn_agent atta
   assert.equal(store.resolveTarget("/self/worker").threadId, "thread-1");
   store.dispose();
 });
+
+test("claimRootIdentity rejects a live path owned by another thread with a typed conflict", () => {
+  const store = makeStore();
+  const first = store.claimRootIdentity({
+    agentPath: "/source_workspace",
+    threadId: "thread-1",
+  });
+  assert.equal(first.ok, true);
+  assert.equal(store.getByPath("/source_workspace").threadId, "thread-1");
+
+  // A second live root at the same path must not silently share the row.
+  const conflict = store.claimRootIdentity({
+    agentPath: "/source_workspace",
+    threadId: "thread-2",
+  });
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.error.code, "agent_path_conflict");
+  assert.match(conflict.error.message, /\/source_workspace/);
+  assert.equal(store.getByThreadId("thread-2"), null);
+
+  // Re-claiming for the same thread stays idempotent.
+  const again = store.claimRootIdentity({
+    agentPath: "/source_workspace",
+    threadId: "thread-1",
+  });
+  assert.equal(again.ok, true);
+  assert.equal(again.agentPath, "/source_workspace");
+  store.dispose();
+});
+
+test("claimRootIdentity reclaims a closed row and leaves children untouched", () => {
+  const store = makeStore();
+  store.claimRootIdentity({ agentPath: "/source_workspace", threadId: "thread-1" });
+  store.registerIdentity({
+    agentPath: "/source_workspace/worker",
+    threadId: "child-1",
+    parentThreadId: "thread-1",
+  });
+  store.close("thread-1");
+
+  const reclaimed = store.claimRootIdentity({
+    agentPath: "/source_workspace",
+    threadId: "thread-2",
+  });
+  assert.equal(reclaimed.ok, true);
+  assert.equal(store.getByPath("/source_workspace").threadId, "thread-2");
+  assert.equal(store.getByPath("/source_workspace").closedAt, null);
+  // The legacy child path is not rewritten by a root reclaim.
+  assert.equal(store.getByThreadId("child-1").agentPath, "/source_workspace/worker");
+  store.dispose();
+});

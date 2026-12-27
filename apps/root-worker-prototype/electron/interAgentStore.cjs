@@ -274,6 +274,89 @@ class InterAgentStore {
     }
   }
 
+  /// Claims a root path for a freshly created thread.
+  ///
+  /// Root paths are client-owned and globally unique (agent paths are the
+  /// client's namespace; backend agents never see them). Unlike the idempotent
+  /// backfill path in `registerIdentity`, creating a second live root at the
+  /// same path is a typed conflict: two roots for the same cwd would otherwise
+  /// silently share `/source_workspace`. A row already bound to the same
+  /// thread is an idempotent no-op; a closed row (archived/deleted thread) is
+  /// reclaimed in place so the path stays usable.
+  claimRootIdentity({
+    agentPath,
+    threadId,
+    parentThreadId = null,
+    nickname = null,
+    agentRole = null,
+  }) {
+    const input = requireAgentInput(agentPath, threadId);
+    if (!input.ok) {
+      return input;
+    }
+    const { normalizedPath } = input;
+    const taskName = normalizedPath.slice(normalizedPath.lastIndexOf("/") + 1);
+    try {
+      this.db.exec("BEGIN IMMEDIATE");
+      const existingForThread = this.getByThreadId(threadId);
+      if (existingForThread) {
+        this.db.exec("COMMIT");
+        return { ok: true, agentPath: existingForThread.agentPath };
+      }
+      const existingForPath = this.getByPath(normalizedPath);
+      if (existingForPath && existingForPath.threadId !== threadId) {
+        if (existingForPath.closedAt == null) {
+          this.rollback();
+          return storeError(
+            "agent_path_conflict",
+            `Agent path ${normalizedPath} is already in use by another thread.`,
+          );
+        }
+        this.db
+          .prepare(
+            `UPDATE inter_agents
+               SET thread_id = ?, parent_thread_id = ?, task_name = ?,
+                   nickname = ?, agent_role = ?, created_at = ?, closed_at = NULL
+             WHERE agent_path = ?`,
+          )
+          .run(
+            threadId,
+            parentThreadId ?? null,
+            taskName,
+            nickname ?? null,
+            agentRole ?? null,
+            this.now(),
+            normalizedPath,
+          );
+        this.db.exec("COMMIT");
+        return { ok: true, agentPath: normalizedPath };
+      }
+      this.db
+        .prepare(
+          `INSERT INTO inter_agents
+             (agent_path, thread_id, parent_thread_id, task_name, nickname, agent_role, created_at, closed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+        )
+        .run(
+          normalizedPath,
+          threadId,
+          parentThreadId ?? null,
+          taskName,
+          nickname ?? null,
+          agentRole ?? null,
+          this.now(),
+        );
+      this.db.exec("COMMIT");
+      return { ok: true, agentPath: normalizedPath };
+    } catch (error) {
+      this.rollback();
+      return storeError(
+        "store_error",
+        errorMessage(error),
+      );
+    }
+  }
+
   /// Nesting depth of an agent: root = 0, its child = 1, and so on. Walks the
   /// client-owned `parent_thread_id` chain, so it never needs server depth.
   depthOf(agentPath) {
