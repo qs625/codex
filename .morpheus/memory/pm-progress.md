@@ -3074,3 +3074,19 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 117 安装态核对：app.asar 有 rootAgentPathGate.cjs / clientUpdateFeed.cjs；main.cjs rootAgentPathGate 10 处引用、codex:cloudAuthChanged 广播；electron/cloud/provider.cjs 有 auth/client/refresh + ensureSession（T69-123）。含 T69-120/125/121/128/123/122。
 - 逃逸工单 7724009870143407155：level_1_approval francis.yuan 已过（status 2），当前 level_2_approval jianwei.shi（status 1）。通过后立刻 `bytedcli tce cluster upgrade --service-id 212187630 --cluster-id 221149752 --repo-info-file /tmp/repo-info-123.json --note 'control 1.0.0.123: T69-123 client session refresh' --yes`。
 - T69-126（owner_dev_2）已提交 6813521a3d（feat/t69-126-spawn-inherit-provider-model），分支 CI run 1278310355970 运行中。T69-124 / T69-113 / T69-129 在 owner 手上（dev-5/dev-4 工作区仍干净、未见提交）。
+
+## 2026-12-28 00:40–01:00 T69-126 合并；main CI 438 绿；触发 Capsule 118；催 owner 状态
+
+- 00:40 T69-126（owner_dev_2，6813521a3d，8 文件 +655/-8，分支 CI 1278310355970 succeeded 984s 8/8）→ PM review → merge --no-ff → sia/main a5d8e84a76 → push → main CI 438（1278461678082 @a5d8e84a76）succeeded 657s。T69-126 任务板 92eada06 done。残余：ACP 子 agent 完成不自动回传父线程；ACP inter-agent 输入为折叠文本非 typed 卡片。
+- 01:00 触发 Capsule 118（run 1278475846914 @a5d8e84a76，含 T69-126）。
+- 逃逸工单 7724009870143407155 仍 level_2_approval jianwei.shi；已用 `bytedcli cloud-approval ticket reminder send --ticket-id 7724009870143407155 --yes` 发催办。
+- owner 状态：T69-129（owner_dev）5 项初版完成、在补测试/复查，预计 15-25 分钟提交；T69-113（owner_dev_4）已排除数据层，锁定两条前端可疑链路（thread/input 注入 turn id 不一致 / pendingThreadUpdates 被 authoritative snapshot 丢弃），1-2 小时出修复；T69-124（owner_dev_5）纯函数 configNavGroups 完成，正在改组件/CSS/i18n/测试，60-90 分钟。
+- memory commit 67f2e3c9d1（docs(memory): PM progress 23:30-00:40）。
+
+## 2026-12-28 01:00–01:40 T69-129 合并；Capsule 118 安装生效（含 T69-126）；main CI 439 跑着
+
+- 01:20 T69-129（owner_dev，aa9c9fb914 = dd9bb2f60d + 9c785767c7 + aa9c9fb914，9 文件 +355/-165，分支 CI 1278552156418 succeeded 628s 8/8；首轮 dd9bb2f60d CI 1278533175042 编译失败：ops.rs:1166 MutexGuard vs HashSet、message_processor.rs:1072 私有字段）→ PM review → merge --no-ff → sia/main 4341886df4 → push → main CI 439（1278552753154）已触发。T69-129 任务板 45cc09ae done。
+- 01:30 Capsule 118（run 1278475846914 @a5d8e84a76）succeeded 2136s → /tmp/capsule118/3821213074/morpheus-capsule-a5d8e84a7-arm64.tar.gz → 解包 capsule-1798392739490-7c300e205eb53488（releaseId sha256:df319c4699004bbc2a7ef591fde9d15d8ffef5a98ba4806ff367fa86e5170ffa，sourceCommit a5d8e84a76）→ incoming → select-candidate rev 553552 → request_runtime_restart（aborted by user 但客户端已重启）→ 生效 rev 553554，directChild pid 99909，externalPrevious 01cfbf81（Capsule 117）。
+- Capsule 118 安装态核对：app.asar electron/interAgentTool.cjs 有 resolveSpawnProvider（2 处）、callerRuntime（11 处）；browserMcpTools.cjs 有 callerRuntime 与 INTER_AGENT_TOOL_NAMES（ACP 暴露 inter-agent）。含 T69-126（+ T69-122/123/120/125/121/128）。
+- 逃逸工单 7724009870143407155 仍 level_2_approval jianwei.shi（audit_status 1）。
+- 在途：T69-124（owner_dev_5，config 重排，60-90 分钟）、T69-113（owner_dev_4，前端两条链路，1-2 小时）、T69-32（待决策+RDS 逃逸）、T66-138 / T66-67 todo。
