@@ -733,10 +733,22 @@ function createAcpThreadService({
   // The model picker reads the last known adapter catalog. A live session
   // answers from its projector; a cached thread answers from the configOptions
   // saved with it (resuming just to open the picker would spawn an adapter on
-  // every thread selection).
-  function listModelsForThread(threadId) {
-    const state = stateFor(threadId);
+  // every thread selection). A cache entry written before configOptions were
+  // persisted has no catalog at all, so that one legacy case resumes once.
+  async function listModelsForThread(threadId) {
+    let state = stateFor(threadId);
     const entry = cacheEntry(threadId);
+    const legacyCache = Boolean(entry) && !Array.isArray(entry.configOptions);
+    if (legacyCache && (!state || !state.client || state.client.exited)) {
+      try {
+        state = await ensureState(threadId, { resume: true });
+      } catch (error) {
+        warn(
+          "[acp] model/list could not resume a legacy thread",
+          error?.message ?? error,
+        );
+      }
+    }
     const configOptions = state
       ? state.projector.configOptions ?? []
       : entry?.configOptions ?? [];
@@ -1419,7 +1431,7 @@ function createAcpThreadService({
       case "thread/runConfig/set":
         return setRunConfig(params);
       case "model/list":
-        return { data: listModelsForThread(threadId) };
+        return { data: await listModelsForThread(threadId) };
       // ACP threads have no goal concept. The renderer calls `thread/goal/get`
       // on every thread selection, so it must answer "no goal" (a rejection
       // would paint an error strip on every ACP thread); `clear` is a no-op.

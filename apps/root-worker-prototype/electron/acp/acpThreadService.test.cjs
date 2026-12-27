@@ -762,6 +762,57 @@ test("cached thread model/list reads the saved configOptions and setRunConfig re
   await second.service.closeAll();
 });
 
+test("legacy cache entry without configOptions resumes once so model/list is not empty", async () => {
+  const dir = tempDir();
+  const stateFile = path.join(dir, "adapter-state.json");
+  const first = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const created = await first.service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  await first.service.closeAll();
+  // Simulate a cache entry written before configOptions were persisted.
+  const cachePath = path.join(dir, "acp-threads.json");
+  const cache = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+  delete cache.threads[0].configOptions;
+  delete cache.threads[0].model;
+  fs.writeFileSync(cachePath, JSON.stringify(cache, null, 2));
+
+  const second = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const models = await second.service.request("model/list", {
+    threadId: created.thread.id,
+  });
+  assert.deepEqual(
+    models.data.map((model) => model.model),
+    ["fake-model-a", "fake-model-b"],
+  );
+  const facts = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  assert.equal(facts.resumeParams.sessionId, created.thread.sessionId);
+  // The resumed catalog is persisted, so the next read does not resume again.
+  const saved = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+  assert.equal(saved.threads[0].model, "fake-model-a");
+  assert.ok(Array.isArray(saved.threads[0].configOptions));
+  await second.service.closeAll();
+});
+
 test("archive and delete revoke the MCP token and remove the cached thread", async () => {
   const { service, mcp, dir } = makeService();
   const archived = await service.createThread({
