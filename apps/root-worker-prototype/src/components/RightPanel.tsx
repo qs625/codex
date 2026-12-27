@@ -17,6 +17,7 @@ import {
   BranchIcon,
   BrowserIcon,
   CheckIcon,
+  ChevronDownIcon,
   CollapseIcon,
   CopyIcon,
   DocumentIcon,
@@ -29,7 +30,7 @@ import {
   TerminalIcon,
   XIcon,
 } from "./icons";
-import { Disclosure, DisclosureChevron } from "./ui";
+import { Disclosure, DisclosureChevron, IconButton } from "./ui";
 import {
   BrowserPanel,
   type BrowserNavigationRequest,
@@ -956,11 +957,37 @@ export function ContextUsageSection({
     <section className="ta__sec ta__sec-context" aria-label={t("context")}>
       <div className="ta__sec-head">
         <h3 className="ta__sec-title">{t("context")}</h3>
-        <span className="ta__sec-metric">
-          {hasBudget
-            ? `${formatTokenCount(contextUsage.usedTokens)} / ${formatTokenCount(contextUsage.contextWindowTokens)}`
-            : t("waitingUsage")}
-        </span>
+        <div className="ta__sec-head-actions">
+          <span className="ta__sec-metric">
+            {hasBudget
+              ? `${formatTokenCount(contextUsage.usedTokens)} / ${formatTokenCount(contextUsage.contextWindowTokens)}`
+              : t("waitingUsage")}
+          </span>
+          {hasBudget && hiddenCategories.length > 0 ? (
+            <IconButton
+              className={`ta__toggle${expanded ? " is-open" : ""}`}
+              label={
+                expanded
+                  ? t("hideContextBreakdown")
+                  : t("showAllCategories", {
+                      count: hiddenCategories.length,
+                    })
+              }
+              title={
+                expanded
+                  ? t("hideContextBreakdown")
+                  : t("showAllCategories", {
+                      count: hiddenCategories.length,
+                    })
+              }
+              aria-expanded={expanded}
+              aria-controls={detailId}
+              onClick={onToggleExpanded}
+            >
+              <ChevronDownIcon />
+            </IconButton>
+          ) : null}
+        </div>
       </div>
       <p className="ta__ctx-value">{percentLabel}</p>
       {hasBudget ? (
@@ -1009,36 +1036,20 @@ export function ContextUsageSection({
               ))}
             </div>
           ) : null}
-          {hiddenCategories.length > 0 ? (
-            <>
-              <Disclosure
-                className="ta__link"
-                aria-controls={detailId}
-                onClick={onToggleExpanded}
-                isOpen={expanded}
-                size="sm"
-                label={
-                  expanded
-                  ? t("hideContextBreakdown")
-                  : t("showAllCategories", { count: hiddenCategories.length })
-                }
-              />
-              {expanded ? (
-                <div id={detailId} className="ta__ctx-detail">
-                  {hiddenCategories.map((category) => (
-                    <span key={category.id} className="ta__ctx-detail-row">
-                      <ContextCategorySwatch color={contextCategoryColor(category.id)} />
-                      <span className="ta__ctx-detail-label" title={category.label}>
-                        {category.label}
-                      </span>
-                      <span className="ta__ctx-detail-value">
-                        {category.sharePercent}%
-                      </span>
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </>
+          {expanded && hiddenCategories.length > 0 ? (
+            <div id={detailId} className="ta__ctx-detail">
+              {hiddenCategories.map((category) => (
+                <span key={category.id} className="ta__ctx-detail-row">
+                  <ContextCategorySwatch color={contextCategoryColor(category.id)} />
+                  <span className="ta__ctx-detail-label" title={category.label}>
+                    {category.label}
+                  </span>
+                  <span className="ta__ctx-detail-value">
+                    {category.sharePercent}%
+                  </span>
+                </span>
+              ))}
+            </div>
           ) : null}
         </>
       ) : (
@@ -2254,6 +2265,18 @@ export function GoalDetailPanel({
           ) : null}
         </div>
         <div className="ta__goal-actions">
+          {goal ? (
+            <IconButton
+              className={`ta__toggle${expanded ? " is-open" : ""}`}
+              label={expanded ? t("collapseGoal") : t("expandGoal")}
+              title={expanded ? t("collapseGoal") : t("expandGoal")}
+              aria-expanded={expanded}
+              aria-controls={objectiveId}
+              onClick={onToggleExpanded}
+            >
+              <ChevronDownIcon />
+            </IconButton>
+          ) : null}
           {primaryAction ? (
             <Button
               size="sm"
@@ -2286,14 +2309,6 @@ export function GoalDetailPanel({
           >
             {goal.objective}
           </p>
-          <Disclosure
-            className="ta__link"
-            aria-controls={objectiveId}
-            onClick={onToggleExpanded}
-            isOpen={expanded}
-            size="sm"
-            label={expanded ? t("collapseGoal") : t("expandGoal")}
-          />
           <div className="ta__goal-metrics">
             <span>{formatGoalTokens(goal)}</span>
             <span>{formatGoalDuration(goal.timeUsedSeconds)}</span>

@@ -3934,13 +3934,22 @@ test("renders thread goal details in thread analysis", () => {
   assert.match(markup, /ui-btn ui-btn--secondary ui-btn--sm[^>]*>Pause<\/button>/);
   assert.match(markup, /Ship the slash goal display\./);
   assert.match(markup, /12K \/ 50K tokens/);
-  // Goal text starts clamped with an icon-only aria-expanded disclosure.
+  // Goal text starts clamped with an icon-only header toggle.
   assert.match(markup, /class="ta__goal-objective is-clamped"/);
+  const goalHeadStart = markup.indexOf('class="ta__sec-head"');
+  const goalToggleStart = markup.indexOf("ta__toggle");
+  const goalObjectiveStart = markup.indexOf('class="ta__goal-objective');
+  assert.ok(goalHeadStart >= 0 && goalToggleStart > goalHeadStart);
+  assert.ok(goalObjectiveStart > goalToggleStart);
   assert.match(
     markup,
-    /class="ui-disclosure ui-disclosure--sm ta__link" aria-label="Show full text" aria-expanded="false" title="Show full text"/,
+    /<button[^>]*class="ui-icon-btn ta__toggle"[^>]*aria-label="Show full text"[^>]*>/,
   );
+  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /aria-controls="[^"]+"/);
+  assert.match(markup, /title="Show full text"/);
   assert.doesNotMatch(markup, />Show full text</);
+  assert.doesNotMatch(markup, /class="ui-disclosure/);
 });
 
 test("keeps live commands visible without output while rendering schedules", () => {
@@ -7693,13 +7702,23 @@ test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expand
   assert.match(collapsed, /Compact<\/span><span class="ta__ctx-top-value">22%<\/span>/);
   assert.match(collapsed, /User Messages<\/span><span class="ta__ctx-top-value">14%<\/span>/);
   assert.doesNotMatch(collapsed, /Reasoning/);
-  // Disclosure is an icon-only button with aria-expanded and only the hidden count.
+  // Header toggle is an icon-only button with aria-expanded and only the hidden count.
+  const headStart = collapsed.indexOf('class="ta__sec-head"');
+  const toggleStart = collapsed.indexOf("ta__toggle");
+  const metricStart = collapsed.indexOf('class="ta__sec-metric"');
+  const valueStart = collapsed.indexOf('class="ta__ctx-value"');
+  assert.ok(headStart >= 0 && metricStart > headStart);
+  assert.ok(toggleStart > metricStart);
+  assert.ok(valueStart > toggleStart);
   assert.match(
     collapsed,
-    /class="ui-disclosure ui-disclosure--sm ta__link" aria-label="Show 2 more categories" aria-expanded="false" title="Show 2 more categories"/,
+    /<button[^>]*class="ui-icon-btn ta__toggle"[^>]*aria-label="Show 2 more categories"[^>]*>/,
   );
+  assert.match(collapsed, /aria-expanded="false"/);
+  assert.match(collapsed, /title="Show 2 more categories"/);
   assert.match(collapsed, /aria-controls="[^"]+"/);
   assert.doesNotMatch(collapsed, />Show all 6 categories</);
+  assert.doesNotMatch(collapsed, /class="ui-disclosure/);
   assert.doesNotMatch(collapsed, /class="ta__ctx-detail"/);
 
   const expanded = renderToStaticMarkup(
@@ -7711,6 +7730,7 @@ test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expand
   );
   assert.match(expanded, /aria-expanded="true"/);
   assert.match(expanded, /aria-label="Hide breakdown"/);
+  assert.match(expanded, /class="ui-icon-btn ta__toggle is-open"/);
   assert.doesNotMatch(expanded, />Hide breakdown</);
   assert.equal((expanded.match(/class="ta__ctx-top-item"/g) ?? []).length, 4);
   assert.equal((expanded.match(/class="ta__ctx-detail-row"/g) ?? []).length, 2);
@@ -7757,7 +7777,7 @@ test("ContextUsageSection hides the disclosure when every category fits in Top-4
       />,
     );
     assert.equal((markup.match(/class="ta__ctx-top-item"/g) ?? []).length, 4);
-    assert.doesNotMatch(markup, /class="ta__link"/);
+    assert.doesNotMatch(markup, /class="ta__toggle/);
     assert.doesNotMatch(markup, /class="ta__ctx-detail"/);
   }
 });
@@ -7816,6 +7836,14 @@ test("GoalDetailPanel clamps the objective to three lines and toggles aria-expan
   assert.match(collapsed, /class="ta__goal-objective is-clamped"/);
   assert.match(collapsed, /aria-expanded="false"/);
   assert.match(collapsed, /aria-label="Show full text"/);
+  assert.match(
+    collapsed,
+    /<button[^>]*class="ui-icon-btn ta__toggle"[^>]*aria-label="Show full text"[^>]*>/,
+  );
+  assert.match(collapsed, /aria-expanded="false"/);
+  assert.match(collapsed, /title="Show full text"/);
+  assert.match(collapsed, /aria-controls="[^"]+"/);
+  assert.doesNotMatch(collapsed, /class="ui-disclosure/);
   assert.doesNotMatch(collapsed, />Show full text</);
   assert.match(collapsed, /class="ui-dot ui-dot--run"/);
   assert.match(collapsed, /class="ui-btn ui-btn--secondary ui-btn--sm"/);
@@ -7827,6 +7855,7 @@ test("GoalDetailPanel clamps the objective to three lines and toggles aria-expan
   assert.doesNotMatch(expanded, /is-clamped/);
   assert.match(expanded, /aria-expanded="true"/);
   assert.match(expanded, /aria-label="Collapse"/);
+  assert.match(expanded, /class="ui-icon-btn ta__toggle is-open"/);
   assert.doesNotMatch(expanded, />Collapse</);
 
   const errored = renderToStaticMarkup(
@@ -7840,6 +7869,7 @@ test("GoalDetailPanel clamps the objective to three lines and toggles aria-expan
   );
   assert.match(empty, /No active goal\./);
   assert.doesNotMatch(empty, /is-clamped|ta__goal-objective/);
+  assert.doesNotMatch(empty, /ta__toggle/);
   assert.match(empty, /disabled=""/);
 });
 
@@ -7882,5 +7912,18 @@ test("ThreadAnalysis.css is token-only and does not hardcode light-only colours"
     "grid-template-columns": "repeat(2, minmax(0, 1fr))",
   });
   assertCssDeclarations(parsed, ".ta__ctx-bar", { height: "6px" });
+  assertCssDeclarations(parsed, ".ta__sec-head-actions", {
+    display: "flex",
+    "align-items": "center",
+  });
+  assertCssDeclarations(parsed, ".ta__toggle", {
+    width: "24px",
+    height: "24px",
+    "border-radius": "var(--radius-sm)",
+  });
+  assertCssDeclarations(parsed, ".ta__toggle.is-open svg", {
+    transform: "rotate(180deg)",
+  });
+  assertCssSelectorAbsent(parsed, ".ta__link");
   assertCssSelectorAbsent(parsed, ".ta__ctx-swatch");
 });

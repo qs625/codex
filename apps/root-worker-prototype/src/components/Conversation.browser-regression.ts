@@ -289,10 +289,14 @@ test(
       const inspector = message.getByRole("button", {
         name: "Inspect message",
       });
-      // Both controls are icon-only buttons inside the message bubble.
+      // Both controls are icon-only buttons in the outgoing bubble header.
       assert.equal(
-        await message.locator(".message-bubble .inter-agent-message-controls .ui-icon-btn").count(),
+        await message.locator(".message-bubble .inter-agent-outgoing-head .inter-agent-message-controls .ui-icon-btn").count(),
         2,
+      );
+      assert.equal(
+        await message.locator(".inter-agent-byline .inter-agent-message-controls").count(),
+        0,
       );
       assert.equal(await inspector.textContent(), "");
       assert.equal(await expand.textContent(), "");
@@ -325,6 +329,28 @@ test(
       await expand.focus();
       await expand.click();
       assert.equal(await message.getAttribute("data-expanded"), "true");
+      const expandedToggle = message.getByRole("button", { name: "Show less" });
+      assert.equal(
+        await expandedToggle.evaluate((element) =>
+          element.classList.contains("is-open"),
+        ),
+        true,
+      );
+      await page.waitForFunction(() => {
+        const toggle = document.querySelector(
+          ".inter-agent-expand.is-open svg",
+        );
+        return (
+          toggle != null &&
+          getComputedStyle(toggle).transform === "matrix(-1, 0, 0, -1, 0, 0)"
+        );
+      });
+      assert.equal(
+        await expandedToggle
+          .locator("svg")
+          .evaluate((element) => getComputedStyle(element).transform),
+        "matrix(-1, 0, 0, -1, 0, 0)",
+      );
       // Focus stays on the same icon button; its accessible name flips to the
       // collapsed-state label ("Show less").
       assert.equal(

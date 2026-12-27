@@ -95,6 +95,13 @@
   white-space: nowrap;
 }
 
+.ta__sec-head-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
 .ta__empty {
   margin: 0;
   color: var(--text-tertiary);
@@ -102,10 +109,19 @@
   line-height: 1.5;
 }
 
-/* Inline disclosure (展开全文 / 查看全部 N 类) uses the shared icon-only Disclosure. */
-.ta__link {
-  align-self: flex-start;
-  color: var(--accent-text);
+.ta__toggle {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.ta__toggle svg {
+  transition: transform 140ms ease;
+}
+
+.ta__toggle.is-open svg {
+  transform: rotate(180deg);
 }
 
 /* 01 Goal */
