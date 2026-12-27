@@ -290,13 +290,11 @@ const { startRemoteDebuggingProxy } = require("./remoteDebuggingProxy.cjs");
 const {
   activeUserResumeTokens,
   addUserTerminal,
-  appendCommandOutputCache,
   appendTerminalOutput,
   applyCommandOutputCacheToDescriptor,
   closeTerminalTab,
   createTerminalRefreshScheduler,
   commandFocusDescriptorForTerminalFocus,
-  deleteCommandOutputCache,
   focusCommandTerminal,
   createTerminalPanelState,
   liveCommandSessionForTerminalFocus,
@@ -318,6 +316,16 @@ const {
   terminalSessionKey,
 } = require("./terminalPanel.cjs");
 const { createTerminalPanelBuckets } = require("./terminalPanelBuckets.cjs");
+const {
+  MAX_PENDING_TERMINAL_NOTIFICATIONS,
+  CLOSED_CONNECTION_ERROR,
+  normalizeTerminalSize,
+  candidateProcessIdIsPlaceholder,
+  terminalControlThreadId,
+  terminalControlTarget,
+  cacheTerminalNotification,
+  terminalNotificationNeedsFallbackRefresh,
+} = require("./terminalShellShared.cjs");
 const { createPayloadLaunchGuard } = require("./payloadLaunch.cjs");
 
 const rendererMode = process.env.ROOT_WORKER_RENDERER_MODE ?? "built";
@@ -921,7 +929,6 @@ const rendererThreadContextByWindowId = new Map();
 const browserPanelsByWindowId = new Map();
 const terminalPanelsByWindowId = new Map();
 const commandOutputCache = new Map();
-const MAX_PENDING_TERMINAL_NOTIFICATIONS = 4096;
 const BROWSER_PANEL_NAVIGATION_TIMEOUT_MS = 15_000;
 const DEBUG_BROWSER_PANEL = process.env.ROOT_WORKER_DEBUG_BROWSER_PANEL === "1";
 const browserNavigationPersistence = createBrowserPanelPersistence({
@@ -3523,7 +3530,7 @@ function sendTerminalPanelState(panel, event = { type: "snapshot" }) {
 }
 
 function routeTerminalNotification(notification) {
-  cacheTerminalNotification(notification);
+  cacheTerminalNotification({ commandOutputCache }, notification);
   if (!isTerminalRelevantNotification(notification)) {
     return;
   }
@@ -3553,44 +3560,6 @@ function routeTerminalNotification(notification) {
     } else {
       applyTerminalNotification(panel, notification, true);
     }
-  }
-}
-
-function terminalNotificationNeedsFallbackRefresh(panel, notification) {
-  if (notification.method !== "item/commandExecution/outputDelta") {
-    return false;
-  }
-  const params = notification.params ?? {};
-  return panel.state.tabs.some(
-    (tab) =>
-      tab.origin === "model" &&
-      tab.threadId === params.threadId &&
-      tab.commandItemId === params.itemId &&
-      terminalTabNeedsLiveSessionRefresh(tab),
-  );
-}
-
-function cacheTerminalNotification(notification) {
-  const params = notification.params ?? {};
-  if (notification.method === "item/commandExecution/outputDelta") {
-    appendCommandOutputCache(
-      { commandOutputCache },
-      params.threadId,
-      params.itemId,
-      params.deltaBase64,
-      params.sequence,
-    );
-    return;
-  }
-  if (
-    notification.method === "item/completed" &&
-    params.item?.type === "commandExecution"
-  ) {
-    deleteCommandOutputCache(
-      { commandOutputCache },
-      params.threadId,
-      params.item.id,
-    );
   }
 }
 
@@ -3729,11 +3698,7 @@ function applyTerminalNotification(panel, notification, allowRefresh) {
     notification.method === "item/completed" &&
     params.item?.type === "commandExecution"
   ) {
-    deleteCommandOutputCache(
-      { commandOutputCache },
-      params.threadId,
-      params.item.id,
-    );
+    cacheTerminalNotification({ commandOutputCache }, notification);
     const tab = panel.state.tabs.find(
       (candidate) =>
         candidate.origin === "model" &&
@@ -3827,34 +3792,6 @@ function requireTerminalTab(panel, tabId) {
   return tab;
 }
 
-/// Thread whose app-server owns a tab's terminal RPCs. A model tab names its
-/// thread; a user tab records the panel's thread at creation time. Older user
-/// tabs without a thread id fall back to the panel's current thread.
-function terminalControlThreadId(panel, tab) {
-  if (typeof tab.threadId === "string" && tab.threadId.length > 0) {
-    return tab.threadId;
-  }
-  return panel.threadId ?? null;
-}
-
-function terminalControlTarget(panel, tab) {
-  return {
-    sessionId: tab.sessionId,
-    generation: tab.generation,
-    origin: tab.origin,
-    threadId:
-      tab.origin === "user"
-        ? terminalControlThreadId(panel, tab)
-        : tab.threadId,
-    commandItemId: tab.commandItemId,
-    processId: tab.processId,
-    resumeToken:
-      tab.origin === "user"
-        ? (panel.userTerminalResumeTokens.get(tab.processId) ?? null)
-        : null,
-  };
-}
-
 /// A remote terminal notification may only touch a tab attributed to the same
 /// thread. Local notifications keep matching by process/generation only.
 function terminalTabBelongsToPanel(panel, tab, notification) {
@@ -3881,26 +3818,10 @@ function handleRemoteTerminalConnectionChange(threadId, connected) {
       void refreshTerminalPanelSessions(panel, threadId);
     } else {
       markTerminalTabsLostForThread(panel.state, threadId);
-      panel.error =
-        "Cloud thread connection closed; reconnect to continue using the terminal.";
+      panel.error = CLOSED_CONNECTION_ERROR;
       sendTerminalPanelState(panel);
     }
   }
-}
-
-function normalizeTerminalSize(size) {
-  return {
-    rows: Math.max(1, Math.min(65535, Math.round(Number(size?.rows) || 24))),
-    cols: Math.max(1, Math.min(65535, Math.round(Number(size?.cols) || 80))),
-  };
-}
-
-function candidateProcessIdIsPlaceholder(processId, commandItemId) {
-  return (
-    typeof processId === "string" &&
-    processId.length > 0 &&
-    processId === commandItemId
-  );
 }
 
 function resolveInteractiveShell() {

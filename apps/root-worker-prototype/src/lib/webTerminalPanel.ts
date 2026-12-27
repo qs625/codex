@@ -18,14 +18,12 @@
 import {
   activeUserResumeTokens,
   addUserTerminal,
-  appendCommandOutputCache,
   appendTerminalOutput,
   applyCommandOutputCacheToDescriptor,
   closeTerminalTab,
   commandFocusDescriptorForTerminalFocus,
   createTerminalPanelState,
   createTerminalRefreshScheduler,
-  deleteCommandOutputCache,
   focusCommandTerminal,
   isTerminalRelevantNotification,
   isTerminalSessionDetached,
@@ -48,12 +46,22 @@ import {
   type TerminalPanelTab,
   type TerminalPanelTabState,
   type TerminalSessionDescriptor,
-  type TerminalSize,
 } from "../../electron/terminalPanel.cjs";
 import {
   createTerminalPanelBuckets,
   type TerminalPanelBucket,
 } from "../../electron/terminalPanelBuckets.cjs";
+import {
+  CLOSED_CONNECTION_ERROR,
+  MAX_PENDING_TERMINAL_NOTIFICATIONS,
+  REMOTE_NOT_CONNECTED_MESSAGE,
+  cacheTerminalNotification,
+  candidateProcessIdIsPlaceholder,
+  normalizeTerminalSize,
+  terminalControlTarget,
+  terminalControlThreadId,
+  terminalNotificationNeedsFallbackRefresh,
+} from "../../electron/terminalShellShared.cjs";
 
 export type WebTerminalSnapshotEvent = {
   type: "snapshot";
@@ -103,13 +111,6 @@ export type WebTerminalPanelOptions = {
 };
 
 const DEFAULT_SHELL = "/bin/bash";
-const MAX_PENDING_TERMINAL_NOTIFICATIONS = 4096;
-const CLOSED_CONNECTION_ERROR =
-  "Cloud thread connection closed; reconnect to continue using the terminal.";
-
-const REMOTE_NOT_CONNECTED_MESSAGE =
-  "Cloud thread connection is not open; reconnect and retry.";
-
 type WebTerminalPanel = TerminalPanelBucket & {
   threadId: string | null;
   state: TerminalPanelState;
@@ -131,27 +132,12 @@ function errorText(error: unknown): string {
   return message || "terminal request failed";
 }
 
-function normalizeSize(size: unknown): TerminalSize {
-  const record = (size ?? {}) as { rows?: unknown; cols?: unknown };
-  return {
-    rows: Math.max(1, Math.min(65535, Math.round(Number(record.rows) || 24))),
-    cols: Math.max(1, Math.min(65535, Math.round(Number(record.cols) || 80))),
-  };
-}
-
 function newProcessId(): string {
   const cryptoObj = (globalThis as { crypto?: Crypto }).crypto;
   if (cryptoObj && typeof cryptoObj.randomUUID === "function") {
     return cryptoObj.randomUUID();
   }
   return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function candidateProcessIdIsPlaceholder(
-  processId: string,
-  commandItemId: string,
-): boolean {
-  return processId.length > 0 && processId === commandItemId;
 }
 
 export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
@@ -226,47 +212,6 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
       return Promise.reject(new Error(REMOTE_NOT_CONNECTED_MESSAGE));
     }
     return threadClient.request(threadId, method, params);
-  }
-
-  function cacheNotification(notification: WebTerminalNotification) {
-    const params = notification.params ?? {};
-    if (notification.method === "item/commandExecution/outputDelta") {
-      appendCommandOutputCache(
-        { commandOutputCache },
-        params.threadId,
-        params.itemId,
-        params.deltaBase64,
-        params.sequence,
-      );
-      return;
-    }
-    if (
-      notification.method === "item/completed" &&
-      params.item?.type === "commandExecution"
-    ) {
-      deleteCommandOutputCache(
-        { commandOutputCache },
-        params.threadId,
-        params.item.id,
-      );
-    }
-  }
-
-  function notificationNeedsFallbackRefresh(
-    panel: WebTerminalPanel,
-    notification: WebTerminalNotification,
-  ) {
-    if (notification.method !== "item/commandExecution/outputDelta") {
-      return false;
-    }
-    const params = notification.params ?? {};
-    return panel.state.tabs.some(
-      (tab) =>
-        tab.origin === "model" &&
-        tab.threadId === params.threadId &&
-        tab.commandItemId === params.itemId &&
-        terminalTabNeedsLiveSessionRefresh(tab),
-    );
   }
 
   function applyNotification(
@@ -403,11 +348,7 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
       notification.method === "item/completed" &&
       params.item?.type === "commandExecution"
     ) {
-      deleteCommandOutputCache(
-        { commandOutputCache },
-        params.threadId,
-        params.item.id,
-      );
+      cacheTerminalNotification({ commandOutputCache }, notification);
       const tab = panel.state.tabs.find(
         (candidate) =>
           candidate.origin === "model" &&
@@ -495,29 +436,6 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
     return tab;
   }
 
-  function controlThreadId(panel: WebTerminalPanel, tab: TerminalPanelTab) {
-    if (typeof tab.threadId === "string" && tab.threadId.length > 0) {
-      return tab.threadId;
-    }
-    return panel.threadId ?? null;
-  }
-
-  function controlTarget(panel: WebTerminalPanel, tab: TerminalPanelTab) {
-    return {
-      sessionId: tab.sessionId,
-      generation: tab.generation,
-      origin: tab.origin,
-      threadId:
-        tab.origin === "user" ? controlThreadId(panel, tab) : tab.threadId,
-      commandItemId: tab.commandItemId,
-      processId: tab.processId,
-      resumeToken:
-        tab.origin === "user"
-          ? (panel.userTerminalResumeTokens.get(tab.processId) ?? null)
-          : null,
-    };
-  }
-
   function panelForThread(threadId: string | null | undefined) {
     return buckets.get(threadId ?? null);
   }
@@ -538,7 +456,7 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
   } = {}) {
     const panel = panelForThread(payload.threadId ?? null);
     const processId = newProcessId();
-    const size = normalizeSize(payload.size);
+    const size = normalizeTerminalSize(payload.size);
     const cwd = payload.cwd || defaultCwd;
     const descriptor: TerminalSessionDescriptor = {
       sessionId: `user:${processId}`,
@@ -650,8 +568,8 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
         "Terminal input is not supported by this execution environment",
       );
     }
-    await requestForThread(controlThreadId(panel, tab), "terminal/session/write", {
-      ...controlTarget(panel, tab),
+    await requestForThread(terminalControlThreadId(panel, tab), "terminal/session/write", {
+      ...terminalControlTarget(panel, tab),
       deltaBase64: payload.deltaBase64,
     });
     return { ok: true as const };
@@ -669,9 +587,9 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
         "Terminal resize is not supported by this execution environment",
       );
     }
-    const size = normalizeSize(payload.size);
-    await requestForThread(controlThreadId(panel, tab), "terminal/session/resize", {
-      ...controlTarget(panel, tab),
+    const size = normalizeTerminalSize(payload.size);
+    await requestForThread(terminalControlThreadId(panel, tab), "terminal/session/resize", {
+      ...terminalControlTarget(panel, tab),
       size,
     });
     if (setTerminalTabSize(tab, size)) {
@@ -691,7 +609,7 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
     }
     await requestForThread(threadId, "terminal/preferredSize/update", {
       threadId,
-      size: normalizeSize(payload.size),
+      size: normalizeTerminalSize(payload.size),
     });
     return { ok: true as const };
   }
@@ -719,10 +637,10 @@ export function createWebTerminalPanel(options: WebTerminalPanelOptions) {
       threadId: envelope?.threadId ?? null,
       remote: true,
     } as WebTerminalNotification;
-    cacheNotification(attributed);
+    cacheTerminalNotification({ commandOutputCache }, attributed);
     const panel = panelForThread(envelope?.threadId ?? null);
     if (panel.refreshPromise) {
-      if (notificationNeedsFallbackRefresh(panel, attributed)) {
+      if (terminalNotificationNeedsFallbackRefresh(panel, attributed)) {
         panel.fallbackRefreshScheduler.request(
           attributed.params?.threadId ?? null,
         );

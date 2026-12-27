@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   createWebTerminalPanel,
@@ -514,4 +515,43 @@ test("an RPC failure surfaces on the panel error instead of falling back", async
   const state = await panel.getState("t1");
   assert.match(state.error ?? "", /not open/);
   assert.equal(rpc.calls[0].threadId, "t1");
+});
+
+test("web terminal shell uses the shared Electron terminal shell constants and helpers", () => {
+  const source = readFileSync(
+    new URL("./webTerminalPanel.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /from "\.\.\/\.\.\/electron\/terminalShellShared\.cjs"/,
+    "webTerminalPanel must import the shared shell module",
+  );
+  for (const name of [
+    "MAX_PENDING_TERMINAL_NOTIFICATIONS",
+    "CLOSED_CONNECTION_ERROR",
+    "REMOTE_NOT_CONNECTED_MESSAGE",
+    "normalizeTerminalSize",
+    "candidateProcessIdIsPlaceholder",
+    "terminalControlThreadId",
+    "terminalControlTarget",
+    "cacheTerminalNotification",
+    "terminalNotificationNeedsFallbackRefresh",
+  ]) {
+    assert.match(
+      source,
+      new RegExp(`\\b${name}\\b`),
+      `${name} must come from the shared shell module`,
+    );
+  }
+  // No local redefinition may drift from the shared module.
+  assert.doesNotMatch(source, /const MAX_PENDING_TERMINAL_NOTIFICATIONS =/);
+  assert.doesNotMatch(source, /const CLOSED_CONNECTION_ERROR =/);
+  assert.doesNotMatch(source, /const REMOTE_NOT_CONNECTED_MESSAGE =/);
+  assert.doesNotMatch(source, /function normalizeSize\(/);
+  assert.doesNotMatch(source, /function candidateProcessIdIsPlaceholder\(/);
+  assert.doesNotMatch(source, /function controlThreadId\(/);
+  assert.doesNotMatch(source, /function controlTarget\(/);
+  assert.doesNotMatch(source, /function cacheNotification\(/);
+  assert.doesNotMatch(source, /function notificationNeedsFallbackRefresh\(/);
 });
