@@ -390,7 +390,7 @@ pub fn injected_context_section_label(role: &str, text: &str) -> &'static str {
         return "AGENTS.md";
     }
     if text_has_heading_prefix(text, "# Agent Role:") {
-        return "Agent Role";
+        return "Instruction";
     }
 
     for (marker, label) in [

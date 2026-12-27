@@ -62,7 +62,7 @@ function makeItem(itemId: string): ContextItem {
       { id: "workflows", label: "Workflows", text: "exact workflows", structured: {
         type: "workflows", workflows: [{ id: "feature-dev", name: "Feature Development", description: "Ship a feature", source: "project", whenToUse: ["Develop features"] }], omittedCount: 2,
       } },
-      { id: "role", label: "Agent Role", text: "Full captured role document", structured: {
+      { id: "role", label: "Instruction", text: "Full captured role document", structured: {
         type: "agentRole", name: "owner", description: "Owns delivery end to end.",
         roleFilePath: "/tmp/sessions/rollout-demo/role.md",
       } },

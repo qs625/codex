@@ -48,6 +48,19 @@ test("workspace catalog parity and display language preserve schedule arguments 
   } finally { localeStore.setPreference("en"); }
 });
 
+test("init context labels describe the role file as an instruction", () => {
+  assert.equal(initEn.agentRole, "Instruction");
+  assert.equal(initZh.agentRole, "指令");
+  assert.equal(initEn.agentRoleEyebrow, "Instruction");
+  assert.equal(initZh.agentRoleEyebrow, "指令");
+  assert.equal(initEn.agentRoleSummary, "Instruction UI summary");
+  assert.equal(initZh.agentRoleSummary, "指令摘要");
+  assert.equal(initEn.role, "Name");
+  assert.equal(initZh.role, "名称");
+  assert.equal(initEn.roleFile, "Instruction file");
+  assert.equal(initZh.roleFile, "指令文件");
+});
+
 test("context breakdown disclosure copy names only the hidden categories", () => {
   try {
     localeStore.setPreference("en");
