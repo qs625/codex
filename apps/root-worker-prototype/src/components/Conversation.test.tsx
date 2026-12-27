@@ -547,14 +547,27 @@ test("mcp input cluster clamps a long lark quote to three lines and exposes full
   );
   assert.match(markup, /lark-quoted-content is-clamped/);
   assert.match(markup, /title="第 1 行引用内容/);
+  // The toggle lives in the quote header, not below the quoted body.
+  const metaStart = markup.indexOf('class="lark-quoted-meta"');
+  const toggleStart = markup.indexOf("lark-quoted-toggle");
+  const contentStart = markup.indexOf('class="lark-quoted-content');
+  assert.ok(metaStart >= 0 && toggleStart > metaStart);
+  assert.ok(contentStart > toggleStart);
   assert.match(
     markup,
-    /class="ui-disclosure ui-disclosure--sm lark-quoted-toggle"/,
+    /<button[^>]*class="ui-icon-btn lark-quoted-toggle"[^>]*aria-label="Show full message"[^>]*>/,
   );
+  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /aria-controls="[^"]+"/);
+  assert.match(markup, /title="Show full message"/);
   assert.match(markup, /aria-label="Show full message"/);
   // The control is icon-only: the i18n label is an accessible name, not text.
   assert.doesNotMatch(markup, />Show full message</);
-  assert.match(markup, /aria-expanded="false"/);
+  assert.doesNotMatch(markup, /class="ui-disclosure/);
+  assert.match(
+    markup,
+    /class="ui-icon-btn lark-quoted-toggle"[^>]*><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/,
+  );
   assert.match(markup, /Carol/);
 });
 
@@ -1938,12 +1951,12 @@ test("incoming inter-agent messages externalize typed sender without changing bo
     /<button[^>]*class="ui-icon-btn inter-agent-inspect"[^>]*aria-label="Inspect message"/,
   );
   assert.doesNotMatch(markup, />Inspect message</);
-  // The controls sit inside the message bubble, not below it.
+  // Incoming controls sit in the byline header, before the message bubble.
+  const bylineStart = markup.indexOf('class="inter-agent-byline"');
   const bubbleStart = markup.indexOf('class="message-bubble"');
   const controlsStart = markup.indexOf("inter-agent-message-controls");
-  assert.ok(bubbleStart >= 0 && controlsStart > bubbleStart);
-  const bubbleEnd = markup.indexOf("</div>", controlsStart);
-  assert.ok(bubbleEnd > controlsStart);
+  assert.ok(bylineStart >= 0 && controlsStart > bylineStart);
+  assert.ok(bubbleStart > controlsStart);
   assert.doesNotMatch(markup, /role="button"/);
   assert.doesNotMatch(markup, /You/);
   assert.doesNotMatch(markup, /-&gt;/);
@@ -2143,7 +2156,7 @@ test("inter-agent messages keep narrow layouts bounded", () => {
   }
 });
 
-test("inter-agent inspect and expand controls render as bordered pill buttons", () => {
+test("inter-agent inspect and expand controls render as header icon buttons", () => {
   const styles = readCss(new URL("../styles.css", import.meta.url));
   const theme = readCss(new URL("../theme.css", import.meta.url));
   const css = [...styles, ...theme];
@@ -2177,27 +2190,40 @@ test("inter-agent inspect and expand controls render as bordered pill buttons", 
   assert.match(markup, /class="ui-icon-btn inter-agent-inspect"/);
   assert.match(
     markup,
-    /class="ui-disclosure ui-disclosure--sm inter-agent-expand"/,
+    /<button[^>]*class="ui-icon-btn inter-agent-expand"[^>]*aria-label="Show full message"[^>]*>/,
   );
+  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /aria-controls="inter-agent-content-button-message"/);
+  assert.match(markup, /title="Show full message"/);
   assert.match(markup, /aria-label="Inspect message"/);
   assert.match(markup, /aria-label="Show full message"/);
-  // Controls render inside the message bubble, right-aligned under the body.
+  // Outgoing controls sit in the bubble header, above the message content.
   const bubbleStart = markup.indexOf('class="message-bubble"');
   const controlsStart = markup.indexOf("inter-agent-message-controls");
+  const contentStart = markup.indexOf("inter-agent-message-content");
   assert.ok(bubbleStart >= 0 && controlsStart > bubbleStart);
+  assert.ok(contentStart > controlsStart);
   assert.ok(
     controlsStart < markup.indexOf("</article>"),
     "controls must stay inside the bubble/row",
   );
   assertCssDeclarations(css, ".inter-agent-message-controls", {
     display: "flex",
-    "justify-content": "flex-end",
   });
   assertCssDeclarations(css, ".inter-agent-inspect", {
     width: "24px",
     height: "24px",
     "border-radius": "6px",
   });
+  assertCssDeclarations(css, ".inter-agent-expand", {
+    width: "24px",
+    height: "24px",
+    "border-radius": "6px",
+  });
+  assertCssDeclarations(css, ".inter-agent-expand.is-open svg", {
+    transform: "rotate(180deg)",
+  });
+  assert.doesNotMatch(markup, /class="ui-disclosure/);
   // Dark theme inherits the shared IconButton tokens; no per-button dark
   // overrides remain for these icon controls.
   assert.equal(

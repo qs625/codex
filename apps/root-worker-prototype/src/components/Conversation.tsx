@@ -36,7 +36,7 @@ import { annotationDisplayContent } from "../lib/conversationUserInput";
 import { isExternalHttpUrl } from "../lib/approvalRequests";
 import { usePatchCompletionAnnouncement } from "../lib/usePatchCompletionAnnouncement";
 import { ZoomableImage } from "./ZoomableImage";
-import { Disclosure, DisclosureChevron, IconButton } from "./ui";
+import { DisclosureChevron, IconButton } from "./ui";
 import {
   Counts,
   PatchFileRows,
@@ -49,6 +49,7 @@ import {
 import {
   BellIcon,
   ChatBubbleIcon,
+  ChevronDownIcon,
   CodeIcon,
   DocumentIcon,
   GearIcon,
@@ -1362,6 +1363,39 @@ function InterAgentMessageRow({
   const neutral = presentation.direction === "event";
   const lifecycle =
     presentation.kind === "status" || presentation.kind === "completion";
+  const renderMessageControls = () => (
+    <div
+      className={`inter-agent-message-controls ${
+        incoming || neutral ? "incoming" : ""
+      }`}
+    >
+      <IconButton
+        className="inter-agent-inspect"
+        label={tConversation("inspectMessage")}
+        title={tConversation("inspectMessage")}
+        data-tool-transaction-id={entry.id}
+        onClick={(event) => onInspectEntry?.(entry.id, event.currentTarget)}
+      >
+        <SearchIcon />
+      </IconButton>
+      {hasLongContent ? (
+        <IconButton
+          className={`inter-agent-expand${isExpanded ? " is-open" : ""}`}
+          label={
+            isExpanded ? tConversation("showLess") : tConversation("showFull")
+          }
+          title={
+            isExpanded ? tConversation("showLess") : tConversation("showFull")
+          }
+          aria-expanded={isExpanded}
+          aria-controls={contentId}
+          onClick={() => onToggleOpen?.(!isExpanded)}
+        >
+          <ChevronDownIcon />
+        </IconButton>
+      ) : null}
+    </div>
+  );
   const renderMentionButton = () => (
     <button
       type="button"
@@ -1407,10 +1441,13 @@ function InterAgentMessageRow({
       <div className="message-main inter-agent-message-main">
         {incoming || neutral ? (
           <div className="inter-agent-byline">
-            {renderMentionButton()}
-            {!lifecycle ? (
-              <time className="inter-agent-time">{entry.timestamp}</time>
-            ) : null}
+            <div className="inter-agent-byline-main">
+              {renderMentionButton()}
+              {!lifecycle ? (
+                <time className="inter-agent-time">{entry.timestamp}</time>
+              ) : null}
+            </div>
+            {renderMessageControls()}
           </div>
         ) : null}
         <div className="message-stack">
@@ -1422,7 +1459,10 @@ function InterAgentMessageRow({
             }
           >
             {!incoming && !neutral ? (
-              renderMentionButton()
+              <div className="inter-agent-outgoing-head">
+                {renderMentionButton()}
+                {renderMessageControls()}
+              </div>
             ) : null}
             {presentation.chips && presentation.chips.length > 0 ? (
               <div className="inter-agent-chips">
@@ -1493,42 +1533,6 @@ function InterAgentMessageRow({
                     : tConversation("delivered")}
               </div>
             ) : null}
-            <div
-              className={`inter-agent-message-controls ${
-                incoming || neutral ? "incoming" : ""
-              }`}
-            >
-              <IconButton
-                className="inter-agent-inspect"
-                label={tConversation("inspectMessage")}
-                title={tConversation("inspectMessage")}
-                data-tool-transaction-id={entry.id}
-                onClick={(event) =>
-                  onInspectEntry?.(entry.id, event.currentTarget)
-                }
-              >
-                <SearchIcon />
-              </IconButton>
-              {hasLongContent ? (
-                <Disclosure
-                  className="inter-agent-expand"
-                  label={
-                    isExpanded
-                      ? tConversation("showLess")
-                      : tConversation("showFull")
-                  }
-                  title={
-                    isExpanded
-                      ? tConversation("showLess")
-                      : tConversation("showFull")
-                  }
-                  aria-controls={contentId}
-                  onClick={() => onToggleOpen?.(!isExpanded)}
-                  isOpen={isExpanded}
-                  size="sm"
-                />
-              ) : null}
-            </div>
           </div>
         </div>
       </div>
@@ -2252,6 +2256,7 @@ export const McpInputClusterRow = memo(function McpInputClusterRow({
 function LarkQuotedMessageBlock({ quoted }: { quoted: LarkQuotedMessage }) {
   const { t: tConversation, locale } = useI18n("conversation");
   const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
   const content = quoted.content ?? "";
   const isLong =
     content.length > LARK_QUOTED_PREVIEW_CHARS ||
@@ -2269,36 +2274,35 @@ function LarkQuotedMessageBlock({ quoted }: { quoted: LarkQuotedMessage }) {
       aria-label={tConversation("larkQuotedMessage")}
     >
       <div className="lark-quoted-meta">
-        <strong>{senderLabel}</strong>
-        {time ? <time>{time}</time> : null}
+        <div className="lark-quoted-meta-main">
+          <strong>{senderLabel}</strong>
+          {time ? <time>{time}</time> : null}
+        </div>
+        {isLong && content ? (
+          <IconButton
+            className={`lark-quoted-toggle${expanded ? " is-open" : ""}`}
+            label={
+              expanded ? tConversation("showLess") : tConversation("showFull")
+            }
+            title={
+              expanded ? tConversation("showLess") : tConversation("showFull")
+            }
+            aria-expanded={expanded}
+            aria-controls={contentId}
+            onClick={() => setExpanded((current) => !current)}
+          >
+            <ChevronDownIcon />
+          </IconButton>
+        ) : null}
       </div>
       {content ? (
-        <>
-          <div
-            className={`lark-quoted-content${isLong && !expanded ? " is-clamped" : ""}`}
-            title={content}
-          >
-            {content}
-          </div>
-          {isLong ? (
-            <Disclosure
-              className="lark-quoted-toggle"
-              label={
-                expanded
-                  ? tConversation("showLess")
-                  : tConversation("showFull")
-              }
-              title={
-                expanded
-                  ? tConversation("showLess")
-                  : tConversation("showFull")
-              }
-              onClick={() => setExpanded((current) => !current)}
-              isOpen={expanded}
-              size="sm"
-            />
-          ) : null}
-        </>
+        <div
+          id={contentId}
+          className={`lark-quoted-content${isLong && !expanded ? " is-clamped" : ""}`}
+          title={content}
+        >
+          {content}
+        </div>
       ) : null}
     </blockquote>
   );
