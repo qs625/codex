@@ -1788,74 +1788,6 @@ impl ThreadRequestProcessor {
         vec![self.config.model_provider_id.clone()]
     }
 
-    pub(crate) async fn thread_start(
-        &self,
-        request_id: ConnectionRequestId,
-        params: ThreadStartParams,
-        app_server_client_name: Option<String>,
-        app_server_client_version: Option<String>,
-        request_context: RequestContext,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_start_inner(
-            request_id,
-            params,
-            app_server_client_name,
-            app_server_client_version,
-            request_context,
-        )
-        .await
-        .map(|()| None)
-    }
-
-    pub(crate) async fn thread_unsubscribe(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadUnsubscribeParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_unsubscribe_response_inner(params, request_id.connection_id)
-            .await
-            .map(|response| Some(response.into()))
-    }
-
-    pub(crate) async fn thread_resume(
-        &self,
-        request_id: ConnectionRequestId,
-        params: ThreadResumeParams,
-        app_server_client_name: Option<String>,
-        app_server_client_version: Option<String>,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_resume_inner(
-            request_id,
-            params,
-            app_server_client_name,
-            app_server_client_version,
-        )
-        .await
-        .map(|()| None)
-    }
-
-    pub(crate) async fn restore_active_event_subscription_threads_on_startup(&self) {
-        self.restore_active_event_subscription_threads_on_startup_inner()
-            .await;
-    }
-
-    pub(crate) async fn thread_fork(
-        &self,
-        request_id: ConnectionRequestId,
-        params: ThreadForkParams,
-        app_server_client_name: Option<String>,
-        app_server_client_version: Option<String>,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_fork_inner(
-            request_id,
-            params,
-            app_server_client_name,
-            app_server_client_version,
-        )
-        .await
-        .map(|()| None)
-    }
-
     pub(crate) async fn thread_archive(
         &self,
         request_id: ConnectionRequestId,
@@ -1879,28 +1811,9 @@ impl ThreadRequestProcessor {
 
     pub(crate) async fn agent_delete(
         &self,
-        request_id: ConnectionRequestId,
         params: AgentDeleteParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        let response = self.agent_delete_inner(params).await?;
-        self.outgoing.send_response(request_id, response).await;
-        Ok(None)
-    }
-
-    pub(crate) async fn thread_increment_elicitation(
-        &self,
-        params: ThreadIncrementElicitationParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_increment_elicitation_inner(params)
-            .await
-            .map(|response| Some(response.into()))
-    }
-
-    pub(crate) async fn thread_decrement_elicitation(
-        &self,
-        params: ThreadDecrementElicitationParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_decrement_elicitation_inner(params)
+        self.agent_delete_response(params)
             .await
             .map(|response| Some(response.into()))
     }
@@ -1931,7 +1844,7 @@ impl ThreadRequestProcessor {
             // No entry means no listener state to reconcile; persist, reply and
             // broadcast without allocating one for an unknown thread.
             let response = self
-                .thread_set_name_response_inner(thread_id, name.clone())
+                .thread_set_name_response(thread_id, name.clone())
                 .await?;
             drop(thread_lifecycle_guard);
             self.outgoing
@@ -1950,7 +1863,7 @@ impl ThreadRequestProcessor {
         let (response, name_changed) = {
             let mut thread_state = thread_state.lock().await;
             let response = self
-                .thread_set_name_response_inner(thread_id, name.clone())
+                .thread_set_name_response(thread_id, name.clone())
                 .await?;
             let name_changed = thread_state.reconcile_thread_name_projection(Some(name.clone()));
             (response, name_changed)
@@ -1976,7 +1889,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadMetadataUpdateParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_metadata_update_response_inner(params)
+        self.thread_metadata_update_response(params)
             .await
             .map(|response| Some(response.into()))
     }
@@ -1985,7 +1898,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadMemoryModeSetParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_memory_mode_set_response_inner(params)
+        self.thread_memory_mode_set_response(params)
             .await
             .map(|response| Some(response.into()))
     }
@@ -1993,7 +1906,7 @@ impl ThreadRequestProcessor {
     pub(crate) async fn memory_reset(
         &self,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.memory_reset_response_inner()
+        self.memory_reset_response()
             .await
             .map(|response: MemoryResetResponse| Some(response.into()))
     }
@@ -2003,7 +1916,7 @@ impl ThreadRequestProcessor {
         request_id: ConnectionRequestId,
         params: ThreadUnarchiveParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        let (response, notification) = self.thread_unarchive_inner(params).await?;
+        let (response, notification) = self.thread_unarchive_response(params).await?;
         self.outgoing
             .send_response(request_id.clone(), response)
             .await;
@@ -2018,7 +1931,7 @@ impl ThreadRequestProcessor {
         request_id: &ConnectionRequestId,
         params: ThreadCompactStartParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_compact_start_inner(request_id, params)
+        self.thread_compact_start_response(request_id, params)
             .await
             .map(|response| Some(response.into()))
     }
@@ -2028,7 +1941,7 @@ impl ThreadRequestProcessor {
         request_id: &ConnectionRequestId,
         params: ThreadBackgroundTerminalsCleanParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_background_terminals_clean_inner(request_id, params)
+        self.thread_background_terminals_clean_response(request_id, params)
             .await
             .map(|response| Some(response.into()))
     }
@@ -2038,7 +1951,7 @@ impl ThreadRequestProcessor {
         request_id: &ConnectionRequestId,
         params: ThreadRollbackParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_rollback_start(request_id, params)
+        self.thread_rollback_response(request_id, params)
             .await
             .map(|()| None)
     }
@@ -2426,7 +2339,7 @@ impl ThreadRequestProcessor {
         request_id: &ConnectionRequestId,
         params: ThreadApproveGuardianDeniedActionParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_approve_guardian_denied_action_inner(request_id, params)
+        self.thread_approve_guardian_denied_action_response(request_id, params)
             .await
             .map(|response| Some(response.into()))
     }

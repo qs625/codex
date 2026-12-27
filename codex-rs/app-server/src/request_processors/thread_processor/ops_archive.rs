@@ -31,7 +31,7 @@ impl ThreadRequestProcessor {
         }
     }
 
-    pub(super) async fn agent_delete_inner(
+    pub(super) async fn agent_delete_response(
         &self,
         params: AgentDeleteParams,
     ) -> Result<AgentDeleteResponse, JSONRPCErrorError> {
