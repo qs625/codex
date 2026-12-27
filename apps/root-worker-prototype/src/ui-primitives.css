@@ -543,7 +543,6 @@
 
 .ui-tabs--vertical .ui-tab[aria-selected="true"] {
   border-color: transparent;
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .ui-tabstrip {
@@ -995,7 +994,6 @@
   background: var(--bg-active);
   color: var(--text-primary);
   font-weight: 600;
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .ui-row__name {
@@ -1075,7 +1073,6 @@
   background: var(--bg-active);
   color: var(--text-primary);
   font-weight: 600;
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .chat-list-row-shell.selected .chat-row-label,
@@ -1165,5 +1162,4 @@
 .sidebar .tree-node > .tree-node-row > .ui-row.tree-node-button.selected {
   background: var(--bg-active);
   color: var(--text-primary);
-  box-shadow: inset 2px 0 0 var(--accent);
 }

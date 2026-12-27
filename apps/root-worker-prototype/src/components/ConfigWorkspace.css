@@ -20,9 +20,9 @@
 .config-workspace :focus-visible { outline: var(--focus-w) solid var(--focus-ring); outline-offset: var(--focus-o); }
 .config-workspace-nav { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--space-3) var(--space-2); border-right: 1px solid var(--border-subtle); background: var(--bg-sidebar); }
 .config-workspace-nav [role="tablist"] { display: flex; flex-direction: column; gap: 3px; }
-.config-workspace-nav [role="tab"] { justify-content: flex-start; width: 100%; height: auto; padding: 6px 10px; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; color: var(--text-secondary); text-align: left; }
+.config-workspace-nav [role="tab"] { justify-content: flex-start; width: 100%; height: auto; padding: 6px 10px; border: 0; border-radius: 0; background: transparent; color: var(--text-secondary); text-align: left; }
 .config-workspace-nav [role="tab"]:hover { background: var(--bg-hover); color: var(--text-primary); }
-.config-workspace-nav [role="tab"][aria-selected="true"] { color: var(--accent-text); border-left-color: var(--accent); background: var(--accent-soft); box-shadow: none; }
+.config-workspace-nav [role="tab"][aria-selected="true"] { color: var(--accent-text); background: var(--accent-soft); box-shadow: none; }
 .config-workspace-body { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .config-workspace-header { flex-shrink: 0; padding: 9px var(--space-4) 6px; line-height: 1.45; font-size: var(--text-sm); }
 .config-context-thread { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
@@ -66,9 +66,9 @@
 .config-provider-list { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
 .config-provider-add { flex-shrink: 0; display: flex; justify-content: center; border-top: 1px solid var(--border-subtle); padding: var(--space-2) 0; }
 .config-provider-narrow-heading { display: none; }
-.config-provider-list .config-workspace-provider { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: 0; border-bottom: 0; border-left: 2px solid transparent; border-radius: var(--radius-sm); }
-.config-provider-list .config-link { display: block; width: 100%; padding: var(--space-2) 10px; text-align: left; color: inherit; border-left: 2px solid transparent; }
-.config-provider-list .config-link[aria-pressed="true"] { border-left-color: var(--accent); background: var(--accent-soft); }
+.config-provider-list .config-workspace-provider { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: 0; border-bottom: 0; border-radius: var(--radius-sm); }
+.config-provider-list .config-link { display: block; width: 100%; padding: var(--space-2) 10px; text-align: left; color: inherit; }
+.config-provider-list .config-link[aria-pressed="true"] { background: var(--accent-soft); }
 .config-provider-list .config-workspace-provider > .config-link { width: 100%; padding: var(--space-2) 10px; }
 .config-provider-list button.config-provider-option { display: grid; flex: 1 1 0; gap: 4px; width: auto; height: auto; min-width: 0; padding: 10px var(--space-3); text-align: left; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); }
 .config-provider-list .config-workspace-provider > .config-provider-delete-button { flex: 0 0 auto; align-self: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-tertiary); opacity: 0; pointer-events: none; transition: background 120ms ease, color 120ms ease, opacity 120ms ease; }
@@ -80,7 +80,7 @@
 .config-provider-list .config-workspace-provider > .config-provider-delete-button:hover,
 .config-provider-list .config-workspace-provider > .config-provider-delete-button:focus-visible { background: color-mix(in srgb, var(--status-danger) 14%, transparent); color: var(--status-danger); }
 .config-provider-option strong { font-weight: 500; }
-.config-provider-list .config-workspace-provider.config-provider-selected { border-left-color: var(--accent); background: var(--bg-active); }
+.config-provider-list .config-workspace-provider.config-provider-selected { background: var(--bg-active); }
 .config-provider-list .config-workspace-provider:hover .config-provider-option:not([aria-current="true"]) { background: var(--bg-hover); color: var(--text-primary); }
 .config-provider-list .config-workspace-provider.config-provider-selected button.config-provider-option[aria-current="true"][aria-pressed="true"],
 .config-provider-list .config-workspace-provider.config-provider-selected button.config-provider-option[aria-current="true"][aria-pressed="true"]:hover:not(:disabled) { background: transparent; box-shadow: none; color: var(--text-primary); font-weight: 600; }

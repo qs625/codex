@@ -2789,14 +2789,11 @@ body.macos-window-chrome
 
 .conversation-virtual-row.search-match {
   background: rgba(217, 119, 6, 0.08);
-  box-shadow: inset 2px 0 0 rgba(217, 119, 6, 0.38);
 }
 
 .conversation-virtual-row.search-current {
   background: rgba(217, 119, 6, 0.14);
-  box-shadow:
-    inset 3px 0 0 rgba(217, 119, 6, 0.72),
-    0 0 0 2px rgba(217, 119, 6, 0.2);
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.2);
 }
 
 .message-row,
@@ -3842,12 +3839,10 @@ button.input-fact-content {
 
 .tool-v3-row.selected {
   background: #f8fafc;
-  box-shadow: inset 2px 0 #93c5fd;
 }
 
 .tool-v3-row.selected.active {
   background: #f3f7fe;
-  box-shadow: inset 2px 0 #2563eb;
 }
 
 .tool-v3-row.unavailable {
@@ -6971,7 +6966,6 @@ button.input-fact-content {
 
 .git-graph-row.selected {
   background: var(--git-surface-active);
-  box-shadow: inset 2px 0 0 rgba(15, 118, 110, 0.64);
 }
 
 .git-graph-row:focus-visible {

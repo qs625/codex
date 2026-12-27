@@ -270,7 +270,7 @@
   left: -5px;
   width: 3px;
   border-radius: 2px;
-  background: #18181b;
+  background: transparent;
 }
 
 .cloud-agent-sidebar-row.selected .cloud-agent-sidebar-name {
