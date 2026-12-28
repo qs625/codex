@@ -632,7 +632,7 @@ fn build_payload_environment_with(
     target: &CapsuleTarget,
     lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> std::collections::BTreeMap<String, String> {
-    const ALLOWLIST: [&str; 18] = [
+    const ALLOWLIST: [&str; 24] = [
         "HOME",
         "LANG",
         "LC_ALL",
@@ -640,6 +640,16 @@ fn build_payload_environment_with(
         "LOGNAME",
         "MORPHEUS_COMPUTER_USE_DISABLED",
         "MORPHEUS_HOME",
+        // Client update configuration (electron/clientUpdateFeed.cjs reads
+        // these from the payload environment). Without them the installed
+        // payload always falls back to the dev signing authority and the
+        // default feed, ignoring explicit overrides.
+        "MORPHEUS_CLIENT_UPDATE_AUTHORITY",
+        "MORPHEUS_CLIENT_UPDATE_ENABLED",
+        "MORPHEUS_CLIENT_UPDATE_FEED_URL",
+        "MORPHEUS_CLIENT_VERSION",
+        "MORPHEUS_UPDATE_FEED_URL",
+        "MORPHEUS_UPDATE_SIGNING_AUTHORITY",
         "PATH",
         "SHELL",
         "SSH_AUTH_SOCK",
@@ -1026,6 +1036,61 @@ mod tests {
             Path::new("/isolated/capsule"), "sha256:owned-release", &target,
             |key| (key == VAR).then(|| std::ffi::OsString::from("1")));
         assert_eq!(present.get(VAR).map(String::as_str), Some("1"));
+    }
+
+    #[test]
+    fn payload_environment_passes_client_update_overrides_only_for_allowlisted_names() {
+        const ALLOWED: [(&str, &str); 6] = [
+            ("MORPHEUS_CLIENT_UPDATE_AUTHORITY", "Developer ID Application: Example Corp"),
+            ("MORPHEUS_CLIENT_UPDATE_ENABLED", "false"),
+            ("MORPHEUS_CLIENT_UPDATE_FEED_URL", "https://updates.example/latest-mac.yml"),
+            ("MORPHEUS_CLIENT_VERSION", "1.2.3"),
+            ("MORPHEUS_UPDATE_FEED_URL", "https://legacy.example/latest-mac.yml"),
+            ("MORPHEUS_UPDATE_SIGNING_AUTHORITY", "Developer ID Application: Legacy Corp"),
+        ];
+        let paths = LauncherPaths::new(PathBuf::from("/isolated/state"));
+        let target = CapsuleTarget { os: "macos".into(), arch: "aarch64".into() };
+
+        let environment = build_payload_environment_with(
+            &paths,
+            Path::new("/isolated/launcher"),
+            Path::new("/isolated/capsule"),
+            "sha256:owned-release",
+            &target,
+            |key| {
+                ALLOWED
+                    .iter()
+                    .find(|(name, _)| *name == key)
+                    .map(|(_, value)| std::ffi::OsString::from(value))
+            },
+        );
+        for (name, value) in ALLOWED {
+            assert_eq!(
+                environment.get(name).map(String::as_str),
+                Some(value),
+                "{name} must be forwarded to the payload"
+            );
+        }
+        assert!(!environment.contains_key("MORPHEUS_CLIENT_UPDATE_AUTHORITY_EXTRA"));
+        assert!(!environment.contains_key("MORPHEUS_SECRET_TOKEN"));
+    }
+
+    #[test]
+    fn payload_environment_drops_unlisted_environment_variables() {
+        let paths = LauncherPaths::new(PathBuf::from("/isolated/state"));
+        let target = CapsuleTarget { os: "macos".into(), arch: "aarch64".into() };
+        let environment = build_payload_environment_with(
+            &paths,
+            Path::new("/isolated/launcher"),
+            Path::new("/isolated/capsule"),
+            "sha256:owned-release",
+            &target,
+            |_| Some(std::ffi::OsString::from("secret")),
+        );
+        assert_eq!(environment.get("MORPHEUS_CLIENT_UPDATE_AUTHORITY").map(String::as_str), Some("secret"));
+        assert!(!environment.contains_key("AWS_SECRET_ACCESS_KEY"));
+        assert!(!environment.contains_key("MORPHEUS_CLIENT_UPDATE_AUTHORITY_EXTRA"));
+        assert!(!environment.contains_key("RANDOM_UNLISTED"));
     }
 
     #[test]
