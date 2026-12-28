@@ -3450,3 +3450,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-175（owner_dev_3，53d8e2c645，4 文件 +436/-41）：SQLite metadata 读取提前到 snapshot 前；DB 有 run_config 时跳过 rollout tail 反向扫描（并 retain+push 该值到 projected history 末尾，形状与 tail scan 一致）；DB 无 run_config 的 legacy 线程仍扫描。3 个 thread-store 单测（CI 只编译未执行）+ app-server real-handler 测试（861 passed）。CI 1279170211842 succeeded 8/8 → merge --no-ff main d266ada33a → 触发 main CI 474（1279101100290 @d266ada33a）running。T69-175 done。
 - Capsule 129（014712da，main 527c772a00）已激活：control rev 553575，directChild pid 70788，incoming 清空。
 - 在途：T69-172（owner_dev_6，dev-6 dirty 6 文件）。
+## 2026-12-29 06:10 main CI 474 绿（574s）；T69-172 已 push 369835b328（基于旧 main 46c82bc394，待 rebase）等 CI
+
+- main CI 474（1279101100290 @d266ada33a）succeeded 574s（8/8）。
+- T69-172（owner_dev_6）已 push 分支 fix/t69-172-restart-history-incremental @369835b328（基于 46c82bc394，未含 T69-175/176，合并前需 rebase 到 main d266ada33a）；尚未在 Bits 看到该分支 CI run，已 followup 询问是否触发并补记任务面板。
+- Capsule 129（014712da，main 527c772a00）当前生效；T69-175 尚未进 Capsule，计划等 T69-172 合并后一起构建新 Capsule。
