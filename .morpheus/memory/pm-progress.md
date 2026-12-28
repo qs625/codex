@@ -3208,3 +3208,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户 11:33：「还是在 ci 打包 直接上传 tos 吧 不要在本地了」→ 方向：Bits pipeline 里打包客户端 + 直传 TOS（不再本地 package:mac）。待定细节：CI 上 TOS 凭据（codebase ci variable list 因 CLI schema bug 读不了；仓库 variables 为空）、feed URL（公共读 vs 控制面 presigned）、客户端更新 UI 入口。
 - 用户 11:41 问「mcp server 的 tool 信息是什么时候更新」→ 已查并 reply：不是每 turn 重新拉 tools/list；每 turn 只读 ManagedClient.tools 缓存（connection_manager.rs catalog → listed_tools_shared）；真正 tools/list 只在 child 启动/重建（崩溃、auth recovery、idle release 后再用）；配置刷新/账号 auth 恢复/mcpServer/refresh 会重建 runtime；服务端 notifications/tools/list_changed 目前只打日志不刷新。
 - 用户 11:36 问「spawn agent 的呢」→ 已答 T69-126 已合并并进 Capsule 118+ 安装态（resolveSpawnProvider / callerRuntime / ACP inter-agent 工具）。
+
+## 2026-12-28 12:00–12:15 派 T69-134/135/136 只读审计（代码清理 goal 继续推进）
+
+- 建并派 3 个只读审计（基线 sia/main e834400427）：
+  - T69-134（e0ccd983，owner_dev_2，dev-2，audit/t69-134-electron）：Electron 12-26 后新增/大改代码（acp/*、clientUpdateFeed、interAgentTool、browserMcpTools、runtimeCapsule、main.cjs 接线段）。
+  - T69-135（3dbc2f9b，owner_dev_3，dev-3，audit/t69-135-renderer）：renderer 12-26 后新增/重构组件与样式（ThreadAnalysis、ConfigWorkspace IA、RightPanel、Panels、AgentTree、Conversation、ui-primitives/theme/styles 新增段、contextUsage）。
+  - T69-136（71656f86，owner_dev_4，dev-4，audit/t69-136-rust）：Rust thread-service session 12-26 后改动段 + app-server message_processor/thread_processor（T69-127 残余 P3-2/3/4）+ mcp-service connection_manager catalog 路径。
+- 报告路径 /tmp/t69-134-report.md、/tmp/t69-135-report.md、/tmp/t69-136-report.md。等回报。
