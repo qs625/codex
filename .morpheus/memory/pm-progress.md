@@ -3193,3 +3193,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 目录：apps/root-worker-prototype 715 文件 +275,298；mcp-servers 24 +12,017；apps/android-companion 27 +5,451（均纯新增）；codex-rs 净 +766,451/−2,893,149（上游半年新增大量文件我们无）；上游独有 sdk −79,531、.github −23,531、scripts −25,361、third_party −13,212、bazel −2,269。
 - 已 reply 用户；提议列上游值得回灌的能力清单。注意 diff.renameLimit 警告，文件数近似。
 - 文档 commit 8772359368（本地 feat/t69-73 分支 ahead sia/main 1）已 push 到 sia/main。
+
+## 2026-12-28 11:25–11:35 main CI 445/446 绿；触发 Capsule 123
+
+- main CI 446（1278527831810 @3284bc8c7d）succeeded 1106s 8/8；445（1278570812162 @3284bc8c7d）succeeded 1138s 8/8。重复触发的两条都绿。
+- 11:25 触发 Capsule 123（run 1278626817282，commit 9d63814cee = docs memory commit，含 3284bc8c7d 的 T69-132/133）。
+- 11:30 用户问「base -> sia/main 是啥意思」→ 已 reply 解释 base = merge-base 302149d979（2026-05-15 分叉点）。
+- 注意：本地工作目录分支 feat/t69-73-thread-analysis-design 领先 sia/main 1 个 docs commit（9d63814cee 已 push 到 sia/main）。
