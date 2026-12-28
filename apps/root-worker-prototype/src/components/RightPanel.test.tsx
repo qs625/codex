@@ -355,7 +355,8 @@ test("init context is a persistent typed RightPanel route", () => {
   const selectedItem = variableInitializer(app, "selectedInjectedContextItem");
   const selectedItemText = compactText(selectedItem);
   assert.ok(
-    selectedItemText.includes("resolveSelectedInitContextItem(initContextSnapshots,selectedInitContextSnapshotId)??blankThreadInitContextItem"),
+    selectedItemText.includes("resolveSelectedInitContextItem(initContextSnapshots,selectedInitContextSnapshotId,") &&
+      selectedItemText.endsWith("??blankThreadInitContextItem"),
     "selected item falls back to the blank-thread snapshot",
   );
   assert.ok(
