@@ -3138,3 +3138,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 07:00 PM merge --no-ff → sia/main 89c7dfe12a → push → main CI 442（1278455846914）succeeded 585s。T69-113 任务板 aee7b6fb done。
 - 07:05 触发 Capsule 121（run 1278455264514 @89c7dfe12a）→ succeeded 508s → /tmp/capsule121/3821960364 → capsule-1798412682013-8e819a713a4b75b7（releaseId sha256:d939df044645b15a9f7de1714957ad92bb1eaa4254bdc302f997cb7a7868f360）→ select-candidate rev 553561 → request_runtime_restart → 生效 rev 553563，directChild pid 70579，externalPrevious f2ae52c3（Capsule 120）。安装态核对 dist/assets/index-*.js 已含 `timestampMs===null?i===null:i===null||i<=n.timestampMs`；src/lib/thread.ts 1537 含新注释。
 - T69-131（owner_dev）dev checkout dirty 3 文件（listing.rs / ops_archive.rs / support.rs）在改；逃逸工单 7724009870143407155 仍 level_2_approval jianwei.shi。
+
+## 2026-12-28 07:20–08:40 逃逸审批通过；控制面 1.0.0.123 已上线（TCE 工单 442236305 finished）
+
+- 08:25 逃逸工单 7724009870143407155 audit_status 2（审批通过：francis.yuan、jianwei.shi）。
+- 08:27 bytedcli tce cluster upgrade --service-id 212187630 --cluster-id 221149752 --repo-info-file /tmp/repo-info-123.json --note 'control 1.0.0.123: T69-123 client session refresh' --yes → 工单 442236305 pending → 08:33 人工确认 step 1361933534 用 bytedcli tce deployment execute-step --step-id 1361933534 --action start --yes 手动 start（注意 execute-step 不接受 --deployment-id）→ 08:37:47Z finished。
+- 线上验证：cluster repo_info 1.0.0.123；2 pod Running（dp-a39ecf76ae-...-w8vvp / -vvbk8）；POST https://sia-workflow.byted.org/morpheus/api/auth/client/refresh → 401 login_required（路由存在）；/api/instances/x/thread 401；/morpheus/ 302。T69-123 控制面侧已生效。
+- T69-131（owner_dev）dev checkout dirty 5 文件（listing.rs / ops_archive.rs / support.rs + 测试），在补 lib 可达跨 RPC 缺失 rollout 契约测试；契约取舍已定（Conflict 保持 Internal）。
