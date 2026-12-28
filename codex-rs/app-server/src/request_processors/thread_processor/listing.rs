@@ -13,6 +13,7 @@ use git_info::collect_git_info;
 use git_info::get_git_repo_root;
 use std::collections::HashSet;
 use std::future::Future;
+use thread_store::LocalThreadStore;
 
 const THREAD_LIST_READ_CONCURRENCY: usize = 8;
 
@@ -2058,17 +2059,144 @@ async fn read_live_restart_history_cached_with(
     let Some(rollout_path) = rollout_path else {
         return uncached().await;
     };
-    let Ok(key) = restart_history_cache::key_for_rollout_path(rollout_path).await else {
+    let live_generation = match thread_store.as_any().downcast_ref::<LocalThreadStore>() {
+        Some(local_store) => local_store
+            .live_writer_generation(thread_uuid)
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
+    let Ok(key) =
+        restart_history_cache::key_for_rollout_path_with_generation(rollout_path, live_generation)
+            .await
+    else {
         return uncached().await;
     };
     let cached = cache
-        .get_or_compute(thread_uuid, key, || async {
+        .get_or_compute_with_previous(thread_uuid, key.clone(), |previous| async move {
             // The cache only distinguishes "built" from "not built"; the real
             // store error is re-raised by the uncached fallback below.
+            if let Some(local_store) =
+                thread_store.as_any().downcast_ref::<LocalThreadStore>()
+                && let Ok(live_path) = local_store.live_rollout_path(thread_uuid).await
+                && let Ok(segment_path) =
+                    rollout::resolve_current_segment_path(live_path.as_path()).await
+            {
+                if segment_path != key.segment_path() {
+                    return Err(std::io::Error::other(
+                        "rollout segment changed while reading restart history",
+                    ));
+                }
+                let generation_after = local_store
+                    .live_writer_generation(thread_uuid)
+                    .await
+                    .ok()
+                    .flatten();
+                if key.writer_generation().is_some()
+                    && generation_after != key.writer_generation()
+                {
+                    return Err(std::io::Error::other(
+                        "rollout writer generation changed while reading restart history",
+                    ));
+                }
+                if let Some(previous) = previous.as_ref()
+                    && previous.can_extend_to(&key)
+                    && let Ok(boundary) =
+                        rollout::RolloutRecorder::restart_history_boundary_bytes(
+                            &segment_path,
+                            previous.consumed_offset(),
+                            restart_history_cache::PREFIX_BOUNDARY_BYTES,
+                        )
+                        .await
+                    && previous.committed_prefix_matches(&boundary)
+                    && let Ok(chunk) = rollout::RolloutRecorder::load_restart_history_items_from(
+                        &segment_path,
+                        previous.consumed_offset(),
+                    )
+                    .await
+                    && chunk.file_len == key.file_len()
+                    && chunk.consumed_offset <= key.file_len()
+                    && let Ok(prefix_boundary) =
+                        rollout::RolloutRecorder::restart_history_boundary_bytes(
+                            &segment_path,
+                            chunk.consumed_offset,
+                            restart_history_cache::PREFIX_BOUNDARY_BYTES,
+                        )
+                        .await
+                {
+                    let mut events = previous.committed_events().to_vec();
+                    events.extend(runtime_restart_history(&chunk.complete_items));
+                    let committed_event_count = events.len();
+                    events.extend(runtime_restart_history(&chunk.tail_items));
+                    if local_store
+                        .live_writer_generation(thread_uuid)
+                        .await
+                        .ok()
+                        .flatten()
+                        != key.writer_generation()
+                    {
+                        return Err(std::io::Error::other(
+                            "rollout writer generation changed during incremental scan",
+                        ));
+                    }
+                    return Ok(restart_history_cache::RestartHistoryComputed {
+                        events,
+                        committed_event_count,
+                        consumed_offset: chunk.consumed_offset,
+                        incremental_safe: true,
+                        prefix_boundary,
+                    });
+                }
+                if let Ok(chunk) = rollout::RolloutRecorder::load_restart_history_items_from(
+                    &segment_path,
+                    0,
+                )
+                .await
+                    && chunk.file_len == key.file_len()
+                    && chunk.consumed_offset <= key.file_len()
+                    && let Ok(prefix_boundary) =
+                        rollout::RolloutRecorder::restart_history_boundary_bytes(
+                            &segment_path,
+                            chunk.consumed_offset,
+                            restart_history_cache::PREFIX_BOUNDARY_BYTES,
+                        )
+                        .await
+                {
+                    let committed_events = runtime_restart_history(&chunk.complete_items);
+                    let mut events = committed_events.clone();
+                    events.extend(runtime_restart_history(&chunk.tail_items));
+                    if local_store
+                        .live_writer_generation(thread_uuid)
+                        .await
+                        .ok()
+                        .flatten()
+                        != key.writer_generation()
+                    {
+                        return Err(std::io::Error::other(
+                            "rollout writer generation changed during full scan",
+                        ));
+                    }
+                    return Ok(restart_history_cache::RestartHistoryComputed {
+                        events,
+                        committed_event_count: committed_events.len(),
+                        consumed_offset: chunk.consumed_offset,
+                        incremental_safe: true,
+                        prefix_boundary,
+                    });
+                }
+            }
             let items = read_persisted_history(thread_store, thread_uuid)
                 .await
                 .map_err(|err| std::io::Error::other(err.to_string()))?;
-            Ok(runtime_restart_history(&items))
+            let events = runtime_restart_history(&items);
+            Ok(restart_history_cache::RestartHistoryComputed {
+                committed_event_count: events.len(),
+                events,
+                consumed_offset: key.file_len(),
+                incremental_safe: false,
+                prefix_boundary: Vec::new(),
+            })
         })
         .await;
     match cached {
@@ -4968,9 +5096,12 @@ mod live_restart_history_cache_tests {
     use protocol::protocol::TurnAbortedEvent;
     use protocol::protocol::TurnStartedEvent;
     use protocol::protocol::UserMessageEvent;
+    use std::fs::FileTimes;
     use std::io::Write;
-    use thread_store::LocalThreadStore;
     use thread_store::LocalThreadStoreConfig;
+    use thread_store::ResumeThreadParams;
+    use thread_store::ThreadEventPersistenceMode;
+    use thread_store::ThreadPersistenceMetadata;
     use utils_absolute_path::test_support::PathBufExt;
     use utils_absolute_path::test_support::test_path_buf;
 
@@ -5022,6 +5153,28 @@ mod live_restart_history_cache_tests {
         file.flush().expect("flush");
     }
 
+    fn append_raw(path: &Path, bytes: &[u8]) {
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(path)
+            .expect("open rollout for raw append");
+        file.write_all(bytes).expect("append raw bytes");
+        file.flush().expect("flush raw bytes");
+    }
+
+    fn persistence_metadata(path: &Path) -> ThreadPersistenceMetadata {
+        ThreadPersistenceMetadata {
+            cwd: Some(path.to_path_buf()),
+            model_provider: "test-provider".to_string(),
+            memory_mode: protocol::protocol::ThreadMemoryMode::Enabled,
+            root_agent_role: None,
+            root_agent_role_description: None,
+            root_agent_role_instructions: None,
+            root_agent_path: None,
+            root_thread_mode: None,
+        }
+    }
+
     /// Writes a rollout the store can discover by thread id, then returns the
     /// store and the file path.
     fn store_with_rollout(thread_id: ThreadId) -> (tempfile::TempDir, LocalThreadStore, PathBuf) {
@@ -5054,6 +5207,24 @@ mod live_restart_history_cache_tests {
             },
             /*state_db*/ None,
         );
+        (dir, store, path)
+    }
+
+    async fn store_with_live_rollout(
+        thread_id: ThreadId,
+    ) -> (tempfile::TempDir, LocalThreadStore, PathBuf) {
+        let (dir, store, path) = store_with_rollout(thread_id);
+        store
+            .resume_thread(ResumeThreadParams {
+                thread_id,
+                rollout_path: Some(path.clone()),
+                history: Some(Vec::new()),
+                include_archived: false,
+                metadata: persistence_metadata(dir.path()),
+                event_persistence_mode: ThreadEventPersistenceMode::Limited,
+            })
+            .await
+            .expect("resume live local thread");
         (dir, store, path)
     }
 
@@ -5264,6 +5435,217 @@ mod live_restart_history_cache_tests {
             "post-rollback history must match the uncached projection"
         );
         assert_eq!(after.len(), 3, "rollback itself is not a restart event");
+    }
+
+    #[tokio::test]
+    async fn live_append_reads_only_new_bytes_and_matches_full_rescan() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_live_rollout(thread_id).await;
+        let cache = restart_history_cache::RestartHistoryCache::default();
+
+        let before = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("initial cached read");
+        assert_eq!(before, uncached(&store, thread_id).await);
+
+        append(&path, user_message("second"));
+        append(&path, turn_started("turn-2"));
+        append(
+            &path,
+            RolloutItem::EventMsg(EventMsg::TokenCount(protocol::protocol::TokenCountEvent {
+                info: None,
+                rate_limits: None,
+                cache_usage: None,
+            })),
+        );
+
+        let after = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("incremental cached read");
+        assert_eq!(after, uncached(&store, thread_id).await);
+        assert_eq!(after.len(), 4, "two seeded events plus two appended events");
+    }
+
+    #[tokio::test]
+    async fn live_append_without_selected_events_does_not_duplicate_history() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_live_rollout(thread_id).await;
+        let cache = restart_history_cache::RestartHistoryCache::default();
+
+        let before = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("initial cached read");
+
+        append(
+            &path,
+            RolloutItem::EventMsg(EventMsg::TokenCount(protocol::protocol::TokenCountEvent {
+                info: None,
+                rate_limits: None,
+                cache_usage: None,
+            })),
+        );
+        let after = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("incremental cached read");
+
+        assert_eq!(after, before);
+        assert_eq!(after, uncached(&store, thread_id).await);
+    }
+
+    #[tokio::test]
+    async fn live_unterminated_tail_is_replaced_when_completed() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_live_rollout(thread_id).await;
+        let cache = restart_history_cache::RestartHistoryCache::default();
+
+        let before = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("initial cached read");
+        let partial = line(turn_started("turn-tail"));
+        let split = partial.len() / 2;
+        append_raw(&path, &partial.as_bytes()[..split]);
+
+        let with_tail =
+            read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+                .await
+                .expect("tail cached read");
+        assert_eq!(with_tail, before, "a partial line is not parseable yet");
+
+        append_raw(&path, &partial.as_bytes()[split..]);
+        let completed =
+            read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+                .await
+                .expect("completed tail cached read");
+        assert_eq!(completed, uncached(&store, thread_id).await);
+        assert_eq!(completed.len(), before.len() + 1);
+    }
+
+    #[tokio::test]
+    async fn live_unterminated_valid_line_matches_full_rescan_before_and_after_newline() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_live_rollout(thread_id).await;
+        let cache = restart_history_cache::RestartHistoryCache::default();
+
+        let before = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("initial cached read");
+        let tail = line(turn_started("turn-tail"));
+        append_raw(&path, tail.trim_end_matches('\n').as_bytes());
+
+        let with_tail =
+            read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+                .await
+                .expect("tail cached read");
+        assert_eq!(with_tail, uncached(&store, thread_id).await);
+        assert_eq!(with_tail.len(), before.len() + 1);
+
+        append_raw(&path, b"\n");
+        let completed =
+            read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+                .await
+                .expect("completed cached read");
+        assert_eq!(completed, uncached(&store, thread_id).await);
+        assert_eq!(completed, with_tail, "terminating the tail must not duplicate it");
+    }
+
+    #[tokio::test]
+    async fn live_segment_switch_falls_back_to_full_rescan() {
+        let thread_id = ThreadId::new();
+        let (dir, store, base_path) = store_with_live_rollout(thread_id).await;
+        let cache = restart_history_cache::RestartHistoryCache::default();
+
+        let before =
+            read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&base_path))
+                .await
+                .expect("initial cached read");
+        assert_eq!(before, uncached(&store, thread_id).await);
+
+        let session_dir = base_path.parent().expect("session dir").to_path_buf();
+        let head_path = session_dir.join("compact-000001.jsonl");
+        let meta = SessionMetaLine {
+            meta: SessionMeta {
+                id: thread_id,
+                timestamp: "2025-01-03T12:00:00Z".to_string(),
+                cwd: dir.path().to_path_buf(),
+                originator: "test".to_string(),
+                cli_version: "test".to_string(),
+                ..SessionMeta::default()
+            },
+            git: None,
+        };
+        let mut head_contents = line(RolloutItem::SessionMeta(meta));
+        head_contents.push_str(&line(user_message("after switch")));
+        std::fs::write(&head_path, head_contents).expect("write new head segment");
+        std::fs::write(
+            rollout::segment_manifest_path_for_rollout(&base_path),
+            serde_json::json!({
+                "version": 1,
+                "thread_id": thread_id.to_string(),
+                "head": "compact-000001.jsonl",
+                "segments": [
+                    base_path.file_name().expect("base name").to_string_lossy(),
+                    "compact-000001.jsonl",
+                ],
+                "updated_at": "2025-01-03T12:00:00Z",
+            })
+            .to_string(),
+        )
+        .expect("write segment manifest");
+
+        let after =
+            read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&base_path))
+                .await
+                .expect("switched cached read");
+        assert_eq!(after, uncached(&store, thread_id).await);
+        assert_ne!(after, before);
+        assert_eq!(after.len(), 1, "only the new segment is read");
+    }
+
+    #[tokio::test]
+    async fn live_truncated_rollout_falls_back_to_full_rescan() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_live_rollout(thread_id).await;
+        let cache = restart_history_cache::RestartHistoryCache::default();
+
+        let before = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("initial cached read");
+        let mut contents = std::fs::read_to_string(&path).expect("read rollout");
+        contents.truncate(contents.len() / 2);
+        std::fs::write(&path, contents).expect("truncate rollout");
+
+        let after = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("truncated cached read");
+        assert_ne!(after, before);
+        assert_eq!(after, uncached(&store, thread_id).await);
+    }
+
+    #[tokio::test]
+    async fn live_equal_length_rewrite_falls_back_to_full_rescan() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_live_rollout(thread_id).await;
+        let cache = restart_history_cache::RestartHistoryCache::default();
+
+        let before = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("initial cached read");
+        let contents = std::fs::read_to_string(&path).expect("read rollout");
+        let rewritten = contents.replace("first", "other");
+        assert_eq!(rewritten.len(), contents.len());
+        std::fs::write(&path, rewritten).expect("rewrite rollout");
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("open rewritten rollout");
+        file.set_times(FileTimes::new().set_modified(std::time::SystemTime::UNIX_EPOCH))
+            .expect("set mtime");
+
+        let after = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("rewritten cached read");
+        assert_ne!(after, before);
+        assert_eq!(after, uncached(&store, thread_id).await);
     }
 
     fn active_command_item(

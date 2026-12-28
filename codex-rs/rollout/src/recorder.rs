@@ -9,6 +9,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 
 use chrono::SecondsFormat;
 use protocol::ThreadId;
@@ -81,6 +83,22 @@ pub struct RolloutRecorder {
     current_rollout_path: Arc<Mutex<PathBuf>>,
 }
 
+/// Process-wide monotonic token for one live writer's open segment lifecycle.
+///
+/// A token changes whenever a recorder is created, its writer reopens the file
+/// after an error, or it switches to a new segment. Live rollouts are
+/// append-only: production writes append complete JSONL records without
+/// rewriting existing bytes, and callers may reuse a previously parsed prefix
+/// while scanning only the appended suffix. This token is not a filesystem
+/// rewrite detector; callers must not use the incremental path when a live
+/// segment can be truncated or rewritten externally. A missing token means no
+/// live writer proves the append-only invariant.
+static NEXT_WRITER_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+fn next_writer_generation() -> u64 {
+    NEXT_WRITER_GENERATION.fetch_add(1, Ordering::Relaxed)
+}
+
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct RolloutSnapshot {
@@ -104,6 +122,28 @@ pub struct RolloutSnapshot {
     /// field and its increments vanish from release builds.
     #[cfg(test)]
     pub(crate) parse_counters: RolloutParseCounters,
+}
+
+/// Result of scanning a restart-history segment from a byte offset.
+///
+/// `complete_items` are selected from newline-terminated lines, while
+/// `tail_items` are selected from a final line that has not been terminated by
+/// `\n` yet. `consumed_offset` is the absolute byte offset just after the last
+/// complete line, so a later incremental scan can start there and reparse the
+/// pending tail together with whatever was appended after it.
+#[derive(Debug, Default)]
+pub struct RestartHistoryChunk {
+    /// Items selected from newline-terminated lines scanned in this chunk.
+    pub complete_items: Vec<RolloutItem>,
+    /// Items selected from the final line when it has no trailing newline.
+    pub tail_items: Vec<RolloutItem>,
+    /// Absolute byte offset just after the last newline-terminated line.
+    pub consumed_offset: u64,
+    /// Whether the file ended with a line that has no trailing newline.
+    pub has_unterminated_tail: bool,
+    /// File length observed when the scan finished. Callers that cache by a
+    /// previously statted length can compare this to detect concurrent growth.
+    pub file_len: u64,
 }
 
 /// Test-only fast-path hit counts for one rollout parse.
@@ -161,6 +201,7 @@ enum RolloutCmd {
 struct RolloutWriterTask {
     handle: Mutex<Option<JoinHandle<()>>>,
     terminal_failure: Mutex<Option<Arc<IoError>>>,
+    generation: AtomicU64,
 }
 
 impl RolloutWriterTask {
@@ -169,6 +210,7 @@ impl RolloutWriterTask {
         Self {
             handle: Mutex::new(None),
             terminal_failure: Mutex::new(None),
+            generation: AtomicU64::new(next_writer_generation()),
         }
     }
 
@@ -197,6 +239,16 @@ impl RolloutWriterTask {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.as_ref().map(|err| clone_io_error(err.as_ref()))
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    fn advance_generation(&self) -> u64 {
+        let next = next_writer_generation();
+        self.generation.store(next, Ordering::Release);
+        next
     }
 }
 
@@ -750,6 +802,7 @@ impl RolloutRecorder {
                 rollout_path_for_spawn.clone(),
                 current_rollout_path_for_spawn,
                 segment_chain,
+                Arc::clone(&writer_task_for_spawn),
             )
             .await;
             if let Err(err) = result {
@@ -776,6 +829,18 @@ impl RolloutRecorder {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Generation of the current open segment, or `None` if the writer task
+    /// has reached a terminal failure. A caller that compares this token before
+    /// and after an incremental scan can prove the same writer open cycle
+    /// produced the appended bytes under the live rollout append-only contract.
+    /// It does not detect an external in-place truncate or rewrite.
+    pub fn writer_generation(&self) -> Option<u64> {
+        if self.writer_task.terminal_failure().is_some() {
+            return None;
+        }
+        Some(self.writer_task.generation())
     }
 
     pub async fn record_canonical_items(&self, items: Vec<RolloutItem>) -> std::io::Result<()> {
@@ -958,15 +1023,148 @@ impl RolloutRecorder {
     /// parsed without building their typed history. The returned items preserve
     /// file order.
     pub async fn load_restart_history_items(path: &Path) -> std::io::Result<Vec<RolloutItem>> {
-        Self::fold_selected_rollout_items(
-            path,
-            Vec::new(),
-            &["event_msg"],
-            Some(&is_restart_history_event_type),
-            is_restart_history_item,
-            std::vec::Vec::push,
-        )
-        .await
+        let chunk = Self::load_restart_history_items_from(path, 0).await?;
+        let mut items = chunk.complete_items;
+        items.extend(chunk.tail_items);
+        Ok(items)
+    }
+
+    /// Scan restart-history items from `start_offset` while keeping the last
+    /// complete-line offset and any unterminated tail separate.
+    ///
+    /// This shares the exact prefilter/parse/legacy-filter path used by
+    /// [`Self::load_restart_history_items`]. Callers that cache a projection can
+    /// therefore append only newly completed lines and reparse the pending tail
+    /// on the next read without re-reading the segment prefix. That reuse is
+    /// valid only while the live segment remains append-only; callers must use
+    /// a full rescan after an external truncate or rewrite.
+    pub async fn load_restart_history_items_from(
+        path: &Path,
+        start_offset: u64,
+    ) -> std::io::Result<RestartHistoryChunk> {
+        let path = resolve_fold_path(path).await?;
+        Self::read_restart_history_chunk(path.as_path(), start_offset).await
+    }
+
+    /// Return the bytes immediately preceding `end_offset` when the file is
+    /// large enough. Used by incremental cache callers to prove that the
+    /// committed prefix still ends at the same boundary without rereading it.
+    pub async fn restart_history_boundary_bytes(
+        path: &Path,
+        end_offset: u64,
+        max_len: usize,
+    ) -> std::io::Result<Vec<u8>> {
+        let path = if path.is_dir() {
+            resolve_current_segment_path(path).await?
+        } else {
+            path.to_path_buf()
+        };
+        let mut file = tokio::fs::File::open(path).await?;
+        let file_len = file.metadata().await?.len();
+        if end_offset > file_len {
+            return Err(IoError::new(
+                std::io::ErrorKind::UnexpectedEof,
+                format!(
+                    "restart history boundary offset {end_offset} exceeds file length {file_len}"
+                ),
+            ));
+        }
+        let read_len = end_offset.min(max_len as u64);
+        let start_offset = end_offset - read_len;
+        if start_offset > 0 {
+            file.seek(std::io::SeekFrom::Start(start_offset)).await?;
+        }
+        let mut bytes = vec![0; read_len as usize];
+        file.read_exact(&mut bytes).await?;
+        Ok(bytes)
+    }
+
+    async fn read_restart_history_chunk(
+        path: &Path,
+        start_offset: u64,
+    ) -> std::io::Result<RestartHistoryChunk> {
+        let mut file = tokio::fs::File::open(path).await?;
+        let file_len = file.metadata().await?.len();
+        if start_offset > file_len {
+            return Err(IoError::new(
+                std::io::ErrorKind::UnexpectedEof,
+                format!(
+                    "restart history start offset {start_offset} exceeds file length {file_len}"
+                ),
+            ));
+        }
+        if start_offset > 0 {
+            file.seek(std::io::SeekFrom::Start(start_offset)).await?;
+        }
+        let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, file);
+        let mut line = Vec::new();
+        let mut saw_nonempty = false;
+        let mut chunk = RestartHistoryChunk {
+            consumed_offset: start_offset,
+            ..RestartHistoryChunk::default()
+        };
+        let mut cursor = start_offset;
+        loop {
+            line.clear();
+            let read = reader.read_until(b'\n', &mut line).await?;
+            if read == 0 {
+                break;
+            }
+            cursor = cursor.saturating_add(read as u64);
+            let complete = line.last() == Some(&b'\n');
+            if complete {
+                let text = std::str::from_utf8(&line).map_err(|err| {
+                    IoError::new(std::io::ErrorKind::InvalidData, err)
+                })?;
+                let trimmed = text.trim();
+                if trimmed.is_empty() {
+                    chunk.consumed_offset = cursor;
+                    continue;
+                }
+                saw_nonempty = true;
+                if let Some(item) = select_rollout_line(
+                    trimmed,
+                    &["event_msg"],
+                    Some(&is_restart_history_event_type),
+                    &is_restart_history_item,
+                ) {
+                    chunk.complete_items.push(item);
+                }
+                chunk.consumed_offset = cursor;
+            } else {
+                chunk.has_unterminated_tail = true;
+                let text = std::str::from_utf8(&line).map_err(|err| {
+                    IoError::new(std::io::ErrorKind::InvalidData, err)
+                })?;
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    saw_nonempty = true;
+                    if let Some(item) = select_rollout_line(
+                        trimmed,
+                        &["event_msg"],
+                        Some(&is_restart_history_event_type),
+                        &is_restart_history_item,
+                    ) {
+                        chunk.tail_items.push(item);
+                    }
+                }
+                break;
+            }
+        }
+        let final_len = reader.get_ref().metadata().await?.len();
+        if final_len < file_len || cursor > final_len {
+            return Err(IoError::new(
+                std::io::ErrorKind::UnexpectedEof,
+                format!(
+                    "restart history segment changed during scan: read cursor {cursor}, file length {file_len} -> {final_len}"
+                ),
+            ));
+        }
+        chunk.file_len = final_len;
+        if start_offset == 0 && !saw_nonempty {
+            return Err(IoError::other("empty session file"));
+        }
+        Ok(chunk)
     }
 
     /// Test-only helper: the production status projection no longer reads the
@@ -1010,50 +1208,13 @@ impl RolloutRecorder {
         let path = resolve_fold_path(path).await?;
         let mut selected = Vec::new();
         Self::for_each_rollout_line(path.as_path(), |trimmed| {
-            if is_canonical_prepared_recovery_usage_event(trimmed) {
-                return;
-            }
-            // Sound necessary condition: the parsed envelope type is one of
-            // `selectable_types` only if that type's characters appear in the
-            // line, either literally or as `\uXXXX` escapes. This holds because
-            // every `selectable_types` entry is currently ASCII letters, digits
-            // and `_`, and `\uXXXX` is the only JSON escape that can produce
-            // such a character (`\/`, `\"`, `\\` and the control escapes cannot).
-            // If a future type name ever contains `/`, `"` or `\`, this fallback
-            // must be widened. When neither a literal name nor any `\u` is
-            // present the line cannot be selected, so skipping it is exactly
-            // equivalent to parsing and rejecting it.
-            // This is not a looser parser: matching lines still go through the
-            // full envelope parse and the typed parser unchanged. The only
-            // observable difference is that a malformed line which names none of
-            // these types no longer logs a `warn!`; the returned items are
-            // identical because it was never selectable.
-            if !trimmed.contains("\\u")
-                && !selectable_types.iter().any(|name| trimmed.contains(name))
-            {
-                return;
-            }
-            // Envelope errors require the old parser's DOM fallback, including
-            // its last-key behavior for duplicate fields.
-            if let Ok(envelope) = serde_json::from_str::<RolloutEnvelope>(trimmed) {
-                if !selectable_types.contains(&envelope.item_type.as_str()) {
-                    return;
-                }
-                if let Some(select_payload_type) = select_payload_type
-                    && !RolloutEnvelope::payload_type_matches(trimmed, select_payload_type)
-                {
-                    return;
-                }
-            }
-            match parse_rollout_line_before_legacy_filter(trimmed) {
-                Ok(parsed) => match parsed.after_legacy_filter() {
-                    Some(Ok(line)) if select_item(&line.item) => {
-                        selected.push(line.item);
-                    }
-                    Some(Err(err)) => trace!("failed to parse rollout line: {err}"),
-                    _ => {}
-                },
-                Err(err) => warn!("failed to parse line as JSON: {trimmed:?}, error: {err}"),
+            if let Some(item) = select_rollout_line(
+                trimmed,
+                selectable_types,
+                select_payload_type,
+                &select_item,
+            ) {
+                selected.push(item);
             }
         })
         .await?;
@@ -2035,6 +2196,62 @@ fn is_restart_history_event_type(event_type: &str) -> bool {
             | "turn_aborted"
             | "thread_run_config_updated"
     )
+}
+
+/// Select one already-trimmed rollout line through the shared narrow-parse
+/// pipeline used by the selected-item folds.
+fn select_rollout_line(
+    trimmed: &str,
+    selectable_types: &[&str],
+    select_payload_type: Option<&(dyn Fn(&str) -> bool + Sync)>,
+    select_item: &impl Fn(&RolloutItem) -> bool,
+) -> Option<RolloutItem> {
+    if is_canonical_prepared_recovery_usage_event(trimmed) {
+        return None;
+    }
+    // Sound necessary condition: the parsed envelope type is one of
+    // `selectable_types` only if that type's characters appear in the line,
+    // either literally or as `\uXXXX` escapes. This holds because every
+    // `selectable_types` entry is currently ASCII letters, digits and `_`, and
+    // `\uXXXX` is the only JSON escape that can produce such a character
+    // (`\/`, `\"`, `\\` and the control escapes cannot). If a future type
+    // name ever contains `/`, `"` or `\`, this fallback must be widened. When
+    // neither a literal name nor any `\u` is present the line cannot be
+    // selected, so skipping it is exactly equivalent to parsing and rejecting
+    // it. This is not a looser parser: matching lines still go through the
+    // full envelope parse and the typed parser unchanged. The only observable
+    // difference is that a malformed line which names none of these types no
+    // longer logs a `warn!`; the returned items are identical because it was
+    // never selectable.
+    if !trimmed.contains("\\u") && !selectable_types.iter().any(|name| trimmed.contains(name)) {
+        return None;
+    }
+    // Envelope errors require the old parser's DOM fallback, including its
+    // last-key behavior for duplicate fields.
+    if let Ok(envelope) = serde_json::from_str::<RolloutEnvelope>(trimmed) {
+        if !selectable_types.contains(&envelope.item_type.as_str()) {
+            return None;
+        }
+        if let Some(select_payload_type) = select_payload_type
+            && !RolloutEnvelope::payload_type_matches(trimmed, select_payload_type)
+        {
+            return None;
+        }
+    }
+    match parse_rollout_line_before_legacy_filter(trimmed) {
+        Ok(parsed) => match parsed.after_legacy_filter() {
+            Some(Ok(line)) if select_item(&line.item) => Some(line.item),
+            Some(Err(err)) => {
+                trace!("failed to parse rollout line: {err}");
+                None
+            }
+            _ => None,
+        },
+        Err(err) => {
+            warn!("failed to parse line as JSON: {trimmed:?}, error: {err}");
+            None
+        }
+    }
 }
 
 /// Whether `item` belongs in the narrow runtime-restart history projection.
@@ -3469,6 +3686,7 @@ struct RolloutWriterState {
     segment_chain: SegmentChain,
     pending_segment: Option<PendingSegment>,
     last_logged_error: Option<String>,
+    writer_task: Arc<RolloutWriterTask>,
 }
 
 impl RolloutWriterState {
@@ -3480,6 +3698,7 @@ impl RolloutWriterState {
         rollout_path: PathBuf,
         current_rollout_path: Arc<Mutex<PathBuf>>,
         segment_chain: SegmentChain,
+        writer_task: Arc<RolloutWriterTask>,
     ) -> Self {
         Self {
             writer: file.map(JsonlWriter::new),
@@ -3493,6 +3712,7 @@ impl RolloutWriterState {
             segment_chain,
             pending_segment: None,
             last_logged_error: None,
+            writer_task,
         }
     }
 
@@ -3568,6 +3788,7 @@ impl RolloutWriterState {
         }
         self.last_logged_error = Some(message);
         self.writer = None;
+        self.writer_task.advance_generation();
     }
 
     async fn ensure_writer_open(&mut self) -> std::io::Result<()> {
@@ -3583,6 +3804,7 @@ impl RolloutWriterState {
             .unwrap_or(self.rollout_path.as_path());
         let file = open_log_file(path)?;
         self.writer = Some(JsonlWriter::new(tokio::fs::File::from_std(file)));
+        self.writer_task.advance_generation();
         // A newly created thread is segmented from birth: its directory always
         // carries a manifest describing the single base segment. Write it after
         // the segment file exists, so a crash in between leaves a readable
@@ -3662,6 +3884,7 @@ impl RolloutWriterState {
         let next_path = self.segment_chain.next_segment_path()?;
         let file = open_log_file(next_path.as_path())?;
         self.writer = Some(JsonlWriter::new(tokio::fs::File::from_std(file)));
+        self.writer_task.advance_generation();
         write_session_meta_line(self.writer.as_mut(), session_meta).await?;
         self.meta = None;
 
@@ -3820,6 +4043,7 @@ async fn rollout_writer(
     rollout_path: PathBuf,
     current_rollout_path: Arc<Mutex<PathBuf>>,
     segment_chain: SegmentChain,
+    writer_task: Arc<RolloutWriterTask>,
 ) -> std::io::Result<()> {
     let mut state = RolloutWriterState::new(
         file,
@@ -3829,6 +4053,7 @@ async fn rollout_writer(
         rollout_path,
         current_rollout_path,
         segment_chain,
+        writer_task,
     );
 
     // Process rollout commands

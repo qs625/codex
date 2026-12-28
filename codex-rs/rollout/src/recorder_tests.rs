@@ -42,6 +42,10 @@ fn test_config(codex_home: &Path) -> RolloutConfig {
     }
 }
 
+fn writer_task() -> std::sync::Arc<RolloutWriterTask> {
+    std::sync::Arc::new(RolloutWriterTask::new())
+}
+
 /// Reference algorithm from before the parser optimization. Keep the DOM clone,
 /// summary-before-filter ordering and unconditional compacted reparse here.
 fn original_dom_snapshot(text: &str, path: &Path) -> RolloutSnapshot {
@@ -3086,6 +3090,7 @@ async fn compact_segment_is_not_published_before_following_checkpoint_items() ->
         initial_path.clone(),
         std::sync::Arc::clone(&current_rollout_path),
         SegmentChain::new(initial_path.clone(), thread_id),
+        writer_task(),
     );
     state.prepare_segment_for_compaction().await?;
     let compacted_item = RolloutItem::Compacted(CompactedItem {
@@ -3208,6 +3213,7 @@ async fn compact_boundary_failure_drains_written_checkpoint_before_retry() -> st
         initial_path.clone(),
         std::sync::Arc::clone(&current_rollout_path),
         SegmentChain::new(initial_path.clone(), thread_id),
+        writer_task(),
     );
     state.add_items(vec![
         RolloutItem::Compacted(CompactedItem {
@@ -3286,6 +3292,7 @@ async fn compact_boundary_prepare_failure_drains_written_prefix_before_retry()
         rollout_path.clone(),
         std::sync::Arc::clone(&current_rollout_path),
         SegmentChain::new(rollout_path.clone(), thread_id),
+        writer_task(),
     );
     state.add_items(vec![
         RolloutItem::ResponseItem(ResponseItem::Message {
@@ -3467,6 +3474,7 @@ async fn writer_state_retries_write_error_before_reporting_flush_success() -> st
         rollout_path.clone(),
         std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
         SegmentChain::new(rollout_path.clone(), thread_id),
+        writer_task(),
     );
     state.add_items(vec![RolloutItem::EventMsg(EventMsg::AgentMessage(
         AgentMessageEvent {
@@ -3482,6 +3490,36 @@ async fn writer_state_retries_write_error_before_reporting_flush_success() -> st
         text_after_retry.contains("queued-after-writer-error"),
         "flush should retry after reopening and write buffered items"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn writer_generation_changes_on_recovery_and_reopen() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let rollout_path = home.path().join("rollout.jsonl");
+    File::create(&rollout_path)?;
+    let read_only_file = std::fs::OpenOptions::new().read(true).open(&rollout_path)?;
+    let thread_id = ThreadId::new();
+    let task = writer_task();
+    let mut state = RolloutWriterState::new(
+        Some(tokio::fs::File::from_std(read_only_file)),
+        /*deferred_log_file_info*/ None,
+        /*meta*/ None,
+        home.path().to_path_buf(),
+        rollout_path.clone(),
+        std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
+        SegmentChain::new(rollout_path.clone(), thread_id),
+        std::sync::Arc::clone(&task),
+    );
+
+    let before = task.generation();
+    state.enter_recovery_mode(&IoError::other("simulated write failure"));
+    let after_recovery = task.generation();
+    assert_ne!(before, after_recovery);
+
+    state.ensure_writer_open().await?;
+    let after_reopen = task.generation();
+    assert_ne!(after_recovery, after_reopen);
     Ok(())
 }
 
@@ -3502,6 +3540,7 @@ async fn ordinary_pending_items_preserve_payload_order_and_single_lines() -> std
         rollout_path.clone(),
         std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
         SegmentChain::new(rollout_path.clone(), thread_id),
+        writer_task(),
     );
     let first_message = format!("first-{}", "a".repeat(1024 * 1024));
     let second_message = format!("second-{}", "b".repeat(1024 * 1024));
@@ -3551,6 +3590,7 @@ async fn ordinary_write_failure_retains_current_item_and_suffix_for_retry() -> s
         rollout_path.clone(),
         std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
         SegmentChain::new(rollout_path.clone(), thread_id),
+        writer_task(),
     );
     state.add_items(vec![
         RolloutItem::EventMsg(EventMsg::AgentMessage(AgentMessageEvent {
@@ -5603,6 +5643,161 @@ async fn restart_history_items_parse_escaped_event_type() -> std::io::Result<()>
     Ok(())
 }
 
+#[tokio::test]
+async fn restart_history_incremental_scan_matches_full_scan_across_appends() -> std::io::Result<()>
+{
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let first = [
+        r#"{"timestamp":"2025-01-03T12:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"first"}}"#,
+        r#"{not valid json"#,
+    ];
+    fs::write(&path, first.join("\n") + "\n")?;
+
+    let first_chunk = RolloutRecorder::load_restart_history_items_from(&path, 0).await?;
+    assert_eq!(first_chunk.consumed_offset, fs::metadata(&path)?.len());
+    assert!(!first_chunk.has_unterminated_tail);
+    assert_eq!(
+        restart_history_projection(&first_chunk.complete_items),
+        vec!["user_message:first"]
+    );
+
+    let appended = [
+        r#"{"timestamp":"2025-01-03T12:00:01Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":null}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:02Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:03Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-1","reason":"interrupted"}}"#,
+    ];
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)?
+        .write_all((appended.join("\n") + "\n").as_bytes())?;
+
+    let second_chunk =
+        RolloutRecorder::load_restart_history_items_from(&path, first_chunk.consumed_offset)
+            .await?;
+    let mut incremental = first_chunk.complete_items;
+    incremental.extend(second_chunk.complete_items);
+    let full = RolloutRecorder::load_restart_history_items(&path).await?;
+
+    assert_eq!(restart_history_projection(&incremental), restart_history_projection(&full));
+    assert_eq!(second_chunk.consumed_offset, fs::metadata(&path)?.len());
+    Ok(())
+}
+
+#[tokio::test]
+async fn restart_history_incremental_scan_reparses_unterminated_tail() -> std::io::Result<()> {
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let complete = r#"{"timestamp":"2025-01-03T12:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"first"}}"#;
+    let tail_line = r#"{"timestamp":"2025-01-03T12:00:01Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#;
+    fs::write(&path, format!("{complete}\n{tail_line}"))?;
+
+    let first = RolloutRecorder::load_restart_history_items_from(&path, 0).await?;
+    assert!(first.has_unterminated_tail);
+    assert_eq!(first.consumed_offset, complete.len() as u64 + 1);
+    assert_eq!(restart_history_projection(&first.complete_items), vec!["user_message:first"]);
+    assert_eq!(
+        restart_history_projection(&first.tail_items),
+        vec!["turn_started:turn-1"]
+    );
+
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)?
+        .write_all(b"\n")?;
+    let second =
+        RolloutRecorder::load_restart_history_items_from(&path, first.consumed_offset).await?;
+    assert!(!second.has_unterminated_tail);
+    assert!(second.tail_items.is_empty());
+    assert_eq!(
+        restart_history_projection(&second.complete_items),
+        vec!["turn_started:turn-1"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn restart_history_scan_skips_canonical_usage_and_compacted_lines() -> std::io::Result<()> {
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let lines = [
+        r#"{"timestamp":"2025-01-03T12:00:00Z","type":"event_msg","payload":{"type":"thread_context_usage_updated","usage":{"totalBytes":1,"budgetUsedPercent":null,"categories":{"compact":0,"skillsMetadata":0,"concreteSkills":0,"toolsMetadata":0,"toolCalls":0,"userMessages":0,"llmMessages":0,"reasoning":0},"loadedSkills":{"loadedCount":0,"skills":[]}}}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:01Z","type":"compacted","payload":{"message":"summary","replacement_history":[{"type":"ghost_snapshot","ghost_commit":{"id":"legacy"}}]}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:02Z","type":"event_msg","payload":{"type":"user_message","message":"kept"}}"#,
+    ];
+    fs::write(&path, lines.join("\n") + "\n")?;
+
+    let chunk = RolloutRecorder::load_restart_history_items_from(&path, 0).await?;
+    assert_eq!(
+        restart_history_projection(&chunk.complete_items),
+        vec!["user_message:kept"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn restart_history_chunk_reports_empty_and_whitespace_only_files() -> std::io::Result<()> {
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+
+    fs::write(&path, "")?;
+    let empty = RolloutRecorder::load_restart_history_items_from(&path, 0)
+        .await
+        .expect_err("an empty rollout must be rejected");
+    assert_eq!(empty.kind(), std::io::ErrorKind::Other);
+    assert!(empty.to_string().contains("empty session file"));
+
+    fs::write(&path, "\n   \n\t\n")?;
+    let whitespace = RolloutRecorder::load_restart_history_items_from(&path, 0)
+        .await
+        .expect_err("a whitespace-only rollout must be rejected");
+    assert_eq!(whitespace.kind(), std::io::ErrorKind::Other);
+    assert!(whitespace.to_string().contains("empty session file"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn restart_history_incremental_scan_rejects_stale_offset_after_truncation()
+-> std::io::Result<()> {
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let first = r#"{"timestamp":"2025-01-03T12:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"first"}}"#;
+    let second = r#"{"timestamp":"2025-01-03T12:00:01Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#;
+    fs::write(&path, format!("{first}\n{second}\n"))?;
+
+    let first_chunk = RolloutRecorder::load_restart_history_items_from(&path, 0).await?;
+    fs::write(&path, format!("{first}\n"))?;
+
+    let err = RolloutRecorder::load_restart_history_items_from(&path, first_chunk.consumed_offset)
+        .await
+        .expect_err("a stale offset after truncation must not be silently accepted");
+    assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
+    Ok(())
+}
+
+#[tokio::test]
+async fn restart_history_scan_matches_full_scan_for_unterminated_final_line()
+-> std::io::Result<()> {
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let first = r#"{"timestamp":"2025-01-03T12:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"first"}}"#;
+    let tail = r#"{"timestamp":"2025-01-03T12:00:01Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#;
+    fs::write(&path, format!("{first}\n{tail}"))?;
+
+    let chunk = RolloutRecorder::load_restart_history_items_from(&path, 0).await?;
+    assert!(chunk.has_unterminated_tail);
+    assert_eq!(chunk.consumed_offset, first.len() as u64 + 1);
+
+    let mut chunked = chunk.complete_items;
+    chunked.extend(chunk.tail_items);
+    let full = RolloutRecorder::load_restart_history_items(&path).await?;
+    assert_eq!(
+        restart_history_projection(&chunked),
+        restart_history_projection(&full)
+    );
+    Ok(())
+}
+
 fn session_meta_line_for(id: ThreadId, subscriptions: Option<&[&str]>) -> String {
     let ts = "2026-11-17T00:00:00Z";
     let mut payload = serde_json::json!({
@@ -6116,6 +6311,7 @@ async fn write_dedup_resets_baseline_at_segment_boundary() -> std::io::Result<()
         rollout_path.clone(),
         std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
         SegmentChain::new(rollout_path.clone(), thread_id),
+        writer_task(),
     );
 
     // Shrink the first segment: turn 2 repeats turn 1, so it lands identity-only.
@@ -6197,6 +6393,7 @@ async fn write_dedup_retries_in_full_after_a_failed_write() -> std::io::Result<(
         rollout_path.clone(),
         std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
         SegmentChain::new(rollout_path.clone(), thread_id),
+        writer_task(),
     );
     let repeated = dedup_context(
         "turn-retry",
@@ -6701,6 +6898,7 @@ fn writer_state_on_base(
         base,
         current_rollout_path,
         SegmentChain::new(chain_root, thread_id),
+        writer_task(),
     ))
 }
 
@@ -6958,6 +7156,7 @@ async fn seeded_initial_git_survives_first_write_failure_and_retry() -> std::io:
         rollout_path.clone(),
         std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
         SegmentChain::new(rollout_path.clone(), thread_id),
+        writer_task(),
     );
     let seeded = GitInfo {
         commit_hash: Some(GitSha::new("deadbeef")),

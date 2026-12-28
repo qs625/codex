@@ -252,6 +252,18 @@ impl LocalThreadStore {
         live_writer::rollout_path(self, thread_id).await
     }
 
+    /// Return the live writer's open-segment generation when the local store
+    /// owns a healthy recorder for this thread. Callers that cache parsed
+    /// rollout prefixes can compare this token to distinguish append-only
+    /// growth from a reopen or segment switch.
+    pub async fn live_writer_generation(
+        &self,
+        thread_id: ThreadId,
+    ) -> ThreadStoreResult<Option<u64>> {
+        let recorder = self.live_recorder(thread_id).await?;
+        Ok(recorder.writer_generation())
+    }
+
     pub(super) async fn live_recorder(
         &self,
         thread_id: ThreadId,
@@ -1726,6 +1738,72 @@ mod tests {
 
         assert_rollout_contains_message(rollout_path.as_path(), "before resume").await;
         assert_rollout_contains_message(rollout_path.as_path(), "after resume").await;
+    }
+
+    #[tokio::test]
+    async fn live_writer_generation_changes_after_shutdown_and_resume() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let thread_id = ThreadId::default();
+
+        let store = LocalThreadStore::new(config, /*state_db*/ None);
+        store
+            .create_thread(create_thread_params(thread_id))
+            .await
+            .expect("create live thread");
+        store
+            .append_items(AppendThreadItemsParams {
+                thread_id,
+                items: vec![user_message_item("before shutdown")],
+            })
+            .await
+            .expect("append initial item");
+        store
+            .persist_thread(thread_id)
+            .await
+            .expect("persist initial thread");
+        store
+            .flush_thread(thread_id)
+            .await
+            .expect("flush initial thread");
+
+        let rollout_path = store
+            .live_rollout_path(thread_id)
+            .await
+            .expect("load rollout path");
+        let before = store
+            .live_writer_generation(thread_id)
+            .await
+            .expect("read live writer generation")
+            .expect("healthy live writer has a generation");
+
+        store
+            .shutdown_thread(thread_id)
+            .await
+            .expect("shutdown initial writer");
+        assert!(
+            store.live_writer_generation(thread_id).await.is_err(),
+            "shutdown must remove the live writer generation"
+        );
+
+        store
+            .resume_thread(ResumeThreadParams {
+                thread_id,
+                rollout_path: Some(rollout_path),
+                history: Some(Vec::new()),
+                include_archived: true,
+                metadata: thread_metadata(),
+                event_persistence_mode: ThreadEventPersistenceMode::Limited,
+            })
+            .await
+            .expect("resume live thread");
+        let after = store
+            .live_writer_generation(thread_id)
+            .await
+            .expect("read resumed live writer generation")
+            .expect("resumed live writer has a generation");
+
+        assert_ne!(before, after, "resume must allocate a new writer generation");
     }
 
     #[tokio::test]
