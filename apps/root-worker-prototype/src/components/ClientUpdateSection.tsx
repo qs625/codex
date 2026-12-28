@@ -59,9 +59,10 @@ export function ClientUpdateSection({
 
   const version = currentVersion?.trim() ?? "";
   const view = clientUpdateView({ checkState, installState, checking, installing });
+  const installedState = installState?.kind === "installed" ? installState : null;
   const showRestart =
     view.showRestart &&
-    (installState?.restartRequired || installState?.restartSuggested);
+    (installedState?.restartRequired || installedState?.restartSuggested);
 
   return (
     <section className="config-update" aria-label={configT("updates")}>

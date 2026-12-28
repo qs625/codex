@@ -150,7 +150,12 @@ test("clientUpdateView maps check/install state into the visible status and acti
 
   const installed = clientUpdateView({
     checkState: { kind: "available", version: "1.4.0", zipUrl: "https://example.test/app.zip", sha512: "abc==" },
-    installState: { kind: "installed", activationId: "capsule-1" },
+    installState: {
+      kind: "installed",
+      activationId: "capsule-1",
+      restartRequired: true,
+      restartSuggested: true,
+    },
     checking: false,
     installing: false,
   });
