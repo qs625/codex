@@ -1,9 +1,11 @@
 use chrono::DateTime;
 use chrono::Utc;
 use protocol::protocol::AskForApproval;
+use protocol::protocol::EventMsg;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionMetaLine;
+use protocol::protocol::ThreadRunConfigUpdatedEvent;
 use protocol::protocol::ThreadSkill;
 use protocol::subscriptions::PersistedSubscription;
 use rollout::RolloutRecorder;
@@ -278,10 +280,13 @@ async fn build_metadata_only_thread(
 ///
 /// Guarded by the injected performance-timings gate, so a normal install pays
 /// one relaxed atomic load and no clock reads. Buckets are sequential laps, so
-/// they sum to the total. When enabled this probe is not *only* clock laps: it
-/// also does one extra `tokio::fs::metadata` on the rollout segment plus a
-/// `path.display().to_string()` to record `snapshot_bytes` / `segment_path`
-/// (see the `probe.enabled()` block in `read_loaded_resume_thread`).
+/// they sum to the total. `sqlite_metadata` is accumulated from its own timed
+/// read before the snapshot, and `overlay` covers only the two metadata
+/// overlays applied after it. When enabled this probe is not *only* clock
+/// laps: it also does one extra `tokio::fs::metadata` on the rollout segment
+/// plus a `path.display().to_string()` to record `snapshot_bytes` /
+/// `segment_path` (see the `probe.enabled()` block in
+/// `read_loaded_resume_thread`).
 struct ResumeReadProbe {
     lap: Option<std::time::Instant>,
     rollout_path: Option<std::time::Duration>,
@@ -326,26 +331,19 @@ impl ResumeReadProbe {
         Some(now.duration_since(started))
     }
 
-    fn add_sqlite_metadata(&mut self, elapsed: std::time::Duration) {
-        self.sqlite_metadata_calls += 1;
-        let slot = self
-            .sqlite_metadata
-            .get_or_insert(std::time::Duration::ZERO);
-        *slot += elapsed;
-    }
-
     fn emit(mut self, thread_id: protocol::ThreadId, found: bool) {
         if !self.enabled() {
             return;
         }
-        // `overlay` is already closed by the inner function. It covers the
-        // SQLite read plus both overlays, so it must not be summed together
-        // with `sqlite_metadata`; that bucket is reported separately as a
-        // breakdown of the same interval.
+        // `overlay` is already closed by the inner function and covers only
+        // the two overlays: the SQLite row was read earlier, before the
+        // snapshot, so `sqlite_metadata` is its own sequential lap and is
+        // summed into `total` alongside the others.
         self.lap = None;
         let total = [
             self.rollout_path,
             self.resolve_segment,
+            self.sqlite_metadata,
             self.load_snapshot,
             self.stored_thread,
             self.overlay,
@@ -353,10 +351,6 @@ impl ResumeReadProbe {
         .into_iter()
         .flatten()
         .sum::<std::time::Duration>();
-        let overlay_excluding_sqlite = match (self.overlay, self.sqlite_metadata) {
-            (Some(overlay), Some(sqlite)) => overlay.saturating_sub(sqlite),
-            (overlay, _) => overlay.unwrap_or_default(),
-        };
         let ms = |value: Option<std::time::Duration>| {
             value.map(|duration| duration.as_secs_f64() * 1000.0)
         };
@@ -371,7 +365,7 @@ impl ResumeReadProbe {
             stored_thread_from_snapshot_ms = ms(self.stored_thread),
             sqlite_metadata_ms = ms(self.sqlite_metadata),
             sqlite_metadata_calls = self.sqlite_metadata_calls,
-            overlay_ms = ms(Some(overlay_excluding_sqlite)),
+            overlay_ms = ms(self.overlay),
             total_ms = ms(Some(total)),
             snapshot_bytes = self.snapshot_bytes,
             history_items = self.history_items,
@@ -412,7 +406,32 @@ async fn read_loaded_resume_thread_inner(
             .ok()
             .map(|metadata| metadata.len());
     }
-    let snapshot = RolloutRecorder::load_loaded_resume_snapshot(&path, include_latest_run_config)
+    // One SQLite round trip serves both the run-config decision below and the
+    // metadata overlays after the snapshot, so a second read could only observe
+    // a different row (and then contradict itself).
+    let metadata = timed_sqlite_metadata(store, thread_id).await;
+    // Close the metadata lap so the snapshot lap below does not absorb it.
+    probe.sqlite_metadata = probe.lap();
+    if probe.enabled() {
+        probe.sqlite_metadata_calls += 1;
+    }
+    let persisted_run_config = metadata
+        .as_ref()
+        .and_then(|metadata| metadata.run_config.clone());
+    // The state DB column is the reconciled, authoritative run config for a
+    // thread: `thread/read` returns it and stale values are repaired against
+    // the live session. Scanning the whole segment backwards for a rollout
+    // event would only find a value the caller immediately discards, so skip
+    // the tail scan when a persisted run config exists and surface that value
+    // instead. Threads without one (legacy rollouts) keep scanning.
+    let scan_tail = include_latest_run_config && persisted_run_config.is_none();
+    #[cfg(test)]
+    if scan_tail {
+        store
+            .projected_run_config_tail_scans
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    let mut snapshot = RolloutRecorder::load_loaded_resume_snapshot(&path, scan_tail)
         .await
         .ok()?;
     probe.load_snapshot = probe.lap();
@@ -422,6 +441,22 @@ async fn read_loaded_resume_thread_inner(
     // Summary fallback may need skills from full items. Leave it to the
     // ordinary reader when this snapshot cannot supply the normal summary.
     snapshot.thread_item.as_ref()?;
+    if include_latest_run_config && let Some(run_config) = persisted_run_config {
+        // Keep the projected history's shape identical to the tail-scan
+        // result: the latest run config is the last item and supersedes any
+        // config the head happened to collect.
+        snapshot.items.retain(|item| {
+            !matches!(
+                item,
+                RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_))
+            )
+        });
+        snapshot
+            .items
+            .push(RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+                ThreadRunConfigUpdatedEvent { run_config },
+            )));
+    }
     let mut thread = stored_thread_from_snapshot(store, path, snapshot)
         .await
         .ok()?;
@@ -429,10 +464,6 @@ async fn read_loaded_resume_thread_inner(
     if thread.thread_id != thread_id {
         return None;
     }
-    // One SQLite round trip serves both overlays below: the row is the same and
-    // the live-history overlay derives the result from it, so a second read
-    // could only observe a different row (and then contradict itself).
-    let metadata = timed_sqlite_metadata(store, thread_id, probe).await;
     if let Some(metadata) = metadata.clone() {
         apply_sqlite_metadata_overlay_to_rollout_thread(&mut thread, metadata);
     }
@@ -444,23 +475,16 @@ async fn read_loaded_resume_thread_inner(
     Some(thread)
 }
 
-/// Counts one SQLite metadata round trip into the probe, if enabled.
+/// Reads the SQLite metadata row and counts the round trip for tests.
 async fn timed_sqlite_metadata(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
-    probe: &mut ResumeReadProbe,
 ) -> Option<ThreadMetadata> {
     #[cfg(test)]
     store
         .projected_resume_sqlite_reads
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    if !probe.enabled() {
-        return read_sqlite_metadata(store, thread_id).await;
-    }
-    let started = std::time::Instant::now();
-    let metadata = read_sqlite_metadata(store, thread_id).await;
-    probe.add_sqlite_metadata(started.elapsed());
-    metadata
+    read_sqlite_metadata(store, thread_id).await
 }
 
 async fn overlay_sqlite_metadata_on_live_history(
@@ -1206,6 +1230,7 @@ mod tests {
     use protocol::protocol::SessionSource;
     use protocol::protocol::ThreadLifecycleStatus;
     use protocol::protocol::ThreadLifecycleWaitReason;
+    use protocol::protocol::ThreadRunConfig;
     use state::ThreadMetadataBuilder;
     use tempfile::TempDir;
     use uuid::Uuid;
@@ -1216,8 +1241,241 @@ mod tests {
     use crate::local::test_support::test_config;
     use crate::local::test_support::write_archived_session_file;
     use crate::local::test_support::write_directory_session_file;
+    use crate::local::test_support::write_flat_segmented_session_file;
     use crate::local::test_support::write_session_file;
     use crate::local::test_support::write_session_file_with_fork;
+
+    fn run_config(model: &str) -> ThreadRunConfig {
+        ThreadRunConfig {
+            model: model.to_string(),
+            model_provider: "test-provider".to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        }
+    }
+
+    fn append_run_config_line(path: &std::path::Path, model: &str) {
+        use std::io::Write as _;
+        let line = serde_json::json!({
+            "timestamp": "2025-01-03T12:05:00Z",
+            "type": "event_msg",
+            "payload": {
+                "type": "thread_run_config_updated",
+                "runConfig": run_config(model),
+            },
+        });
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(path)
+            .expect("open rollout for append");
+        writeln!(file, "{line}").expect("append run config line");
+        file.flush().expect("flush run config line");
+    }
+
+    fn latest_run_config(thread: &crate::StoredThread) -> Option<ThreadRunConfig> {
+        thread
+            .history
+            .as_ref()?
+            .items
+            .iter()
+            .rev()
+            .find_map(|item| match item {
+                RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)) => {
+                    Some(event.run_config.clone())
+                }
+                _ => None,
+            })
+    }
+
+    /// `thread/read`'s projected read must not pay for the backward tail scan
+    /// when the state DB already holds the reconciled run config: that column
+    /// is what the caller returns, so a scanned rollout value would be
+    /// discarded anyway.
+    #[tokio::test]
+    async fn projected_read_skips_tail_scan_when_state_db_has_run_config() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(701);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+        let rollout_path =
+            write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db");
+        let mut builder = ThreadMetadataBuilder::new(
+            thread_id,
+            rollout_path.clone(),
+            Utc::now(),
+            SessionSource::Cli,
+        );
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        let mut metadata = builder.build(&config.default_model_provider_id);
+        metadata.run_config = Some(run_config("db-model"));
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("upsert thread");
+        let store = LocalThreadStore::new(config, Some(runtime));
+        store
+            .resume_thread(ResumeThreadParams {
+                thread_id,
+                rollout_path: Some(rollout_path.clone()),
+                history: Some(Vec::new()),
+                include_archived: true,
+                metadata: thread_metadata(),
+                event_persistence_mode: ThreadEventPersistenceMode::Limited,
+            })
+            .await
+            .expect("resume live thread");
+
+        // The rollout tail names a different config; the DB value must win and
+        // the scan must not run.
+        append_run_config_line(&rollout_path, "rollout-model");
+        store
+            .projected_run_config_tail_scans
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        let thread = store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ true)
+            .await
+            .expect("projected read");
+        assert_eq!(
+            latest_run_config(&thread).map(|config| config.model),
+            Some("db-model".to_string()),
+            "the persisted run config must be returned, not the rollout tail"
+        );
+        assert_eq!(
+            store
+                .projected_run_config_tail_scans
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "a persisted run config must skip the backward tail scan"
+        );
+    }
+
+    /// Without a persisted run config the projected read keeps its contract:
+    /// it scans the tail and returns the newest rollout run config, and a
+    /// thread with none still returns no run config.
+    #[tokio::test]
+    async fn projected_read_scans_tail_only_without_persisted_run_config() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let store = LocalThreadStore::new(config.clone(), /*state_db*/ None);
+        let uuid = Uuid::from_u128(702);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+        let rollout_path =
+            write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
+        store
+            .resume_thread(ResumeThreadParams {
+                thread_id,
+                rollout_path: Some(rollout_path.clone()),
+                history: Some(Vec::new()),
+                include_archived: true,
+                metadata: thread_metadata(),
+                event_persistence_mode: ThreadEventPersistenceMode::Limited,
+            })
+            .await
+            .expect("resume live thread");
+
+        let none = store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ true)
+            .await
+            .expect("projected read without any run config");
+        assert_eq!(
+            latest_run_config(&none),
+            None,
+            "a thread with no run config must keep returning none"
+        );
+        assert_eq!(
+            store
+                .projected_run_config_tail_scans
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "no persisted run config means the tail scan still runs"
+        );
+
+        append_run_config_line(&rollout_path, "tail-latest");
+        let found = store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ true)
+            .await
+            .expect("projected read after a new run config");
+        assert_eq!(
+            latest_run_config(&found).map(|config| config.model),
+            Some("tail-latest".to_string()),
+            "a newly appended run config must still be returned"
+        );
+    }
+
+    /// After compaction the head segment is a new file; the projected read
+    /// must still return the persisted run config without scanning that
+    /// segment's tail.
+    #[tokio::test]
+    async fn projected_read_returns_persisted_run_config_after_segment_rollover() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(703);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+        let (base_path, head_path) = write_flat_segmented_session_file(
+            home.path(),
+            home.path().join("sessions/2025/01/03"),
+            "2025-01-03T12-00-00",
+            uuid,
+            "segmented thread",
+        )
+        .expect("segmented session");
+        append_run_config_line(&head_path, "head-rollout-model");
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db");
+        let mut builder = ThreadMetadataBuilder::new(
+            thread_id,
+            base_path.clone(),
+            Utc::now(),
+            SessionSource::Cli,
+        );
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        let mut metadata = builder.build(&config.default_model_provider_id);
+        metadata.run_config = Some(run_config("db-segmented-model"));
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("upsert thread");
+        let store = LocalThreadStore::new(config, Some(runtime));
+        store
+            .resume_thread(ResumeThreadParams {
+                thread_id,
+                rollout_path: Some(base_path),
+                history: Some(Vec::new()),
+                include_archived: true,
+                metadata: thread_metadata(),
+                event_persistence_mode: ThreadEventPersistenceMode::Limited,
+            })
+            .await
+            .expect("resume live thread");
+
+        let thread = store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ true)
+            .await
+            .expect("projected read on the head segment");
+        let canonical_head = std::fs::canonicalize(&head_path).expect("canonical head");
+        assert_eq!(
+            thread.rollout_path.as_deref(),
+            Some(canonical_head.as_path()),
+            "the projected read must resolve the compacted head segment"
+        );
+        assert_eq!(
+            latest_run_config(&thread).map(|config| config.model),
+            Some("db-segmented-model".to_string()),
+            "the persisted run config must survive a segment rollover"
+        );
+    }
 
     #[tokio::test]
     async fn known_live_lifecycle_writer_miss_repairs_missing_metadata() {

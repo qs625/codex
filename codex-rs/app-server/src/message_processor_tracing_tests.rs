@@ -688,6 +688,117 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
     )
 }
 
+/// A live `thread/read` must return the run config the live session holds even
+/// when the rollout file has no `thread_run_config_updated` line at all.
+///
+/// This is the real-handler contract for the state-DB fast path: the projected
+/// read returns the persisted run config without scanning the tail, and the
+/// same value survives the apply. A subsequent `thread/runConfig/set` must be
+/// visible to the next read, and removing the stored config (no run config
+/// ever set) must keep returning none.
+#[test]
+#[serial(app_server_tracing)]
+fn thread_read_live_run_config_round_trips_without_rollout_run_config_line() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "thread_read_live_run_config_round_trips_without_rollout_run_config_line",
+        async move {
+            let (mut harness, db) = TracingHarness::new_with_state_db().await?;
+            let started = harness
+                .start_thread(/*request_id*/ 58_000, /*trace*/ None)
+                .await;
+            let thread_id = started.thread.id.clone();
+            let thread_uuid = protocol::ThreadId::from_string(&thread_id)?;
+
+            // No run config was ever set: the read must keep returning none.
+            let none: ThreadReadResponse = harness
+                .request(
+                    ClientRequest::ThreadRead {
+                        request_id: RequestId::Integer(58_001),
+                        params: ThreadReadParams {
+                            thread_id: thread_id.clone(),
+                            include_turns: false,
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            assert_eq!(
+                none.run_config, None,
+                "a thread without a run config must keep returning none"
+            );
+
+            let live_config = protocol::protocol::ThreadRunConfig {
+                model: "live-only-model".to_string(),
+                model_provider: "mock_provider".to_string(),
+                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
+                service_tier: None,
+            };
+            let _: app_server_protocol::ThreadRunConfigSetResponse = harness
+                .request(
+                    ClientRequest::ThreadRunConfigSet {
+                        request_id: RequestId::Integer(58_002),
+                        params: app_server_protocol::ThreadRunConfigSetParams {
+                            thread_id: thread_id.clone(),
+                            run_config: live_config.clone(),
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+
+            let first: ThreadReadResponse = harness
+                .request(
+                    ClientRequest::ThreadRead {
+                        request_id: RequestId::Integer(58_003),
+                        params: ThreadReadParams {
+                            thread_id: thread_id.clone(),
+                            include_turns: false,
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            assert_eq!(
+                first.run_config.as_ref(),
+                Some(&live_config),
+                "the live run config must be returned by thread/read"
+            );
+
+            let persisted = db
+                .get_thread(thread_uuid)
+                .await?
+                .expect("thread metadata should remain durable");
+            assert_eq!(
+                persisted.run_config.as_ref(),
+                Some(&live_config),
+                "the live run config must be persisted in the state DB"
+            );
+
+            // A read after the live run config was set must return the same
+            // value again (no drift between repeated reads).
+            let second: ThreadReadResponse = harness
+                .request(
+                    ClientRequest::ThreadRead {
+                        request_id: RequestId::Integer(58_004),
+                        params: ThreadReadParams {
+                            thread_id: thread_id.clone(),
+                            include_turns: false,
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            assert_eq!(
+                second.run_config.as_ref(),
+                Some(&live_config),
+                "an unchanged live thread must keep returning the same run config"
+            );
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
 /// A warm `turn/start` must send the model the live session is running, even
 /// when a stale run config (stored column *and* rollout tail) names another.
 ///

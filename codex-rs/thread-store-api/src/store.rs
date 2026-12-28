@@ -180,12 +180,16 @@ pub trait ThreadStore: Any + Send + Sync {
     /// event when `include_latest_run_config` is set.
     ///
     /// `include_latest_run_config` controls the backward tail scan. With it
-    /// set, the result also carries the latest run-config event in the file.
-    /// Without it the tail scan is skipped, so a run config that appears after
-    /// the head is not returned. A run config the head happened to collect
-    /// before the summary was satisfied may still be retained, depending on
-    /// where the head loop stopped. Either way the history must never be used
-    /// to materialize a session.
+    /// set, the result also carries the latest run-config event. When the
+    /// state DB already holds a reconciled run config, that persisted value is
+    /// authoritative and the tail scan is skipped: the result carries it
+    /// instead, matching what `thread/read` returns. Without a persisted run
+    /// config the tail is scanned, so a run config that appears after the head
+    /// is returned. With the flag unset the tail scan is skipped, so a run
+    /// config that appears after the head is not returned. A run config the
+    /// head happened to collect before the summary was satisfied may still be
+    /// retained, depending on where the head loop stopped. Either way the
+    /// history must never be used to materialize a session.
     fn read_loaded_resume_thread(
         &self,
         _thread_id: ThreadId,

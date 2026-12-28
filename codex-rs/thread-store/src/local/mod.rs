@@ -81,6 +81,10 @@ pub struct LocalThreadStore {
     /// it cannot be perturbed by another test's projected read.
     #[cfg(test)]
     projected_resume_sqlite_reads: Arc<std::sync::atomic::AtomicUsize>,
+    /// Per-store count of projected-resume reads that had to scan the rollout
+    /// tail for a run config because the state DB had no persisted one.
+    #[cfg(test)]
+    pub(crate) projected_run_config_tail_scans: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     pub(crate) subscription_rollout_scans: Arc<std::sync::atomic::AtomicUsize>,
     /// Per-store count of head `SessionMetaLine` scans performed by the
@@ -198,6 +202,8 @@ impl LocalThreadStore {
             rollout_path_active_searches: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             projected_resume_sqlite_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            projected_run_config_tail_scans: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             subscription_rollout_scans: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
