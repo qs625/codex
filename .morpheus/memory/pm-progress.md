@@ -3369,3 +3369,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - PM 已写 ~/.morpheus/diagnostics/performance-timings.flag = "1"（新 Capsule 重启后生效，采集 view_projection_ms/view_proj_turns_cache_hit/view_proj_turns_copy_ms 等）。
 - main CI 470（1278977781506 @c5ed7e7f7f）succeeded 1597s → 触发 Capsule 126（run 1278935766018 @9669c8f5fb，20:12 触发，含 T69-155/161/162/164/166/167 + main 上全部修复）。
 - Capsule 126 交付命令备忘：bytedcli codebase pipeline artifacts download -R sia/sia-code-agent --branch main --pipeline 'morpheus capsule' --run-id <id> --output-dir /tmp/capsule126 → 两层 tar.gz → 解出 capsule-<ts>-<hex>/ → cp 到 ~/.morpheus/runtime-launcher/incoming/ → /Applications/Root Worker Prototype.app/Contents/MacOS/MorpheusLauncher select-candidate --request <json {schemaVersion:1, activationId, target:{os:"darwin",arch:"arm64"}, reason}> → morpheus_browser request_runtime_restart → 验 control.json rev/directChild pid。
+
+## 2026-12-28 20:20–21:15 T69-170 合并、main CI 471 绿、Capsule 126 卡 runner → Capsule 127
+
+- T69-170（owner_dev_8，e51c4d6835，toolInspector.ts 33 行 + test 131 行）：selectInspectableToolTransactionIds 改单遍 collectInspectableToolItemIds；benchmark seg0 8.67→0.41ms / seg1 11.62→0.30ms；CI 1278994990338 succeeded 1082s 8/8 → merge --no-ff main 0c7095cf7c → main CI 471（1279022849282）succeeded 1001s。T69-170 done。
+- Capsule 126（run 1278935766018 @9669c8f5fb）20:12 触发，job 3828286082 排队/重调度 50 分钟无任何 step 开始（timeCostSec 3059，jobs 列表时有时无）→ 21:03 cancel，重触发 Capsule 127（run 1279007900674 @0c7095cf7c，含 T69-170）。当前 macOS runner 队列很慢（capsule 124/126 都排很久）。
+- 用户连问冷 thread 慢；已回复 T69-168/169 结论与后续计划（见上节）。
