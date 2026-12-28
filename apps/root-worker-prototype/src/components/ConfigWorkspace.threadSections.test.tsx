@@ -27,29 +27,22 @@ function tabs(markup: string) {
   return [...markup.matchAll(/<button[^>]*data-tab-id="([a-z-]+)"/g)].map((match) => match[1]);
 }
 
-test("a pinned thread keeps all ten navigation items, tagging the local ones", () => {
+test("a pinned thread only shows its own navigation items", () => {
   const previous = localeStore.getSnapshot().preference;
   localeStore.setPreference("en");
   try {
     const markup = render({ threadId: "A" }, undefined, new Map([["A", "Design thread"]]));
     assert.deepEqual(tabs(markup), [
-      "config-section-account",
-      "config-section-config", "config-section-providers",
+      "config-section-config",
       "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills",
-      "config-section-application", "config-sub-terminal", "config-sub-mobile",
     ]);
+    assert.equal([...markup.matchAll(/role="group"/g)].length, 2);
+    assert.doesNotMatch(markup, /config-nav-tag|Cloud account|Providers|Appearance &amp; language|Terminal|Mobile/);
     // The thread scope line names the thread and its project layer.
     assert.match(markup, /class="config-workspace-header config-scope-line"/);
     assert.match(markup, /Thread Design thread · Project layer/);
-    // Local items carry the Local tag; project items do not.
-    const items = [...markup.matchAll(/<div class="config-nav-item">([\s\S]*?)<\/div>/g)].map((match) => match[1]!);
-    assert.equal(items.length, 10);
-    const tagged = items.filter((item) => item.includes("config-nav-tag")).map((item) => item.match(/data-tab-id="([a-z-]+)"/)![1]);
-    assert.deepEqual(tagged, [
-      "config-section-account", "config-section-providers",
-      "config-section-application", "config-sub-terminal", "config-sub-mobile",
-    ]);
     assert.match(markup, /Current thread configuration context/);
+    assert.doesNotMatch(markup, /本机|Local setting| · Local/);
     assert.doesNotMatch(markup, /Show thread|Back to local config/);
     assert.doesNotMatch(markup, /Shared file|共享文件/);
     assert.doesNotMatch(markup, /Open source file|打开源文件/);
@@ -72,17 +65,22 @@ test("the local User config keeps all ten items and the local-defaults scope lin
   }
 });
 
-test("a pinned cloud thread's Providers item is not local; a local thread's is", () => {
+test("a pinned cloud thread keeps Providers while a local thread hides it", () => {
   const previous = localeStore.getSnapshot().preference;
   localeStore.setPreference("en");
   try {
     const cloud = new Set(["cloud-1"]);
     const markup = render({ threadId: "cloud-1" }, cloud);
-    assert.deepEqual(tabs(markup).length, 10);
-    // Account + appearance + terminal + mobile; Providers edits the sandbox User layer.
-    assert.equal([...markup.matchAll(/class="config-nav-tag"/g)].length, 4);
+    assert.deepEqual(tabs(markup), [
+      "config-section-config", "config-section-providers",
+      "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills",
+    ]);
+    assert.doesNotMatch(markup, /config-nav-tag/);
     const local = render({ threadId: "A" }, cloud);
-    assert.equal([...local.matchAll(/class="config-nav-tag"/g)].length, 5);
+    assert.deepEqual(tabs(local), [
+      "config-section-config",
+      "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills",
+    ]);
   } finally {
     localeStore.setPreference(previous);
   }
@@ -103,6 +101,7 @@ test("a thread opened while a local-only section is remembered starts on model d
     storage.set("config-workspace:section", "application");
     const markup = render({ threadId: "A" });
     assert.match(markup, /data-tab-id="config-section-config"[^>]*aria-selected="true"|aria-selected="true"[^>]*data-tab-id="config-section-config"/);
+    assert.doesNotMatch(markup, /data-tab-id="config-section-application"/);
   } finally {
     if (previous) Object.defineProperty(globalThis, "localStorage", previous);
     else delete (globalThis as { localStorage?: unknown }).localStorage;

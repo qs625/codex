@@ -81,9 +81,7 @@ export type ConfigNavLabelKey =
   | "application"
   | "navAppearance"
   | "navTerminal"
-  | "navMobile"
-  | "localTag"
-  | "localTagLabel";
+  | "navMobile";
 
 export type ConfigNavItem = {
   /// Stable element id used for `aria-labelledby` and roving focus.
@@ -119,16 +117,15 @@ export function normalizeConfigSubpage(
   return null;
 }
 
-/// Grouped navigation of the configuration workspace (4 groups, 10 items).
+/// Grouped navigation of the configuration workspace.
 ///
-/// The legacy section ids still decide which config layer owns the content
-/// (see `configWorkspaceLayer`); a pinned thread additionally keeps the local
-/// items visible with `localOnly` so the caller can tag them and read the local
-/// file when they are selected. A cloud thread's Providers item edits its
-/// sandbox User layer, so it is not local-only there.
+/// The settings entry (no thread pinned) shows all four groups and ten items.
+/// A pinned thread shows only the items that belong to that thread: the local
+/// items are omitted and empty groups disappear. A cloud thread's Providers
+/// item edits its sandbox User layer, so it stays visible there.
 export function configNavGroups(isThread: boolean, cloudThread = false): ConfigNavGroup[] {
   const providersLocal = isThread && !cloudThread;
-  return [
+  const groups: ConfigNavGroup[] = [
     {
       id: "account",
       labelKey: "account",
@@ -164,6 +161,10 @@ export function configNavGroups(isThread: boolean, cloudThread = false): ConfigN
       ],
     },
   ];
+  if (!isThread) return groups;
+  return groups
+    .map((group) => ({ ...group, items: group.items.filter((item) => !item.localOnly) }))
+    .filter((group) => group.items.length > 0);
 }
 
 export function configNavItem(
