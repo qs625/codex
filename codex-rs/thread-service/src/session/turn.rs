@@ -1419,7 +1419,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
 /// This path intentionally skips `run_user_prompt_submit_hooks`: the turn ended
 /// before submit hooks ran, so the prompt was never handed to the model; this
 /// record only makes the user's message visible.
-async fn record_unrecorded_turn_input(
+pub(super) async fn record_unrecorded_turn_input(
     sess: &Session,
     turn_context: &TurnContext,
     input: &[UserInput],

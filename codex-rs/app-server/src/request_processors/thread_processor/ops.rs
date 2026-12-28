@@ -143,14 +143,8 @@ fn runtime_teardown_thread_lifecycle_status(
     watch_status: ThreadLifecycleStatus,
     runtime_status: Option<ThreadRuntimeStatus>,
 ) -> ThreadLifecycleStatus {
-    let (terminal_live_agent_status, nonterminal_live_agent_status) = match live_agent_status {
-        Some(status @ AgentStatus::Completed(_))
-        | Some(status @ AgentStatus::Errored(_))
-        | Some(status @ AgentStatus::Interrupted)
-        | Some(status @ AgentStatus::Shutdown)
-        | Some(status @ AgentStatus::NotFound) => (Some(status), None),
-        other => (None, other),
-    };
+    let (terminal_live_agent_status, nonterminal_live_agent_status) =
+        classify_agent_status(live_agent_status);
     match runtime_status {
         Some(ThreadRuntimeStatus::Active) => ThreadLifecycleStatus::Active {
             active_flags: vec![ThreadLifecycleActiveFlag::Running],
@@ -198,11 +192,31 @@ fn runtime_teardown_thread_lifecycle_status(
     }
 }
 
+fn is_terminal_agent_status(status: &AgentStatus) -> bool {
+    matches!(
+        status,
+        AgentStatus::Completed(_)
+            | AgentStatus::Errored(_)
+            | AgentStatus::Interrupted
+            | AgentStatus::Shutdown
+            | AgentStatus::NotFound
+    )
+}
+
 fn is_strong_terminal_status(status: &AgentStatus) -> bool {
     matches!(
         status,
         AgentStatus::Errored(_) | AgentStatus::Interrupted | AgentStatus::Shutdown
     )
+}
+
+fn classify_agent_status(
+    status: Option<&AgentStatus>,
+) -> (Option<&AgentStatus>, Option<&AgentStatus>) {
+    match status {
+        Some(status) if is_terminal_agent_status(status) => (Some(status), None),
+        other => (None, other),
+    }
 }
 
 impl ThreadRequestProcessor {

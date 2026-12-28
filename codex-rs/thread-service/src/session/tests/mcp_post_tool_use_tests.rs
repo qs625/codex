@@ -29,6 +29,10 @@ mod mcp_post_tool_use_tests {
     use protocol::mcp::Resource;
     use protocol::mcp::ResourceTemplate;
     use protocol::protocol::McpStartupFailure;
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::McpServerRefreshConfig;
+    use protocol::protocol::Op;
+    use protocol::user_input::UserInput;
     use serde_json::json;
     use std::collections::HashMap;
     use std::time::Duration;
@@ -539,6 +543,110 @@ mod mcp_post_tool_use_tests {
             tools[0].tool.input_schema,
             json!({"type": "object", "properties": {"text": {"type": "string"}}})
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn idle_input_refresh_timeout_preserves_user_input() {
+        let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+        let mut session = Arc::try_unwrap(session)
+            .unwrap_or_else(|_| panic!("test session should be uniquely owned"));
+        let rollout_path = attach_thread_persistence(&mut session).await;
+        let _ = session.self_weak.take();
+        let session = Arc::new(session);
+        let _ = session.self_weak.set(Arc::downgrade(&session));
+        *session.services.mcp_connection_manager.write().await = Box::new(
+            FakeMcpConnectionRuntime {
+                tools: vec![mcp_tool_info()],
+                call_result: CallToolResult {
+                    content: Vec::new(),
+                    structured_content: None,
+                    is_error: Some(false),
+                    meta: None,
+                },
+                shutdown_started: None,
+                shutdown_hangs: false,
+            },
+        );
+        let mut refresh_config = session.pending_mcp_server_refresh_config.lock().await;
+        *refresh_config = Some(McpServerRefreshConfig {
+            mcp_servers: json!({}),
+            mcp_oauth_credentials_store_mode: json!("auto"),
+        });
+        drop(refresh_config);
+        let read_guard = session.services.mcp_connection_manager.read().await;
+
+        let input_text = "input preserved across failed MCP refresh";
+        handlers::user_input_or_turn(
+            &session,
+            "idle-refresh-timeout".to_string(),
+            Op::UserInputWithTurnContext {
+                items: vec![UserInput::Text {
+                    text: input_text.to_string(),
+                    text_elements: Vec::new(),
+                }],
+                environments: None,
+                final_output_json_schema: None,
+                responsesapi_client_metadata: None,
+                cwd: None,
+                workspace_roots: None,
+                profile_workspace_roots: None,
+                approval_policy: None,
+                approvals_reviewer: None,
+                sandbox_policy: None,
+                permission_profile: None,
+                active_permission_profile: None,
+                windows_sandbox_level: None,
+                model: None,
+                model_provider: None,
+                effort: None,
+                summary: None,
+                service_tier: None,
+                collaboration_mode: None,
+                personality: None,
+            },
+        )
+        .await;
+        drop(read_guard);
+
+        let history = session.clone_history().await;
+        let history_text = format!("{:?}", history.raw_items());
+        assert!(
+            history_text.contains(input_text),
+            "failed MCP refresh must preserve user input in history, got {history_text}"
+        );
+        let mut saw_error = false;
+        while let Ok(Ok(event)) =
+            tokio::time::timeout(Duration::from_secs(1), rx.recv()).await
+        {
+            if matches!(event.msg, EventMsg::Error(_)) {
+                saw_error = true;
+                break;
+            }
+        }
+        assert!(
+            saw_error,
+            "failed MCP refresh must surface an error event"
+        );
+        let stored = session
+            .services
+            .thread_store
+            .read_thread(thread_store_api::ReadThreadParams {
+                thread_id: session.conversation_id,
+                include_archived: true,
+                include_history: true,
+            })
+            .await
+            .expect("read persisted thread");
+        let persisted_text = format!("{:?}", stored.history.map(|history| history.items));
+        assert!(
+            persisted_text.contains(input_text),
+            "failed MCP refresh must persist user input, got {persisted_text}"
+        );
+        assert!(
+            session.active_turn_id().await.is_none(),
+            "failed MCP refresh must not leave an active turn"
+        );
+        let _ = (rollout_path, turn_context);
     }
 
     #[tokio::test(start_paused = true)]

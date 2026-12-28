@@ -2052,8 +2052,8 @@ impl Session {
         let (role_file_path, role_file) = match self.current_rollout_path().await {
             Ok(Some(rollout_path)) => {
                 let path = crate::role_file::role_file_path_for_rollout(&rollout_path);
-                let role = match crate::role_file::read_role_file(&rollout_path).await {
-                    Ok(role) => role,
+                let (role, read_err) = match crate::role_file::read_role_file(&rollout_path).await {
+                    Ok(role) => (role, None),
                     Err(err) => {
                         tracing::warn!(
                             thread_id = %self.conversation_id,
@@ -2061,7 +2061,7 @@ impl Session {
                             error = %err,
                             "failed to read thread role file during resume; falling back to durable metadata"
                         );
-                        None
+                        (None, Some(err))
                     }
                 };
                 // Keep the role-file write capability for any thread that has a
@@ -2069,11 +2069,11 @@ impl Session {
                 // durable role) or unreadable. Role presence below stays
                 // derived from role content / durable metadata so an empty
                 // placeholder never makes a role-less resume look roleful.
-                let role_file_path = if tokio::fs::try_exists(&path).await.unwrap_or(false) {
-                    Some(path)
-                } else {
-                    None
-                };
+                let role_file_path = crate::role_file::present_role_file_path(
+                    &rollout_path,
+                    read_err.as_ref(),
+                )
+                .await;
                 (role_file_path, role)
             }
             Ok(None) => (None, None),

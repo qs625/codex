@@ -119,6 +119,20 @@ impl ProcessExecRequestProcessor {
             .connection_closed(connection_id)
             .await;
     }
+
+    #[cfg(test)]
+    pub(crate) async fn has_session_for_connection(&self, connection_id: ConnectionId) -> bool {
+        self.process_exec_manager
+            .has_session_for_connection(connection_id)
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn insert_session_for_tests(&self, connection_id: ConnectionId) {
+        self.process_exec_manager
+            .insert_session_for_tests(connection_id)
+            .await;
+    }
 }
 
 #[derive(Clone, Default)]
@@ -483,6 +497,27 @@ impl ProcessExecManager {
                 })
                 .await;
         }
+    }
+
+    #[cfg(test)]
+    async fn has_session_for_connection(&self, connection_id: ConnectionId) -> bool {
+        self.sessions
+            .lock()
+            .await
+            .keys()
+            .any(|key| key.connection_id == connection_id)
+    }
+
+    #[cfg(test)]
+    async fn insert_session_for_tests(&self, connection_id: ConnectionId) {
+        let (control_tx, _control_rx) = mpsc::channel(1);
+        self.sessions.lock().await.insert(
+            ConnectionProcessHandle {
+                connection_id,
+                process_handle: format!("process-{}", connection_id.0),
+            },
+            ProcessSession { control_tx },
+        );
     }
 
     async fn send_control(

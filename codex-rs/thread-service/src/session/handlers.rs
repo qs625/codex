@@ -7,7 +7,7 @@ use crate::session::QueuedSubmission;
 use crate::session::SessionSettingsUpdate;
 use crate::session::SteerInputError;
 use crate::session::SubmissionReceiver;
-use crate::session::MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS;
+use crate::session::acquire_mcp_manager_write_lock;
 use crate::session::shutdown_mcp_connection_runtime;
 use crate::session::session::Session;
 
@@ -199,6 +199,12 @@ pub(super) async fn user_input_or_turn_inner(
                     id: sub_id,
                     msg: EventMsg::Error(err.to_error_event(None)),
                 })
+                .await;
+                crate::session::turn::record_unrecorded_turn_input(
+                    sess.as_ref(),
+                    current_context.as_ref(),
+                    &items,
+                )
                 .await;
                 return;
             }
@@ -625,14 +631,11 @@ async fn shutdown_session_runtime(
     phases.terminate_all_processes = lap_started.map(|started| started.elapsed());
     let lap_started = trace_enabled.then(std::time::Instant::now);
     {
-        let manager_guard = tokio::time::timeout(
-            std::time::Duration::from_secs(MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS),
-            sess.services.mcp_connection_manager.write(),
-        )
-        .await;
+        let manager_guard =
+            acquire_mcp_manager_write_lock(&sess.services, "session teardown").await;
         phases.mcp_manager_write_lock = lap_started.map(|started| started.elapsed());
         match manager_guard {
-            Ok(mut manager) => {
+            Some(mut manager) => {
                 let lap_started = trace_enabled.then(std::time::Instant::now);
                 // A child that never acknowledges shutdown must not block
                 // session teardown (and with it the durable `Interrupted`
@@ -646,11 +649,7 @@ async fn shutdown_session_runtime(
                 .await;
                 phases.mcp_manager_shutdown = lap_started.map(|started| started.elapsed());
             }
-            Err(_) => {
-                warn!(
-                    "timed out acquiring MCP connection manager write lock after {MCP_MANAGER_WRITE_LOCK_TIMEOUT_SECS}s; proceeding with session teardown"
-                );
-            }
+            None => {}
         }
     }
     // Preserve the shell and all pending input until every real owner has

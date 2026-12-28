@@ -273,7 +273,33 @@ impl ThreadListQuery {
 }
 
 impl ThreadRequestProcessor {
-    pub(super) async fn thread_list_response_inner(
+    pub(crate) async fn thread_list(
+        &self,
+        params: ThreadListParams,
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
+        let mut timings = ThreadListTimings::new();
+        let result = self
+            .thread_list_core(params, &mut timings)
+            .await
+            .map(|response| Some(response.into()));
+        if timings.trace_enabled {
+            tracing::info!(
+                target: "app_server.performance",
+                event = "thread_list_phases", rpc_method = "thread/list",
+                store_ms = timings.store.map(|d| d.as_secs_f64() * 1000.0),
+                project_ms = timings.project.map(|d| d.as_secs_f64() * 1000.0),
+                git_info_ms = timings.git_info.map(|d| d.as_secs_f64() * 1000.0),
+                restart_recovery_ms = timings.restart_recovery.map(|d| d.as_secs_f64() * 1000.0),
+                restart_recovery_scanned_threads = timings.restart_recovery_scanned_threads,
+                restart_recovery_cache_hits = timings.restart_recovery_cache_hits,
+                failed = result.is_err(),
+                "thread list handler phase timings"
+            );
+        }
+        result
+    }
+
+    async fn thread_list_core(
         &self,
         params: ThreadListParams,
         timings: &mut ThreadListTimings,
@@ -390,10 +416,10 @@ impl ThreadRequestProcessor {
         })
     }
 
-    pub(super) async fn thread_loaded_list_response_inner(
+    pub(crate) async fn thread_loaded_list(
         &self,
         params: ThreadLoadedListParams,
-    ) -> Result<ThreadLoadedListResponse, JSONRPCErrorError> {
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let ThreadLoadedListParams { cursor, limit } = params;
         let mut data: Vec<String> = self
             .live_thread_inspection
@@ -404,10 +430,11 @@ impl ThreadRequestProcessor {
             .collect();
 
         if data.is_empty() {
-            return Ok(ThreadLoadedListResponse {
+            return Ok(Some(ThreadLoadedListResponse {
                 data,
                 next_cursor: None,
-            });
+            }
+            .into()));
         }
 
         data.sort();
@@ -431,17 +458,208 @@ impl ThreadRequestProcessor {
         let page = data[start..end].to_vec();
         let next_cursor = page.last().filter(|_| end < total).cloned();
 
-        Ok(ThreadLoadedListResponse {
+        Ok(Some(ThreadLoadedListResponse {
             data: page,
             next_cursor,
-        })
+        }
+        .into()))
     }
 
     #[expect(
         clippy::await_holding_invalid_type,
         reason = "the startup-resume guard is held across native-thread load so exactly one resume runs per thread and concurrent reads observe the loaded thread"
     )]
-    pub(super) async fn thread_read_response_inner(
+    pub(crate) async fn thread_read(
+        &self,
+        params: ThreadReadParams,
+        connection_id: ConnectionId,
+        queue_wait: std::time::Duration,
+        info_budget: &crate::message_processor::ThreadReadInfoBudget,
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
+        let started = std::time::Instant::now();
+        let parsed_thread_id = parse_thread_id(&params.thread_id);
+        let thread_id = parsed_thread_id.as_ref().ok().map(|id| id.to_string());
+        let include_turns = params.include_turns;
+        let mut phases = ThreadReadTimings {
+            trace_enabled: model_service::performance_timings_enabled(),
+            ..ThreadReadTimings::default()
+        };
+        let result = self
+            .thread_read_core(params, parsed_thread_id, connection_id, &mut phases)
+            .await;
+        phases.assert_auto_resume_decomposition();
+        phases.assert_projection_decomposition();
+        phases.assert_spawn_thread_decomposition();
+        phases.assert_lifecycle_overlay_decomposition();
+        let handler_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let queue_wait_ms = queue_wait.as_secs_f64() * 1000.0;
+        macro_rules! summary {
+            ($level:expr) => {
+                tracing::event!(
+                    target: "app_server.performance", $level,
+                    event = "thread_read_completed", rpc_method = "thread/read",
+                    thread_id = thread_id.as_deref(), include_turns, queue_wait_ms, handler_ms,
+                    total_to_handler_complete_ms = handler_ms + queue_wait_ms,
+                    auto_resume_ms = phases.auto_resume.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_lock_wait_ms = phases.resume_lock_wait.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_body_ms = phases.resume_body.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_state_db_get_ms =
+                        phases.resume_state_db_get.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_subscriptions_ms =
+                        phases.resume_subscriptions.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_config_load_ms =
+                        phases.resume_config_load.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_apply_live_ms =
+                        phases.resume_apply_live.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_persist_reconciled_ms =
+                        phases.resume_persist_reconciled.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_projected_read_ms =
+                        phases.resume_projected_read.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_live_config_refresh_ms =
+                        phases.resume_live_config_refresh.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_owner_recheck_ms =
+                        phases.resume_owner_recheck.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_store_read_ms =
+                        phases.resume_full_store_read.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_state_db_ms =
+                        phases.resume_full_state_db.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_subscriptions_ms =
+                        phases.resume_full_subscriptions.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_config_load_ms =
+                        phases.resume_full_config_load.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_restore_ms =
+                        phases.resume_full_restore.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_snapshot_ms =
+                        phases.resume_full_snapshot.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_build_thread_ms =
+                        phases.resume_full_build_thread.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_preamble_ms =
+                        phases.resume_restore_preamble.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_probe_ms =
+                        phases.resume_restore_probe.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_prepare_ms =
+                        phases.resume_restore_prepare.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_agent_path_ms =
+                        phases.resume_restore_agent_path.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_ms =
+                        phases.resume_restore_spawn_thread.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_live_ms = phases
+                        .resume_restore_spawn_thread_live
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_env_ms = phases
+                        .resume_restore_spawn_thread_env
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_codex_spawn_ms = phases
+                        .resume_restore_spawn_thread_codex_spawn
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_finalize_ms = phases
+                        .resume_restore_spawn_thread_finalize
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_lifecycle_ms = phases
+                        .resume_restore_spawn_thread_lifecycle
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_id = phases.resume_restore_spawn_id.as_deref(),
+                    resume_restore_persist_metadata_ms =
+                        phases.resume_restore_persist_metadata.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_live_before = phases.resume_full_live_before,
+                    listener_ms = phases.listener.map(|d| d.as_secs_f64() * 1000.0),
+                    view_ms = phases.view.map(|d| d.as_secs_f64() * 1000.0),
+                    view_store_read_ms =
+                        phases.view_store_read.map(|d| d.as_secs_f64() * 1000.0),
+                    view_thread_from_stored_ms =
+                        phases.view_thread_from_stored.map(|d| d.as_secs_f64() * 1000.0),
+                    view_subscriptions_ms =
+                        phases.view_subscriptions.map(|d| d.as_secs_f64() * 1000.0),
+                    view_recover_compaction_ms =
+                        phases.view_recover_compaction.map(|d| d.as_secs_f64() * 1000.0),
+                    view_populate_turns_ms =
+                        phases.view_populate_turns.map(|d| d.as_secs_f64() * 1000.0),
+                    view_projection_ms =
+                        phases.view_projection.map(|d| d.as_secs_f64() * 1000.0),
+                    view_build_turns_ms =
+                        phases.view_build_turns.map(|d| d.as_secs_f64() * 1000.0),
+                    view_merge_tools_ms =
+                        phases.view_merge_tools.map(|d| d.as_secs_f64() * 1000.0),
+                    view_runtime_activity_ms =
+                        phases.view_runtime_activity.map(|d| d.as_secs_f64() * 1000.0),
+                    view_prune_ms = phases.view_prune.map(|d| d.as_secs_f64() * 1000.0),
+                    view_place_init_ms =
+                        phases.view_place_init.map(|d| d.as_secs_f64() * 1000.0),
+                    view_restore_facts_ms =
+                        phases.view_restore_facts.map(|d| d.as_secs_f64() * 1000.0),
+                    view_lifecycle_overlay_ms =
+                        phases.view_lifecycle_overlay.map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_is_loaded_ms = phases
+                        .view_overlay_is_loaded
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_agent_status_ms = phases
+                        .view_overlay_agent_status
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_runtime_status_ms = phases
+                        .view_overlay_runtime_status
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_watch_status_ms = phases
+                        .view_overlay_watch_status
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_active_turn_ms = phases
+                        .view_overlay_active_turn
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_set_status_ms = phases
+                        .view_overlay_set_status
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_reconcile_commands_ms =
+                        phases.view_reconcile_commands.map(|d| d.as_secs_f64() * 1000.0),
+                    view_live_display_snapshot_ms =
+                        phases.view_live_display_snapshot.map(|d| d.as_secs_f64() * 1000.0),
+                    view_legacy_upgrade_probe_ms =
+                        phases.view_legacy_upgrade_probe.map(|d| d.as_secs_f64() * 1000.0),
+                    view_materialize_items_ms =
+                        phases.view_materialize_items.map(|d| d.as_secs_f64() * 1000.0),
+                    view_project_snapshots_ms =
+                        phases.view_project_snapshots.map(|d| d.as_secs_f64() * 1000.0),
+                    view_effective_init_context_ms =
+                        phases.view_effective_init_context.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_build_thread_ms =
+                        phases.view_proj_build_thread.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_presentation_ms =
+                        phases.view_proj_presentation.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_stats_ms =
+                        phases.view_proj_stats.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_subscriptions_ms =
+                        phases.view_proj_subscriptions.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_turns_ms =
+                        phases.view_proj_turns.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_active_commands_ms =
+                        phases.view_proj_active_commands.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_turns_copy_ms =
+                        phases.view_proj_turns_copy.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_turns_clear_ms =
+                        phases.view_proj_turns_clear.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_turns_cache_hit = phases.view_proj_turns_cache_hit,
+                    persisted_history_ms = phases.persisted_history.map(|d| d.as_secs_f64() * 1000.0),
+                    projected_resume_applied = phases.projected_resume_applied,
+                    failed = result.is_err(),
+                    "thread read handler complete before response enqueue"
+                );
+            };
+        }
+        let total_ms = handler_ms + queue_wait_ms;
+        let failed = result.is_err();
+        let budget_allows_info = !failed && total_ms < 200.0 && info_budget.try_acquire();
+        match crate::message_processor::thread_read_log_level(total_ms, failed, budget_allows_info)
+        {
+            Some(tracing::Level::WARN) => {
+                summary!(tracing::Level::WARN);
+            }
+            Some(_) => {
+                summary!(tracing::Level::INFO);
+            }
+            None => {}
+        }
+        result.map(|response| Some(response.into()))
+    }
+
+    async fn thread_read_core(
         &self,
         params: ThreadReadParams,
         parsed_thread_id: Result<ThreadId, JSONRPCErrorError>,
@@ -1352,10 +1570,10 @@ impl ThreadRequestProcessor {
             .await;
     }
 
-    pub(super) async fn thread_turns_list_response_inner(
+    pub(crate) async fn thread_turns_list(
         &self,
         params: ThreadTurnsListParams,
-    ) -> Result<ThreadTurnsListResponse, JSONRPCErrorError> {
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let ThreadTurnsListParams {
             thread_id,
             cursor,
@@ -1413,11 +1631,12 @@ impl ThreadRequestProcessor {
             limit,
             sort_direction.unwrap_or(SortDirection::Desc),
         )?;
-        Ok(ThreadTurnsListResponse {
+        Ok(Some(ThreadTurnsListResponse {
             data: page.turns,
             next_cursor: page.next_cursor,
             backwards_cursor: page.backwards_cursor,
-        })
+        }
+        .into()))
     }
 
     pub(super) async fn load_thread_turns_list_history(

@@ -52,6 +52,13 @@ impl FsRequestProcessor {
         self.fs_watch_manager.connection_closed(connection_id).await;
     }
 
+    #[cfg(test)]
+    pub(crate) async fn has_watch_for_connection(&self, connection_id: ConnectionId) -> bool {
+        self.fs_watch_manager
+            .has_watch_for_connection(connection_id)
+            .await
+    }
+
     pub(crate) async fn read_file(
         &self,
         params: FsReadFileParams,

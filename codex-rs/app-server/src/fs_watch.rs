@@ -256,6 +256,16 @@ impl FsWatchManager {
             .count();
     }
 
+    #[cfg(test)]
+    pub(crate) async fn has_watch_for_connection(&self, connection_id: ConnectionId) -> bool {
+        self.state
+            .lock()
+            .await
+            .entries
+            .keys()
+            .any(|key| key.connection_id == connection_id)
+    }
+
     async fn remove_watch_entry(&self, watch_key: WatchKey) -> Option<WatchTermination> {
         self.state
             .lock()

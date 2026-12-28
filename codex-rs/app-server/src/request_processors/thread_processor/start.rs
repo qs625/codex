@@ -391,6 +391,13 @@ impl ThreadRequestProcessor {
             .map(|stored| stored.thread_id)
             .or(request_thread_id);
 
+        if let Some(thread_id) = resolved_thread_id
+            && Some(thread_id) != request_thread_id
+            && pending_thread_unload_is_closing(&self.pending_thread_unloads, thread_id).await
+        {
+            return Err(thread_closing_resume_error(thread_id));
+        }
+
         // Hold the per-thread lifecycle lock for this thread only (keyed on the
         // resolved thread id), so resuming one thread no longer blocks
         // resumes/reads of unrelated threads.
