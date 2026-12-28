@@ -138,3 +138,28 @@ test("upload script rejects unsafe names and missing credentials", (t) => {
   assert.notEqual(missingCredentials.status, 0);
   assert.match(missingCredentials.stderr, /TOS credentials missing/);
 });
+
+test("upload script ignores http_proxy/https_proxy when talking to TOS", (t) => {
+  if (!hasPython3()) {
+    t.skip("python3 is not available");
+    return;
+  }
+  // The Bits macOS runner exports the internal relay proxy for cargo/npm; the
+  // relay 403s CONNECT tunnels to the TOS S3 endpoint, so the upload must use
+  // a no-proxy opener even when https_proxy is set in the environment.
+  const probe = `
+import importlib.util, os, sys
+os.environ["http_proxy"] = "http://proxy.invalid:8118"
+os.environ["https_proxy"] = "http://proxy.invalid:8118"
+spec = importlib.util.spec_from_file_location("upload_client_release_to_tos", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+handlers = [h for h in mod._direct_opener().handlers if isinstance(h, __import__("urllib.request").request.ProxyHandler)]
+assert handlers, "no ProxyHandler in opener"
+assert handlers[0].proxies == {}, handlers[0].proxies
+print("no-proxy-opener-ok")
+`;
+  const result = spawnSync("python3", ["-c", probe, SCRIPT], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /no-proxy-opener-ok/);
+});

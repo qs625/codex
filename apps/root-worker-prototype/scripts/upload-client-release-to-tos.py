@@ -22,6 +22,11 @@ Objects are written with path-style S3 SigV4, matching
 `--secret-key` or `TOS_ACCESS_KEY_ID`/`TOS_SECRET_ACCESS_KEY` (falling back to
 `AWS_*`) and are never printed or written anywhere.
 
+Uploads always connect directly to the TOS endpoint: the Bits macOS runner
+sets `http_proxy`/`https_proxy` for cargo/npm, and the internal relay rejects
+CONNECT tunnels to the TOS S3 endpoint (403 Forbidden). The script therefore
+uses an explicit no-proxy opener instead of inheriting the environment proxy.
+
 Usage:
   TOS_ACCESS_KEY_ID=... TOS_SECRET_ACCESS_KEY=... \
     scripts/upload-client-release-to-tos.py \
@@ -188,11 +193,16 @@ def put_object(
         method="PUT",
         headers={**headers, "Content-Length": str(len(body))},
     )
-    with urllib.request.urlopen(request, timeout=300) as response:
+    with _direct_opener().open(request, timeout=300) as response:
         status = response.status
         if status not in (200, 201, 204):
             die(f"PUT {url} answered {status}")
     log(f"PUT {url} ok ({len(body)} bytes, sha256={payload_hash})")
+
+
+def _direct_opener() -> urllib.request.OpenerDirector:
+    """Opener that ignores http_proxy/https_proxy and connects straight to TOS."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def sha512_base64(path: Path) -> str:
