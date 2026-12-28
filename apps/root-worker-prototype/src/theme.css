@@ -1904,8 +1904,6 @@
   color: var(--text-primary);
 }
 
-[data-resolved-theme="dark"] .git-section-marker,
-[data-resolved-theme="dark"] .git-graph-section .git-section-marker,
 [data-resolved-theme="dark"] .git-section-toggle,
 [data-resolved-theme="dark"] .git-icon-button,
 [data-resolved-theme="dark"] .git-graph-section .git-icon-button,

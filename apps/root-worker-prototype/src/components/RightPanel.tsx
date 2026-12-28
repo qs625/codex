@@ -1644,9 +1644,7 @@ function GitSectionHeader({
             label={t(collapsed ? "expand" : "collapse", { title })}
             title={t(collapsed ? "expand" : "collapse", { title })}
           />
-        ) : (
-          <DisclosureChevron isOpen className="git-section-marker" />
-        )}
+        ) : null}
         <span>{title}</span>
         {count > 0 ? <span className="git-section-count">{count}</span> : null}
       </div>
