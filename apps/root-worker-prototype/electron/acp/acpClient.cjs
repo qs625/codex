@@ -2,12 +2,10 @@
 
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
-const { DEFAULT_PROMPT_IDLE_MS } = require("./acpShared.cjs");
 
 const DEFAULT_TIMEOUTS = {
   initializeMs: 60_000,
   newSessionMs: 60_000,
-  promptIdleMs: DEFAULT_PROMPT_IDLE_MS,
   resumeMs: 60_000,
   closeMs: 5_000,
 };
