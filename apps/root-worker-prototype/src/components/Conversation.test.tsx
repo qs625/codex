@@ -2185,6 +2185,62 @@ test("inter-agent collapse thresholds include exactly 1200 characters and 8 line
   }
 });
 
+test("inter-agent expand icon sits after the content for incoming and neutral rows", () => {
+  for (const direction of ["incoming", "event"] as const) {
+    const markup = renderToStaticMarkup(
+      <ToolRow
+        entries={[
+          {
+            id: `${direction}-long`,
+            kind: "tool",
+            author: "worker",
+            role: "system",
+            text: "Received follow-up.",
+            timestamp: "09:42",
+            attachments: [],
+            toolName: "followup task",
+            toolStatus: "completed",
+            toolCategory: "multiAgent",
+            interAgent: {
+              kind: "followup",
+              direction,
+              senderPath: "/self/owner_dev_2",
+              agentThreadId: "thread-worker",
+              targetPaths: ["/root"],
+              primaryPath: "/self/owner_dev_2",
+              title: "@owner_dev_2",
+              body: "x".repeat(1_200),
+              status: "received",
+              chips: [],
+            },
+          },
+        ]}
+        isOpen={false}
+        onNavigateToAgent={() => {}}
+      />,
+    );
+    const contentStart = markup.indexOf("inter-agent-message-content");
+    const controlsStart = markup.indexOf("inter-agent-message-controls");
+    assert.ok(contentStart >= 0, `${direction} content present`);
+    assert.ok(
+      controlsStart > contentStart,
+      `${direction} expand icon must follow the message content`,
+    );
+    assert.ok(
+      markup.indexOf("</article>") > controlsStart,
+      `${direction} expand icon must stay inside the message row`,
+    );
+    assert.match(markup, /aria-controls="inter-agent-content-/);
+    assert.match(markup, /aria-expanded="false"/);
+    if (direction === "incoming") {
+      const bylineStart = markup.indexOf('class="inter-agent-byline"');
+      const bubbleStart = markup.indexOf('class="message-bubble"');
+      assert.ok(bylineStart >= 0 && bubbleStart > bylineStart);
+      assert.ok(controlsStart > bubbleStart);
+    }
+  }
+});
+
 test("inter-agent messages keep narrow layouts bounded", () => {
   const css = readCss(new URL("../styles.css", import.meta.url));
   assertCssDeclarations(css, ".inter-agent-message", {
@@ -2279,18 +2335,26 @@ test("inter-agent messages use the bubble for inspection and keep the expand ico
     selectedMarkup,
     /class="message-bubble selected"[^>]*data-tool-transaction-id="button-message"/,
   );
-  // Outgoing controls sit in the bubble header, above the message content.
+  // Message controls sit after the content, at the end of the bubble.
   const bubbleStart = markup.indexOf('class="message-bubble"');
-  const controlsStart = markup.indexOf("inter-agent-message-controls");
   const contentStart = markup.indexOf("inter-agent-message-content");
-  assert.ok(bubbleStart >= 0 && controlsStart > bubbleStart);
-  assert.ok(contentStart > controlsStart);
+  const controlsStart = markup.indexOf("inter-agent-message-controls");
+  assert.ok(bubbleStart >= 0 && contentStart > bubbleStart);
+  assert.ok(controlsStart > contentStart);
   assert.ok(
     controlsStart < markup.indexOf("</article>"),
     "controls must stay inside the bubble/row",
   );
+  assert.equal(
+    styles.some(
+      (rule) => rule.selector === ".inter-agent-byline .inter-agent-message-controls",
+    ),
+    false,
+    "byline no longer lays out the message controls",
+  );
   assertCssDeclarations(css, ".inter-agent-message-controls", {
     display: "flex",
+    "justify-content": "flex-end",
   });
   assertCssDeclarations(css, ".inter-agent-message .message-bubble", {
     cursor: "pointer",

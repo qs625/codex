@@ -1363,11 +1363,7 @@ function InterAgentMessageRow({
     presentation.kind === "status" || presentation.kind === "completion";
   const renderMessageControls = () =>
     hasLongContent ? (
-      <div
-        className={`inter-agent-message-controls ${
-          incoming || neutral ? "incoming" : ""
-        }`}
-      >
+      <div className="inter-agent-message-controls">
         <IconButton
           className={`inter-agent-expand${isExpanded ? " is-open" : ""}`}
           label={
@@ -1435,7 +1431,6 @@ function InterAgentMessageRow({
                 <time className="inter-agent-time">{entry.timestamp}</time>
               ) : null}
             </div>
-            {renderMessageControls()}
           </div>
         ) : null}
         <div className="message-stack">
@@ -1463,7 +1458,6 @@ function InterAgentMessageRow({
             {!incoming && !neutral ? (
               <div className="inter-agent-outgoing-head">
                 {renderMentionButton()}
-                {renderMessageControls()}
               </div>
             ) : null}
             {presentation.chips && presentation.chips.length > 0 ? (
@@ -1508,6 +1502,7 @@ function InterAgentMessageRow({
                 </div>
               )}
             </div>
+            {renderMessageControls()}
             {!incoming &&
             !lifecycle &&
             presentation.status &&

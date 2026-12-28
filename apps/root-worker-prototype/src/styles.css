@@ -3492,8 +3492,6 @@ button.input-fact-content {
 .inter-agent-byline {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   margin-bottom: 6px;
   color: #78716c;
   font-size: 11px;
@@ -3596,8 +3594,6 @@ button.input-fact-content {
 .inter-agent-outgoing-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   margin-bottom: 8px;
 }
 
@@ -3605,18 +3601,16 @@ button.input-fact-content {
   margin-bottom: 0;
 }
 
-/* Header-level icon-only controls reuse `.ui-icon-btn`; the compact 24px
-   square and chevron rotation are specific to message controls. */
+/* Message-level icon-only controls live after the content and reuse
+   `.ui-icon-btn`; the compact 24px square and chevron rotation are specific
+   to message controls. */
 .inter-agent-message-controls {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex: none;
   gap: 2px;
-}
-
-.inter-agent-byline .inter-agent-message-controls {
-  margin-top: -4px;
-  margin-right: -4px;
+  margin-top: 6px;
 }
 
 .inter-agent-expand {
