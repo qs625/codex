@@ -3182,3 +3182,14 @@ Earlier records are archived verbatim and do not override the active queue:
 - 10:40 RDS 核验：rds db query sia_cp 'DESCRIBE morpheus_instances' --region tjdt 含 server_id varchar(64) NOT NULL DEFAULT 'default' MUL；DESCRIBE morpheus_servers 存在（10 列）；SELECT server_id, COUNT(*) FROM morpheus_instances GROUP BY server_id → default 5 条；morpheus_servers 0 行（预期，单 server 合成 default）。
 - 控制面日志核实：08:37 上线的 1.0.0.123 在 DB 缺列期间（01:02Z–02:33Z）有 390 条 Unknown column 'i.server_id'；10:33:30Z 之后无新增（tail 至 03:03Z 仅 model proxy 正常日志），/morpheus/ 302、/api/servers 401、/api/instances 401，2 pod Running。风险已消除，无需重发。
 - 11:13 用户问进度 → 已 reply（客户端 Capsule 122 生效 + 445/446 跑中；控制面 1.0.0.123 在线；RDS 0014/0015 生效；待用户定 TOS 方案 + T69-32 后续）。
+
+## 2026-12-28 11:15–11:30 与 openai/codex 上游差异对比（用户问「和原 codex 仓库」）
+
+- 取数：git ls-remote https://github.com/openai/codex.git → HEAD 966b4b198f（2026-12-27 18:46:29Z，Support checked binary file downloads over exec-server Noise connections #71239）；fetch 到 refs/remotes/upstream-latest/main。
+- merge-base = 302149d979（2026-05-15，Fix signed macOS release promotion follow-up jobs #22788）→ 5/15 之后未再同步。
+- `git rev-list --left-right --count upstream-latest/main...sia/main` = 9296（上游领先）/ 11195（我们领先）。
+- 分叉后我们：7184 文件 +1,087,328 / −820,798；上游：11285 文件 +2,518,968 / −374,200。
+- 净树差异 upstream→sia/main：14694 文件 +1,171,167 / −3,049,405（我们独有 3422 文件 +1,039,052；上游独有 10139 文件 −2,783,101；双方共有被改 751 文件 +131,648/−264,725）。
+- 目录：apps/root-worker-prototype 715 文件 +275,298；mcp-servers 24 +12,017；apps/android-companion 27 +5,451（均纯新增）；codex-rs 净 +766,451/−2,893,149（上游半年新增大量文件我们无）；上游独有 sdk −79,531、.github −23,531、scripts −25,361、third_party −13,212、bazel −2,269。
+- 已 reply 用户；提议列上游值得回灌的能力清单。注意 diff.renameLimit 警告，文件数近似。
+- 文档 commit 8772359368（本地 feat/t69-73 分支 ahead sia/main 1）已 push 到 sia/main。
