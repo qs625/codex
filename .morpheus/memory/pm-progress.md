@@ -3145,3 +3145,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 08:27 bytedcli tce cluster upgrade --service-id 212187630 --cluster-id 221149752 --repo-info-file /tmp/repo-info-123.json --note 'control 1.0.0.123: T69-123 client session refresh' --yes → 工单 442236305 pending → 08:33 人工确认 step 1361933534 用 bytedcli tce deployment execute-step --step-id 1361933534 --action start --yes 手动 start（注意 execute-step 不接受 --deployment-id）→ 08:37:47Z finished。
 - 线上验证：cluster repo_info 1.0.0.123；2 pod Running（dp-a39ecf76ae-...-w8vvp / -vvbk8）；POST https://sia-workflow.byted.org/morpheus/api/auth/client/refresh → 401 login_required（路由存在）；/api/instances/x/thread 401；/morpheus/ 302。T69-123 控制面侧已生效。
 - T69-131（owner_dev）dev checkout dirty 5 文件（listing.rs / ops_archive.rs / support.rs + 测试），在补 lib 可达跨 RPC 缺失 rollout 契约测试；契约取舍已定（Conflict 保持 Internal）。
+
+## 2026-12-28 08:40–09:10 T69-131 合并；main CI 443 绿；触发 Capsule 122
+
+- 08:50 T69-131（owner_dev，003fa2d981，5 文件 +839/-139，分支 CI 1278392205826 succeeded 568s 8/8）→ PM review → merge --no-ff → sia/main b8e5062551 → push → main CI 443（1278392749570）succeeded 585s。T69-131 任务板 62e97d59 done。
+- 09:00 触发 Capsule 122（run 1278557157122 @b8e5062551，含 T69-131）。
+- 逃逸工单已完结（audit_status 2），control 1.0.0.123 已上线。
+- 在途：无（除 T69-32 待用户决策 + RDS 0014/0015 逃逸；T66-138 / T66-67 todo；Capsule 122 运行中）。TOS 方案等用户选。
