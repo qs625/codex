@@ -3445,3 +3445,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - cp 到 ~/.morpheus/runtime-launcher/incoming/ → select-candidate（/tmp/select-candidate-014712da.json，schemaVersion 1）→ rev 553573 → request_runtime_restart（用户触发）→ 重启后 rev 553575，current/directChild(pid 70788) 均 014712da，incoming 清空，diag None。
 - Capsule 129 含：T69-176 指令组装缓存、T69-171 usage revision、T69-170 前端单遍、T69-155/164/166/167 等（main 527c772a00）。
 - T69-175（owner_dev_3）已提交 53d8e2c645 在 fix/t69-175-runconfig-bounded-lookup，待其 CI/回报；T69-172（owner_dev_6）仍在修 blocker（dirty 6 文件）。
+## 2026-12-29 05:57–06:00 T69-175 合并（main d266ada33a）；main CI 474 running；T69-172 仍在修 blocker
+
+- T69-175（owner_dev_3，53d8e2c645，4 文件 +436/-41）：SQLite metadata 读取提前到 snapshot 前；DB 有 run_config 时跳过 rollout tail 反向扫描（并 retain+push 该值到 projected history 末尾，形状与 tail scan 一致）；DB 无 run_config 的 legacy 线程仍扫描。3 个 thread-store 单测（CI 只编译未执行）+ app-server real-handler 测试（861 passed）。CI 1279170211842 succeeded 8/8 → merge --no-ff main d266ada33a → 触发 main CI 474（1279101100290 @d266ada33a）running。T69-175 done。
+- Capsule 129（014712da，main 527c772a00）已激活：control rev 553575，directChild pid 70788，incoming 清空。
+- 在途：T69-172（owner_dev_6，dev-6 dirty 6 文件）。
