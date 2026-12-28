@@ -3152,3 +3152,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 09:00 触发 Capsule 122（run 1278557157122 @b8e5062551，含 T69-131）。
 - 逃逸工单已完结（audit_status 2），control 1.0.0.123 已上线。
 - 在途：无（除 T69-32 待用户决策 + RDS 0014/0015 逃逸；T66-138 / T66-67 todo；Capsule 122 运行中）。TOS 方案等用户选。
+
+## 2026-12-28 09:10–09:20 Capsule 122 安装生效（T69-131）
+
+- Capsule 122（run 1278557157122 @b8e5062551）succeeded 1020s → /tmp/capsule122/3822197467 → capsule-1798420175539-11e5282b3fac725b（releaseId sha256:13632aee5ec6a068d66e13c20e93e683dd36a570ce110b0786e37b728a1908a0，sourceCommit b8e5062551）→ incoming → select-candidate rev 553564 → request_runtime_restart → 生效 rev 553566，directChild pid 95579，externalPrevious d939df04（Capsule 121）。安装态核对：app-server 二进制含 'failed to inspect rollout path'（1）、'is archived'（2）。
+- 本批 T69-120/121/122/123/124/125/126/128/129/130/131/113 全部合并进 Capsule 122 生效；控制面 1.0.0.123 已上线（TCE 442236305 finished）。
+- 待用户：T69-32 决策 + RDS 0014/0015 逃逸；TOS 方案 A/B。
