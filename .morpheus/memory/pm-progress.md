@@ -3224,3 +3224,15 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-136（owner_dev_4，/tmp/t69-136-report.md，P1=0 P2=3 P3=9）：P2-1 path 模式 thread/resume 未检查 resolved id 的 pending unload（start.rs:348-392）；P2-2 idle thread/input 的 MCP refresh 失败直接丢用户输入（handlers.rs:173-204）；P2-3 role_file_path resume try_exists 与 compact 策略不一致（session/mod.rs:2052-2077 vs events_history.rs:2159-2187）；P3-1 MCP snapshot shutdown 后 metadata 过期；P3-2 shutdown_session_runtime 手写 write-lock timeout；P3-3 classifier 二次匹配 unreachable；P3-4 ops_archive 过期注释；P3-5 already-archived 文案精确匹配；P3-6 lifecycle 终态分类重复；P3-7 listing 四个单调用 *_inner；P3-8 message_processor connection-close 两条路径重复清理；P3-9 role-base 三处重复判定。
 - 派 T69-138（1f972d94，owner_dev_4，dev-4，fix/t69-138-rust-p2 @ sia/main）：P2-1/2/3 + P3-1/2/4/6/7/8。P3-3/5/9 另开。
 - 在途：T69-137（dev-3）、T69-138（dev-4）、T69-134（owner_dev_2 审计，待报告）。
+
+## 2026-12-28 12:37–12:50 T69-134 审计完成（P1×3）；派 T69-139（ACP P1）与 T69-140（clientUpdateFeed P2）
+
+- T69-134（owner_dev_2，/tmp/t69-134-report.md，P1×3 P2×6 P3×8）：
+  - P1-1 UI 新建 ACP 根线程丢 model/effort/serviceTier（main.cjs:2644-2657 ACP 分支未 setRunConfig；acpThreadService.createThread 不读这些字段）；
+  - P1-2 cached-only（重启后）ACP 线程 archive 后不清 acp-threads.json 缓存 → 复活（archiveThread:1422-1431 不 removeCacheEntry）；
+  - P1-3 createThread/ensureState 中 createSession 失败泄漏已 spawn 的 adapter 子进程 + MCP token（acpThreadService.cjs:1136-1142/1092-1110/947-1058）；
+  - P2：busy ACP followup_task 直接 acp_turn_in_progress；serviceTier 缓存丢失；installClientUpdate select-candidate 失败残留 incoming；acp_timeout 不被 interAgentTool.isTimeoutError 识别；adapter 崩溃后 acp_not_connected 死状态；expectedAuthority 生产未配置。
+- 派 T69-139（464be721，owner_dev_2，dev-2，fix/t69-139-acp-p1 @ sia/main）：ACP P1×3 + P2-1/2/4/5 + P3 acp 部分。
+- 派 T69-140（a8199955，owner_dev_5，dev-5，fix/t69-140-client-update @ sia/main）：clientUpdateFeed P2-3/2-6 + P3-1/2/5。
+- 在途：T69-137（owner_dev_3，renderer P2）、T69-138（owner_dev_4，Rust P2）、T69-139（owner_dev_2）、T69-140（owner_dev_5）。
+- 待办：T69-136 P3-3（classifier unreachable 重构）/ P3-5（already-archived typed error）/ P3-9（role-base helper）另开（避免与 T69-138 冲突，等其合并后派）。
