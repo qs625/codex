@@ -49,6 +49,7 @@ import type {
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 const {
   ConversationPanel,
+  ConversationPanelImpl,
   ConversationSearchControls,
   NewThreadDialog,
   NewThreadPopover,
@@ -405,14 +406,114 @@ test("ConversationPanel renders Init Context in a blank thread instead of the lo
       initContextRequested: true,
     });
 
-    assert.match(markup, /conversation-init-context/);
-    assert.match(markup, /Init 上下文/);
-    assert.match(markup, /context-inspector-tab/);
-    assert.match(markup, /imagegen/);
+    // The blank thread shows the same conversation context item as the
+    // transcript instead of embedding the right-panel inspector.
+    assert.match(markup, /data-conversation-row="context"/);
+    assert.match(markup, /class="context-card"/);
+    assert.match(markup, /aria-controls="context-inspector-panel"/);
+    assert.match(markup, /Initialization Context/);
+    assert.match(markup, /1 个分区/);
+    assert.match(markup, /<button[^>]*>Skills<\/button>/);
+    assert.doesNotMatch(markup, /context-inspector-tab/);
+    assert.doesNotMatch(markup, /id="context-inspector-panel"/);
+    assert.doesNotMatch(markup, /imagegen/);
     assert.doesNotMatch(markup, /选择此 Agent，然后在下方输入框开始任务。/);
   } finally {
     localeStore.setPreference(previousLocale);
   }
+});
+
+test("ConversationPanel blank Init Context item opens the right-panel inspector for its item and section", () => {
+  const selections: Array<{ itemId: string; sectionIndex: number | null }> = [];
+  const rendered: { element: React.ReactNode } = { element: null };
+  const thread = makeThread("thread-1", "/work/alpha", "Alpha chat");
+  function Harness() {
+    rendered.element = ConversationPanelImpl({
+      availableSkills: [],
+      approvalRequests: [],
+      userInputRequests: [],
+      conversationCells: [],
+      conversationScrollRef: React.createRef<HTMLDivElement>(),
+      composerDraft: { text: "", annotations: [], images: [], skills: [] },
+      pendingComposerSnapshot: null,
+      focusedConversationItem: null,
+      goal: null,
+      goalAction: null,
+      goalActionError: null,
+      imageInputRef: React.createRef<HTMLInputElement>(),
+      isHydrationStale: false,
+      isLoadingThread: false,
+      isApplyingRunConfig: false,
+      isSending: false,
+      isStoppingTurn: false,
+      runModels: [],
+      runModelsError: null,
+      runModelsLoading: false,
+      onAddDraftSkill: () => {},
+      onCancelGoal: () => {},
+      onConversationScroll: () => {},
+      onDraftChange: () => {},
+      onHandleComposerPaste: () => {},
+      onHandleImageSelection: () => {},
+      onOpenFilePicker: () => {},
+      onOpenArtifactUrl: () => {},
+      onOpenLocalFile: () => {},
+      onNavigateToAgent: () => {},
+      onPauseGoal: () => {},
+      onEditDraftAnnotationComment: () => {},
+      onRemoveDraftAnnotation: () => {},
+      onRemoveDraftImage: () => {},
+      onRemoveDraftFile: () => {},
+      onRemoveDraftSkill: () => {},
+      onReopenDraftAnnotation: () => {},
+      onRespondApproval: () => {},
+      onRespondUserInput: () => {},
+      onCancelUserInput: () => {},
+      onResumeGoal: () => {},
+      onRunSlashCommand: () => {},
+      onSelectInjectedContext: (itemId, sectionIndex) =>
+        selections.push({ itemId, sectionIndex: sectionIndex ?? null }),
+      onSelectToolTransaction: () => {},
+      onSendMessage: () => {},
+      onQueueMessage: () => {},
+      inspectableToolTransactionIds: new Set(),
+      isToolInspectorOpen: false,
+      onStopTurn: () => {},
+      onUpdateRunConfig: () => {},
+      selectedThread: thread,
+      selectedThreadId: thread.id,
+      selectedInjectedContextItemId: null,
+      selectedToolTransactionId: null,
+      initContextItem: INIT_CONTEXT_ITEM,
+      initContextRequested: true,
+    });
+    return rendered.element;
+  }
+  renderToStaticMarkup(<Harness />);
+  let contextRow: React.ReactElement<ReactElementProps> | null = null;
+  const findContextRow = (node: React.ReactNode) => {
+    if (!React.isValidElement(node)) return;
+    const element = node as React.ReactElement<ReactElementProps>;
+    const entry = element.props.entry as
+      | { kind?: string; injectedContext?: { sections?: unknown[] } }
+      | undefined;
+    if (entry?.kind === "context" && Array.isArray(entry.injectedContext?.sections)) {
+      contextRow = element;
+      return;
+    }
+    React.Children.forEach(element.props.children, findContextRow);
+  };
+  React.Children.forEach(rendered.element, findContextRow);
+  assert.ok(contextRow, "blank-thread context row");
+  const onSelect = (contextRow as React.ReactElement<ReactElementProps>).props
+    .onSelect as ((sectionIndex?: number) => void) | undefined;
+  assert.ok(onSelect, "context row onSelect handler");
+  onSelect!(undefined);
+  onSelect!(0);
+  assert.deepEqual(selections, [
+    { itemId: INIT_CONTEXT_ITEM.id, sectionIndex: null },
+    { itemId: INIT_CONTEXT_ITEM.id, sectionIndex: 0 },
+  ]);
 });
 
 test("ConversationPanel shows Init Context loading, unavailable and empty states without the start prompt", () => {
@@ -439,6 +540,9 @@ test("ConversationPanel shows Init Context loading, unavailable and empty states
     assert.match(noCurrent, /无当前 Init 上下文/);
     for (const markup of [loading, unavailable, noCurrent]) {
       assert.doesNotMatch(markup, /选择此 Agent，然后在下方输入框开始任务。/);
+      assert.doesNotMatch(markup, /id="context-inspector-panel"/);
+      assert.doesNotMatch(markup, /context-inspector-tab/);
+      assert.doesNotMatch(markup, /data-conversation-row="context"/);
     }
   } finally {
     localeStore.setPreference(previousLocale);
@@ -459,7 +563,8 @@ test("ConversationPanel keeps cloud empty copy only when a cloud thread has no I
 
     assert.match(cloudEmpty, /还没有消息。/);
     assert.doesNotMatch(cloudEmpty, /选择此 Agent，然后在下方输入框开始任务。/);
-    assert.match(cloudWithContext, /Init 上下文/);
+    assert.match(cloudWithContext, /data-conversation-row="context"/);
+    assert.match(cloudWithContext, /Initialization Context/);
     assert.doesNotMatch(cloudWithContext, /还没有消息。/);
     assert.match(noThread, /选择一个 Thread 以开始。/);
   } finally {
@@ -474,7 +579,7 @@ test("App passes the selected Init Context into the blank ConversationPanel stat
   assert.ok(panel, "ConversationPanel render site");
   assert.match(
     jsxPropExpression(panel!, "initContextItem")?.getText() ?? "",
-    /selectedBlankInitContextItem/,
+    /blankThreadInitContextItem/,
   );
   assert.match(
     jsxPropExpression(panel!, "initContextRequested")?.getText() ?? "",

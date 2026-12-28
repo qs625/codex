@@ -9794,31 +9794,15 @@ button.input-fact-content {
   line-height: 1.5;
 }
 
-/* Blank-thread Init Context: reuse the inspector presentation inside the
-   conversation area instead of the old start prompt. */
-.conversation-empty.conversation-init-context {
+/* Blank-thread Init Context renders the same context item as the transcript,
+   so only its standalone placement needs a rule. */
+.conversation-init-context-item {
+  margin-top: 8px;
+}
+
+.conversation-init-context-status {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-}
-
-.conversation-init-context-header h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.conversation-init-context .context-inspector-panel {
-  flex: 0 1 auto;
-  min-height: 0;
-}
-
-.conversation-init-context .context-inspector-panel > .context-inspector-content {
-  min-width: 0;
+  align-items: flex-start;
+  gap: 8px;
 }

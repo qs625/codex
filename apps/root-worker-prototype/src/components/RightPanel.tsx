@@ -1038,7 +1038,6 @@ function contextCompactMarkerPercent(contextUsage: ContextUsageAnalysis) {
 export {
   ContextInspector,
   ContextInspectorPanel,
-  InitContextEmptyState,
   copyContextText,
 } from "./ContextInspector";
 

@@ -1668,14 +1668,21 @@ function App() {
     : null;
   const selectedInitContextSnapshotId =
     selectedThread?.effectiveInitContext?.id ?? null;
-  const selectedInjectedContextItem = resolveSelectedInitContextItem(
-    initContextSnapshots,
-    selectedInitContextSnapshotId,
-  );
   const selectedBlankInitContextItem = resolveBlankThreadInitContextItem(
     initContextSnapshots,
     selectedInitContextSnapshotId,
   );
+  // Only a blank thread (no transcript rows) may expose its live
+  // initialization snapshot before an effective identity exists; the
+  // transcript row and the right panel resolve the same item, while threads
+  // with an effective identity or history still reject older snapshots.
+  const blankThreadInitContextItem =
+    conversationCells.length === 0 ? selectedBlankInitContextItem : null;
+  const selectedInjectedContextItem =
+    resolveSelectedInitContextItem(
+      initContextSnapshots,
+      selectedInitContextSnapshotId,
+    ) ?? blankThreadInitContextItem;
   const selectedInitContextSectionIndex = selectedInjectedContextItem
     ? resolveContextSectionIndex(
         selectedInjectedContextItem,
@@ -4897,7 +4904,12 @@ function App() {
     if (!selectedThread) {
       return;
     }
-    const isCurrent = itemId === selectedThread.effectiveInitContext?.id;
+    // A blank thread can expose its live initialization snapshot before the
+    // runtime reports an effective identity, so accept the resolved item too.
+    // Threads with an effective identity still reject historical snapshots.
+    const isCurrent =
+      itemId === selectedThread.effectiveInitContext?.id ||
+      (conversationCells.length === 0 && itemId === blankThreadInitContextItem?.id);
     if (!isCurrent) {
       setError({ messageKey: "historicalContext" });
       return;
@@ -6116,16 +6128,16 @@ function App() {
                 selectedThreadId={selectedThreadId}
                 selectedInjectedContextItemId={
                   rightPanelView === "context-inspector"
-                    ? selectedInitContextSnapshotId
+                    ? (selectedInjectedContextItem?.id ?? selectedInitContextSnapshotId)
                     : null
                 }
                 selectedToolTransactionId={
                   selectedToolInspectorItem?.id ?? null
                 }
-                initContextItem={selectedBlankInitContextItem}
+                initContextItem={blankThreadInitContextItem}
                 initContextRequested={
                   selectedInitContextSnapshotId !== null ||
-                  selectedBlankInitContextItem !== null
+                  blankThreadInitContextItem !== null
                 }
                 initContextLoading={isLoadingThread || isSelectedThreadHydrationStale}
                 onRetryInitContext={onRetryInitContextStable}
@@ -6346,7 +6358,9 @@ function App() {
             thread={selectedThread}
             modelContextWindowOverride={selectedModelContextWindow}
             contextInspectorItem={selectedInjectedContextItem}
-            contextInspectorRequestedItemId={selectedInitContextSnapshotId}
+            contextInspectorRequestedItemId={
+              selectedInjectedContextItem?.id ?? selectedInitContextSnapshotId
+            }
             contextInspectorSelectedSectionIndex={
               selectedInitContextSectionIndex
             }

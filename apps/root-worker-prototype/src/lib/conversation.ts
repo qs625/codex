@@ -3682,6 +3682,34 @@ function summarizeMcpInputContent(content: unknown) {
   return previewInlineText(text, 240) ?? "";
 }
 
+export function buildInjectedContextConversationEntry(
+  item: Extract<ThreadItem, { type: "injectedContext" }>,
+  timestamp: string,
+  author = "",
+): ConversationEntry {
+  // Legacy rollouts may still carry removed sections (e.g. the dropped Agent
+  // types section); project the same visible sections the Init Context panel
+  // shows so historical threads match new ones.
+  const visibleSections = withVisibleInitContextSections(item).sections;
+  return {
+    id: item.id,
+    kind: "context",
+    author,
+    role: "system",
+    text: item.preview || getTranslator("conversation")("contextRestored"),
+    timestamp,
+    attachments: [],
+    injectedContext: {
+      title: item.title || getTranslator("conversation")("contextRestored"),
+      preview: item.preview,
+      sections: visibleSections.map((section) => ({
+        ...section,
+        text: stringOrFallback(section.text, ""),
+      })),
+    },
+  };
+}
+
 function buildInjectedContextEntries(
   item: Extract<ThreadItem, { type: "injectedContext" }>,
   {
@@ -3700,25 +3728,7 @@ function buildInjectedContextEntries(
     item.kind !== "initializationTools" &&
     item.kind !== "compactionTools"
   ) {
-    return [
-      {
-        id: item.id,
-        kind: "context",
-        author,
-        role: "system",
-        text: item.preview || getTranslator("conversation")("contextRestored"),
-        timestamp,
-        attachments: [],
-        injectedContext: {
-          title: item.title || getTranslator("conversation")("contextRestored"),
-          preview: item.preview,
-          sections: visibleSections.map((section) => ({
-            ...section,
-            text: stringOrFallback(section.text, ""),
-          })),
-        },
-      },
-    ];
+    return [buildInjectedContextConversationEntry(item, timestamp, author)];
   }
 
   if (visibleSections.length === 0) {
