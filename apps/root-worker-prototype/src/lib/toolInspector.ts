@@ -91,6 +91,7 @@ export function selectInspectableToolTransactionIds(
   entries: Iterable<ConversationCellLike> | null | undefined,
   previous?: ReadonlySet<string> | null,
 ): ReadonlySet<string> {
+  const inspectableIds = collectInspectableToolItemIds(thread);
   const ids = new Set<string>();
   for (const cell of entries ?? []) {
     for (const entry of cell.entries) {
@@ -101,7 +102,7 @@ export function selectInspectableToolTransactionIds(
       if (!itemId || ids.has(itemId)) {
         continue;
       }
-      if (findInspectableToolItem(thread, itemId) != null) {
+      if (inspectableIds.has(itemId)) {
         ids.add(itemId);
       }
     }
@@ -116,6 +117,36 @@ export function selectInspectableToolTransactionIds(
     }
     if (same) {
       return previous;
+    }
+  }
+  return ids;
+}
+
+function collectInspectableToolItemIds(
+  thread: Thread | null,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (!thread) {
+    return ids;
+  }
+  for (const turn of thread.turns) {
+    const seenInTurn = new Set<string>();
+    for (const item of turn.items) {
+      if (seenInTurn.has(item.id)) {
+        continue;
+      }
+      seenInTurn.add(item.id);
+      if (isInspectableToolItem(item)) {
+        ids.add(item.id);
+      }
+    }
+  }
+  for (const item of [
+    ...(thread.activeCommandItems ?? []),
+    ...(thread.activeSubscriptionItems ?? []),
+  ]) {
+    if (isInspectableToolItem(item)) {
+      ids.add(item.id);
     }
   }
   return ids;
