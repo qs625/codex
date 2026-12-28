@@ -3249,3 +3249,17 @@ Earlier records are archived verbatim and do not override the active queue:
 - 已查证并回复：每 turn 只读 ManagedClient.tools 缓存；built_tools 在 turn 开始(491)与每次 sampling 请求前(889)都重建 turn_tool_inputs，所以目录一变下一次模型请求就生效；但运行中只有 refresh 触发才变。rmcp 0.15 会把 ToolListChangedNotification 派发给 ClientHandler::on_tool_list_changed（rmcp/src/handler/client.rs:59），我们 logging_client_handler.rs:84 只打日志。重启后重新 initialize+list_tools，能拿到新目录（rea 有落盘缓存例外）。结论：不做 event 注入；先做收到 list_changed 重拉。
 - 派 T69-141（a9aa75fb，owner_dev_7，dev-7，feat/t69-141-mcp-tools-refresh @ sia/main）：rmcp-client RmcpClient::initialize/ElicitationClientService/LoggingClientHandler 传 tools-changed signal → mcp-service ManagedClient 目录可刷新（dirty flag + 重拉 list_tools_for_client_uncached，失败保留旧目录并限流）→ connection_manager catalog/listed_tools_shared 在 dirty 时刷新；测试用 in-process fake server 发 list_changed 断言下一次 list_all_tools 返回新工具。
 - 在途：T69-138（owner_dev_4，fe0c964764 修正 watch fixture 后 CI 1278601485314 跑中）、T69-139（owner_dev_2，c4c340a0bc CI 1278628598786 跑中）、T69-141（owner_dev_7 新派）、main CI 448（1278601057026 @81def3c905 跑中）。
+
+## 2026-12-28 13:30–14:10 T69-138 合并、Capsule 124 触发、TOS 更新链三线派发、agent role 变 Instruction 排查
+
+- T69-138（owner_dev_4，647724c507 + fe0c964764，21 Rust 文件 +798/-323）分支 CI 1278601485314 succeeded 939s 8/8 → PM review → merge --no-ff 6fa0402b73 已 push sia/main；main CI run 450 1278661300994 succeeded 891s。T69-138 done。T69-139（cfb22bd5c8）main CI run 449 succeeded；T69-140 main CI 448 succeeded。
+- main CI 450 绿 → 触发 Capsule 124 run 1278603348226 @ 6fa0402b73（含 T69-137/139/140/138），running。
+- 用户：TOS 更新链「并行做啊」「没有 cli 你就自己操作浏览器创建」「把 tos 这些直接分出去做啊」→ 建任务并派发：
+  - T69-142 控制面 client-release 代理（owner_control_web，morpheus-control，feat/t69-142-client-release-proxy）：/api/client-release/latest 重写 files[].url 为绝对 URL + /api/client-release/download/{name} 流式转发 TOS client-release/ 前缀；参考 app_server_store.rs SigV4；env 注入桶/region。
+  - T69-143 客户端更新 UI（owner_dev_3，dev-3，feat/t69-143-client-update-ui）：应用页更新区（当前版本/检查更新/下载并安装/重启提示），复用 codex:clientUpdateCheck/Install；默认 feedUrl 常量指向控制面代理。
+  - T69-144 CI 打包客户端更新包（owner_dev_5，dev-5，feat/t69-144-client-release-ci）：.codebase/pipelines/client-release.yaml（manual macOS）+ 生成 latest-mac.yml + SigV4 上传 TOS client-release/ 脚本（env 注入凭据/桶）。
+  - T69-145 浏览器建 TOS bucket（owner_dev_2）：TOS 控制台申请表单（React shadowRoot；bytedcli 无 create bucket；控制台 API 建桶端点 404；公开访问级别默认私有、内网/外网公开 disabled → 建完需提工单改公共读）；暂定名 sia-morpheus-client-update（-ce 后缀）。
+- 用户「为啥 init context 里没看到 agent role 了」：查证不是丢失——T69-117（ce1a2a9242，Capsule 123）把 Init Context agentRole 分区 label 从 Agent Role 改为 Instruction（中文「指令」），与 instructions 分区同名；持久化 compact-000210 的 Initialization Context sections 仍含 agentRole（structured name=project-pm, description, roleFilePath）。建议 en「Agent Role」/zh「角色指令」区分；等用户确认后派 owner 改 i18n。
+- 用户 annotation「命令失败 13:52 检查 还有这个 command event 为啥还有」：是 exec_command exit 1 的 commandExecutionNotification；T69-30 隐藏 completed/output，T69-42 保留 failed 一级可见。已问用户是否也收进 fold。
+- 用户「早上 hubinbin 的请求为啥处理了 8 分钟」：本地 sessions/logs/lark 日志均无 hubinbin → 派 T69-146（owner_dev_8 只读调查：lark-mcp state.db pending_inputs、logs_2.sqlite 08-12 点 thread_input/turn、云控制面实例 thread）。云控制面实例：qs_bot thread 01a29bdc-e7dc-78e2-994f-fdea0a2bb7e5（stopped）、qs_morpheus_cloud 01a2acca…、qs_sia_http_cp 01a2ac0e…；cookie 在 ~/.morpheus/cloud-login.json session。
+- 在途：T69-141（owner_dev_7）、T69-142/143/144/145/146；Capsule 124 run 1278603348226。
