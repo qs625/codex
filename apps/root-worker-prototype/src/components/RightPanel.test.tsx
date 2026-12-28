@@ -3121,6 +3121,14 @@ test("browser native view hides under app overlays and restores with measured bo
     browserPanelSource,
     /const shouldHideNativeView =[\s\S]*!active[\s\S]*nativeOverlayActive[\s\S]*resizing[\s\S]*managerNativeViewBlocked/,
   );
+  // A surface with no visible tab must hide the native view even when the
+  // window-level panel still owns tabs from other threads: showing without a
+  // tab lets the host fall back to panel.activeTabId and paint that page over
+  // the empty state.
+  assert.match(
+    browserPanelSource,
+    /const shouldHideNativeView =[\s\S]*managerNativeViewBlocked \|\|[\s\S]*activeTab == null;/,
+  );
   assert.match(
     browserPanelSource,
     /\}, \[[\s\S]*active,[\s\S]*activeTab\?\.id,[\s\S]*managerNativeViewBlocked,[\s\S]*nativeOverlayActive,[\s\S]*resizing,[\s\S]*\]\);/,
@@ -4711,6 +4719,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /managerHasDetachedTabs && activeTab == null/,
     /const shouldHideNativeView =[\s\S]*managerNativeViewBlocked/,
     /const shouldHideNativeView =[\s\S]*workspaceSelectionMissing[\s\S]*managerNativeViewBlocked/,
+    /const shouldHideNativeView =[\s\S]*managerNativeViewBlocked \|\|[\s\S]*activeTab == null;/,
     /const workspaceSelectionMissing = !isManagerVariant && activeTab == null/,
     /workspaceBrowserTabCreatePendingRef\.current/,
     /const existingTabIds = new Set\([\s\S]*stateRef\.current\.tabs\.map\(\(tab\) => tab\.id\)[\s\S]*\);/,

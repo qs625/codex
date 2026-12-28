@@ -1076,7 +1076,13 @@ export function BrowserPanel({
       nativeOverlayActive ||
       reviewImagePreview !== null ||
       resizing ||
-      managerNativeViewBlocked;
+      managerNativeViewBlocked ||
+      // In the manager variant a thread's visible tabs can all be closed while
+      // the window-level panel still owns tabs belonging to other threads (or
+      // no thread). Never show those tabs' native view in this surface: without
+      // a surface tab the host falls back to the panel's active tab and paints
+      // that page over the empty state.
+      activeTab == null;
     const hideBrowserViewIfOwned = () => {
       const commandRevision = lastAppliedBrowserStateRevisionRef.current;
       void browserApi
