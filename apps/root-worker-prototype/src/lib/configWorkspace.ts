@@ -179,29 +179,6 @@ export function configNavItem(
     ?? items[0]!;
 }
 
-/// A thread's own config only owns the project layer: model/default fields,
-/// instructions, compact and skills. Account, Application and the provider
-/// registry are User-layer concepts and are not shown while a thread is pinned.
-/// A cloud thread is the exception: its User layer (the sandbox's
-/// `$MORPHEUS_HOME/config.toml`) is reachable through the thread's app-server,
-/// so its provider registry is shown next to the project-layer sections.
-const THREAD_CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
-  "config", "instructions", "compact", "skills",
-];
-
-const CLOUD_THREAD_CONFIG_WORKSPACE_SECTIONS: readonly ConfigWorkspaceSection[] = [
-  "config", "providers", "instructions", "compact", "skills",
-];
-
-export function configWorkspaceSections(
-  scope: ConfigWorkspaceScope,
-  cloudThread = false,
-): ConfigWorkspaceSection[] {
-  if (scope !== "thread") return [...CONFIG_WORKSPACE_SECTIONS];
-  const allowed = cloudThread ? CLOUD_THREAD_CONFIG_WORKSPACE_SECTIONS : THREAD_CONFIG_WORKSPACE_SECTIONS;
-  return CONFIG_WORKSPACE_SECTIONS.filter((section) => allowed.includes(section));
-}
-
 /// Which configuration layer a section edits while a thread is pinned.
 ///
 /// A local thread's sections all edit its project layer. A cloud thread's

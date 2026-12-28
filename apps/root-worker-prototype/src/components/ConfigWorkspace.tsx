@@ -113,19 +113,36 @@ const initialSection = () => {
   const value = preference("section", "config");
   return CONFIG_WORKSPACE_SECTIONS.includes(value as Section) ? value as Section : "config";
 };
-const getFieldDefinitions = (): Array<{ key: string; label: string; options?: string[] }> => [
-  { key: "model_provider", label: configT("defaultProvider") },
-  { key: "image_provider", label: configT("imageProvider") },
-  { key: "model", label: configT("defaultModel") },
-  { key: "model_reasoning_effort", label: configT("reasoningEffort"), options: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] },
-  { key: "model_verbosity", label: configT("verbosity"), options: ["low", "medium", "high"] },
-  { key: "approval_policy", label: configT("approvalPolicy"), options: ["untrusted", "on-failure", "on-request", "never"] },
-  { key: "sandbox_mode", label: configT("sandboxMode"), options: ["read-only", "workspace-write", "danger-full-access"] },
-  { key: "web_search", label: configT("webSearch"), options: ["disabled", "cached", "live"] },
-  { key: "personality", label: configT("personality"), options: ["none", "friendly", "pragmatic"] },
+type ConfigFieldGroup = "model" | "execution";
+/// Plain field labels with no interpolation parameters, so `configT(labelKey)`
+/// can be called with a single argument.
+type ConfigFieldLabelKey =
+  | "defaultProvider"
+  | "imageProvider"
+  | "defaultModel"
+  | "reasoningEffort"
+  | "verbosity"
+  | "approvalPolicy"
+  | "sandboxMode"
+  | "webSearch"
+  | "personality";
+type ConfigFieldDefinition = { key: string; labelKey: ConfigFieldLabelKey; group: ConfigFieldGroup; options?: string[] };
+
+/// Static field table: labels resolve at render time through `configT`, so the
+/// table is built once and the two sub-pages filter it by `group`.
+const FIELD_DEFINITIONS: readonly ConfigFieldDefinition[] = [
+  { key: "model_provider", labelKey: "defaultProvider", group: "model" },
+  { key: "image_provider", labelKey: "imageProvider", group: "model" },
+  { key: "model", labelKey: "defaultModel", group: "model" },
+  { key: "model_reasoning_effort", labelKey: "reasoningEffort", group: "model", options: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] },
+  { key: "model_verbosity", labelKey: "verbosity", group: "model", options: ["low", "medium", "high"] },
+  { key: "approval_policy", labelKey: "approvalPolicy", group: "execution", options: ["untrusted", "on-failure", "on-request", "never"] },
+  { key: "sandbox_mode", labelKey: "sandboxMode", group: "execution", options: ["read-only", "workspace-write", "danger-full-access"] },
+  { key: "web_search", labelKey: "webSearch", group: "execution", options: ["disabled", "cached", "live"] },
+  { key: "personality", labelKey: "personality", group: "model", options: ["none", "friendly", "pragmatic"] },
 ];
-const MODEL_FIELD_KEYS = ["model_provider", "image_provider", "model", "model_reasoning_effort", "model_verbosity", "personality"];
-const EXECUTION_FIELD_KEYS = ["approval_policy", "sandbox_mode", "web_search"];
+const MODEL_FIELD_DEFINITIONS = FIELD_DEFINITIONS.filter((field) => field.group === "model");
+const EXECUTION_FIELD_DEFINITIONS = FIELD_DEFINITIONS.filter((field) => field.group === "execution");
 
 /// Heading element id of the current page (also used as the re-select focus
 /// target and the `aria-labelledby` anchor for the panel).
@@ -161,7 +178,6 @@ function WebAndroidConnection() {
 
 export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function ConfigWorkspace(props, ref) {
   useI18n("config");
-  const fieldDefinitions = getFieldDefinitions();
   const [snapshot, setSnapshot] = useState<ConfigWorkspaceReadResponse | null>(null);
   const [draft, setDraftState] = useState<ConfigDraft>(emptyConfigDraft);
   const [phase, setPhaseState] = useState<Phase>("loading");
@@ -293,8 +309,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   // entry or a tab switch) focuses it, as the old Application page did.
   useEffect(() => {
     if (section !== "application") return;
-    const id = subpage === "terminal" ? "config-terminal-heading" : subpage === "mobile" ? "config-mobile-heading" : "config-application-heading";
-    document.getElementById(id)?.focus();
+    const id = pageHeadingIdFor(section, subpage);
+    if (id) document.getElementById(id)?.focus();
   }, [section, subpage]);
 
   /// The "saved" confirmation is transient: it clears itself after a short
@@ -1017,7 +1033,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       {extraDraftRows.map(renderRow)}
     </div>;
   }
-  function renderField(field: ReturnType<typeof getFieldDefinitions>[number]) {
+  function renderField(field: ConfigFieldDefinition) {
     if (!snapshot) return null;
     const value = fieldDraftValue(snapshot, draft, field.key);
     // The live model catalog belongs to the selected thread. Only User-layer
@@ -1039,7 +1055,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     const unsupported = string !== "__inherit__" && options && !options.includes(string);
     const reference = references.find((item) => item.target === `config-field-${field.key}`);
     return <div className="config-workspace-field" key={field.key}>
-      <label htmlFor={`config-field-${field.key}`}>{field.label}</label>
+      <label htmlFor={`config-field-${field.key}`}>{configT(field.labelKey)}</label>
       <div className="config-field-control">
         {options ? <Select id={`config-field-${field.key}`} value={string}
           disabled={scope === "thread" && providerField} aria-invalid={Boolean(unsupported || reference)}
@@ -1068,11 +1084,9 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   // One page heading per sub-page. Local pages show the item name; a thread's
   // project-layer pages show the thread config title, and a local item opened
   // from a thread view gets the " · Local" suffix.
-  const pageTitle = section === "config"
-    ? (subpage === "execution" ? configT("navExecution") : configT("navModels"))
-    : section === "application"
-      ? (subpage === "terminal" ? configT("navTerminal") : subpage === "mobile" ? configT("navMobile") : configT("navAppearance"))
-      : null;
+  const pageTitle = section === "config" || section === "application"
+    ? configT(activeItem.labelKey)
+    : null;
   const pageHeadingId = pageHeadingIdFor(section, subpage);
   const threadTitle = threadTarget
     ? (props.threadTitles?.get(threadTarget)?.trim() || threadTarget)
@@ -1124,10 +1138,10 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           </div>}
           {section === "config" && subpage === "execution"
             ? <fieldset disabled={!editable} className="config-workspace-fields"><legend>{configT("executionHeading")}</legend>
-                {fieldDefinitions.filter((field) => EXECUTION_FIELD_KEYS.includes(field.key)).map(renderField)}
+                {EXECUTION_FIELD_DEFINITIONS.map(renderField)}
               </fieldset>
             : section === "config" && <fieldset disabled={!editable} className="config-workspace-fields"><legend>{configT("defaults")}</legend>
-                {fieldDefinitions.filter((field) => MODEL_FIELD_KEYS.includes(field.key)).map(renderField)}
+                {MODEL_FIELD_DEFINITIONS.map(renderField)}
               </fieldset>}
           {section === "providers" && <>
           <h2>{configT("providers")}{threadTarget && localOnly ? configT("localTitleSuffix") : ""}</h2>
@@ -1198,7 +1212,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           workspacePath={snapshot?.context.cwd ?? ""} />
         {section === "compact" && <div className="config-workspace-resource">
           <div className="config-compact-heading">
-            <h3>Compact</h3>
+            <h3>{configT("navCompact")}</h3>
             {!props.webRuntime && snapshot?.compactPreview?.path && <IconButton className="config-open-file" label={configT("openFile")} title={configT("openFile")} onClick={() => props.onOpenFile(snapshot.compactPreview!.path!)}><OpenIcon /></IconButton>}
           </div>
           {snapshot?.compactPreview ? <>

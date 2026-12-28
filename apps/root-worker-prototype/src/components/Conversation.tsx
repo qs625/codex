@@ -26,7 +26,6 @@ import type {
   ApprovalDecision,
   ApprovalRequest,
   ConversationEntry,
-  InterAgentDisplayContentPart,
   LarkQuotedMessage,
   PendingUserInputRequest,
 } from "../types";
@@ -1491,7 +1490,6 @@ function InterAgentMessageRow({
                 <InterAgentOrderedContent
                   entry={entry}
                   isExpanded={displaysFullContent}
-                  maxCollapsedChars={1_200}
                   onOpenUserLink={onOpenUserLink}
                 />
               ) : (
@@ -1501,7 +1499,7 @@ function InterAgentMessageRow({
                       text={interAgentContentText(
                         presentation.body,
                         displaysFullContent,
-                        1_200,
+                        INTER_AGENT_COLLAPSED_MAX_CHARS,
                       )}
                       linkTabIndex={0}
                       onOpenUserLink={onOpenUserLink}
@@ -1543,29 +1541,23 @@ function isLongInterAgentContent(entry: ConversationEntry) {
       .join("\n") ??
     presentation.body ??
     "";
-  return text.length >= 1_200 || text.split("\n").length >= 8;
+  return text.length >= INTER_AGENT_COLLAPSED_MAX_CHARS || text.split("\n").length >= 8;
 }
 
 function InterAgentOrderedContent({
   entry,
-  contentParts,
-  className,
   isExpanded,
-  maxCollapsedChars = COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS,
   onOpenUserLink,
 }: {
   entry: ConversationEntry;
-  contentParts?: InterAgentDisplayContentPart[];
-  className?: string;
   isExpanded: boolean;
-  maxCollapsedChars?: number;
   onOpenUserLink?: OpenUserLink;
 }) {
   const { t: tConversation } = useI18n("conversation");
   const parts = visibleInterAgentContentParts(
-    contentParts ?? entry.interAgent?.contentParts ?? [],
+    entry.interAgent?.contentParts ?? [],
     isExpanded,
-    maxCollapsedChars,
+    INTER_AGENT_COLLAPSED_MAX_CHARS,
   );
   if (parts.length === 0) {
     return null;
@@ -1574,8 +1566,8 @@ function InterAgentOrderedContent({
     entry.interAgent?.status === "sending" || entry.toolStatus === "inProgress";
   return (
     <div
-      className={`inter-agent-content${className ? ` ${className}` : ""}`}
-      aria-label={contentParts ? tConversation("execOutput") : tConversation("interAgentContent")}
+      className="inter-agent-content"
+      aria-label={tConversation("interAgentContent")}
     >
       {parts.map((part, index) =>
         part.type === "text" ? (
@@ -1603,7 +1595,7 @@ function InterAgentOrderedContent({
   );
 }
 
-const COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS = 4_000;
+const INTER_AGENT_COLLAPSED_MAX_CHARS = 1_200;
 const COLLAPSED_INTER_AGENT_MAX_PARTS = 32;
 const COLLAPSED_INTER_AGENT_MAX_ENTRIES = 8;
 const COLLAPSED_INTER_AGENT_IMAGE_BUDGET = 128;

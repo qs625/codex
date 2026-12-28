@@ -20,7 +20,6 @@ import {
   buildLocalAgentSidebar,
   buildSidebarNavigationIndex,
   buildSidebarStructureKey,
-  buildCurrentThreadTodoItems,
   getAgentRoleLabel,
   getInterruptibleTurn,
   getPresenceLabel,
@@ -12838,50 +12837,6 @@ test("thread path helpers read camelCase spawn metadata for display only", () =>
 
   assert.equal(getThreadPath(thread), "/root/reviewer");
   assert.equal(getParentThreadId(thread), "parent-2");
-});
-
-test("buildCurrentThreadTodoItems only returns direct child threads", () => {
-  const parent = {
-    ...makeThread(),
-    id: "parent",
-    updatedAt: 1,
-  } satisfies Thread;
-  const directChild = {
-    ...makeThread(),
-    id: "child",
-    updatedAt: 2,
-    name: "Direct Child",
-    agentParentThreadId: "parent",
-    agentPath: "/root/child",
-  } satisfies Thread;
-  const sibling = {
-    ...makeThread(),
-    id: "sibling",
-    updatedAt: 5,
-    name: "Sibling",
-    agentParentThreadId: "other-parent",
-    agentPath: "/root/sibling",
-  } satisfies Thread;
-  const grandchild = {
-    ...makeThread(),
-    id: "grandchild",
-    updatedAt: 6,
-    name: "Grandchild",
-    agentParentThreadId: "child",
-    agentPath: "/root/child/grandchild",
-  } satisfies Thread;
-
-  assert.deepEqual(
-    buildCurrentThreadTodoItems(
-      [parent, directChild, sibling, grandchild],
-      "parent",
-    ),
-    [
-      {
-        status: "todo",
-      },
-    ],
-  );
 });
 
 test("getPresenceLabel surfaces canonical thread lifecycle status", () => {

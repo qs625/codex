@@ -951,12 +951,6 @@ export type NewThreadDraft = {
   serviceTier: string | null;
 };
 
-export type TaskFilter = "all" | "todo" | "doing" | "blocked" | "done";
-
-export type TodoCardItem = {
-  status: Exclude<TaskFilter, "all">;
-};
-
 /// Compact facts for the message a Lark inbound message quotes. Mirrors the
 /// `quoted` object the lark server merges into the structured `text` envelope:
 /// `{ message_id, sender_name, msg_type, create_time, content }`. Every field

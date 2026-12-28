@@ -1295,7 +1295,6 @@ function renderRightPanel(
     preview?: FilePreview | null;
     previewError?: string | null;
     previewLoading?: boolean;
-    todoItems?: React.ComponentProps<typeof RightPanel>["todoItems"];
     workspaceTabsEnabled?: boolean;
     webRuntime?: boolean;
     cloudThreadIds?: ReadonlySet<string>;
@@ -1365,7 +1364,6 @@ function renderRightPanel(
       previewLoading={options?.previewLoading ?? false}
       thread={thread}
       modelContextWindowOverride={options?.modelContextWindowOverride}
-      todoItems={options?.todoItems ?? []}
       contextInspectorItem={options?.contextInspectorItem}
       contextInspectorRequestedItemId={
         options?.contextInspectorItem?.id ?? null
@@ -3926,7 +3924,6 @@ test("renders thread goal details in thread analysis", () => {
       previewLoading={false}
       previewRootId={null}
       thread={makeThread([])}
-      todoItems={[]}
     />,
   );
 
@@ -4900,7 +4897,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /UI polish: right panel content keeps structure without extra 1px separator lines\./,
     /\.right-panel \.panel-rail,[\s\S]*\.right-panel \.terminal-viewport-shell \{[\s\S]*border-top: 0;[\s\S]*border-bottom: 0;/,
     /\.right-panel \.panel-rail \{[\s\S]*border-left: 0;/,
-    /\.right-panel \.context-budget-card,[\s\S]*\.right-panel \.monitor-status \{[\s\S]*border: 0;/,
     /\.panel-rail-button\.active \{[\s\S]*background: rgba\(28, 25, 23, 0\.05\);/,
     /\.panel-rail-button\.active::after \{[\s\S]*background: #d97706;/,
     /\.workspace-tab-panel > \.conversation-panel,\s*\.conversation-panel,\s*\.conversation-scroll \{[\s\S]*border-top: 0;[\s\S]*box-shadow: none;/,
@@ -5204,13 +5200,7 @@ test("skill kind and actual load count share one badge with complete accessible 
 });
 
 test("does not render todo items inside thread analysis", () => {
-  const markup = renderRightPanel(makeThread([]), "skills", {
-    todoItems: [
-      {
-        status: "doing",
-      },
-    ],
-  });
+  const markup = renderRightPanel(makeThread([]), "skills");
 
   assert.match(markup, /Thread Analysis/);
   assertDoesNotMatchAny(markup, [
@@ -7442,7 +7432,6 @@ test("in-workspace file opening still goes straight to the preview chain", () =>
 
 test("thread analysis places the task list between Goal and Context", () => {
   const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
-  const css = readCss(new URL("../styles.css", import.meta.url));
 
   // Order inside the analysis scroll: Goal, then Context, then the task list.
   const panel = functionBody(rightPanel, "ThreadAnalysisPanel");
@@ -7462,8 +7451,10 @@ test("thread analysis places the task list between Goal and Context", () => {
   assert.equal(hasStringContaining(rightPanel, "current-plan"), false);
   assert.equal(hasStringContaining(rightPanel, "plan-status"), false);
 
-  // The list shares the analysis section surface, so it needs no bespoke card.
-  assertCssDeclarations(css, ".project-task-list-tabs", { "border-radius": "10px" });
+  // The task list uses the shared analysis section surface and segmented tabs.
+  const analysisCss = readCss(new URL("./ThreadAnalysis.css", import.meta.url));
+  assertCssDeclarations(analysisCss, ".ta__task-tabs.ui-segmented", { display: "flex", width: "100%" });
+  assertCssDeclarations(analysisCss, ".context-usage-panel .ta__task-list > .project-task-card.compact", { "border-radius": "0" });
 });
 
 test("right panel folds while no thread is selected and reuses the stored state for a thread", () => {
@@ -7892,9 +7883,11 @@ test("ThreadAnalysisPanel keeps the section order and the upcoming agenda last",
   assert.ok(monitors > order[2]!.getStart(), "Monitors follow Tasks");
   assert.ok(skills > monitors, "Skills follow Monitors");
   assert.ok(panelStart + panel.getText().indexOf("<ScheduleAgenda") > skills, "Upcoming agenda stays last");
-  // Expansion state resets when the selected thread changes.
-  assert.ok(compactText(panel).includes("setExpandedGoalThreadId"));
-  assert.ok(compactText(panel).includes("setExpandedContextThreadId"));
+  // Expansion state resets when the selected thread changes: one panel-local
+  // record keyed by the selected thread id.
+  const compactPanel = compactText(panel);
+  assert.ok(compactPanel.includes("expandedSection?.threadId===projectTaskThreadId"));
+  assert.ok(compactPanel.includes("setExpandedSection"));
 });
 
 test("Thread analysis task rows keep the avatar flush with the title instead of nesting a grid-area", () => {

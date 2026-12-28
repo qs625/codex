@@ -809,7 +809,6 @@ test("the analysis list section exposes a create entry without a refresh control
 
   // Refresh stays internal to the snapshot/create flow, not a header button.
   assert.ok(text.includes("refresh") && compactText(section).includes("useProjectTaskSnapshot"));
-  assert.equal(text.includes('projectTasksText()("syncRetry")'), false);
 
   // Both live in the header actions passed to the pure view.
   const listView = jsxElements(section, "ProjectTaskListView")[0];

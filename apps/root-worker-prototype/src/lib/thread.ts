@@ -1,5 +1,4 @@
 import type {
-  TaskFilter,
   Thread,
   ThreadLifecycleActiveFlag,
   ThreadItem,
@@ -7,7 +6,6 @@ import type {
   ThreadProviderKind,
   ThreadSkill,
   ThreadLifecycleStatus,
-  TodoCardItem,
   TreeNode,
   Turn,
 } from "../types";
@@ -224,21 +222,6 @@ export function pickBootstrapInitialLocalThread(
   return pickInitialLocalThread(threads, {
     excludedThreadIds: options.excludedThreadIds,
   });
-}
-
-export function buildCurrentThreadTodoItems(
-  threads: Thread[],
-  selectedThreadId: string | null,
-): TodoCardItem[] {
-  if (!selectedThreadId) {
-    return [];
-  }
-  const { parentIdForThread } = buildThreadTreeParentIndex(threads);
-  return threads
-    .filter((thread) => parentIdForThread(thread) === selectedThreadId)
-    .map((thread) => ({
-      status: mapTaskStatus(thread.lifecycleStatus),
-    }));
 }
 
 export function getThreadLabel(thread: Thread) {
@@ -3956,16 +3939,6 @@ export function trimPath(path: string) {
 
 export function trimThreadId(threadId: string) {
   return threadId.slice(0, 8);
-}
-
-function mapTaskStatus(
-  lifecycleStatus: ThreadLifecycleStatus,
-): Exclude<TaskFilter, "all"> {
-  const mapped = threadStatusClass(lifecycleStatus);
-  if (mapped === "blocked" || mapped === "doing") {
-    return mapped;
-  }
-  return "todo";
 }
 
 function getActivePresenceLabel(activeFlags: ThreadLifecycleActiveFlag[]) {

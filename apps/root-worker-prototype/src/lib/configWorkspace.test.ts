@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
   buildWorkspaceWrite, canRemoveProvider, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
-  configNavGroups, configNavItem, configWorkspaceLayer, configWorkspaceRequestThreadId, configWorkspaceSections,
+  configNavGroups, configNavItem, configWorkspaceLayer, configWorkspaceRequestThreadId,
   defaultConfigSubpage, normalizeConfigSubpage,
   effectiveContextOverride, mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
   pruneDraft, snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
@@ -557,13 +557,15 @@ test("pruneDraft drops what a readback already reflects and keeps in-flight edit
 });
 
 test("a cloud thread's Config and Providers sections edit its sandbox User layer, its other sections the project layer", () => {
+  const sections = (isThread: boolean, cloudThread = false) =>
+    configNavGroups(isThread, cloudThread).flatMap((group) => group.items.map((item) => item.section));
   // Local User config (no thread pinned) is always the local User layer.
-  for (const section of configWorkspaceSections("user")) {
+  for (const section of sections(false)) {
     assert.equal(configWorkspaceLayer(null, section, false), "user");
     assert.equal(configWorkspaceLayer(null, section, true), "user");
   }
   // A local thread keeps every section on its project layer.
-  for (const section of configWorkspaceSections("thread")) {
+  for (const section of sections(true)) {
     assert.equal(configWorkspaceLayer("local-1", section, false), "thread");
   }
   // A cloud thread's model/provider sections read the sandbox User layer
@@ -573,10 +575,19 @@ test("a cloud thread's Config and Providers sections edit its sandbox User layer
   assert.equal(configWorkspaceLayer("cloud-1", "instructions", true), "thread");
   assert.equal(configWorkspaceLayer("cloud-1", "compact", true), "thread");
   assert.equal(configWorkspaceLayer("cloud-1", "skills", true), "thread");
-  // Providers is only visible for a cloud thread, never for a local one.
-  assert.deepEqual(configWorkspaceSections("thread", true), ["config", "providers", "instructions", "compact", "skills"]);
-  assert.deepEqual(configWorkspaceSections("thread", false), ["config", "instructions", "compact", "skills"]);
-  assert.deepEqual(configWorkspaceSections("user", true), configWorkspaceSections("user"));
+  // Every item stays visible while a thread is pinned; User-layer items carry
+  // the `localOnly` tag, and Providers is local-only for a local thread only.
+  const localOnlyIds = (isThread: boolean, cloudThread = false) =>
+    configNavGroups(isThread, cloudThread).flatMap((group) =>
+      group.items.filter((item) => item.localOnly).map((item) => item.id));
+  assert.deepEqual(localOnlyIds(false), []);
+  assert.deepEqual(localOnlyIds(true, false), [
+    "config-section-account", "config-section-providers",
+    "config-section-application", "config-sub-terminal", "config-sub-mobile",
+  ]);
+  assert.deepEqual(localOnlyIds(true, true), [
+    "config-section-account", "config-section-application", "config-sub-terminal", "config-sub-mobile",
+  ]);
 });
 
 test("an unpinned config request names the selected thread only when the transport can serve it", () => {

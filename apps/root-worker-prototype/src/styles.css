@@ -1668,8 +1668,7 @@ body.macos-window-chrome
   white-space: nowrap;
 }
 
-.goal-strip-cancel,
-.goal-detail-cancel {
+.goal-strip-cancel {
   border: 1px solid rgba(16, 24, 40, 0.1);
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.8);
@@ -1683,14 +1682,12 @@ body.macos-window-chrome
   padding: 5px 8px;
 }
 
-.goal-strip-primary-action,
-.goal-detail-primary-action {
+.goal-strip-primary-action {
   border-color: rgba(37, 99, 235, 0.2);
   color: #1d4ed8;
 }
 
-.goal-strip-cancel:disabled,
-.goal-detail-cancel:disabled {
+.goal-strip-cancel:disabled {
   cursor: default;
   opacity: 0.45;
 }
@@ -5307,18 +5304,6 @@ button.input-fact-content {
   gap: 10px;
 }
 
-.context-budget-card,
-.context-section-card {
-  border: 1px solid rgba(16, 24, 40, 0.07);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.65);
-}
-
-.context-budget-card {
-  padding: 12px;
-}
-
-.context-budget-header,
 .context-section-header {
   display: flex;
   align-items: flex-start;
@@ -5334,123 +5319,12 @@ button.input-fact-content {
   text-transform: uppercase;
 }
 
-.context-budget-header strong,
 .context-section-header strong {
   display: block;
   margin-top: 2px;
   color: #171717;
   font-size: 14px;
   font-weight: 600;
-}
-
-.context-budget-note,
-.context-inline-metric {
-  color: #57534e;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.context-section-card {
-  padding: 12px;
-}
-
-.goal-detail-card {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.goal-detail-actions {
-  display: flex;
-  flex: none;
-  gap: 6px;
-}
-
-.goal-detail-cancel {
-  flex: none;
-  padding: 5px 8px;
-}
-
-.goal-detail-objective,
-.goal-detail-empty,
-.goal-detail-error {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.goal-detail-objective {
-  color: #44403c;
-  overflow-wrap: anywhere;
-}
-
-.goal-detail-empty {
-  color: #78716c;
-}
-
-.goal-detail-error {
-  color: #b91c1c;
-}
-
-.goal-detail-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.goal-detail-metrics span {
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: rgba(28, 25, 23, 0.06);
-  color: #57534e;
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.context-skill-list {
-  margin-top: 10px;
-}
-
-.context-skill-row + .context-skill-row {
-  margin-top: 8px;
-}
-
-.context-skill-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 0;
-  border-top: 1px solid rgba(16, 24, 40, 0.06);
-}
-
-.context-skill-list > .context-skill-row:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.context-skill-copy {
-  min-width: 0;
-}
-
-.context-skill-copy strong {
-  display: block;
-  color: #171717;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.context-skill-copy span {
-  display: block;
-  margin-top: 2px;
-  color: #78716c;
-  font-size: 11px;
-}
-
-.monitor-section-list {
-  display: flex;
-  flex-direction: column;
-  margin-top: 10px;
 }
 
 .schedule-agenda {
@@ -5554,138 +5428,6 @@ button.input-fact-content {
   color: #78716c;
   font-size: 11px;
   overflow-wrap: anywhere;
-}
-
-.monitor-section {
-  min-width: 0;
-  border-top: 1px solid rgba(16, 24, 40, 0.06);
-  padding-top: 10px;
-}
-
-.monitor-section + .monitor-section {
-  margin-top: 10px;
-}
-
-.monitor-section-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #57534e;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.monitor-kind-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  flex: none;
-}
-
-.monitor-kind-dot.filesystem {
-  background: #0d9488;
-}
-
-.monitor-kind-dot.command,
-.monitor-kind-dot.process {
-  background: #4f46e5;
-}
-
-.monitor-kind-dot.schedule {
-  background: #d97706;
-}
-
-.monitor-list {
-  margin-top: 6px;
-}
-
-.monitor-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  width: 100%;
-  gap: 10px;
-  padding: 8px 0;
-  border-right: 0;
-  border-bottom: 0;
-  border-left: 0;
-  border-top: 1px solid rgba(16, 24, 40, 0.06);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-.monitor-row.clickable {
-  cursor: pointer;
-  border-radius: 6px;
-}
-
-.monitor-row.clickable:hover,
-.monitor-row.clickable:focus-visible {
-  background: rgba(15, 23, 42, 0.04);
-  outline: none;
-}
-
-.monitor-list > .monitor-row:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.monitor-row-main {
-  min-width: 0;
-}
-
-.monitor-row-main strong,
-.monitor-row-main span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.monitor-row-main strong {
-  color: #171717;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.monitor-row-main span {
-  margin-top: 2px;
-  color: #78716c;
-  font-size: 11px;
-}
-
-.monitor-status {
-  flex: none;
-  max-width: 96px;
-  overflow: hidden;
-  border: 1px solid rgba(16, 24, 40, 0.08);
-  border-radius: 999px;
-  padding: 2px 7px;
-  color: #57534e;
-  font-size: 10px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.monitor-status.evented {
-  border-color: rgba(13, 148, 136, 0.2);
-  background: rgba(13, 148, 136, 0.08);
-  color: #0f766e;
-}
-
-.monitor-status.failed {
-  border-color: rgba(220, 38, 38, 0.2);
-  background: rgba(220, 38, 38, 0.08);
-  color: #b91c1c;
-}
-
-.monitor-empty {
-  margin-top: 6px;
-  color: #a8a29e;
-  font-size: 11px;
 }
 
 .skill-kind-badge {
@@ -6495,11 +6237,8 @@ button.input-fact-content {
 .right-panel .preview-utility-strip,
 .right-panel .git-graph-section,
 .right-panel .git-section-header,
-.right-panel .context-skill-row,
 .right-panel .schedule-agenda,
 .right-panel .schedule-agenda-row,
-.right-panel .monitor-section,
-.right-panel .monitor-row,
 .right-panel .terminal-viewport-shell {
   border-top: 0;
   border-bottom: 0;
@@ -6509,75 +6248,6 @@ button.input-fact-content {
   border-left: 0;
 }
 
-.right-panel .context-budget-card,
-.right-panel .context-section-card,
-.right-panel .monitor-status {
-  border: 0;
-}
-
-/* Thread Analysis hierarchy; other right-panel routes keep their own surfaces. */
-.context-usage-panel > .panel-content-header {
-  flex: none;
-  padding: 8px 12px 12px;
-}
-.context-usage-panel .panel-content-copy h2 {
-  font-size: 16px;
-  font-weight: 600;
-}
-.thread-analysis-metadata {
-  display: block;
-  margin-top: 5px;
-  color: #78716c;
-  font-size: 11px;
-}
-.context-usage-panel .skills-scroll { gap: 0; padding-top: 0; }
-.context-usage-panel .context-section-card,
-.context-usage-panel .context-budget-card,
-.context-usage-panel .schedule-agenda {
-  flex: none;
-  margin: 0;
-  padding: 16px 2px;
-  border: 0;
-  border-top: 1px solid rgba(16, 24, 40, 0.06);
-  border-radius: 0;
-  background: transparent;
-}
-.context-usage-panel .skills-scroll > .goal-detail-card:first-child { border-top: 0; }
-.analysis-section-title {
-  margin: 0;
-  color: #171717;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-.context-usage-panel .context-section-header,
-.context-usage-panel .context-budget-header { flex-wrap: wrap; gap: 6px 12px; }
-.context-usage-panel .context-budget-header strong { margin-top: 2px; }
-.context-usage-panel .monitor-section { border-top: 0; padding-top: 0; }
-.context-usage-panel .monitor-section + .monitor-section { margin-top: 14px; }
-.context-usage-panel .monitor-row-main strong,
-.context-usage-panel .monitor-row-main span {
-  display: inline;
-  overflow: visible;
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-  white-space: normal;
-  font-weight: 400;
-}
-.context-usage-panel .monitor-row-main span { margin: 0 0 0 6px; }
-.context-usage-panel .monitor-row-main span + span { display: block; margin-left: 0; }
-.context-usage-panel .context-skill-list { margin-top: 6px; }
-.context-usage-panel .context-skill-row {
-  align-items: center;
-  flex-wrap: wrap;
-  min-height: 28px;
-  margin: 0;
-  padding: 4px 0;
-  gap: 4px 8px;
-  border-top: 1px solid rgba(16, 24, 40, 0.05);
-}
-.context-usage-panel .context-skill-copy { flex: 1 1 8rem; }
-.context-usage-panel .context-skill-copy strong { overflow-wrap: anywhere; font-weight: 400; }
 .context-usage-panel .skill-kind-badge { flex: 0 1 auto; max-width: 100%; overflow-wrap: anywhere; font-size: 11px; }
 .context-usage-panel .schedule-agenda-count { font-size: 11px; }
 .context-usage-panel .schedule-agenda-title { font-size: 12px; font-weight: 600; }
@@ -8551,7 +8221,6 @@ button.input-fact-content {
   background: #a15c05;
 }
 
-.context-inspector-section-size,
 .context-inspector-empty span {
   color: #667085;
   font-size: 10px;
@@ -9154,54 +8823,6 @@ button.input-fact-content {
 .project-task-note-warn {
   background: rgba(255, 251, 235, 0.8);
   color: #92400e;
-}
-
-/* Task list inside Thread analysis: one status at a time behind a tab strip. */
-.project-task-list-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 8px 0 10px;
-  padding: 3px;
-  border: 1px solid rgba(16, 24, 40, 0.07);
-  border-radius: 10px;
-  background: rgba(28, 25, 23, 0.03);
-}
-
-.project-task-list-tab {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 0;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 5px 6px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: #57534e;
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.project-task-list-tab.selected {
-  background: #ffffff;
-  color: #1c1917;
-  font-weight: 600;
-  box-shadow: 0 0 0 1px rgba(16, 24, 40, 0.06);
-}
-
-.project-task-list-tab-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.project-task-list-tab-count {
-  flex: none;
-  color: #78716c;
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
 }
 
 .project-task-list {
