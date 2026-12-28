@@ -7784,20 +7784,22 @@ test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expand
   assert.match(collapsed, /Auto-compact at 450K/);
   assert.match(collapsed, />90%<\/span>/);
   // Top-4 only, in categories order, with exact sharePercent values.
-  assert.equal((collapsed.match(/class="ta__ctx-top-item"/g) ?? []).length, 4);
+  assert.equal((collapsed.match(/class="[^"]*ta__ctx-top-item/g) ?? []).length, 4);
   assert.equal((collapsed.match(/class="ui-context-swatch"/g) ?? []).length, 4);
   assert.match(collapsed, /class="ui-context-swatch" style="background:var\(--ctx-compact\)"/);
-  assert.match(collapsed, /Compact<\/span><span class="ta__ctx-top-value">22%<\/span>/);
-  assert.match(collapsed, /User Messages<\/span><span class="ta__ctx-top-value">14%<\/span>/);
+  assert.match(collapsed, /Compact<\/span><span class="ta__ctx-value-share">22%<\/span>/);
+  assert.match(collapsed, /User Messages<\/span><span class="ta__ctx-value-share">14%<\/span>/);
   assert.doesNotMatch(collapsed, /Reasoning/);
-  // Header toggle is an icon-only button with aria-expanded and only the hidden count.
+  // Header carries only the token metric; the toggle follows the category list.
   const headStart = collapsed.indexOf('class="ta__sec-head"');
-  const toggleStart = collapsed.indexOf("ta__toggle");
   const metricStart = collapsed.indexOf('class="ta__sec-metric"');
   const valueStart = collapsed.indexOf('class="ta__ctx-value"');
+  const topStart = collapsed.indexOf('class="ta__ctx-list"');
+  const toggleStart = collapsed.indexOf("ta__toggle");
   assert.ok(headStart >= 0 && metricStart > headStart);
-  assert.ok(toggleStart > metricStart);
-  assert.ok(valueStart > toggleStart);
+  assert.ok(valueStart > metricStart);
+  assert.ok(topStart > valueStart);
+  assert.ok(toggleStart > topStart);
   assert.match(
     collapsed,
     /<button[^>]*class="ui-icon-btn ta__toggle"[^>]*aria-label="Show 2 more categories"[^>]*>/,
@@ -7820,16 +7822,20 @@ test("ContextUsageSection shows the big percent, segmented bar, Top-4 and expand
   assert.match(expanded, /aria-label="Hide breakdown"/);
   assert.match(expanded, /class="ui-icon-btn ta__toggle is-open"/);
   assert.doesNotMatch(expanded, />Hide breakdown</);
-  assert.equal((expanded.match(/class="ta__ctx-top-item"/g) ?? []).length, 4);
-  assert.equal((expanded.match(/class="ta__ctx-detail-row"/g) ?? []).length, 2);
-  const detail = expanded.slice(expanded.indexOf('class="ta__ctx-detail"'));
+  assert.equal((expanded.match(/class="[^"]*ta__ctx-top-item/g) ?? []).length, 4);
+  assert.equal((expanded.match(/class="[^"]*ta__ctx-detail-row/g) ?? []).length, 2);
+  const detailStart = expanded.indexOf('class="ta__ctx-detail"');
+  const detail = expanded.slice(detailStart, expanded.indexOf('class="ta__ctx-toggle-row"'));
   const order = ["Reasoning", "Commands"]
     .map((label) => detail.indexOf(`>${label}</span>`));
   assert.ok(order.every((position, index) => position >= 0 && (index === 0 || position > order[index - 1]!)));
   for (const label of ["Compact", "Tools Metadata", "File Reads", "User Messages"]) {
     assert.doesNotMatch(detail, new RegExp(`>${label}</span>`));
   }
-  assert.match(expanded, /Reasoning<\/span><span class="ta__ctx-detail-value">1%<\/span>/);
+  assert.match(expanded, /Reasoning<\/span><span class="ta__ctx-value-share">1%<\/span>/);
+  assert.ok(detailStart > expanded.indexOf('class="ta__ctx-top-item"'));
+  assert.ok(expanded.indexOf("ta__toggle") > expanded.indexOf('class="ta__ctx-detail"'));
+  assert.ok(expanded.indexOf('class="ta__ctx-toggle-row"') > detailStart);
   assert.match(expanded, /class="ui-context-swatch" style="background:var\(--ctx-reasoning\)"/);
   // Top-4 sum stays a subset of the full breakdown (no normalisation).
   const topSum = categories.slice(0, 4).reduce((sum, category) => sum + category.sharePercent, 0);
@@ -7864,7 +7870,7 @@ test("ContextUsageSection hides the disclosure when every category fits in Top-4
         onToggleExpanded={() => {}}
       />,
     );
-    assert.equal((markup.match(/class="ta__ctx-top-item"/g) ?? []).length, 4);
+    assert.equal((markup.match(/class="[^"]*ta__ctx-top-item/g) ?? []).length, 4);
     assert.doesNotMatch(markup, /class="ta__toggle/);
     assert.doesNotMatch(markup, /class="ta__ctx-detail"/);
   }
@@ -8028,7 +8034,19 @@ test("ThreadAnalysis.css is token-only and does not hardcode light-only colours"
   assertCssDeclarations(parsed, ".ta__head", { display: "flex" });
   assertCssDeclarations(parsed, ".ta__ctx-value", { "font-size": "20px" });
   assertCssDeclarations(parsed, ".ta__ctx-detail", {
-    "grid-template-columns": "repeat(2, minmax(0, 1fr))",
+    display: "contents",
+  });
+  assertCssDeclarations(parsed, ".ta__ctx-list", {
+    display: "flex",
+    "flex-direction": "column",
+  });
+  assertCssDeclarations(parsed, ".ta__ctx-item", {
+    display: "grid",
+    "grid-template-columns": "8px minmax(0, 1fr) auto",
+  });
+  assertCssDeclarations(parsed, ".ta__ctx-toggle-row", {
+    display: "flex",
+    "justify-content": "flex-end",
   });
   assertCssDeclarations(parsed, ".ta__ctx-bar", { height: "6px" });
   assertCssDeclarations(parsed, ".ta__sec-head-actions", {
