@@ -3163,3 +3163,9 @@ Earlier records are archived verbatim and do not override the active queue:
 
 - 09:20 T69-32 RDS 逃逸工单 122989563 是 BPM（flow_type 2）不是 Cloud Ticket：cloud-approval ticket get --ticket-id 122989563 --flow-type 2 可读；apply list 显示 InProcess，approval_users francis.yuan，need_level_2_approval true，duration 10800。reminder 对该 BPM 工单返回 400（不支持催办）。
 - 09:22 新建 T69-132（7fd7fccf-68b2-468a-a3f5-bd6b2b22854e）派 owner_dev（refactor/t69-132-thread-status-error-classifier @b8e5062551）：T69-127 P2-5（thread_status_probe 复用 support.rs classifier）+ P3-1（listing 仅测试 pub 包装收进 cfg(test)）。
+
+## 2026-12-28 09:40–10:05 T69-132 合并；main CI 444 绿；RDS 逃逸仍一级审批
+
+- 09:45 T69-132（owner_dev，7793537440，2 文件 +113/-22，分支 CI 1278510499330 succeeded 572s 8/8）→ PM review → merge --no-ff → sia/main 21987bfa5d → push → main CI 444（1278558764290）succeeded 725s。T69-132 任务板 7fd7fccf done。残余：跨 RPC code/message 统一未做（按 brief 保持 wire）；缓存类 test-only pub 方法未动。
+- T69-32 RDS 逃逸工单 122989563 仍一级审批（francis.yuan），bpm list 可查；RDS alter 工单格式参考 122729383（rds bpm get 122729383 → workflow_config 1341、config dbname sia_cp / region tjdt / sql）。通过后提交 0014 + 0015 alter 工单（每表一条 DDL）→ execute → control SCM build 1.0.0.124 → TCE upgrade → 线上验证。
+- 10:00 T69-127 审计项：已修 P1-1/P1-2/P2-1/P2-2/P2-3/P2-4/P2-5/P3-1/P3-2/P3-3；剩 P3-4 残余（listing.rs timing 包装）与 close_agent_archive 同类顺序问题。
