@@ -290,13 +290,14 @@ test(
         await message.getByRole("button", { name: "Inspect message" }).count(),
         0,
       );
-      // Only the expand icon remains in the outgoing bubble header.
+      // Only the expand icon remains, and it sits after the message content
+      // at the end of the bubble rather than in the outgoing header/byline.
       assert.equal(
-        await message.locator(".message-bubble .inter-agent-outgoing-head .inter-agent-message-controls .ui-icon-btn").count(),
+        await message.locator(".inter-agent-message-content + .inter-agent-message-controls .inter-agent-expand").count(),
         1,
       );
       assert.equal(
-        await message.locator(".inter-agent-byline .inter-agent-message-controls").count(),
+        await message.locator(".inter-agent-outgoing-head .inter-agent-message-controls, .inter-agent-byline .inter-agent-message-controls").count(),
         0,
       );
       assert.equal(await expand.textContent(), "");
