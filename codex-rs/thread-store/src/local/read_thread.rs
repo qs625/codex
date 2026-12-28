@@ -1236,6 +1236,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::ResumeThreadParams;
+    use crate::ThreadEventPersistenceMode;
+    use crate::ThreadPersistenceMetadata;
     use crate::ThreadStore;
     use crate::local::LocalThreadStore;
     use crate::local::test_support::test_config;
@@ -1285,6 +1288,19 @@ mod tests {
                 }
                 _ => None,
             })
+    }
+
+    fn thread_metadata() -> ThreadPersistenceMetadata {
+        ThreadPersistenceMetadata {
+            cwd: Some(std::env::current_dir().expect("cwd")),
+            model_provider: "test-provider".to_string(),
+            memory_mode: protocol::protocol::ThreadMemoryMode::Enabled,
+            root_agent_role: None,
+            root_agent_role_description: None,
+            root_agent_role_instructions: None,
+            root_agent_path: None,
+            root_thread_mode: None,
+        }
     }
 
     /// `thread/read`'s projected read must not pay for the backward tail scan
