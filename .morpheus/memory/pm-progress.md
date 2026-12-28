@@ -3465,3 +3465,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - owner_dev_6 rebase 到 main 400cdbb45b（含 T69-175/176），无冲突；新 commits d5dbe39fea + 26690e0a68；CI 1279152117762 succeeded 550s 8/8。
 - PM merge --no-ff → sia/main 3675e759c6，已 push；触发 main CI 475（1279101117954 @3675e759c6）running。T69-172 done。
 - 下一步：main CI 475 绿后构建 Capsule 130（含 T69-172 restart-history 增量、T69-175 run-config 跳过 tail scan、T69-176 指令缓存）并激活验收；然后考虑 T69-173（turns clone 14ms ≈ view 60%）实现。
+## 2026-12-29 06:35–06:50 main CI 475 绿（495s）→ Capsule 130（55b76338，main b49ddb55c2）CI 构建成功并激活
+
+- main CI 475（1279101117954 @3675e759c6）succeeded 495s 8/8。
+- 触发 Capsule 130（run 1279165495554 @b49ddb55c2）：06:36 触发，06:48 succeeded 588s（21 steps）。
+- 下载 /tmp/capsule130/3830896434/morpheus-capsule-b49ddb55c-arm64.tar.gz → 解两层 → capsule-1798497946558-cf7c5a7e669c70fc（releaseId sha256:55b7633846ac…，sourceCommit b49ddb55c2168d28a0b0cec35f3aedf6fc250cc4，288 entries）→ cp incoming → select-candidate（/tmp/select-candidate-55b76338.json）rev 553576 → request_runtime_restart → 重启后 rev 553578，current/directChild(pid 81546) 均 55b76338，incoming 清空，diag None，performance-timings.flag 仍在。
+- Capsule 130 含：T69-172 restart-history 增量解析、T69-175 run-config 跳过 tail scan、T69-176 指令组装缓存 + 之前的 T69-170/171/155/164/166/167。
+- 下一步：让用户/自己开 telebot 冷读，看新 lap（persisted_history / load_snapshot / instr / turns copy）是否如预期下降；若 turns copy 仍占大头再派 T69-173 实现（A-prime）。
