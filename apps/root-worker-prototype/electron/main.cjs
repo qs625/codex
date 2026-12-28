@@ -96,6 +96,7 @@ const { createRemoteThreadRegistry } = require("./remoteThreadRegistry.cjs");
 const { createThreadTransportRouter } = require("./threadTransport.cjs");
 const { createAcpProviderCatalog } = require("./acp/acpProviders.cjs");
 const { createAcpThreadService } = require("./acp/acpThreadService.cjs");
+const { applyAcpThreadRunConfig } = require("./acp/acpRunConfig.cjs");
 const {
   createTerminalTransportRouter,
   terminalNotificationBelongsToPanel,
@@ -807,30 +808,25 @@ const browserMcpAdapter = {
         ...payload,
         threadProvider: requestedProvider,
       });
-      let thread = created.thread;
-      const requestedModel =
-        typeof payload?.model === "string" ? payload.model.trim() : "";
-      const requestedEffort =
-        typeof payload?.reasoningEffort === "string"
-          ? payload.reasoningEffort.trim()
-          : "";
-      if (requestedModel || requestedEffort) {
-        const applied = await acpThreadService.setRunConfig({
-          threadId: thread.id,
-          runConfig: {
-            model: requestedModel,
-            modelProvider: requestedProvider,
-            reasoningEffort: requestedEffort || null,
-            serviceTier: payload.serviceTier ?? null,
-          },
+      let applied;
+      try {
+        applied = await applyAcpThreadRunConfig({
+          acpThreadService,
+          thread: created.thread,
+          providerId: requestedProvider,
+          model: payload?.model,
+          reasoningEffort: payload?.reasoningEffort,
+          serviceTier: payload?.serviceTier,
         });
-        thread = {
-          ...thread,
-          model: applied?.runConfig?.model ?? thread.model ?? null,
-          modelProvider: requestedProvider,
-          reasoningEffort: applied?.runConfig?.reasoningEffort ?? null,
-        };
+      } catch (error) {
+        // The ACP session was created but never handed to the caller: tear it
+        // down instead of leaking a live adapter behind a failed spawn.
+        await Promise.resolve(acpThreadService.archiveThread?.(created.thread.id)).catch(
+          () => {},
+        );
+        throw error;
       }
+      const thread = applied.thread;
       rememberThreadRuntime(thread.id, {
         model: thread.model ?? null,
         modelProvider: thread.modelProvider ?? requestedProvider,
@@ -2657,18 +2653,35 @@ ipcMain.handle("codex:createThread", async (_event, payload) => {
         ...(createCwd ? { cwd: createCwd } : {}),
         name,
       });
+      let applied;
+      try {
+        applied = await applyAcpThreadRunConfig({
+          acpThreadService,
+          thread: created.thread,
+          providerId: requestedProvider,
+          model: payload?.model,
+          reasoningEffort: payload?.reasoningEffort,
+          serviceTier: payload?.serviceTier,
+        });
+      } catch (error) {
+        await Promise.resolve(acpThreadService.archiveThread?.(created.thread.id)).catch(
+          () => {},
+        );
+        throw error;
+      }
+      const thread = applied.thread;
       const runtime = {
-        model: created.thread.model ?? null,
-        modelProvider: created.thread.modelProvider ?? null,
-        reasoningEffort: created.thread.reasoningEffort ?? null,
-        serviceTier: created.thread.serviceTier ?? null,
+        model: thread.model ?? null,
+        modelProvider: thread.modelProvider ?? null,
+        reasoningEffort: thread.reasoningEffort ?? null,
+        serviceTier: thread.serviceTier ?? null,
       };
-      rememberThreadRuntime(created.thread.id, runtime);
-      const claimed = rootAgentPathGate.claim(created.thread);
+      rememberThreadRuntime(thread.id, runtime);
+      const claimed = rootAgentPathGate.claim(thread);
       if (!claimed.ok) {
         // Do not leave an unregistered ACP session behind: tear it down before
         // surfacing the typed conflict.
-        await Promise.resolve(acpThreadService.archiveThread?.(created.thread.id)).catch(
+        await Promise.resolve(acpThreadService.archiveThread?.(thread.id)).catch(
           () => {},
         );
         throw rootAgentPathGate.conflictError(
@@ -2676,8 +2689,8 @@ ipcMain.handle("codex:createThread", async (_event, payload) => {
           claimed.error?.message ?? "another thread",
         );
       }
-      rememberThreadIdentity(created.thread);
-      return { thread: normalizeThread(created.thread, runtime) };
+      rememberThreadIdentity(thread);
+      return { thread: normalizeThread(thread, runtime) };
     }
     const params = buildCreateThreadStartParams(payload, { chatCompatCwd });
     const start = await appServerClient.request("thread/start", params);

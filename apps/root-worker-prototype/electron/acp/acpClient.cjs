@@ -2,13 +2,13 @@
 
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
+const { DEFAULT_PROMPT_IDLE_MS } = require("./acpShared.cjs");
 
 const DEFAULT_TIMEOUTS = {
   initializeMs: 60_000,
   newSessionMs: 60_000,
-  promptIdleMs: 600_000,
+  promptIdleMs: DEFAULT_PROMPT_IDLE_MS,
   resumeMs: 60_000,
-  listMs: 30_000,
   closeMs: 5_000,
 };
 
@@ -162,7 +162,7 @@ function createAcpClient({
             const error = acpError(
               "acp_timeout",
               `${method} timed out after ${Math.ceil(effectiveTimeout / 1000)}s`,
-              { phase, timeoutMs: effectiveTimeout },
+              { phase, timeoutMs: effectiveTimeout, timedOut: true },
             );
             entry.reject(error);
           }, effectiveTimeout);
@@ -470,7 +470,6 @@ function createAcpClient({
 }
 
 module.exports = {
-  DEFAULT_TIMEOUTS,
   acpError,
   createAcpClient,
   redactSecrets,

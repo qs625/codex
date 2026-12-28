@@ -301,3 +301,23 @@ test("a never-terminated oversized stdout chunk is dropped at the buffer cap and
   assert.equal(notifications.length, 1, "parsing must resume after the oversized line ends");
   await client.close({ sendSessionClose: false });
 });
+
+test("timed-out requests set timedOut=true so callers can classify them as timeouts", async () => {
+  const child = fakeChildProcess();
+  const client = createAcpClient({
+    command: "fake-adapter",
+    cwd: __dirname,
+    spawnImpl: () => child,
+    timeouts: { initializeMs: 10, newSessionMs: 10, resumeMs: 10, closeMs: 10 },
+  });
+  await assert.rejects(
+    client.request("initialize", {}, { timeoutMs: 10, phase: "initialize" }),
+    (error) => {
+      assert.equal(error.code, "acp_timeout");
+      assert.equal(error.timedOut, true);
+      assert.equal(error.phase, "initialize");
+      return true;
+    },
+  );
+  await client.close({ sendSessionClose: false });
+});

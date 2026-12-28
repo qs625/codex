@@ -292,7 +292,6 @@ module.exports = {
   CLAUDE_DISALLOWED_TOOLS,
   CODEX_CONFIG,
   TRAEX_DISALLOWED_TOOLS,
-  capabilities,
   createAcpProviderCatalog,
   defaultProviders,
   publicDescriptor,

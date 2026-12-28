@@ -841,3 +841,28 @@ test("list_agents and read_agent expose the thread's provider and model", async 
   assert.equal(read.structuredContent.agent.provider, "codex-acp");
   assert.equal(read.structuredContent.agent.model, "o3");
 });
+
+test("followup_task maps an ACP timeout (acp_timeout) to the typed timeout code", async () => {
+  const { deps, store } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  let calls = 0;
+  const timedOutDeps = {
+    ...deps,
+    sendInput: async () => {
+      calls += 1;
+      const error = new Error("session/prompt timed out after 600s");
+      error.code = "acp_timeout";
+      error.timedOut = true;
+      throw error;
+    },
+  };
+  const result = await executeInterAgentTool(
+    "followup_task",
+    { target: "/self/worker", content: [{ type: "text", text: "again" }] },
+    timedOutDeps,
+  );
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error.code, "timeout");
+  assert.equal(calls, 1);
+  assert.ok(store.getByPath("/self/worker"));
+});
