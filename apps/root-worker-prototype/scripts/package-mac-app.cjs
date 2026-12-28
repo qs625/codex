@@ -306,7 +306,7 @@ function buildLauncher(plan, seedReleaseId, { runCommand = run } = {}) {
   );
 }
 
-function assembleOuterApp(plan, { fsOps = fs } = {}) {
+function assembleOuterApp(plan, { fsOps = fs, appVersion } = {}) {
   fsOps.rmSync(plan.appBundlePath, { force: true, recursive: true });
   fsOps.mkdirSync(path.dirname(plan.launcherExecutablePath), {
     recursive: true,
@@ -324,6 +324,15 @@ function assembleOuterApp(plan, { fsOps = fs } = {}) {
     plan.outerInfoPlistSourcePath,
     plan.appBundleInfoPlistPath,
   );
+  if (appVersion) {
+    fsOps.writeFileSync(
+      plan.appBundleInfoPlistPath,
+      withInfoPlistVersion(
+        fsOps.readFileSync(plan.appBundleInfoPlistPath, "utf8"),
+        appVersion,
+      ),
+    );
+  }
   fsOps.copyFileSync(plan.appIconSourcePath, plan.appIconResourcePath);
   fsOps.writeFileSync(
     path.join(plan.appBundlePath, "Contents", "PkgInfo"),
@@ -337,6 +346,29 @@ function assembleOuterApp(plan, { fsOps = fs } = {}) {
     dereference: false,
     verbatimSymlinks: true,
   });
+}
+
+/// The outer Launcher bundle's Info.plist is checked into the repo with a
+/// placeholder version. Write the packaged client version into the copy so
+/// Finder and `mdls` report the same version the update feed compares.
+function withInfoPlistVersion(text, appVersion) {
+  if (/<key>CFBundleShortVersionString<\/key>\s*<string>[^<]*<\/string>/.test(text)) {
+    return text.replace(
+      /(<key>CFBundleShortVersionString<\/key>\s*<string>)[^<]*(<\/string>)/,
+      `$1${appVersion}$2`,
+    );
+  }
+  const entry = `<key>CFBundleShortVersionString</key>\n  <string>${appVersion}</string>`;
+  if (/<\/dict>\s*<\/plist>/.test(text)) {
+    return text.replace(/<\/dict>\s*<\/plist>/, `  ${entry}\n</dict>\n</plist>`);
+  }
+  if (/<plist[^>]*\/>/.test(text)) {
+    return text.replace(
+      /<plist([^>]*)\/>/,
+      `<plist$1>\n<dict>\n  ${entry}\n</dict>\n</plist>`,
+    );
+  }
+  throw new Error("Outer Info.plist has no plist root to write CFBundleShortVersionString");
 }
 
 function assertMacRuntimeLayout(plan, manifest, fsOps = fs) {
@@ -450,7 +482,7 @@ function packageMacRuntimeCapsule(
   } = {},
 ) {
   const packagerCli = requireLocalMacPackager(plan, fsOps);
-  const appVersion = normalizeAppVersion(env.MORPHEUS_CLIENT_VERSION);
+  const appVersion = resolveClientVersion(plan, env, fsOps);
   runCommand("pnpm", ["build"], { cwd: plan.sourceAppDir });
   runCommand(
     resolveCargoCommand(),
@@ -512,6 +544,25 @@ function normalizeAppVersion(value) {
   return normalized;
 }
 
+/// Resolve the client version for a packaged app. `MORPHEUS_CLIENT_VERSION`
+/// overrides; otherwise use the checked-in `package.json` version so local
+/// capsule builds report the same version as the release feed instead of the
+/// packager's 0.0.0 fallback.
+function resolveClientVersion(plan, env = process.env, fsOps = fs) {
+  const override = normalizeAppVersion(env.MORPHEUS_CLIENT_VERSION);
+  if (override) return override;
+  let packageJsonText;
+  try {
+    packageJsonText = fsOps.readFileSync(
+      path.join(plan.sourceAppDir, "package.json"),
+      "utf8",
+    );
+  } catch {
+    return null;
+  }
+  return normalizeAppVersion(JSON.parse(packageJsonText).version);
+}
+
 function packageMacApp({ cwd = process.cwd(), platform = process.platform, appServerProfile = "release",
   diagnosticMalloc = false, env = process.env, fsOps = fs,
   packageRuntimeCapsule = packageMacRuntimeCapsule,
@@ -519,8 +570,8 @@ function packageMacApp({ cwd = process.cwd(), platform = process.platform, appSe
   if (platform !== "darwin") {
     throw new Error("macOS app packaging requires codesign and must run on macOS.");
   }
-  normalizeAppVersion(env.MORPHEUS_CLIENT_VERSION);
   const plan = buildMacAppPackagePlan({ cwd, appServerProfile, diagnosticMalloc });
+  const appVersion = resolveClientVersion(plan, env, fsOps);
   requirePackager(plan);
   // Reuse the Electron ZIP cached by electron's postinstall (see
   // capsule.yaml) instead of letting Packager re-download it from the
@@ -537,7 +588,7 @@ function packageMacApp({ cwd = process.cwd(), platform = process.platform, appSe
   try {
     const { manifest } = packageRuntimeCapsule(plan, { electronZipDir, env });
     buildLauncher(plan, manifest.releaseId);
-    assembleOuterApp(plan, { fsOps });
+    assembleOuterApp(plan, { fsOps, appVersion });
     finalizeMacRuntimeBundle(plan, manifest, { env, fsOps });
     return { manifest, plan };
   } finally {

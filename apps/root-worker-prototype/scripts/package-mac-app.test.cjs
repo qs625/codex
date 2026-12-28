@@ -75,18 +75,35 @@ test("optional offline Electron rejects absent or wrong ZIP before staging and p
     rmSync() {}, mkdirSync() {}, copyFileSync() {}, chmodSync() {}, writeFileSync() {} };
   for (const selected of [undefined, dir]) {
     assert.throws(() => packageMacRuntimeCapsule(plan, {
-      fsOps: stubFs, electronZipDir: selected,
+      env: {}, fsOps: stubFs, electronZipDir: selected,
       runCommand(command, args, options) {
         if (command !== process.execPath) return;
         assert.equal(options.cwd, cwd);
         assert.deepEqual(args.slice(1), [
-          ...buildElectronPackagerArgs({ ...plan, cwd }),
+          ...buildElectronPackagerArgs({
+            ...plan,
+            cwd,
+            appVersion: JSON.parse(
+              fs.readFileSync(path.join(cwd, "package.json"), "utf8"),
+            ).version,
+          }),
           ...(selected ? offlineArgs : []),
         ]);
         throw stopped;
       },
     }), (error) => error === stopped);
   }
+  assert.throws(() => packageMacRuntimeCapsule(plan, {
+    env: { MORPHEUS_CLIENT_VERSION: "9.9.9" }, fsOps: stubFs,
+    runCommand(command, args, options) {
+      if (command !== process.execPath) return;
+      assert.equal(options.cwd, cwd);
+      assert.deepEqual(args.slice(1), [
+        ...buildElectronPackagerArgs({ ...plan, cwd, appVersion: "9.9.9" }),
+      ]);
+      throw stopped;
+    },
+  }), (error) => error === stopped);
   assert.throws(() => packageMacCapsule({
     cwd, platform: "darwin", env: { MORPHEUS_ELECTRON_ZIP_DIR: dir }, fsOps: stubFs,
     packageRuntimeCapsule(runtimePlan, options) {
@@ -124,7 +141,7 @@ test("Capsule app-server profile pairs fixed cargo arguments and artifact direct
     const sentinel = new Error("stop before packaging");
     let cargoArgs;
     assert.throws(() => packageMacRuntimeCapsule(plan, {
-      fsOps: { statSync: () => ({ isFile: () => true }) },
+      fsOps: { statSync: () => ({ isFile: () => true }), readFileSync: fs.readFileSync },
       runCommand(command, args) {
         if (command === "pnpm") return;
         cargoArgs = args;
@@ -586,6 +603,47 @@ test("client version is publishable and matches the outer Info.plist", () => {
   );
 });
 
+test("assembleOuterApp writes the packaged client version into the outer Info.plist", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "outer-app-version-"));
+  try {
+    const cwd = path.join(root, "apps", "root-worker-prototype");
+    fs.mkdirSync(cwd, { recursive: true });
+    const plan = buildMacAppPackagePlan({ cwd });
+    fs.mkdirSync(path.dirname(plan.launcherBinaryPath), { recursive: true });
+    fs.writeFileSync(plan.launcherBinaryPath, "launcher", { mode: 0o755 });
+    fs.mkdirSync(path.dirname(plan.outerInfoPlistSourcePath), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      plan.outerInfoPlistSourcePath,
+      fs.readFileSync(
+        path.join(__dirname, "..", "electron", "Info.plist"),
+        "utf8",
+      ),
+    );
+    fs.mkdirSync(path.dirname(plan.appIconSourcePath), { recursive: true });
+    fs.writeFileSync(plan.appIconSourcePath, "icon");
+    fs.mkdirSync(plan.seedStagingDir, { recursive: true });
+
+    assembleOuterApp(plan, { appVersion: "2.3.4" });
+    const info = fs.readFileSync(plan.appBundleInfoPlistPath, "utf8");
+    assert.ok(
+      info.includes(
+        "<key>CFBundleShortVersionString</key>\n  <string>2.3.4</string>",
+      ),
+    );
+
+    // Without an explicit version the checked-in Info.plist is copied as-is.
+    assembleOuterApp(plan);
+    assert.equal(
+      fs.readFileSync(plan.appBundleInfoPlistPath, "utf8"),
+      fs.readFileSync(plan.outerInfoPlistSourcePath, "utf8"),
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("Seed Capsule contains the signed complete payload and outer app contains only Launcher plus Seed", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "seed-package-"));
   try {
@@ -615,7 +673,14 @@ test("Seed Capsule contains the signed complete payload and outer app contains o
         commands.push([command, args]);
       },
     });
-    assembleOuterApp(plan);
+    assembleOuterApp(plan, { appVersion: "1.2.3" });
+    assert.ok(
+      fs
+        .readFileSync(plan.appBundleInfoPlistPath, "utf8")
+        .includes(
+          "<key>CFBundleShortVersionString</key>\n  <string>1.2.3</string>",
+        ),
+    );
     assertMacRuntimeLayout(plan, manifest);
     assert.match(manifest.releaseId, /^sha256:[0-9a-f]{64}$/);
     assert.equal(commands.filter(([command]) => command === "codesign").length, 5);
