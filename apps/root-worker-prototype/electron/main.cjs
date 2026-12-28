@@ -1058,10 +1058,11 @@ if (payloadLaunchClaim.ok) {
 }
 const lspManager = new LspManager();
 const runtimeLauncher = createRuntimeLauncher();
+const clientVersion =
+  process.env.MORPHEUS_CLIENT_VERSION?.trim() || app.getVersion();
 const clientUpdateService = createClientUpdateService({
   runtimeLauncher,
-  currentVersion:
-    process.env.MORPHEUS_CLIENT_VERSION?.trim() || app.getVersion(),
+  currentVersion: clientVersion,
   // Pin the update capsule signing authority. Self-signed dev builds use the
   // "Codex Dev Local Signer" default inside clientUpdateFeed; production
   // builds must set MORPHEUS_CLIENT_UPDATE_AUTHORITY (or the legacy
@@ -2241,12 +2242,36 @@ registerIpcHandler("codex:clientUpdateCheck", (options = {}) =>
   }),
 );
 
-registerIpcHandler("codex:clientUpdateInstall", (options = {}) =>
-  clientUpdateService.install({
-    zipPath: options?.zipPath,
-    activationId: options?.activationId,
-  }),
-);
+registerIpcHandler("codex:clientUpdateInstall", async (options = {}) => {
+  let zipPath = options?.zipPath;
+  let downloadedTempDir = null;
+  try {
+    if (!zipPath) {
+      // The renderer cannot fetch and verify the artifact itself, so a bare
+      // install downloads the zip reported by `clientUpdateCheck` first.
+      const downloaded = await clientUpdateService.download({
+        zipUrl: options?.zipUrl,
+        sha512: options?.sha512,
+        size: options?.size,
+      });
+      if (!downloaded?.ok) {
+        return downloaded;
+      }
+      zipPath = downloaded.zipPath;
+      downloadedTempDir = downloaded.tempDir ?? null;
+    }
+    return await clientUpdateService.install({
+      zipPath,
+      activationId: options?.activationId,
+    });
+  } finally {
+    if (downloadedTempDir) {
+      try {
+        nodeFs.rmSync(downloadedTempDir, { force: true, recursive: true });
+      } catch {}
+    }
+  }
+});
 
 ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
   showSystemNotification(payload, { Notification }),
@@ -2345,6 +2370,7 @@ ipcMain.handle("codex:bootstrap", async () => {
     threads: [...(listResult.threads ?? []), ...extraThreads],
     materializedSelfThreadId: listResult.materializedSelfThreadId,
     selfProjectThreadId: listResult.selfProjectThreadId,
+    clientVersion,
     appServer: appServerClient.status,
   };
 });

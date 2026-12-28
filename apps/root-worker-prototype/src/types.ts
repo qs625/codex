@@ -779,6 +779,7 @@ export type BootstrapResponse = {
   threads: Thread[];
   materializedSelfThreadId?: string | null;
   selfProjectThreadId?: string | null;
+  clientVersion?: string;
   appServer: {
     connected: boolean;
     pid: number | null;

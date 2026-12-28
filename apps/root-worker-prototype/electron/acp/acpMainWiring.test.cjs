@@ -512,6 +512,7 @@ test("codex:bootstrap merges cached ACP threads with normalization and identity 
       identities.push({ store, threadId: thread.id, options }),
     rememberThreadIdentity: (thread) => identities.push({ remembered: thread.id }),
     getInterAgentStore: () => "store",
+    clientVersion: "1.2.3",
     appServerClient: { status: { connected: true } },
   });
 
@@ -522,6 +523,7 @@ test("codex:bootstrap merges cached ACP threads with normalization and identity 
     ["native-1", "native-2", "acp-1"],
   );
   assert.equal(result.threads[2].normalized, true);
+  assert.equal(result.clientVersion, "1.2.3");
   assert.deepEqual(plain(identities), [
     { store: "store", threadId: "acp-1", options: { deriveRoot: true } },
     { remembered: "acp-1" },

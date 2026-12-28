@@ -573,6 +573,7 @@ function App() {
   const { t, locale } = useI18n("app");
   const { t: tCloud } = useI18n("cloudAgent");
   const [workspace, setWorkspace] = useState("");
+  const [clientVersion, setClientVersion] = useState<string | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(
     () => new Set(),
@@ -1916,6 +1917,7 @@ function App() {
       const payload =
         (await window.codexDesktop.bootstrap()) as BootstrapResponse;
       setWorkspace(payload.workspace);
+      setClientVersion(payload.clientVersion ?? null);
       const normalizedThreads = payload.threads.map(normalizeThreadSnapshot);
       setSelfThreadId(payload.selfProjectThreadId ?? null);
       setThreadTreeExpansionPreferences((current) => {
@@ -5959,6 +5961,7 @@ function App() {
                   onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
                   onOpenFile={(path) => void openFilePathInWorkspace(path)}
                   webRuntime={webRuntime}
+                  clientVersion={clientVersion ?? undefined}
                 />
               </Suspense>
             </div>}

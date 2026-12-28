@@ -60,6 +60,9 @@ type Props = {
   /// the "open source file" affordances and the local provider/application
   /// settings that need the Electron bridge.
   webRuntime?: boolean;
+  /// Client version from the desktop bootstrap, shown on the Application page
+  /// update entry.
+  clientVersion?: string;
   /// Ids of the cloud threads whose config lives on their sandbox app-server.
   /// Their model/provider settings are the sandbox's User layer
   /// (`$MORPHEUS_HOME/config.toml`), so those sections are shown and edited
@@ -1203,7 +1206,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           </>}
           {showValidation && errors.length > 0 && write && <p id="config-draft-validation" className="config-workspace-error">{errors.join(" ")}</p>}
         </>}
-        {section === "application" && subpage === "appearance" && <AppearanceSettings />}
+        {section === "application" && subpage === "appearance" && <AppearanceSettings clientVersion={props.clientVersion} showUpdate={!props.webRuntime} />}
         {section === "application" && subpage === "terminal" && <TerminalDisplaySettings />}
         {section === "application" && subpage === "mobile" && props.webRuntime && <WebAndroidConnection />}
         <div ref={setApplicationTarget} hidden={section !== "application" || subpage !== "mobile"} />
