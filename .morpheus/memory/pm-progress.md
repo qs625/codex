@@ -3419,3 +3419,15 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T69-176（owner_dev_4，任务 c48317d7-4a36-44c7-b0a6-f4a9fd7bf435，分支 fix/t69-176-instruction-assembly-cache，基线 b07efa6922）：AgentsMdManager 指令组装加进程级缓存（键 = effective config + 候选文件 canonical path/mtime/size，每次 resume stat 校验；共享给 instruction_sources；语义/顺序不变）+ 单测（命中、编辑失效、目录增删失效、config 变化失效、无文件、顺序一致）。
 - 在途：T69-172（owner_dev_6 实现中）、T69-175（owner_dev_3，doing）、T69-176（owner_dev_4）。
 - Capsule 0f7e03bb 生效后 00:00–00:20 无新的 thread/read 样本（只有 00:01:33 thread/input 与 00:06 504 错误日志），细粒度 lap 数据待用户再打开冷 thread。
+
+## 2026-12-29 05:18–05:25 用户 Lark 问进度（两次）；PM 自己用 app-ui 点 telebot 冷读拿到第 2 条 lap
+
+- 05:18 用户 Lark「什么进度了」→ OnIt + 回报（Capsule 0f7e03bb 已生效、23:51 lap 数据、在途 T69-172/175/176）。
+- 05:19 owner 状态：T69-172（dev-6，5 文件未提交）在修独立 reviewer 2 个 correctness blocker（增量前缀身份未验证 / cursor<=final_len 与 consumed_offset<=key.file_len），预计 30-60 分钟提交；T69-176（dev-4，bd0ff59edd）已 push 并触发 Bits CI run 1279075248642（05:19:06，8 job created）；T69-175（dev-3）选定候选 1（state DB run_config 权威：read_loaded_resume_thread 先读 SQLite metadata，run_config 为 Some 时 include_latest_run_config=false 跳过 tail scan；None 的 legacy 线程仍走原扫描），未落代码，预计 30-40 分钟提交。
+- 05:20 用户 Lark「你自己冷读不行吗」→ PM 用 mcp__morpheus_browser 在 app-ui 点 telebot（treeitem → /telebot tab），成功触发 thread/read（05:22:07，Capsule 0f7e03bb）：
+  - handler_ms=165.0，queue_wait=0.16，projected_resume_applied=false（冷恢复）
+  - auto_resume 151.0 = resume_full_store_read 91.8 + resume_full_restore 34.4（spawn_thread 32.5，codex_spawn 32.3）+ state_db 0.09 + config 1.18
+  - view_ms 12.5 = live_display_snapshot 1.8 + project_snapshots 10.3（turns lookup 8.24 + turns_copy 1.83，cache_hit=false）+ effective_init_context 0.11
+  - persisted_history 0.000125ms（restart-history 缓存命中）
+  - 对比 23:51 live 样本：persisted_history 141ms / load_snapshot 88.5ms / instr 68.8ms / turns copy 14ms 都是 live projected resume 与 cache miss 的成本 → 对应 T69-172/175/176。
+- 已用 lark_reply_message 回复用户。
