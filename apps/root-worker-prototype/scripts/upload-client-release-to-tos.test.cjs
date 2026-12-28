@@ -149,14 +149,27 @@ test("upload script ignores http_proxy/https_proxy when talking to TOS", (t) => 
   // a no-proxy opener even when https_proxy is set in the environment.
   const probe = `
 import importlib.util, os, sys
+import http.server, threading
 os.environ["http_proxy"] = "http://proxy.invalid:8118"
 os.environ["https_proxy"] = "http://proxy.invalid:8118"
 spec = importlib.util.spec_from_file_location("upload_client_release_to_tos", sys.argv[1])
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-handlers = [h for h in mod._direct_opener().handlers if isinstance(h, __import__("urllib.request").request.ProxyHandler)]
-assert handlers, "no ProxyHandler in opener"
-assert handlers[0].proxies == {}, handlers[0].proxies
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"direct")
+    def log_message(self, *args):
+        pass
+server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+try:
+    url = "http://127.0.0.1:%d/" % server.server_port
+    with mod._direct_opener().open(url, timeout=5) as response:
+        assert response.read() == b"direct"
+finally:
+    server.shutdown()
 print("no-proxy-opener-ok")
 `;
   const result = spawnSync("python3", ["-c", probe, SCRIPT], { encoding: "utf8" });
