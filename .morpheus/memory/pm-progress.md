@@ -3436,3 +3436,12 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-176（owner_dev_4，10864caf85，8 文件 +621/-32）：AgentsMdManager 进程级 BTreeMap 缓存（容量 64，满清空），键 = cache_namespace + config 层（cwd/codex_home/预算/fallback/instruction_files/project_root_markers/layers 含 disabled）+ 候选 canonical path/size/mtime ns+ms/created/is_symlink；每次仍重新发现+stat/canonicalize，命中才复用；instruction_sources 共享；非 local FS 不缓存；FileMetadata 加 size_bytes/modified_at_ns（0 省略兼容 legacy）。首轮 CI 1279075248642 失败（agents_md_tests.rs 5 处 AbsolutePathBuf.abs() E0599 测试编译错）→ owner 修 10864caf85 → CI 1279151139842 succeeded 417s 8/8 → merge --no-ff main 400024ea3c → 触发 main CI 473（1279195867650 @400024ea3c）running。T69-176 done。
 - 用户 Lark 05:26 纠正：PM 不要自己先查明白再派 owner 查一遍（并发无意义）；要判断什么该看什么不该看 → 已写入 role.md（/Users/bytedance/.morpheus/sessions/2026/11/20/rollout-2026-11-20T18-27-51-01a1f87f-8fd4-7f33-a593-c3ab66dc2581/role.md，新增「分工纪律（2026-12-29 用户纠正）」）与 user-preferences.md（commit 260b74f697）。
 - 在途：T69-172（owner_dev_6 在修 2 个 correctness blocker）、T69-175（owner_dev_3 实现 state DB run_config 权威跳过 tail scan，dev-3 已改 1 文件）。
+
+## 2026-12-29 05:40–05:57 main CI 473 绿（384s）；Capsule 129（014712da，main 527c772a00）CI 构建 769s 成功并激活
+
+- main CI 473（1279195867650 @400024ea3c）succeeded 384s（缓存热，8/8）。
+- 触发 Capsule 129（run 1279171544322 @527c772a00）：05:41 触发，05:42 即开始（runner 池恢复），05:55 succeeded 769s（21 steps）。
+- 下载 artifact：bytedcli codebase pipeline artifacts download … --run-id 1279171544322 --output-dir /tmp/capsule129 → 3830771640/morpheus-capsule-527c772a0-arm64.tar.gz → 解两层（内层 tar 解出 capsule-1798494856059-3b414d500dfad008，releaseId sha256:014712da0d258…，sourceCommit 527c772a006957eeac9c7a2e781280c684f16a6c，288 entries）。
+- cp 到 ~/.morpheus/runtime-launcher/incoming/ → select-candidate（/tmp/select-candidate-014712da.json，schemaVersion 1）→ rev 553573 → request_runtime_restart（用户触发）→ 重启后 rev 553575，current/directChild(pid 70788) 均 014712da，incoming 清空，diag None。
+- Capsule 129 含：T69-176 指令组装缓存、T69-171 usage revision、T69-170 前端单遍、T69-155/164/166/167 等（main 527c772a00）。
+- T69-175（owner_dev_3）已提交 53d8e2c645 在 fix/t69-175-runconfig-bounded-lookup，待其 CI/回报；T69-172（owner_dev_6）仍在修 blocker（dirty 6 文件）。
