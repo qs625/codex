@@ -3200,3 +3200,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - 11:25 触发 Capsule 123（run 1278626817282，commit 9d63814cee = docs memory commit，含 3284bc8c7d 的 T69-132/133）。
 - 11:30 用户问「base -> sia/main 是啥意思」→ 已 reply 解释 base = merge-base 302149d979（2026-05-15 分叉点）。
 - 注意：本地工作目录分支 feat/t69-73-thread-analysis-design 领先 sia/main 1 个 docs commit（9d63814cee 已 push 到 sia/main）。
+
+## 2026-12-28 11:25–11:57 Capsule 123 构建并安装生效（T69-132/133）；TOS 上传方案讨论
+
+- Capsule 123（run 1278626817282 @ 9d63814cee）首跑 1141s 失败（Report host and toolchain 阶段 macOS runner 超时，无 failReason），自动 rerun seq2（3822973116）564s 后 succeeded，总 1793s。产物 197.5MB → 解包 capsule-1798430085919-8fe455998e9c6d28（releaseId sha256:7a04f9e7…，sourceCommit 9d63814cee）→ incoming → select-candidate rev 553567 → request_runtime_restart → 生效 rev 553569，directChild pid 29378，externalPrevious = Capsule 122（13632aee…）。安装态核对 capsule.json 正确、app.asar 含 resolveSpawnProvider。
+- 用户问「上传 tos 打包安装做好了吗」→ 已答：T69-120 签名 + T69-121 客户端更新已合并；但打包 zip/latest-mac.yml/上传 TOS 脚本没做，客户端也无更新 UI 入口；TOS 方案（公共读 bucket 建不了 / 控制面 presigned B）待定。
+- 用户 11:33：「还是在 ci 打包 直接上传 tos 吧 不要在本地了」→ 方向：Bits pipeline 里打包客户端 + 直传 TOS（不再本地 package:mac）。待定细节：CI 上 TOS 凭据（codebase ci variable list 因 CLI schema bug 读不了；仓库 variables 为空）、feed URL（公共读 vs 控制面 presigned）、客户端更新 UI 入口。
+- 用户 11:41 问「mcp server 的 tool 信息是什么时候更新」→ 已查并 reply：不是每 turn 重新拉 tools/list；每 turn 只读 ManagedClient.tools 缓存（connection_manager.rs catalog → listed_tools_shared）；真正 tools/list 只在 child 启动/重建（崩溃、auth recovery、idle release 后再用）；配置刷新/账号 auth 恢复/mcpServer/refresh 会重建 runtime；服务端 notifications/tools/list_changed 目前只打日志不刷新。
+- 用户 11:36 问「spawn agent 的呢」→ 已答 T69-126 已合并并进 Capsule 118+ 安装态（resolveSpawnProvider / callerRuntime / ACP inter-agent 工具）。
