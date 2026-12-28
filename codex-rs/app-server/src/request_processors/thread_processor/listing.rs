@@ -1191,19 +1191,15 @@ impl ThreadRequestProcessor {
                     persisted_items: history.map(|history| history.items),
                 }))
             }
-            Err(ThreadStoreError::RolloutNotFound {
-                thread_id: missing_thread_id,
-            }) if missing_thread_id == thread_id => Ok(None),
-            Err(err @ ThreadStoreError::RolloutNotFound { .. }) => {
-                Err(ThreadReadViewError::InvalidRequest(err.to_string()))
-            }
-            Err(ThreadStoreError::ThreadNotFound {
-                thread_id: missing_thread_id,
-            }) if missing_thread_id == thread_id => Ok(None),
-            Err(ThreadStoreError::InvalidRequest { message }) => {
-                Err(ThreadReadViewError::InvalidRequest(message))
-            }
-            Err(err) => Err(ThreadReadViewError::Internal(thread_read_error(err))),
+            Err(err) => match classify_thread_store_error(&err, thread_id) {
+                ThreadStoreErrorClass::NotFound | ThreadStoreErrorClass::RolloutMissing => Ok(None),
+                ThreadStoreErrorClass::Invalid => Err(ThreadReadViewError::InvalidRequest(
+                    invalid_thread_store_request_message(&err),
+                )),
+                ThreadStoreErrorClass::Internal | ThreadStoreErrorClass::Unsupported => {
+                    Err(ThreadReadViewError::Internal(thread_read_error(err)))
+                }
+            },
         }
     }
 
@@ -1444,21 +1440,17 @@ impl ThreadRequestProcessor {
 
         match read_thread_history_items(self.thread_store.as_ref(), thread_id).await {
             Ok(items) => return Ok(items),
-            Err(ThreadStoreError::RolloutNotFound {
-                thread_id: missing_thread_id,
-            }) if missing_thread_id == thread_id => {}
-            Err(err @ ThreadStoreError::RolloutNotFound { .. }) => {
-                return Err(ThreadReadViewError::InvalidRequest(err.to_string()));
-            }
-            Err(ThreadStoreError::ThreadNotFound {
-                thread_id: missing_thread_id,
-            }) if missing_thread_id == thread_id => {}
-            Err(ThreadStoreError::InvalidRequest { message }) => {
-                return Err(ThreadReadViewError::InvalidRequest(message));
-            }
-            Err(err) => {
-                return Err(ThreadReadViewError::Internal(thread_read_error(err)));
-            }
+            Err(err) => match classify_thread_store_error(&err, thread_id) {
+                ThreadStoreErrorClass::NotFound | ThreadStoreErrorClass::RolloutMissing => {}
+                ThreadStoreErrorClass::Invalid => {
+                    return Err(ThreadReadViewError::InvalidRequest(
+                        invalid_thread_store_request_message(&err),
+                    ));
+                }
+                ThreadStoreErrorClass::Internal | ThreadStoreErrorClass::Unsupported => {
+                    return Err(ThreadReadViewError::Internal(thread_read_error(err)));
+                }
+            },
         }
 
         let live_snapshot = self

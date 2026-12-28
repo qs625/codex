@@ -551,34 +551,111 @@ pub(super) fn thread_read_view_error(err: ThreadReadViewError) -> JSONRPCErrorEr
     }
 }
 
+/// Shared classification for `ThreadStoreError` values across the thread RPC
+/// surface. Each RPC keeps only the policy that is genuinely specific to it
+/// (for example, archive's idempotent missing-rollout handling); the underlying
+/// `ThreadStoreError` variants and their message/typing boundaries live here.
+pub(super) enum ThreadStoreErrorClass {
+    NotFound,
+    RolloutMissing,
+    Invalid,
+    Internal,
+    Unsupported,
+}
+
+impl ThreadStoreErrorClass {
+    pub(super) fn from_error(err: &ThreadStoreError) -> Self {
+        match err {
+            ThreadStoreError::ThreadNotFound { .. } => Self::NotFound,
+            ThreadStoreError::RolloutNotFound { .. } => Self::RolloutMissing,
+            ThreadStoreError::InvalidRequest { .. } => Self::Invalid,
+            ThreadStoreError::Unsupported { .. } => Self::Unsupported,
+            ThreadStoreError::Conflict { .. } | ThreadStoreError::Internal { .. } => {
+                Self::Internal
+            }
+        }
+    }
+}
+
+/// Classify a store error while preserving the older matching rule that a
+/// `ThreadNotFound`/`RolloutNotFound` error for the *requested* thread is an
+/// expected "not present" result. A mismatched id stays an internal error so
+/// corrupted store state is not silently swallowed.
+pub(super) fn classify_thread_store_error(
+    err: &ThreadStoreError,
+    thread_id: ThreadId,
+) -> ThreadStoreErrorClass {
+    match ThreadStoreErrorClass::from_error(err) {
+        ThreadStoreErrorClass::NotFound
+            if matches!(err, ThreadStoreError::ThreadNotFound { thread_id: missing } if *missing == thread_id) =>
+        {
+            ThreadStoreErrorClass::NotFound
+        }
+        ThreadStoreErrorClass::RolloutMissing
+            if matches!(err, ThreadStoreError::RolloutNotFound { thread_id: missing } if *missing == thread_id) =>
+        {
+            ThreadStoreErrorClass::RolloutMissing
+        }
+        ThreadStoreErrorClass::NotFound | ThreadStoreErrorClass::RolloutMissing => {
+            ThreadStoreErrorClass::Internal
+        }
+        other => other,
+    }
+}
+
 pub(super) fn unsupported_thread_store_operation(operation: &'static str) -> JSONRPCErrorError {
     method_not_found(format!("{operation} is not supported yet"))
 }
 
-pub(super) fn thread_store_list_error(err: ThreadStoreError) -> JSONRPCErrorError {
-    let display = err.to_string();
+pub(super) fn invalid_thread_store_request_message(err: &ThreadStoreError) -> String {
     match err {
-        ThreadStoreError::InvalidRequest { message } => invalid_request(message),
-        ThreadStoreError::RolloutNotFound { .. } => invalid_request(display),
-        ThreadStoreError::Unsupported { operation } => {
-            unsupported_thread_store_operation(operation)
+        ThreadStoreError::InvalidRequest { message } => message.clone(),
+        _ => unreachable!("invalid class must carry an invalid request"),
+    }
+}
+
+pub(super) fn thread_store_list_error(err: ThreadStoreError) -> JSONRPCErrorError {
+    match ThreadStoreErrorClass::from_error(&err) {
+        ThreadStoreErrorClass::Invalid => match err {
+            ThreadStoreError::InvalidRequest { message } => invalid_request(message),
+            _ => unreachable!("invalid class must carry an invalid request"),
+        },
+        ThreadStoreErrorClass::Unsupported => unsupported_thread_store_operation(match err {
+            ThreadStoreError::Unsupported { operation } => operation,
+            _ => unreachable!("unsupported class must carry an unsupported operation"),
+        }),
+        ThreadStoreErrorClass::RolloutMissing => invalid_request(err.to_string()),
+        ThreadStoreErrorClass::NotFound | ThreadStoreErrorClass::Internal => {
+            internal_error(format!("failed to list threads: {err}"))
         }
-        err => internal_error(format!("failed to list threads: {err}")),
     }
 }
 
 pub(crate) fn thread_store_resume_read_error(err: ThreadStoreError) -> JSONRPCErrorError {
-    let display = err.to_string();
-    match err {
-        ThreadStoreError::InvalidRequest { message } => invalid_request(message),
-        ThreadStoreError::RolloutNotFound { .. } => invalid_request(display),
-        ThreadStoreError::Unsupported { operation } => {
-            unsupported_thread_store_operation(operation)
+    match ThreadStoreErrorClass::from_error(&err) {
+        ThreadStoreErrorClass::NotFound => {
+            invalid_request(format!(
+                "no rollout found for thread id {}",
+                match &err {
+                    ThreadStoreError::ThreadNotFound { thread_id } => *thread_id,
+                    _ => unreachable!("not-found class must carry a thread id"),
+                }
+            ))
         }
-        ThreadStoreError::ThreadNotFound { thread_id } => {
-            invalid_request(format!("no rollout found for thread id {thread_id}"))
+        ThreadStoreErrorClass::RolloutMissing => {
+            invalid_request(err.to_string())
         }
-        err => internal_error(thread_read_error(err)),
+        ThreadStoreErrorClass::Invalid => match err {
+            ThreadStoreError::InvalidRequest { message } => invalid_request(message),
+            _ => unreachable!("invalid class must carry an invalid request"),
+        },
+        ThreadStoreErrorClass::Unsupported => unsupported_thread_store_operation(match err {
+            ThreadStoreError::Unsupported { operation } => operation,
+            _ => unreachable!("unsupported class must carry an unsupported operation"),
+        }),
+        ThreadStoreErrorClass::Internal => {
+            internal_error(thread_read_error(err))
+        }
     }
 }
 
@@ -605,14 +682,177 @@ pub(super) fn thread_store_archive_error(
     operation: &str,
     err: ThreadStoreError,
 ) -> JSONRPCErrorError {
-    let display = err.to_string();
-    match err {
-        ThreadStoreError::InvalidRequest { message } => invalid_request(message),
-        ThreadStoreError::RolloutNotFound { .. } => invalid_request(display),
-        ThreadStoreError::Unsupported {
-            operation: unsupported_operation,
-        } => unsupported_thread_store_operation(unsupported_operation),
-        err => internal_error(format!("failed to {operation} thread: {err}")),
+    match ThreadStoreErrorClass::from_error(&err) {
+        ThreadStoreErrorClass::Invalid => match err {
+            ThreadStoreError::InvalidRequest { message } => invalid_request(message),
+            _ => unreachable!("invalid class must carry an invalid request"),
+        },
+        ThreadStoreErrorClass::RolloutMissing => {
+            invalid_request(err.to_string())
+        }
+        ThreadStoreErrorClass::NotFound => {
+            internal_error(format!("failed to {operation} thread: {err}"))
+        }
+        ThreadStoreErrorClass::Unsupported => unsupported_thread_store_operation(match err {
+            ThreadStoreError::Unsupported { operation } => operation,
+            _ => unreachable!("unsupported class must carry an unsupported operation"),
+        }),
+        ThreadStoreErrorClass::Internal => {
+            internal_error(format!("failed to {operation} thread: {err}"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod thread_store_error_classifier_tests {
+    use super::*;
+    use crate::error_code::INVALID_REQUEST_ERROR_CODE;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn classifies_each_store_error_variant() {
+        let thread_id = ThreadId::new();
+        assert!(matches!(
+            ThreadStoreErrorClass::from_error(&ThreadStoreError::ThreadNotFound { thread_id }),
+            ThreadStoreErrorClass::NotFound
+        ));
+        assert!(matches!(
+            ThreadStoreErrorClass::from_error(&ThreadStoreError::RolloutNotFound { thread_id }),
+            ThreadStoreErrorClass::RolloutMissing
+        ));
+        assert!(matches!(
+            ThreadStoreErrorClass::from_error(&ThreadStoreError::InvalidRequest {
+                message: "bad request".to_string(),
+            }),
+            ThreadStoreErrorClass::Invalid
+        ));
+        assert!(matches!(
+            ThreadStoreErrorClass::from_error(&ThreadStoreError::Conflict {
+                message: "conflict".to_string(),
+            }),
+            ThreadStoreErrorClass::Internal
+        ));
+        assert!(matches!(
+            ThreadStoreErrorClass::from_error(&ThreadStoreError::Unsupported {
+                operation: "archive_thread",
+            }),
+            ThreadStoreErrorClass::Unsupported
+        ));
+        assert!(matches!(
+            ThreadStoreErrorClass::from_error(&ThreadStoreError::Internal {
+                message: "boom".to_string(),
+            }),
+            ThreadStoreErrorClass::Internal
+        ));
+    }
+
+    #[test]
+    fn requested_thread_missing_errors_keep_their_class() {
+        let requested = ThreadId::new();
+        let other = ThreadId::new();
+
+        assert!(matches!(
+            classify_thread_store_error(
+                &ThreadStoreError::ThreadNotFound {
+                    thread_id: requested,
+                },
+                requested,
+            ),
+            ThreadStoreErrorClass::NotFound
+        ));
+        assert!(matches!(
+            classify_thread_store_error(
+                &ThreadStoreError::RolloutNotFound {
+                    thread_id: requested,
+                },
+                requested,
+            ),
+            ThreadStoreErrorClass::RolloutMissing
+        ));
+        assert!(matches!(
+            classify_thread_store_error(
+                &ThreadStoreError::ThreadNotFound { thread_id: other },
+                requested,
+            ),
+            ThreadStoreErrorClass::Internal
+        ));
+        assert!(matches!(
+            classify_thread_store_error(
+                &ThreadStoreError::RolloutNotFound { thread_id: other },
+                requested,
+            ),
+            ThreadStoreErrorClass::Internal
+        ));
+    }
+
+    #[test]
+    fn missing_rollout_policy_is_preserved_by_shared_error_helpers() {
+        let thread_id = ThreadId::new();
+        let missing = ThreadStoreError::RolloutNotFound { thread_id };
+
+        // Archive keeps its legacy idempotent missing-rollout contract; the
+        // caller special-cases `RolloutMissing` before calling this helper.
+        let archive_error = thread_store_archive_error("unarchive", ThreadStoreError::RolloutNotFound {
+            thread_id,
+        });
+        assert_eq!(archive_error.code, INVALID_REQUEST_ERROR_CODE);
+        assert_eq!(
+            archive_error.message,
+            format!("no rollout found for thread id {thread_id}")
+        );
+
+        // Resume/fork/read helpers route both missing variants through the same
+        // invalid-request classifier boundary.
+        for err in [
+            missing,
+            ThreadStoreError::ThreadNotFound { thread_id },
+        ] {
+            let error = thread_store_resume_read_error(err);
+            assert_eq!(error.code, INVALID_REQUEST_ERROR_CODE);
+            assert_eq!(
+                error.message,
+                format!("no rollout found for thread id {thread_id}")
+            );
+        }
+    }
+
+    #[test]
+    fn conflict_keeps_the_legacy_internal_error_contract() {
+        let conflict = || ThreadStoreError::Conflict {
+            message: "conflict".to_string(),
+        };
+
+        let list_error = thread_store_list_error(conflict());
+        assert_eq!(list_error.code, crate::error_code::INTERNAL_ERROR_CODE);
+        assert_eq!(
+            list_error.message,
+            "failed to list threads: thread-store conflict: conflict"
+        );
+
+        let resume_error = thread_store_resume_read_error(conflict());
+        assert_eq!(resume_error.code, crate::error_code::INTERNAL_ERROR_CODE);
+        assert_eq!(
+            resume_error.message,
+            "failed to read thread: thread-store conflict: conflict"
+        );
+
+        let archive_error = thread_store_archive_error("archive", conflict());
+        assert_eq!(archive_error.code, crate::error_code::INTERNAL_ERROR_CODE);
+        assert_eq!(
+            archive_error.message,
+            "failed to archive thread: thread-store conflict: conflict"
+        );
+    }
+
+    #[test]
+    fn thread_not_found_keeps_the_legacy_list_error_contract() {
+        let thread_id = ThreadId::new();
+        let error = thread_store_list_error(ThreadStoreError::ThreadNotFound { thread_id });
+        assert_eq!(error.code, crate::error_code::INTERNAL_ERROR_CODE);
+        assert_eq!(
+            error.message,
+            format!("failed to list threads: thread {thread_id} not found")
+        );
     }
 }
 
