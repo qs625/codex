@@ -341,7 +341,7 @@ test("init context is a persistent typed RightPanel route", () => {
   const selectionText = selection.getText();
   const order = [
     "effectiveInitContext",
-    "selectedInjectedContextItem?.id",
+    "blankThreadInitContextItem?.id",
     "updateInitContextPreference",
     'setRightPanelView("context-inspector")',
     "setIsRightPanelCollapsed(false)",
