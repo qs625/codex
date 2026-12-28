@@ -11128,6 +11128,53 @@ async fn read_and_turn_share_the_byte_cost_table() {
     assert!(read_usage.total_bytes > 0);
 }
 
+#[tokio::test]
+async fn usage_events_keep_live_display_revision_stable_while_updating_usage() {
+    let (session, turn_context) = make_session_and_context().await;
+    session
+        .record_into_history(&[user_message("usage revision probe")], &turn_context)
+        .await;
+
+    let before = session.live_display_snapshot().await;
+    let before_items = before.items.len();
+
+    session
+        .state
+        .lock()
+        .await
+        .set_token_usage_full(8_192);
+    session.send_token_count_event(&turn_context).await;
+
+    let after = session.live_display_snapshot().await;
+    assert_eq!(
+        after.items_revision, before.items_revision,
+        "usage/token notifications must not invalidate the turn projection cache"
+    );
+    assert_eq!(after.items.len(), before_items + 2);
+    assert!(
+        after.items.iter().rev().take(2).any(|item| matches!(
+            item.as_ref(),
+            RolloutItem::EventMsg(EventMsg::TokenCount(_))
+        )),
+        "the token event must still be visible in the display snapshot"
+    );
+    assert!(
+        after.items.iter().rev().take(2).any(|item| matches!(
+            item.as_ref(),
+            RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(_))
+        )),
+        "the context usage event must still be visible in the display snapshot"
+    );
+    assert!(
+        after.token_usage.is_some(),
+        "token usage must remain available independently of the turn cache"
+    );
+    assert!(
+        after.context_usage.is_some(),
+        "context usage must remain available independently of the turn cache"
+    );
+}
+
 /// `set_reasoning_content_replay` (which the turn path writes before
 /// projecting) must force a rebuild rather than reuse the previous result.
 #[tokio::test]
