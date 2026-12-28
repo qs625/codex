@@ -14,7 +14,6 @@ import {
 import {
   configNavGroups,
   configNavItem,
-  configWorkspaceSections,
   normalizeConfigSubpage,
   type ConfigNavItem,
 } from "../lib/configWorkspace";
@@ -108,10 +107,11 @@ test("legacy section preferences map to the default sub-page", () => {
   assert.equal(normalizeConfigSubpage("application", "terminal"), "terminal");
   assert.equal(normalizeConfigSubpage("application", "mobile"), "mobile");
   assert.equal(normalizeConfigSubpage("providers", "terminal"), null);
-  // Old section order is unchanged; only the navigation grouping is new.
-  assert.deepEqual(configWorkspaceSections("user"), [
-    "account", "config", "providers", "instructions", "compact", "skills", "application",
-  ]);
+  // User-scope items keep the legacy section order inside the new groups.
+  assert.deepEqual(
+    configNavGroups(false).flatMap((group) => group.items.map((item) => item.section)),
+    ["account", "config", "providers", "config", "instructions", "compact", "skills", "application", "application", "application"],
+  );
 });
 
 test("ConfigWorkspace renders grouped navigation from configNavGroups, not a fixed list", () => {

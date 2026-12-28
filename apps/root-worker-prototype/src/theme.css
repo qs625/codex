@@ -758,18 +758,15 @@
   background: #1f2024;
 }
 
-[data-resolved-theme="dark"] .goal-strip-objective,
-[data-resolved-theme="dark"] .goal-detail-objective {
+[data-resolved-theme="dark"] .goal-strip-objective {
   color: var(--text-primary);
 }
 
-[data-resolved-theme="dark"] .goal-strip-usage,
-[data-resolved-theme="dark"] .goal-detail-empty {
+[data-resolved-theme="dark"] .goal-strip-usage {
   color: var(--text-tertiary);
 }
 
-[data-resolved-theme="dark"] .goal-strip-error,
-[data-resolved-theme="dark"] .goal-detail-error {
+[data-resolved-theme="dark"] .goal-strip-error {
   color: var(--status-danger);
 }
 
@@ -794,22 +791,15 @@
   color: var(--status-info);
 }
 
-[data-resolved-theme="dark"] .goal-strip-cancel,
-[data-resolved-theme="dark"] .goal-detail-cancel {
+[data-resolved-theme="dark"] .goal-strip-cancel {
   border-color: var(--border-default);
   background: var(--bg-raised-2);
   color: var(--text-secondary);
 }
 
-[data-resolved-theme="dark"] .goal-strip-primary-action,
-[data-resolved-theme="dark"] .goal-detail-primary-action {
+[data-resolved-theme="dark"] .goal-strip-primary-action {
   border-color: rgba(111, 168, 255, 0.34);
   color: var(--accent-text);
-}
-
-[data-resolved-theme="dark"] .goal-detail-metrics span {
-  background: var(--bg-raised-2);
-  color: var(--text-secondary);
 }
 
 [data-resolved-theme="dark"] .approval-request-strip {
@@ -1540,30 +1530,15 @@
   color: var(--text-primary);
 }
 
-[data-resolved-theme="dark"] .context-budget-card,
-[data-resolved-theme="dark"] .context-section-card {
-  border-color: var(--border-subtle);
-  background: var(--bg-raised);
-}
-
 [data-resolved-theme="dark"] .context-section-eyebrow {
   color: var(--text-tertiary);
 }
 
-[data-resolved-theme="dark"] .context-budget-header strong,
 [data-resolved-theme="dark"] .context-section-header strong,
-[data-resolved-theme="dark"] .context-skill-copy strong,
-[data-resolved-theme="dark"] .monitor-row-main strong,
 [data-resolved-theme="dark"] .schedule-agenda-label {
   color: var(--text-primary);
 }
 
-[data-resolved-theme="dark"] .context-budget-note,
-[data-resolved-theme="dark"] .context-inline-metric,
-[data-resolved-theme="dark"] .context-skill-copy span,
-[data-resolved-theme="dark"] .monitor-row-main span,
-[data-resolved-theme="dark"] .monitor-section-title,
-[data-resolved-theme="dark"] .monitor-empty,
 [data-resolved-theme="dark"] .schedule-agenda-header,
 [data-resolved-theme="dark"] .schedule-agenda-title,
 [data-resolved-theme="dark"] .schedule-agenda-count,
@@ -1573,35 +1548,13 @@
   color: var(--text-tertiary);
 }
 
-[data-resolved-theme="dark"] .context-skill-row,
 [data-resolved-theme="dark"] .schedule-agenda,
-[data-resolved-theme="dark"] .schedule-agenda-row,
-[data-resolved-theme="dark"] .monitor-section,
-[data-resolved-theme="dark"] .monitor-row {
+[data-resolved-theme="dark"] .schedule-agenda-row {
   border-color: var(--border-subtle);
 }
 
-[data-resolved-theme="dark"] .monitor-row.clickable:hover,
-[data-resolved-theme="dark"] .monitor-row.clickable:focus-visible,
 [data-resolved-theme="dark"] .schedule-agenda-header:hover {
   background: var(--bg-hover);
-}
-
-[data-resolved-theme="dark"] .monitor-status {
-  border-color: var(--border-default);
-  color: var(--text-secondary);
-}
-
-[data-resolved-theme="dark"] .monitor-status.evented {
-  border-color: rgba(92, 201, 139, 0.28);
-  background: var(--status-success-bg);
-  color: var(--status-success);
-}
-
-[data-resolved-theme="dark"] .monitor-status.failed {
-  border-color: rgba(248, 113, 113, 0.28);
-  background: var(--status-danger-bg);
-  color: var(--status-danger);
 }
 
 [data-resolved-theme="dark"] .skill-kind-badge.explicit {
@@ -1837,25 +1790,6 @@
 [data-resolved-theme="dark"] .project-task-note-warn {
   background: var(--status-warning-bg);
   color: #e8c58a;
-}
-
-[data-resolved-theme="dark"] .project-task-list-tabs {
-  border-color: var(--border-subtle);
-  background: rgba(255, 255, 255, 0.04);
-}
-
-[data-resolved-theme="dark"] .project-task-list-tab {
-  color: var(--text-secondary);
-}
-
-[data-resolved-theme="dark"] .project-task-list-tab.selected {
-  background: var(--bg-raised-2);
-  color: var(--text-primary);
-  box-shadow: 0 0 0 1px var(--border-subtle);
-}
-
-[data-resolved-theme="dark"] .project-task-list-tab-count {
-  color: var(--text-tertiary);
 }
 
 [data-resolved-theme="dark"] .project-task-card {
@@ -2860,33 +2794,6 @@
   background: rgba(111, 168, 255, 0.12);
 }
 
-[data-resolved-theme="dark"] .monitor-kind-dot.filesystem {
-  background: var(--status-running);
-}
-
-[data-resolved-theme="dark"] .monitor-kind-dot.command,
-[data-resolved-theme="dark"] .monitor-kind-dot.process {
-  background: #818cf8;
-}
-
-[data-resolved-theme="dark"] .monitor-kind-dot.schedule {
-  background: var(--status-warning);
-}
-
-[data-resolved-theme="dark"] .thread-analysis-metadata {
-  color: var(--text-tertiary);
-}
-
-[data-resolved-theme="dark"] .analysis-section-title {
-  color: var(--text-primary);
-}
-
-[data-resolved-theme="dark"] .context-usage-panel .context-section-card,
-[data-resolved-theme="dark"] .context-usage-panel .context-budget-card,
-[data-resolved-theme="dark"] .context-usage-panel .schedule-agenda {
-  background: transparent;
-}
-
 [data-resolved-theme="dark"] .context-usage-panel .schedule-agenda-header {
   background: var(--bg-hover);
 }
@@ -3722,10 +3629,7 @@
   border-color: var(--border-subtle);
 }
 
-[data-resolved-theme="dark"] .context-usage-panel .context-section-card,
-[data-resolved-theme="dark"] .context-usage-panel .context-budget-card,
-[data-resolved-theme="dark"] .context-usage-panel .schedule-agenda,
-[data-resolved-theme="dark"] .context-usage-panel .context-skill-row {
+[data-resolved-theme="dark"] .context-usage-panel .schedule-agenda {
   border-color: var(--border-subtle);
 }
 

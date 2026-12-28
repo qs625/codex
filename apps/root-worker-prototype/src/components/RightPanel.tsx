@@ -1,4 +1,5 @@
 import React, {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -101,7 +102,6 @@ import type {
   Thread,
   ThreadGoal,
   ThreadSkill,
-  TodoCardItem,
 } from "../types";
 
 // App imports this type from here to keep the lazy-loaded right panel module as the single
@@ -213,7 +213,6 @@ export function RightPanel({
   previewRootId,
   thread,
   modelContextWindowOverride,
-  todoItems,
   contextInspectorItem,
   contextInspectorRequestedItemId = null,
   contextInspectorSelectedSectionIndex = null,
@@ -292,7 +291,6 @@ export function RightPanel({
   previewRootId: string | null;
   thread: Thread | null;
   modelContextWindowOverride?: number | null;
-  todoItems: TodoCardItem[];
   contextInspectorItem?: InjectedContextItem | null;
   contextInspectorRequestedItemId?: string | null;
   contextInspectorSelectedSectionIndex?: number | null;
@@ -752,34 +750,40 @@ function ThreadAnalysisPanel({
 }) {
   const t = workspaceText();
   const { contextUsage, monitors, runtime } = analysis;
-  const displayedMonitorSections = monitors.sections;
-  const displayedMonitorCount = displayedMonitorSections.reduce(
-    (count, section) => count + section.monitors.length,
-    0,
-  );
-  const displayedEventCount = displayedMonitorSections.reduce(
-    (count, section) =>
-      count +
-      section.monitors.reduce(
-        (sectionCount, monitor) => sectionCount + monitor.eventCount,
-        0,
-      ),
-    0,
-  );
 
-  // Expansion state is panel-local: it resets whenever the selected thread
-  // changes, and is kept while the panel stays mounted for that thread.
-  const [expandedGoalThreadId, setExpandedGoalThreadId] = useState<
-    string | null
-  >(null);
-  const [expandedContextThreadId, setExpandedContextThreadId] = useState<
-    string | null
-  >(null);
+  // Expansion state is panel-local: one record keyed by the selected thread,
+  // so it resets whenever the thread changes and is kept while the panel stays
+  // mounted for that thread.
+  const [expandedSection, setExpandedSection] = useState<{
+    threadId: string | null;
+    section: "goal" | "context";
+  } | null>(null);
   const goalExpanded =
-    projectTaskThreadId != null && expandedGoalThreadId === projectTaskThreadId;
+    projectTaskThreadId != null &&
+    expandedSection?.threadId === projectTaskThreadId &&
+    expandedSection.section === "goal";
   const contextExpanded =
     projectTaskThreadId != null &&
-    expandedContextThreadId === projectTaskThreadId;
+    expandedSection?.threadId === projectTaskThreadId &&
+    expandedSection.section === "context";
+  const toggleGoalExpanded = useCallback(() => {
+    setExpandedSection((current) =>
+      current?.threadId === projectTaskThreadId && current.section === "goal"
+        ? null
+        : projectTaskThreadId == null
+          ? null
+          : { threadId: projectTaskThreadId, section: "goal" },
+    );
+  }, [projectTaskThreadId]);
+  const toggleContextExpanded = useCallback(() => {
+    setExpandedSection((current) =>
+      current?.threadId === projectTaskThreadId && current.section === "context"
+        ? null
+        : projectTaskThreadId == null
+          ? null
+          : { threadId: projectTaskThreadId, section: "context" },
+    );
+  }, [projectTaskThreadId]);
 
   return (
     <div className="skills-panel context-usage-panel ta">
@@ -799,19 +803,13 @@ function ThreadAnalysisPanel({
           onCancel={onCancelGoal}
           onPause={onPauseGoal}
           onResume={onResumeGoal}
-          onToggleExpanded={() =>
-            setExpandedGoalThreadId(goalExpanded ? null : projectTaskThreadId)
-          }
+          onToggleExpanded={toggleGoalExpanded}
         />
 
         <ContextUsageSection
           contextUsage={contextUsage}
           expanded={contextExpanded}
-          onToggleExpanded={() =>
-            setExpandedContextThreadId(
-              contextExpanded ? null : projectTaskThreadId,
-            )
-          }
+          onToggleExpanded={toggleContextExpanded}
         />
 
         <ProjectTaskListSection
@@ -827,12 +825,12 @@ function ThreadAnalysisPanel({
           <div className="ta__sec-head">
             <h3 className="ta__sec-title">{t("monitors")}</h3>
             <span className="ta__sec-metric">
-              {t("monitorCount", { items: t("items", { count: displayedMonitorCount }), events: t("events", { count: displayedEventCount }) })}
+              {t("monitorCount", { items: t("items", { count: monitors.totalCount }), events: t("events", { count: monitors.eventCount }) })}
             </span>
           </div>
 
           <div className="ta__mon">
-            {displayedMonitorSections.map((section) => (
+            {monitors.sections.map((section) => (
               <div key={section.kind} className="ta__mon-group">
                 <div className="ta__mon-group-title">
                   <span className={`ta__mon-dot ${section.kind}`} aria-hidden="true" />

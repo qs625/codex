@@ -53,6 +53,7 @@ export type ThreadAnalysis = {
   contextUsage: ContextUsageAnalysis;
   monitors: {
     totalCount: number;
+    eventCount: number;
     sections: MonitorSection[];
     scheduleAgenda: ScheduleAgendaGroup[];
   };
@@ -218,6 +219,7 @@ function buildMonitorSections(
 
   return {
     totalCount: activeMonitors.length,
+    eventCount: publicMonitors.reduce((count, monitor) => count + monitor.eventCount, 0),
     sections,
     scheduleAgenda: buildScheduleAgenda(activeMonitors, options),
   };

@@ -17,15 +17,6 @@ test("owned catalogs preserve exact keys, interpolations, plural branches and ra
   assert.equal(getTranslator("conversation", "zh-CN")("agentMessage", { text: "/root/Raw Thread" }), "Agent：/root/Raw Thread");
 });
 
-test("context allocation explanations resolve in the panel workspace namespace", () => {
-  for (const locale of ["en", "zh-CN"] as const) {
-    const t = getTranslator("workspace", locale);
-    assert.notEqual(t("categoryAllocationEstimate"), "categoryAllocationEstimate");
-    assert.notEqual(t("reasoningEstimateUnknown"), "reasoningEstimateUnknown");
-    assert.ok(t("categoryAllocationEstimate").includes("tokenizer"));
-  }
-});
-
 test("same usage facts reproject in both languages with independent coverage and exact bigint counts", () => {
   const previous = localeStore.getSnapshot().preference;
   const generation: GenerationUsageSnapshot = {

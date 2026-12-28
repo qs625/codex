@@ -38,7 +38,6 @@ export const en = {
   messageSending: "Sending…",
   messageSendFailed: "Message not sent. Your text is kept; retry when ready.",
   syncFailed: "Could not refresh the task board. Showing the last confirmed snapshot.",
-  syncRetry: "Refresh",
   total_one: "{{count}} task",
   total_other: "{{count}} tasks",
 } as const;
@@ -81,7 +80,6 @@ export const zhCN = {
   messageSending: "发送中…",
   messageSendFailed: "消息未发送，内容已保留，可重试。",
   syncFailed: "刷新任务看板失败，显示上次确认的快照。",
-  syncRetry: "刷新",
   total_one: "{{count}} 个任务",
   total_other: "{{count}} 个任务",
 } satisfies Record<keyof typeof en, string>;

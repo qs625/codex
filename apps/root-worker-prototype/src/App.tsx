@@ -230,7 +230,6 @@ import {
   acceptAuthoritativeThreadSnapshot,
   applyOrQueueInitializedThreadUpdate,
   applyPendingThreadUpdates,
-  buildCurrentThreadTodoItems,
   buildLocalAgentSidebar,
   buildSidebarNavigationIndex,
   buildSidebarStructureKey,
@@ -1865,10 +1864,6 @@ function App() {
     // sidebar is reused. `locale` re-runs the build so localized labels refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sidebarStructureKey, locale],
-  );
-  const todoItems = useMemo(
-    () => buildCurrentThreadTodoItems(sessionThreads, selectedThreadId),
-    [selectedThreadId, sessionThreads, locale],
   );
   const sidebarNavigationIndex = useMemo(
     () => buildSidebarNavigationIndex(localSidebar, threads),
@@ -6304,7 +6299,6 @@ function App() {
             onResumeGoal={resumeCurrentThreadGoal}
             thread={selectedThread}
             modelContextWindowOverride={selectedModelContextWindow}
-            todoItems={todoItems}
             contextInspectorItem={selectedInjectedContextItem}
             contextInspectorRequestedItemId={selectedInitContextSnapshotId}
             contextInspectorSelectedSectionIndex={
