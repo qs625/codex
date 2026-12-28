@@ -210,6 +210,11 @@ declare global {
         restartRequired?: boolean;
         restartSuggested?: boolean;
       }>;
+      clientUpdateRelaunch: () => Promise<{
+        ok: boolean;
+        relaunching?: boolean;
+        reason?: string;
+      }>;
       cloudLogout: () => Promise<{ ok: boolean; code?: string; message?: string }>;
       cloudStatus: () => Promise<{
         loggedIn: boolean;

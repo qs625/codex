@@ -400,6 +400,90 @@ test("checkForUpdate reports up_to_date and typed HTTP failures", async () => {
   assert.equal(networkFailure.code, "feed_fetch_failed");
 });
 
+test("checkForUpdate and downloadAndVerify pass timeout signals and map aborts to typed failures", async () => {
+  const feedSignalSeen = [];
+  const feedTimeout = await checkForUpdate({
+    currentVersion: "1.0.0",
+    feedUrl: "https://updates.example/latest-mac.yml",
+    feedTimeoutMs: 25,
+    fetchImpl: async (_url, options) => {
+      feedSignalSeen.push(options?.signal);
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener("abort", () => {
+          const error = new Error("feed timed out");
+          error.name = "TimeoutError";
+          reject(error);
+        });
+      });
+    },
+  });
+  assert.equal(feedSignalSeen.length, 1);
+  assert.equal(feedSignalSeen[0] instanceof AbortSignal, true);
+  assert.equal(feedSignalSeen[0].aborted, true);
+  assert.equal(feedTimeout.code, "feed_fetch_failed");
+
+  const downloadSignalSeen = [];
+  const downloadTimeout = await downloadAndVerify({
+    zipUrl: "https://updates.example/app.zip",
+    sha512: sha512Base64("artifact"),
+    workDir: fs.mkdtempSync(path.join(os.tmpdir(), "client-update-timeout-")),
+    downloadTimeoutMs: 25,
+    fetchImpl: async (_url, options) => {
+      downloadSignalSeen.push(options?.signal);
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener("abort", () => {
+          const error = new Error("download timed out");
+          error.name = "AbortError";
+          reject(error);
+        });
+      });
+    },
+  });
+  assert.equal(downloadSignalSeen.length, 1);
+  assert.equal(downloadSignalSeen[0] instanceof AbortSignal, true);
+  assert.equal(downloadSignalSeen[0].aborted, true);
+  assert.equal(downloadTimeout.code, "download_failed");
+});
+
+test("downloadAndVerify cancels a reader when an early size failure stops streaming", async () => {
+  const artifact = Buffer.from("zip-bytes");
+  let cancelled = false;
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-cancel-"));
+  try {
+    const result = await downloadAndVerify({
+      zipUrl: "https://updates.example/app.zip",
+      sha512: sha512Base64(artifact),
+      size: 2,
+      workDir,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        body: {
+          getReader() {
+            let sent = false;
+            return {
+              async read() {
+                if (sent) return { done: true, value: undefined };
+                sent = true;
+                return { done: false, value: artifact };
+              },
+              async cancel() {
+                cancelled = true;
+              },
+              releaseLock() {},
+            };
+          },
+        },
+      }),
+    });
+    assert.equal(result.code, "size_mismatch");
+    assert.equal(cancelled, true);
+  } finally {
+    fs.rmSync(workDir, { force: true, recursive: true });
+  }
+});
+
 test("downloadAndVerify streams, verifies size and sha512, and returns zip path", async () => {
   const artifact = Buffer.from("zip-bytes");
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-download-"));
@@ -1068,6 +1152,75 @@ test("installClientUpdate retries the same activation id after select-candidate 
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }
+});
+
+test("installClientUpdate reuses a valid existing incoming and clears an invalid one", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-incoming-"));
+  const zipPath = path.join(root, "update.zip");
+  fs.writeFileSync(zipPath, "zip");
+  const fixture = writeAppOnlyZipFixture(path.join(root, "fixture"));
+  const stateRoot = path.join(root, "state");
+  const activationId = "activation-existing-incoming";
+  let selectionCount = 0;
+  const selectCandidate = () => {
+    selectionCount += 1;
+    return {
+      activationId,
+      releaseId: "sha256:result",
+      control: { selected: { kind: "external" } },
+    };
+  };
+  try {
+    const first = installClientUpdate({
+      zipPath,
+      workDir: path.join(root, "work"),
+      stateRoot,
+      activationId,
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
+      runCommand: fixture.runCommand,
+      runtimeLauncher: { selectCandidate },
+    });
+    assert.equal(first.ok, true);
+    const incomingRoot = path.join(stateRoot, "incoming", activationId);
+    assert.equal(fs.existsSync(incomingRoot), true);
+
+    const second = installClientUpdate({
+      zipPath,
+      workDir: path.join(root, "work"),
+      stateRoot,
+      activationId,
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
+      runCommand: fixture.runCommand,
+      runtimeLauncher: { selectCandidate },
+    });
+    assert.equal(second.ok, true, "a valid existing incoming is an idempotent retry");
+    assert.equal(selectionCount, 2);
+
+    fs.rmSync(path.join(incomingRoot, "capsule.json"), { force: true });
+    const repaired = installClientUpdate({
+      zipPath,
+      workDir: path.join(root, "work"),
+      stateRoot,
+      activationId,
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
+      runCommand: fixture.runCommand,
+      runtimeLauncher: { selectCandidate },
+    });
+    assert.equal(repaired.ok, true, "an invalid existing incoming is cleared and recreated");
+    assert.equal(selectionCount, 3);
+    assert.equal(fs.existsSync(path.join(incomingRoot, "capsule.json")), true);
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("main wires the client update relaunch IPC to the existing relaunch adapter", () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = mainSource.indexOf('registerIpcHandler("codex:clientUpdateRelaunch"');
+  const end = mainSource.indexOf('ipcMain.handle("codex:showSystemNotification"', start);
+  const source = mainSource.slice(start, end);
+  assert.match(source, /appRelaunch\.requestRelaunch\("client update"\)/);
+  assert.match(source, /relaunching: true/);
 });
 
 test("clientUpdateFeed exports only the public surface and main wires the authority pin", () => {

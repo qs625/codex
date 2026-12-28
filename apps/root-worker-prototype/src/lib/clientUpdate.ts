@@ -18,7 +18,12 @@ export type ClientUpdateCheckState =
   | { kind: "error"; message: string };
 
 export type ClientUpdateInstallState =
-  | { kind: "installed"; activationId?: string }
+  | {
+      kind: "installed";
+      activationId?: string;
+      restartRequired: boolean;
+      restartSuggested: boolean;
+    }
   | { kind: "error"; message: string };
 
 /// What the update entry shows for one (check, install, pending) combination.
@@ -28,6 +33,7 @@ export type ClientUpdateView = {
   availableVersion: string | null;
   checkLabel: "checkingForUpdates" | "checkForUpdates";
   showInstall: boolean;
+  showRestart: boolean;
   installLabel: "downloadingUpdate" | "downloadAndInstall";
   busy: boolean;
 };
@@ -67,6 +73,7 @@ export function clientUpdateView({
     availableVersion: installed ? null : available?.version ?? null,
     checkLabel: checking ? "checkingForUpdates" : "checkForUpdates",
     showInstall: Boolean(available) && !installed,
+    showRestart: Boolean(installed),
     installLabel: installing ? "downloadingUpdate" : "downloadAndInstall",
     busy: checking || installing,
   };
@@ -97,7 +104,6 @@ const UPDATE_DOWNLOAD_CODES = new Set([
 ]);
 
 const UPDATE_SIGNATURE_CODES = new Set([
-  "unpack_failed",
   "adhoc_signature",
   "unsigned_artifact",
   "authority_mismatch",
@@ -109,6 +115,12 @@ const UPDATE_SIGNATURE_CODES = new Set([
 export function clientUpdateErrorMessage(code: string | undefined, phase: "check" | "install"): string {
   if (code && UPDATE_DOWNLOAD_CODES.has(code)) {
     return configT("updateDownloadFailed");
+  }
+  if (code === "unpack_failed") {
+    return configT("updateUnpackFailed");
+  }
+  if (code === "incoming_already_exists") {
+    return configT("updateIncomingConflict");
   }
   if (code && UPDATE_SIGNATURE_CODES.has(code)) {
     return configT("updateSignatureRejected");
@@ -201,7 +213,34 @@ export function mapClientUpdateInstall(
     return { kind: "error", message: configT("updateInstallFailed") };
   }
   if (result.ok === true) {
-    return { kind: "installed", activationId: result.activationId };
+    return {
+      kind: "installed",
+      activationId: result.activationId,
+      restartRequired: result.restartRequired !== false,
+      restartSuggested: result.restartSuggested === true,
+    };
   }
   return { kind: "error", message: clientUpdateErrorMessage(result.code, "install") };
+}
+
+export type ClientUpdateRelaunchResult =
+  | { ok: true; relaunching: true }
+  | { ok: false; message: string };
+
+/// Ask main to relaunch into the selected Runtime Capsule. The renderer never
+/// exits the application itself; missing bridges and failures stay visible.
+export async function requestClientUpdateRelaunch(): Promise<ClientUpdateRelaunchResult> {
+  const bridge = typeof window === "undefined" ? undefined : window.codexDesktop;
+  if (!bridge?.clientUpdateRelaunch) {
+    return { ok: false, message: configT("updateRestartFailed") };
+  }
+  try {
+    const result = await bridge.clientUpdateRelaunch();
+    if (result?.ok === true && result.relaunching === true) {
+      return { ok: true, relaunching: true };
+    }
+    return { ok: false, message: configT("updateRestartFailed") };
+  } catch {
+    return { ok: false, message: configT("updateRestartFailed") };
+  }
 }

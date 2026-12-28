@@ -9,6 +9,7 @@ import {
   mapClientUpdateInstall,
   requestClientUpdateCheck,
   requestClientUpdateInstall,
+  requestClientUpdateRelaunch,
 } from "./clientUpdate";
 
 function installFakeWindow(bridge: unknown) {
@@ -64,7 +65,26 @@ test("mapClientUpdateCheck maps available, up-to-date, disabled and errors", () 
 test("mapClientUpdateInstall maps success and typed failures", () => {
   assert.deepEqual(
     mapClientUpdateInstall({ ok: true, activationId: "capsule-1" }),
-    { kind: "installed", activationId: "capsule-1" },
+    {
+      kind: "installed",
+      activationId: "capsule-1",
+      restartRequired: true,
+      restartSuggested: false,
+    },
+  );
+  assert.deepEqual(
+    mapClientUpdateInstall({
+      ok: true,
+      activationId: "capsule-2",
+      restartRequired: false,
+      restartSuggested: true,
+    }),
+    {
+      kind: "installed",
+      activationId: "capsule-2",
+      restartRequired: false,
+      restartSuggested: true,
+    },
   );
   const failed = mapClientUpdateInstall({ ok: false, code: "sha512_mismatch" });
   assert.equal(failed.kind, "error");
@@ -82,6 +102,8 @@ test("clientUpdateErrorMessage maps download, signature and feed codes without e
   assert.equal(clientUpdateErrorMessage("sha512_mismatch", "install"), "Download failed");
   assert.equal(clientUpdateErrorMessage("authority_mismatch", "install"), "Update signature verification failed");
   assert.equal(clientUpdateErrorMessage("adhoc_signature", "install"), "Update signature verification failed");
+  assert.equal(clientUpdateErrorMessage("unpack_failed", "install"), "Could not unpack the update");
+  assert.equal(clientUpdateErrorMessage("incoming_already_exists", "install"), "The staged update is already present; retry the install");
   assert.equal(clientUpdateErrorMessage("feed_http_error", "check"), "Could not check for updates");
   assert.equal(clientUpdateErrorMessage(undefined, "check"), "Could not check for updates");
   assert.equal(clientUpdateErrorMessage("unexpected", "install"), "Update failed");
@@ -135,6 +157,7 @@ test("clientUpdateView maps check/install state into the visible status and acti
   assert.deepEqual(installed.status, { tone: "ok", text: "Installed — restart to apply" });
   assert.equal(installed.availableVersion, null);
   assert.equal(installed.showInstall, false);
+  assert.equal(installed.showRestart, true);
 
   const installError = clientUpdateView({
     checkState: { kind: "available", version: "1.4.0", zipUrl: "https://example.test/app.zip", sha512: "abc==" },
@@ -226,7 +249,12 @@ test("requestClientUpdateInstall forwards only the feed facts and never download
       sha512: "abc==",
       size: 42,
     });
-    assert.deepEqual(result, { kind: "installed", activationId: "capsule-1" });
+    assert.deepEqual(result, {
+      kind: "installed",
+      activationId: "capsule-1",
+      restartRequired: true,
+      restartSuggested: false,
+    });
     assert.deepEqual(calls, [
       { zipUrl: "https://example.test/app.zip", sha512: "abc==", size: 42 },
     ]);
@@ -242,5 +270,36 @@ test("requestClientUpdateInstall forwards only the feed facts and never download
     })).kind, "error");
   } finally {
     missing.restore();
+  }
+});
+
+test("requestClientUpdateRelaunch forwards the bridge result and maps failures", async () => {
+  const missing = installFakeWindow(undefined);
+  try {
+    assert.equal((await requestClientUpdateRelaunch()).ok, false);
+  } finally {
+    missing.restore();
+  }
+
+  const ok = installFakeWindow({
+    clientUpdateRelaunch: async () => ({ ok: true, relaunching: true }),
+  });
+  try {
+    assert.deepEqual(await requestClientUpdateRelaunch(), { ok: true, relaunching: true });
+  } finally {
+    ok.restore();
+  }
+
+  const failed = installFakeWindow({
+    clientUpdateRelaunch: async () => ({ ok: false, relaunching: false, reason: "busy" }),
+  });
+  try {
+    const result = await requestClientUpdateRelaunch();
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.message, "Could not restart the application");
+    }
+  } finally {
+    failed.restore();
   }
 });

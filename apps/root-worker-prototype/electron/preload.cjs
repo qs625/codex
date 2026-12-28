@@ -118,7 +118,7 @@ const invokeChannels = {
     `
       cloudLogin cloudLogout cloudStatus
       connectCloudThread disconnectCloudThread
-      clientUpdateCheck clientUpdateInstall
+      clientUpdateCheck clientUpdateInstall clientUpdateRelaunch
     `,
   ),
   ...invokeChannelGroup(
