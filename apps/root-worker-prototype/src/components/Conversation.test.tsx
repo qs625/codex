@@ -694,6 +694,47 @@ test("activity fold chevron points down when expanded", () => {
   );
 });
 
+test("activity fold opens the nested tool group for a focused entry", () => {
+  const conversation = parseSourceFile(
+    new URL("./Conversation.tsx", import.meta.url),
+  );
+  const activityFold = conversation.statements.find(
+    (statement): statement is ts.VariableStatement =>
+      ts.isVariableStatement(statement) &&
+      statement.declarationList.declarations.some(
+        (declaration) =>
+          ts.isIdentifier(declaration.name) &&
+          declaration.name.text === "ActivityFoldRow",
+      ),
+  );
+  assert.ok(activityFold, "ActivityFoldRow production binding");
+  const initializer = activityFold!.declarationList.declarations[0]!.initializer;
+  assert.ok(initializer);
+  const text = compactText(initializer);
+  assert.ok(text.includes("focusedEntryId"));
+  assert.ok(text.includes("focusedEntryToken"));
+  assert.ok(text.includes("setToolOpenOverrides"));
+  assert.ok(text.includes("current.get(targetCell.id)===true"));
+  assert.ok(text.includes("newMap(current).set(targetCell.id,true)"));
+});
+
+test("conversation focus expands the outer activity fold and nested tool cell", () => {
+  const list = parseSourceFile(
+    new URL("./ConversationVirtualList.tsx", import.meta.url),
+  );
+  const focusEffect = namedCalls(list, "useEffect").find((call) =>
+    compactText(call).includes("setFocusedEntryId(pendingRequest.itemId)"),
+  );
+  assert.ok(focusEffect, "focused item effect");
+  const text = compactText(focusEffect!);
+  assert.ok(text.includes('cell.kind==="activityFold"'));
+  assert.ok(text.includes('cell.kind==="tool"'));
+  assert.ok(text.includes("setFoldOpenOverrides"));
+  assert.ok(text.includes("setToolCellOpenOverrides"));
+  assert.ok(text.includes("setFocusedEntryId(pendingRequest.itemId)"));
+  assert.ok(text.includes("setFocusedEntryToken(pendingRequest.token)"));
+});
+
 test("activity fold renders an agent message child cell as a message row", () => {
   const messageEntries = [
     {

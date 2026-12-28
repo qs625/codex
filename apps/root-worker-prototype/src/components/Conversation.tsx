@@ -112,6 +112,8 @@ type ActivityFoldRowProps = {
   inProgress: boolean;
   isOpen: boolean;
   onToggleOpen: (open: boolean) => void;
+  focusedEntryId?: string | null;
+  focusedEntryToken?: number | null;
   selectedToolEntryId: string | null;
   inspectableToolTransactionIds: ReadonlySet<string> | undefined;
   isToolInspectorOpen: boolean;
@@ -2375,6 +2377,8 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
   inProgress,
   isOpen,
   onToggleOpen,
+  focusedEntryId = null,
+  focusedEntryToken = null,
   selectedToolEntryId,
   inspectableToolTransactionIds,
   isToolInspectorOpen,
@@ -2391,6 +2395,22 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
   const [toolOpenOverrides, setToolOpenOverrides] = useState<
     ReadonlyMap<string, boolean>
   >(() => new Map());
+  useEffect(() => {
+    if (!focusedEntryId || focusedEntryToken === null) {
+      return;
+    }
+    const targetCell = cells.find((cell) =>
+      cell.entries.some((entry) => entry.id === focusedEntryId),
+    );
+    if (targetCell?.kind !== "tool") {
+      return;
+    }
+    setToolOpenOverrides((current) =>
+      current.get(targetCell.id) === true
+        ? current
+        : new Map(current).set(targetCell.id, true),
+    );
+  }, [cells, focusedEntryId, focusedEntryToken]);
   const handleToolToggleOpen = useCallback((cellId: string, open: boolean) => {
     setToolOpenOverrides((current) => {
       if (current.get(cellId) === open) {

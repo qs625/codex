@@ -327,7 +327,11 @@ test("thread read hydration does not create an implicit compact history focus", 
     "compactInitialAnchorLoad",
     "resolveConversationInitialAnchorForLoad",
   ]);
-  assert.ok(compactText(appFile).includes("focusedConversationItem={null}"));
+  assert.ok(
+    compactText(appFile).includes(
+      "focusedConversationItem?.threadId===selectedThreadId",
+    ),
+  );
 });
 
 test("rejected thread reads remain stale even when the subscription succeeds", () => {
