@@ -288,6 +288,22 @@ test("codex:createThread applies model/effort overrides to a new ACP root thread
       serviceTier: "priority",
     },
   }]);
+
+  // The new-thread form sends empty strings when model selection is disabled
+  // for an ACP provider; those must not trigger a runConfig update.
+  runConfigCalls.length = 0;
+  const plainDraft = await handler({}, {
+    threadProvider: "codex-acp",
+    threadMode: "project",
+    cwd: "/override-project-2",
+    name: "ACP plain",
+    model: "",
+    modelProvider: "",
+    reasoningEffort: "",
+    serviceTier: "",
+  });
+  assert.equal(runConfigCalls.length, 0);
+  assert.equal(plainDraft.thread.model, "fake-model-a");
   store.dispose();
 });
 

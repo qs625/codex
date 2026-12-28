@@ -15,7 +15,13 @@ async function applyAcpThreadRunConfig({
   const requestedModel = typeof model === "string" ? model.trim() : "";
   const requestedEffort =
     typeof reasoningEffort === "string" ? reasoningEffort.trim() : "";
-  if (!requestedModel && !requestedEffort && serviceTier == null) {
+  // Empty strings arrive from the new-thread form when model selection is
+  // disabled for the provider; treat them as "not specified".
+  const requestedServiceTier =
+    typeof serviceTier === "string"
+      ? (serviceTier.trim() || null)
+      : (serviceTier ?? null);
+  if (!requestedModel && !requestedEffort && requestedServiceTier == null) {
     return { thread, runConfig: null };
   }
   const applied = await acpThreadService.setRunConfig({
@@ -24,7 +30,7 @@ async function applyAcpThreadRunConfig({
       model: requestedModel,
       modelProvider: providerId,
       reasoningEffort: requestedEffort || null,
-      serviceTier: serviceTier ?? null,
+      serviceTier: requestedServiceTier,
     },
   });
   return {
@@ -34,7 +40,10 @@ async function applyAcpThreadRunConfig({
       modelProvider: providerId,
       reasoningEffort: applied?.runConfig?.reasoningEffort ?? null,
       serviceTier:
-        applied?.runConfig?.serviceTier ?? serviceTier ?? thread.serviceTier ?? null,
+        applied?.runConfig?.serviceTier ??
+        requestedServiceTier ??
+        thread.serviceTier ??
+        null,
     },
     runConfig: applied?.runConfig ?? null,
   };
