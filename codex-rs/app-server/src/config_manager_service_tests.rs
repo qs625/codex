@@ -415,7 +415,20 @@ fn config_lock_subprocess_helper() -> Result<()> {
 #[tokio::test]
 async fn external_process_lock_rejects_write_without_waiting() -> Result<()> {
     use std::io::BufRead;
+    use std::io::Read;
     use std::process::{Command, Stdio};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    // Both deadlines only guard against a deadlock or a regression (a write
+    // that blocks on the external lock instead of rejecting, or a child that
+    // never reports readiness); they are not performance bounds. A loaded CI
+    // runner can take well over 5s to spawn the child test binary or to
+    // schedule the blocking pool (main CI 454 hit the old 5s deadline), so
+    // keep a generous budget while still failing a real hang.
+    const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+    const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
     struct ChildGuard(std::process::Child);
     impl Drop for ChildGuard {
         fn drop(&mut self) {
@@ -423,6 +436,7 @@ async fn external_process_lock_rejects_write_without_waiting() -> Result<()> {
             let _ = self.0.wait();
         }
     }
+
     let tmp = tempdir()?;
     let lock_path = config_path(&tmp).with_extension("toml.lock");
     std::fs::write(&lock_path, "")?;
@@ -431,28 +445,108 @@ async fn external_process_lock_rejects_write_without_waiting() -> Result<()> {
         .env("CONFIG_MANAGER_TEST_LOCK", &lock_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?);
     let stdout = child.0.stdout.take().unwrap();
-    let (ready_sender, ready_receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let ready = std::io::BufReader::new(stdout).lines()
-            .any(|line| matches!(line.as_deref(), Ok("CONFIG_MANAGER_LOCK_READY")));
-        let _ = ready_sender.send(ready);
-    });
-    let ready = ready_receiver.recv_timeout(std::time::Duration::from_secs(5))?;
-    assert!(ready, "child did not acquire the config lock");
+    let stderr = child.0.stderr.take().unwrap();
+
+    // Reader threads stream the child's output into shared buffers for
+    // diagnostics and signal readiness over a channel as soon as the helper
+    // reports it holds the lock.
+    let seen_stdout = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen_stderr = Arc::new(Mutex::new(String::new()));
+    let (ready_sender, ready_receiver) = tokio::sync::oneshot::channel();
+    {
+        let seen_stdout = Arc::clone(&seen_stdout);
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout).lines() {
+                let line = match line {
+                    Ok(line) => line,
+                    Err(error) => {
+                        let _ =
+                            ready_sender.send(Err(format!("failed to read child stdout: {error}")));
+                        return;
+                    }
+                };
+                let ready = line == "CONFIG_MANAGER_LOCK_READY";
+                if let Ok(mut seen) = seen_stdout.lock() {
+                    seen.push(line);
+                }
+                if ready {
+                    let _ = ready_sender.send(Ok(()));
+                    return;
+                }
+            }
+            let _ = ready_sender.send(Err(
+                "child stdout closed before reporting readiness".to_string()
+            ));
+        });
+    }
+    {
+        let seen_stderr = Arc::clone(&seen_stderr);
+        std::thread::spawn(move || {
+            let mut stderr = stderr;
+            let mut buffer = String::new();
+            if let Err(error) = stderr.read_to_string(&mut buffer) {
+                buffer.push_str(&format!("<failed to read stderr: {error}>"));
+            }
+            if let Ok(mut seen) = seen_stderr.lock() {
+                *seen = buffer;
+            }
+        });
+    }
+
+    let ready_start = Instant::now();
+    let ready = match tokio::time::timeout(HANDSHAKE_TIMEOUT, ready_receiver).await {
+        Ok(Ok(Ok(()))) => Ok(()),
+        Ok(Ok(Err(reason))) => Err(reason),
+        Ok(Err(_)) => Err("readiness channel closed unexpectedly".to_string()),
+        Err(_) => Err(format!(
+            "timed out after {HANDSHAKE_TIMEOUT:?} waiting for the child to acquire the config lock"
+        )),
+    };
+    if let Err(reason) = ready {
+        anyhow::bail!(
+            "{reason} (waited {:?}); status={:?} stdout={:?} stderr={:?}",
+            ready_start.elapsed(),
+            child.0.try_wait().ok().flatten(),
+            seen_stdout
+                .lock()
+                .map(|seen| seen.join("\n"))
+                .unwrap_or_default(),
+            seen_stderr
+                .lock()
+                .map(|seen| seen.clone())
+                .unwrap_or_default(),
+        );
+    }
+
     let service = unmanaged_service(&tmp);
+    let blocked_start = Instant::now();
     let result = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        WRITE_TIMEOUT,
         service.write_value(write_params(None, "model", serde_json::json!("blocked"))),
-    ).await?;
+    )
+    .await
+    .map_err(|_| {
+        anyhow::anyhow!(
+            "write_value did not reject within {WRITE_TIMEOUT:?} while an external process held the lock (waited {:?})",
+            blocked_start.elapsed()
+        )
+    })?;
     assert_eq!(result.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigVersionConflict));
     assert!(!config_path(&tmp).exists());
     drop(child);
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        WRITE_TIMEOUT,
         service.write_value(write_params(None, "model", serde_json::json!("released"))),
-    ).await??;
+    )
+    .await
+    .map_err(|_| {
+        anyhow::anyhow!(
+            "write_value did not complete within {WRITE_TIMEOUT:?} after the external lock was released"
+        )
+    })??;
     assert!(config_path(&tmp).exists());
     Ok(())
 }
