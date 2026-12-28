@@ -3346,3 +3346,16 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-164（owner_dev_2，fix/t69-164-new-thread-init-context-item）在做（新建对话 Init context 改对话流 context item）。
 - 用户两次追问 TOS 进度、一次问 CI 为什么这么久（已回复根因 + 已把并发 main run 收敛为一个）。
 - 在途：main CI 467（@8fc1b50e6c）、T69-155 run 6、T69-162、T69-166、T69-167、T69-161 待 push、T69-164；Capsule 125 待 main 稳定后触发。
+
+## 2026-12-28 19:00–19:45 批量合并（T69-167/162/155/161/166/164）、main CI 469 绿（1145s）、Capsule 125→126、冷 thread 慢排查 T69-168/169
+
+- T69-167（owner_dev_4，2f9216990b，11 文件 +432/-40）CI 1278842492162 succeeded 1665s → merge --no-ff main d37ee33b45：unpack_failed 移出签名码 + 文案、feed 15s/artifact 120s AbortSignal.timeout + reader.cancel、incoming 复用/清理、clientUpdateRelaunch IPC + 重启按钮。
+- T69-162（owner_dev_6，dc4e08c34f）CI 1278789654018 succeeded 6568s（App-server lib tests 首轮缓存 90 分钟超时 retry）→ merge main 44eb08736a（acpClient DEFAULT_TIMEOUTS 删 promptIdleMs）。
+- T69-155（owner_dev，710766ed1e）CI run 1278902664194 succeeded 4415s → merge main 0a4abb47c6（command 通知 event 全隐藏，7 文件 +151/-40）。
+- T69-161（owner_dev_7，44726d2ac0，ci.yaml +104/-50）分支 CI 1278842425090 succeeded 862s（8 job 全 exact-hit 缓存，post 0-4s；cargo-git hit=yes）→ merge main bf8422e357。
+- T69-166（owner_dev_3，ab3f9d2d5a，supervisor ALLOWLIST 18→24 + package-mac-app 版本写入）CI 1278903893506 succeeded 3962s → merge main ff29420025。
+- main CI 469（1278984000514 @bf8422e357）succeeded 1145s（T69-161 生效：原 30-60 分钟 → 19 分钟）。
+- T69-164（owner_dev_2，f66ba42cdd，8 文件 +249/-135：空白 thread Init context 改对话流 ContextRow + buildInjectedContextConversationEntry 共用 + blankThreadInitContextItem + selectInjectedContext 允许空白 live snapshot）CI 1278905188098 succeeded 1199s → merge --no-ff main c5ed7e7f7f。cancel capsule 125（@ff29420025）→ 触发 main CI 470（1278977781506）。
+- 用户反馈「为啥好久没看到客户端更新了」：解释运行中 Capsule 124 是旧代码 + main CI 一直被缓存拖慢导致没攒出绿 run；已回复。
+- 用户反馈「加载冷 thread 又很慢了，比如 telebot」：查 logs_2.sqlite → telebot 01a274b0-0ed4-7c31-a767-3b60606bb69c rollout 34MB/22796 行（compact-000000 20MB + compact-000001 14MB）；thread_read_completed handler_ms 89–546 / view_ms 10–305 / persisted_history 0.1–153 / auto_resume 13–100（17:44 后变大）。派只读排查 T69-168（owner_dev_6 后端 thread/read phase/响应体量/是否回归）与 T69-169（owner_dev_8 前端 buildConversationState/fold/虚拟列表/重复 RPC，node 脚本实测 2 万行）。已回复用户。
+- 在途：main CI 470（@c5ed7e7f7f）→ 绿后触发 morpheus capsule 126 → 下载解包 select-candidate + request_runtime_restart → 验证客户端更新入口；T69-168/T69-169 只读排查。
