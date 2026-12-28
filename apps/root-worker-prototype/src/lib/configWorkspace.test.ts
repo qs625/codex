@@ -575,18 +575,20 @@ test("a cloud thread's Config and Providers sections edit its sandbox User layer
   assert.equal(configWorkspaceLayer("cloud-1", "instructions", true), "thread");
   assert.equal(configWorkspaceLayer("cloud-1", "compact", true), "thread");
   assert.equal(configWorkspaceLayer("cloud-1", "skills", true), "thread");
-  // Every item stays visible while a thread is pinned; User-layer items carry
-  // the `localOnly` tag, and Providers is local-only for a local thread only.
-  const localOnlyIds = (isThread: boolean, cloudThread = false) =>
-    configNavGroups(isThread, cloudThread).flatMap((group) =>
-      group.items.filter((item) => item.localOnly).map((item) => item.id));
-  assert.deepEqual(localOnlyIds(false), []);
-  assert.deepEqual(localOnlyIds(true, false), [
-    "config-section-account", "config-section-providers",
+  // A pinned thread only shows the items that belong to that thread; local-only
+  // items (and the groups that would become empty) are not rendered.
+  const itemIds = (isThread: boolean, cloudThread = false) =>
+    configNavGroups(isThread, cloudThread).flatMap((group) => group.items.map((item) => item.id));
+  assert.deepEqual(itemIds(false), [
+    "config-section-account", "config-section-config", "config-section-providers",
+    "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills",
     "config-section-application", "config-sub-terminal", "config-sub-mobile",
   ]);
-  assert.deepEqual(localOnlyIds(true, true), [
-    "config-section-account", "config-section-application", "config-sub-terminal", "config-sub-mobile",
+  assert.deepEqual(itemIds(true, false), [
+    "config-section-config", "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills",
+  ]);
+  assert.deepEqual(itemIds(true, true), [
+    "config-section-config", "config-section-providers", "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills",
   ]);
 });
 
@@ -603,23 +605,25 @@ test("an unpinned config request names the selected thread only when the transpo
   assert.equal(configWorkspaceRequestThreadId("local-1", false, true), "local-1");
 });
 
-test("config navigation groups keep four groups and ten items while tagging the local items of a thread view", () => {
+test("config navigation groups keep the settings entry at four groups and ten items and filter local items from a thread view", () => {
   const user = configNavGroups(false);
   assert.deepEqual(user.map((group) => group.id), ["account", "model", "agent", "application"]);
   assert.deepEqual(user.map((group) => group.items.length), [1, 2, 4, 3]);
   assert.equal(user.flatMap((group) => group.items).some((item) => item.localOnly), false);
 
   const thread = configNavGroups(true, false);
-  assert.deepEqual(
-    thread.flatMap((group) => group.items).filter((item) => item.localOnly).map((item) => item.id),
-    ["config-section-account", "config-section-providers", "config-section-application", "config-sub-terminal", "config-sub-mobile"],
-  );
+  assert.deepEqual(thread.map((group) => group.id), ["model", "agent"]);
+  assert.deepEqual(thread.map((group) => group.items.length), [1, 4]);
+  assert.deepEqual(thread.flatMap((group) => group.items.map((item) => item.id)), [
+    "config-section-config", "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills",
+  ]);
   // A cloud thread's Providers item edits the sandbox User layer, not the local file.
   const cloud = configNavGroups(true, true);
-  assert.deepEqual(
-    cloud.flatMap((group) => group.items).filter((item) => item.localOnly).map((item) => item.id),
-    ["config-section-account", "config-section-application", "config-sub-terminal", "config-sub-mobile"],
-  );
+  assert.deepEqual(cloud.map((group) => group.id), ["model", "agent"]);
+  assert.deepEqual(cloud.map((group) => group.items.length), [2, 4]);
+  assert.deepEqual(cloud.flatMap((group) => group.items.map((item) => item.id)), [
+    "config-section-config", "config-section-providers", "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills",
+  ]);
   // Legacy sections map to their default sub-pages; the sub-page is not persisted.
   assert.equal(defaultConfigSubpage("config"), "model");
   assert.equal(defaultConfigSubpage("application"), "appearance");
@@ -629,4 +633,9 @@ test("config navigation groups keep four groups and ten items while tagging the 
   assert.equal(configNavItem("config", null, false).id, "config-section-config");
   assert.equal(configNavItem("config", "execution", false).id, "config-sub-execution");
   assert.equal(configNavItem("application", "terminal", false).id, "config-sub-terminal");
+  // Hidden local-only sections fall back to the first visible thread item.
+  assert.equal(configNavItem("application", "terminal", true).id, "config-section-config");
+  assert.equal(configNavItem("account", null, true).id, "config-section-config");
+  assert.equal(configNavItem("providers", null, true, false).id, "config-section-config");
+  assert.equal(configNavItem("providers", null, true, true).id, "config-section-providers");
 });

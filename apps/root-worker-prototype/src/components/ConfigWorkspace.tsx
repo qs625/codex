@@ -192,40 +192,50 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   const isCloudThread = (threadId: string | null) =>
     Boolean(threadId && cloudThreadIdsRef.current?.has(threadId));
   const cloudThread = isCloudThread(threadTarget);
-  // The navigation always lists all ten items. While a thread is pinned, the
-  // User-layer items stay visible and are tagged "Local": selecting one reads
-  // the local file instead of the thread's project layer.
+  // The settings entry lists all ten items. A pinned thread lists only the
+  // items that belong to that thread; local-only items are not rendered.
   const groups = configNavGroups(Boolean(threadTarget), cloudThread);
   // A thread's own config opens on its model defaults even when the stored
-  // preference points at a local-only item (for example Account or the
-  // appearance/terminal sub-pages); the legacy `config`/`application` values
-  // map to their default sub-pages.
+  // preference points at a section the thread view does not list (for example
+  // Account or the appearance/terminal sub-pages); the legacy
+  // `config`/`application` values map to their default sub-pages.
   const [section, setSection] = useState<Section>(() => {
     const initial = initialSection();
     const pending = props.pendingThreadConfig?.threadId ?? null;
     if (!pending) return initial;
     const item = configNavItem(initial, defaultConfigSubpage(initial), true, isCloudThread(pending));
-    return item.localOnly ? "config" : initial;
+    return item.section === initial ? initial : "config";
   });
   const [subpage, setSubpage] = useState<ConfigWorkspaceSubpage | null>(() => defaultConfigSubpage(section));
   const subpageRef = useRef(subpage);
   subpageRef.current = subpage;
   const activeItem = configNavItem(section, subpage, Boolean(threadTarget), cloudThread);
-  const localOnly = activeItem.localOnly;
-  const effectiveThread = localOnly ? null : threadTarget;
   // A cloud thread's Config/Providers sections edit the sandbox User layer;
   // its other sections (instructions, compact, skills) keep the project layer.
-  const scope: ConfigWorkspaceScope = configWorkspaceLayer(effectiveThread, section, isCloudThread(effectiveThread));
-  const effectiveThreadFor = (threadId: string | null, targetSection: Section, targetSubpage: ConfigWorkspaceSubpage | null): string | null =>
-    threadId && !configNavItem(targetSection, targetSubpage, true, isCloudThread(threadId)).localOnly ? threadId : null;
+  // A local thread's sections all edit its project layer.
+  const scope: ConfigWorkspaceScope = configWorkspaceLayer(threadTarget, section, cloudThread);
   const selectedRef = useRef(props.selectedThreadId);
   selectedRef.current = props.selectedThreadId;
+  const visibleNavigationTarget = (
+    threadId: string | null,
+    targetSection: Section,
+    targetSubpage: ConfigWorkspaceSubpage | null,
+  ) => {
+    if (!threadId) return { section: targetSection, subpage: normalizeConfigSubpage(targetSection, targetSubpage ?? defaultConfigSubpage(targetSection)) };
+    const item = configNavItem(
+      targetSection,
+      targetSubpage ?? defaultConfigSubpage(targetSection),
+      true,
+      isCloudThread(threadId),
+    );
+    return { section: item.section, subpage: item.subpage };
+  };
   const requestFor = (threadId: string | null, targetSection: Section, targetSubpage: ConfigWorkspaceSubpage | null = null): ConfigWorkspaceReadParams => {
     const selected = selectedRef.current;
-    const thread = effectiveThreadFor(threadId, targetSection, targetSubpage);
+    const visible = visibleNavigationTarget(threadId, targetSection, targetSubpage);
     return {
-      threadId: thread ?? configWorkspaceRequestThreadId(selected, isCloudThread(selected), props.webRuntime),
-      scope: configWorkspaceLayer(thread, targetSection, isCloudThread(thread)),
+      threadId: threadId ?? configWorkspaceRequestThreadId(selected, isCloudThread(selected), props.webRuntime),
+      scope: configWorkspaceLayer(threadId, visible.section, isCloudThread(threadId)),
     };
   };
   const sectionRef = useRef(section);
@@ -385,9 +395,10 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   function finishNavigation(nav: Navigation | null) {
     if (!nav) return;
     if (nav.kind === "section") {
+      const nextSection = nav.section;
       const nextSubpage = normalizeConfigSubpage(nav.section, nav.subpage ?? defaultConfigSubpage(nav.section));
-      sectionRef.current = nav.section;
-      setSection(nav.section); persist("section", nav.section);
+      sectionRef.current = nextSection;
+      setSection(nextSection); persist("section", nextSection);
       subpageRef.current = nextSubpage;
       setSubpage(nextSubpage);
     }
@@ -422,10 +433,11 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   }
   function continueNavigation(nav: Navigation | null) {
     const desiredThread = nav?.kind === "scope" ? nav.threadId : threadTargetRef.current;
-    const desiredSection = nav?.kind === "section" ? nav.section : sectionRef.current;
-    const desiredSubpage = nav?.kind === "section"
-      ? normalizeConfigSubpage(nav.section, nav.subpage ?? defaultConfigSubpage(nav.section))
-      : subpageRef.current;
+    const desired = nav?.kind === "section"
+      ? visibleNavigationTarget(desiredThread, nav.section, nav.subpage ?? null)
+      : { section: sectionRef.current, subpage: subpageRef.current };
+    const desiredSection = desired.section;
+    const desiredSubpage = desired.subpage;
     const latest = requestFor(desiredThread, desiredSection, desiredSubpage);
     const needsLoad = phaseRef.current === "loading" || !snapshotRef.current
       || latest.threadId !== lastReadRef.current.threadId || latest.scope !== lastReadRef.current.scope
@@ -440,26 +452,35 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     });
   }
   function navigate(nav: Navigation) {
-    // The navigation always renders all ten items: while a thread is pinned,
-    // the User-layer items stay visible and read the local file (they are
-    // tagged "Local" and the content title gets the same suffix).
-    // Account reads no config file and stays clickable while loading or
-    // conflicted: it switches immediately. Coming from a thread view it also
-    // loads the local file so the scope line's target names the local config.
+    // The settings entry renders all ten items; a pinned thread renders only
+    // the thread's own items. Account reads no config file and stays clickable
+    // while loading or conflicted: it switches immediately.
+    const previousThread = threadTargetRef.current;
     if (nav.kind === "section" && nav.section === "account") {
+      if (previousThread) {
+        threadTargetRef.current = null;
+        setThreadTarget(null);
+      }
       finishNavigation(nav);
       if (conflictRef.current || phaseRef.current === "savedNeedsRead") return;
-      const target = threadTargetRef.current;
-      const next = requestFor(target, "account", null);
+      const next = requestFor(null, "account", null);
       const sameFile = next.threadId === requestRef.current.threadId && next.scope === requestRef.current.scope;
       if (!sameFile) {
         void flushPending().then(() => {
-          if (!conflictRef.current) void load(next, nav, target);
+          if (!conflictRef.current) void load(next, nav, null);
         });
       }
       return;
     }
     if (phaseRef.current === "savedNeedsRead") return;
+    if (nav.kind === "section" && previousThread
+      && configNavItem(nav.section, nav.subpage ?? null, true, isCloudThread(previousThread)).section !== nav.section) {
+      // A section that a thread view does not list belongs to the settings
+      // entry (for example Open Application settings): leave the thread view.
+      if (conflictRef.current) return;
+      threadTargetRef.current = null;
+      setThreadTarget(null);
+    }
     if (nav.kind === "scope" && sectionRef.current === "account") {
       // Account never reads the config file: pinning a thread while it is open
       // lands on that thread's model defaults; unpinning just updates the scope.
@@ -498,14 +519,12 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     }
     // Switching between two items that read the same config file does not need
     // a reload: the model/execution sub-pages, the Providers registry and (on
-    // a cloud thread) the sandbox User layer all share one file, and a local
-    // item opened from a thread view reads the local file without a new read.
+    // a cloud thread) the sandbox User layer all share one file.
     if (nav.kind === "section" && ["config", "providers"].includes(section) && ["config", "providers"].includes(nav.section)) {
-      const nextSubpage = nav.subpage ?? defaultConfigSubpage(nav.section);
-      const currentThread = effectiveThreadFor(threadTargetRef.current, section, subpage);
-      const nextThread = effectiveThreadFor(threadTargetRef.current, nav.section, nextSubpage);
-      const sameFile = currentThread === nextThread
-        && configWorkspaceLayer(currentThread, section, isCloudThread(currentThread)) === configWorkspaceLayer(nextThread, nav.section, isCloudThread(nextThread));
+      const next = visibleNavigationTarget(previousThread, nav.section, nav.subpage ?? null);
+      const sameFile = previousThread === threadTargetRef.current
+        && configWorkspaceLayer(previousThread, section, isCloudThread(previousThread))
+          === configWorkspaceLayer(previousThread, next.section, isCloudThread(previousThread));
       if (sameFile) {
         if (!conflictRef.current) finishNavigation(nav);
         return;
@@ -528,7 +547,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       setThreadTarget(nav.threadId);
       // Pinning a thread while a local-only item is open lands on its model
       // defaults, matching the thread-config entry point.
-      if (nav.threadId && configNavItem(sectionRef.current, subpageRef.current, true, isCloudThread(nav.threadId)).localOnly) {
+      if (nav.threadId && configNavItem(sectionRef.current, subpageRef.current, true, isCloudThread(nav.threadId)).section !== sectionRef.current) {
         sectionRef.current = "config";
         subpageRef.current = "model";
         setSection("config"); setSubpage("model"); persist("section", "config");
@@ -1084,9 +1103,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     </div>;
   }
 
-  // One page heading per sub-page. Local pages show the item name; a thread's
-  // project-layer pages show the thread config title, and a local item opened
-  // from a thread view gets the " · Local" suffix.
+  // One page heading per sub-page. The settings entry shows the item name; a
+  // pinned thread shows the thread config title.
   const pageTitle = section === "config" || section === "application"
     ? configT(activeItem.labelKey)
     : null;
@@ -1095,9 +1113,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     ? (props.threadTitles?.get(threadTarget)?.trim() || threadTarget)
     : "";
   // The scope line describes what the content area is reading: a pinned
-  // thread's project layer, or the local defaults (also when a local-only item
-  // is selected while a thread is pinned).
-  const scopeLine = threadTarget && !localOnly
+  // thread's project layer, or the local defaults for the settings entry.
+  const scopeLine = threadTarget
     ? `${configT(scope === "user" ? "threadScopeUserLayer" : "threadScope", { thread: threadTitle })} · ${configT("threadScopeMeta", {
         cwd: snapshot?.context.cwd ?? configT("unavailable"),
         filesystem: snapshot?.context.filesystem ?? configT("unavailable"),
@@ -1110,18 +1127,18 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         onNavigate={(next) => navigate({ kind: "section", section: next.section, subpage: next.subpage })} />
     </aside>
     <div className="config-workspace-body">
-      <header className={`config-workspace-header config-scope-line${localOnly && threadTarget ? " config-scope-line--local" : ""}`} aria-label={configT("threadScopeLabel")}>
+      <header className="config-workspace-header config-scope-line" aria-label={configT("threadScopeLabel")}>
         <span className="config-scope-pill">{scopeLine}</span>
-        {snapshot?.target && !(phase === "loading" && threadTarget && localOnly) && <span className="config-workspace-target"><span>{configT("target")} {snapshot.target.exists && !props.webRuntime
+        {snapshot?.target && <span className="config-workspace-target"><span>{configT("target")} {snapshot.target.exists && !props.webRuntime
           ? <Button variant="ghost" size="sm" className="config-link config-workspace-target-path" title={configT("openSourceFile")} disabled={conflict} onClick={() => props.onOpenFile(snapshot.target!.path)}>{snapshot.target.path}</Button>
           : snapshot.target.path}</span></span>}
       </header>
       <div id="config-section-panel" className={`config-workspace-scroll${section === "providers" ? " config-workspace-provider-scroll" : section === "instructions" || section === "skills" ? " config-workspace-resource-scroll" : ""}`} role="tabpanel" aria-labelledby={activeItem.id}>
-        {section === "account" && <ConfigAccount titleSuffix={threadTarget ? configT("localTitleSuffix") : ""} />}
-        {pageTitle && <h2 tabIndex={-1} id={pageHeadingId!}>{threadTarget && !localOnly
+        {section === "account" && <ConfigAccount />}
+        {pageTitle && <h2 tabIndex={-1} id={pageHeadingId!}>{threadTarget
           ? configT("currentThreadConfigurationContext")
-          : `${pageTitle}${threadTarget && localOnly ? configT("localTitleSuffix") : ""}`}</h2>}
-        {section !== "account" && busy && <p role="status">{phase === "savedNeedsRead" ? configT("savedPreviewUnavailable") : configT("loadingConfiguration", { target: threadTarget && !localOnly ? lastReadRef.current.threadId ?? configT("currentThreadConfigurationContext") : configT("userDefaults") })}</p>}
+          : pageTitle}</h2>}
+        {section !== "account" && busy && <p role="status">{phase === "savedNeedsRead" ? configT("savedPreviewUnavailable") : configT("loadingConfiguration", { target: threadTarget ? lastReadRef.current.threadId ?? configT("currentThreadConfigurationContext") : configT("userDefaults") })}</p>}
         {section !== "account" && notice && <p className="config-workspace-notice" role="status">{notice()}</p>}
         {section !== "account" && error && <div className="config-workspace-error" role="alert" tabIndex={-1}>{typeof error === "function" ? error() : error}</div>}
         {section !== "account" && phase === "readError" && <IconButton className="config-open-file" label={configT("retryRead")} title={configT("retryRead")} onClick={() => void load(lastReadRef.current)}><RefreshIcon /></IconButton>}
@@ -1147,7 +1164,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
                 {MODEL_FIELD_DEFINITIONS.map(renderField)}
               </fieldset>}
           {section === "providers" && <>
-          <h2>{configT("providers")}{threadTarget && localOnly ? configT("localTitleSuffix") : ""}</h2>
+          <h2>{configT("providers")}</h2>
           <div className="config-provider-layout">
           <aside className="config-provider-selector">
           <div className="config-provider-narrow-heading"><label htmlFor="config-provider-select">{configT("provider")}</label></div>
@@ -1210,7 +1227,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         {section === "application" && subpage === "terminal" && <TerminalDisplaySettings />}
         {section === "application" && subpage === "mobile" && props.webRuntime && <WebAndroidConnection />}
         <div ref={setApplicationTarget} hidden={section !== "application" || subpage !== "mobile"} />
-        <SettingsPanel embeddedSection={props.webRuntime || !props.isActive ? null : section === "providers" && !effectiveThread && editorOriginal?.id === "openai" && !editorOriginal.origin ? "provider" : section === "application" && subpage === "mobile" ? "application" : null}
+        <SettingsPanel embeddedSection={props.webRuntime || !props.isActive ? null : section === "providers" && !threadTarget && editorOriginal?.id === "openai" && !editorOriginal.origin ? "provider" : section === "application" && subpage === "mobile" ? "application" : null}
           embeddedTarget={section === "providers" ? providerTarget : section === "application" && subpage === "mobile" ? applicationTarget : null}
           workspacePath={snapshot?.context.cwd ?? ""} />
         {section === "compact" && <div className="config-workspace-resource">

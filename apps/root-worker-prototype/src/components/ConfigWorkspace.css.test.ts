@@ -76,12 +76,11 @@ test("config navigation tabs reuse the shared .ui-tab recipe instead of overridi
     false,
     "dark Config tabs keep the shared .ui-tab resting surface",
   );
-  // Grouped navigation + local tag + scope line are styled here (the narrow
+  // Grouped navigation + scope line are styled here (the narrow
   // container flips the group row, so only the base rule is asserted).
   const baseGroup = cssRulesFor(workspaceCss, ".config-workspace-nav .ngroup").find((rule) => !rule.media);
   assert.ok(baseGroup, "base navigation group rule");
   assert.equal(baseGroup!.declarations.get("display"), "flex");
   assert.equal(baseGroup!.declarations.get("flex-direction"), "column");
-  assertCssDeclarations(workspaceCss, ".config-nav-tag", { "font-size": "10px", "white-space": "nowrap" });
   assertCssDeclarations(workspaceCss, ".config-scope-line", { display: "flex", "justify-content": "space-between" });
 });

@@ -26,7 +26,6 @@
 /* The navigation item reuses the `.ui-tab` recipe for resting/hover/selected
    colors and radii; only the vertical-list layout is overridden here. */
 .config-workspace-nav [role="tab"] { justify-content: flex-start; flex: 1 1 auto; width: 100%; max-width: none; height: auto; min-height: var(--control-h-md); padding: 6px 10px; border-radius: var(--radius-sm); text-align: left; line-height: 1.3; }
-.config-nav-tag { flex: 0 0 auto; padding: 1px 5px; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); font-size: 10px; line-height: 1.4; color: var(--text-tertiary); white-space: nowrap; }
 .config-scope-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 9px var(--space-4) 4px; font-size: var(--text-xs); color: var(--text-tertiary); }
 .config-scope-pill { flex: 0 1 auto; min-width: 0; padding: 2px 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); font-size: 10px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
 .config-scope-line .config-workspace-target { margin: 0; justify-content: flex-end; min-width: 0; }

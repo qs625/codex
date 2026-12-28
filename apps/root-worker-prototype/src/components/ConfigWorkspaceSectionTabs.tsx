@@ -21,10 +21,10 @@ export function nextVisibleItem(items: readonly ConfigNavItem[], current: Config
   return items[(Math.max(0, index) + direction + items.length) % items.length]!;
 }
 
-/// Left-hand grouped navigation of the configuration workspace: four
-/// `role="group"` blocks with a non-focusable heading, ten `role="tab"` items
-/// and roving tabindex across the whole list. Items that stay on the local
-/// layer while a thread is pinned carry the "Local" tag.
+/// Left-hand grouped navigation of the configuration workspace: the settings
+/// entry renders four `role="group"` blocks and ten `role="tab"` items; a
+/// pinned thread renders only the groups and items that belong to that thread.
+/// Roving tabindex cycles across the whole rendered list.
 export function ConfigWorkspaceSectionTabs({
   groups, active, labels, ariaLabel, narrow, busy, conflict, onNavigate,
 }: Props) {
@@ -47,7 +47,6 @@ export function ConfigWorkspaceSectionTabs({
             aria-selected={selected} tabIndex={selected ? 0 : -1}
             disabled={item.section !== "account" && (busy || conflict)}
             onClick={() => onNavigate(item)}>{labels(item.labelKey)}</button>
-          {item.localOnly && <span className="config-nav-tag" aria-label={labels("localTagLabel")}>{labels("localTag")}</span>}
         </div>;
       })}
     </div>)}

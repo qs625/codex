@@ -52,34 +52,35 @@ test("user scope renders four groups and ten items in order", () => {
   // Group labels are plain, non-focusable text.
   assert.equal([...markup.matchAll(/class="config-nav-group-label"/g)].length, 4);
   assert.doesNotMatch(markup, /class="config-nav-group-label"[^>]*tabindex/);
-  // Local-only tags only show while a thread is pinned.
+  // The settings entry never renders local-only tags.
   assert.doesNotMatch(markup, /config-nav-tag/);
 });
 
-test("thread scope keeps the local items visible with a Local tag", () => {
+test("thread scope renders only the thread's own groups and items", () => {
   const markup = renderTabs("thread", "config");
-  assert.deepEqual(renderedItems(markup).length, 10);
-  const items = [...markup.matchAll(/<div class="config-nav-item">([\s\S]*?)<\/div>/g)].map((match) => match[1]!);
-  assert.equal(items.length, 10);
-  const tagged = items.filter((item) => item.includes('aria-label="Local setting"')).map((item) => item.match(/data-tab-id="([a-z-]+)"/)![1]);
-  // Account + non-cloud Providers + three Application sub-pages.
-  assert.deepEqual(tagged, [
-    "config-section-account", "config-section-providers",
-    "config-section-application", "config-sub-terminal", "config-sub-mobile",
+  assert.deepEqual(renderedItems(markup), [
+    "config-section-config",
+    "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills",
   ]);
-  for (const item of items.filter((entry) => entry.includes("config-nav-tag"))) {
-    assert.match(item, /class="config-nav-tag" aria-label="Local setting">Local</);
-  }
+  assert.equal([...markup.matchAll(/role="group"/g)].length, 2);
+  assert.equal([...markup.matchAll(/role="tab"/g)].length, 5);
+  assert.equal([...markup.matchAll(/class="config-nav-group-label"/g)].length, 2);
+  assert.doesNotMatch(markup, /config-nav-tag/);
+  assert.doesNotMatch(markup, /Cloud account|Providers|Appearance &amp; language|Terminal|Mobile/);
 });
 
-test("a cloud thread's Providers item is not tagged local", () => {
+test("a cloud thread keeps Providers and hides the other local items", () => {
   const markup = renderTabs("thread", "config", null, true);
-  const tagged = [...markup.matchAll(/class="config-nav-tag"/g)].length;
-  // Account + appearance + terminal + mobile; Providers edits the sandbox User layer.
-  assert.equal(tagged, 4);
+  assert.deepEqual(renderedItems(markup), [
+    "config-section-config", "config-section-providers",
+    "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills",
+  ]);
+  assert.equal([...markup.matchAll(/role="group"/g)].length, 2);
+  assert.equal([...markup.matchAll(/role="tab"/g)].length, 6);
+  assert.doesNotMatch(markup, /config-nav-tag/);
 });
 
-test("roving tabindex follows the active item and disabling keeps Account reachable", () => {
+test("roving tabindex follows the active item and thread items disable while busy", () => {
   const thread = renderTabs("thread", "skills", null, false, { busy: true, conflict: false });
   assert.match(thread, /data-tab-id="config-section-skills"[^>]*aria-selected="true"[^>]*tabindex="0"|tabindex="0"[^>]*data-tab-id="config-section-skills"/);
   for (const id of ["config-section-config", "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills"]) {
@@ -89,7 +90,7 @@ test("roving tabindex follows the active item and disabling keeps Account reacha
   assert.doesNotMatch(user, /data-tab-id="config-section-account"[^>]*disabled|disabled=""[^>]*data-tab-id="config-section-account"/);
 });
 
-test("arrow-key navigation cycles through all ten items", () => {
+test("arrow-key navigation cycles through the rendered items", () => {
   const items = configNavGroups(false).flatMap((group) => group.items);
   assert.equal(items.length, 10);
   assert.equal(nextVisibleItem(items, items[9]!, 1), items[0]);
@@ -98,6 +99,10 @@ test("arrow-key navigation cycles through all ten items", () => {
   // A stored section that is not in the list starts from the first item.
   const unknown = { ...items[0]!, id: "unknown" };
   assert.equal(nextVisibleItem(items, unknown, 1), items[1]);
+  const threadItems = configNavGroups(true).flatMap((group) => group.items);
+  assert.equal(threadItems.length, 5);
+  assert.equal(nextVisibleItem(threadItems, threadItems[4]!, 1), threadItems[0]);
+  assert.equal(nextVisibleItem(threadItems, threadItems[0]!, -1), threadItems[4]);
 });
 
 test("legacy section preferences map to the default sub-page", () => {

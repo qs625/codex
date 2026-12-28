@@ -94,32 +94,31 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.getByRole("button", { name: "Open thread config", exact: true }).click();
     await page.getByText(/Thread Alpha thread/).waitFor();
     await page.waitForFunction(() => document.querySelector(".config-workspace-header")?.textContent?.includes("/work/A"));
-    // A thread's view keeps every navigation item; the local ones stay visible
-    // and carry the Local tag while the project-layer items stay untagged.
+    // A thread's view only shows the items that belong to that thread; local
+    // items and their groups are not rendered at all.
     assert.deepEqual(
       await page.locator('[role="tablist"] [role="tab"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-tab-id"))),
-      ["config-section-account", "config-section-config", "config-section-providers", "config-sub-execution",
-        "config-section-instructions", "config-section-compact", "config-section-skills",
-        "config-section-application", "config-sub-terminal", "config-sub-mobile"],
+      ["config-section-config", "config-sub-execution", "config-section-instructions", "config-section-compact", "config-section-skills"],
     );
-    assert.equal(await page.getByRole("tab", { name: "Cloud account", exact: true }).count(), 1);
-    assert.equal(await page.getByRole("tab", { name: "Providers", exact: true }).count(), 1);
-    assert.equal(await page.getByRole("tab", { name: "Appearance & language", exact: true }).count(), 1);
-    assert.equal(await page.locator(".config-nav-tag").count(), 5);
+    assert.equal(await page.getByRole("tab", { name: "Cloud account", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "Providers", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "Appearance & language", exact: true }).count(), 0);
+    assert.equal(await page.locator(".config-nav-tag").count(), 0);
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
     await page.getByText(/Thread Alpha thread/).waitFor();
     assert.match(await page.locator(".config-workspace-header").innerText(), /Thread Alpha thread · 项目层/);
     assert.match(await page.locator(".config-workspace-header").innerText(), /\/work\/A/);
     assert.doesNotMatch(await page.locator(".config-workspace-header").innerText(), /Thread：A/);
-    assert.equal(await page.getByRole("tab", { name: "云端账号", exact: true }).count(), 1);
-    assert.equal(await page.getByRole("tab", { name: "Provider", exact: true }).count(), 1);
-    assert.equal(await page.getByRole("tab", { name: "外观与语言", exact: true }).count(), 1);
-    // A local item opened from a thread view says so in its page heading.
-    await page.getByRole("tab", { name: "云端账号", exact: true }).click();
-    await page.getByRole("heading", { name: "云端账号 · 本机", exact: true }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "云端账号", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "Provider", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "外观与语言", exact: true }).count(), 0);
+    assert.equal(await page.locator(".config-nav-tag").count(), 0);
+    // The thread view never names a local layer in its header or headings.
+    assert.doesNotMatch(await page.locator(".config-workspace-header").innerText(), /本机/);
+    assert.doesNotMatch(await page.locator("#config-section-panel").innerText(), /本机/);
+    // Opening the local config restores all ten items with no Local tags.
     await page.getByRole("button", { name: "Open local config", exact: true }).click();
     await page.getByText("本机默认", { exact: true }).waitFor();
-    // Back on the local config every item is untagged.
     assert.equal(await page.getByRole("tab", { name: "云端账号", exact: true }).count(), 1);
     assert.equal(await page.getByRole("tab", { name: "Provider", exact: true }).count(), 1);
     assert.equal(await page.getByRole("tab", { name: "外观与语言", exact: true }).count(), 1);
