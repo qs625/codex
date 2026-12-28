@@ -3242,3 +3242,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-137（owner_dev_3，56daa13fa1，21 文件 +160/-717，分支 CI 1278530850306 succeeded 899s 8/8）→ PM review（configWorkspaceSections 删除 + configNavGroups 测试派生；FIELD_DEFINITIONS 静态表 + labelKey；pageTitle/pageHeadingIdFor 复用；350+ 行旧 analysis 死 CSS 删 + theme.test dead-selector 清单 31 类；RightPanel todoItems + App buildCurrentThreadTodoItems + lib/thread.ts 删除；ThreadAnalysisPanel expandedSection + useCallback + monitors.totalCount/eventCount；5 i18n key 删；Compact navCompact；INTER_AGENT_COLLAPSED_MAX_CHARS；InterAgentOrderedContent 死 props；ConfigWorkspace.css 重复声明）→ merge --no-ff → sia/main 96f24470b6 → push。
 - main push 后 morpheus ci 未自动触发（等 2 分钟 runs list 仍只有 445/446）→ 手动 `codebase pipeline run` 触发 main CI 447（1278591713794 @96f24470b6）。
 - 在途：T69-138（owner_dev_4，fix/t69-138-rust-p2，未见提交）、T69-139（owner_dev_2，fix/t69-139-acp-p1，未见提交）、T69-140（owner_dev_5，f797fc610e + c7e0c70c4f，分支 CI 待查）。
+
+## 2026-12-28 13:20–13:40 用户问 MCP tool 变化感知 → 派 T69-141（tools/list_changed 重拉）
+
+- 用户连问：运行时 MCP server 工具变了 agent 能否感知 / 重启后能否感知 / 新 turn 还是下次请求前更新 / 要不要塞 event / 先做 refresh event 先不做。
+- 已查证并回复：每 turn 只读 ManagedClient.tools 缓存；built_tools 在 turn 开始(491)与每次 sampling 请求前(889)都重建 turn_tool_inputs，所以目录一变下一次模型请求就生效；但运行中只有 refresh 触发才变。rmcp 0.15 会把 ToolListChangedNotification 派发给 ClientHandler::on_tool_list_changed（rmcp/src/handler/client.rs:59），我们 logging_client_handler.rs:84 只打日志。重启后重新 initialize+list_tools，能拿到新目录（rea 有落盘缓存例外）。结论：不做 event 注入；先做收到 list_changed 重拉。
+- 派 T69-141（a9aa75fb，owner_dev_7，dev-7，feat/t69-141-mcp-tools-refresh @ sia/main）：rmcp-client RmcpClient::initialize/ElicitationClientService/LoggingClientHandler 传 tools-changed signal → mcp-service ManagedClient 目录可刷新（dirty flag + 重拉 list_tools_for_client_uncached，失败保留旧目录并限流）→ connection_manager catalog/listed_tools_shared 在 dirty 时刷新；测试用 in-process fake server 发 list_changed 断言下一次 list_all_tools 返回新工具。
+- 在途：T69-138（owner_dev_4，fe0c964764 修正 watch fixture 后 CI 1278601485314 跑中）、T69-139（owner_dev_2，c4c340a0bc CI 1278628598786 跑中）、T69-141（owner_dev_7 新派）、main CI 448（1278601057026 @81def3c905 跑中）。
