@@ -3381,3 +3381,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 127（run 1279007900674 @0c7095cf7c，21:03:42 触发）到 22:03 仍 running 且 jobs 为空（timeCostSec 3554，jobRunId 3828822712 查 job-run 返回 404）→ 仍在排队未开始任何 step。对比：Capsule 122 1020s、123 1793s 成功（都在上午）；124 14:03 触发后卡到 15:24 cancel；125/126 同样排队 50+ 分钟 cancel。macOS runner 池从 14:00 起持续饱和。
 - 派 T69-171（owner_dev_6，任务面板 037bc3db-dd05-4889-8019-b6cc52773d9f，分支 fix/t69-171-usage-revision，dev-6 checkout）：仅 usage/token（TokenCount / ThreadContextUsageUpdated）追加不推进 DisplayRolloutItems::items_revision，避免活跃 turn 中 thread/read turn_projection_cache 反复失效；先只读核实投影不依赖 usage 事件、usage 字段来自独立 snapshot，再加回归测试（仅 usage 追加 revision 不变+缓存命中；普通 item 追加仍失效）。owner_dev_6 已 set_status doing。
 - 冷读其它候选（未派，等 Capsule 127 的细粒度 lap）：restart-history 增量追加（offset 级，避免活跃 thread 每次写后重扫 head）、projection cache 命中后仍 clone turns、冷持久化路径解析跳过 usage/token 噪声、selection RPC fan-out、虚拟列表首帧。
+
+## 2026-12-28 22:35–22:55 T69-171 合并 + main CI 472 绿；Capsule 127 cancel → Capsule 128；派 T69-172
+
+- T69-171（owner_dev_6，65842cb2ad，display_history.rs +164/-6，turn_flow.rs +47）：is_turn_projection_neutral 只认 TokenCount / ThreadContextUsageUpdated；append_owned_items 仅当 batch 含非中性 item 才 bump_revision；append_checkpoint 只在真正 push Group::Checkpoint 时 bump（usage-only / fallback 走 extend_from_slice，中性不 bump）；retain_events / retain_for_canonical_install 仍无条件 bump。5 个新测试。分支 CI 1279096986882 succeeded 738s 8/8 → merge --no-ff main 46c82bc394 → main CI 472（1279062252802）succeeded 844s。T69-171 done。
+- Capsule 127（1279007900674 @0c7095cf7c）21:03→22:54 一直 queued（110 分钟，无 step 开始，jobs 列表反复空）→ 22:54 cancel，重触发 Capsule 128（run 1279097435394 @46c82bc394，含 T69-171）。
+- 派 T69-172（owner_dev_6，任务 167aac01-63c2-44b9-b006-0b56ad9a2cd4，分支 fix/t69-172-restart-history-incremental）：restart_history_cache 对同 segment 纯追加做增量解析（只读 [old_len,new_len) 新增字节，按 RolloutRecorder 同 prefilter/is_restart_history_event_type/is_restart_history_item 规则），换段/截断/重写/解析错误回退全量；单测对比增量==全量。owner 已接单。
+- 备注：macOS runner 池（bitscloud-onesite-mac）自 14:00 起持续饱和（124/125/126/127 全部排队 50–110 分钟无 step）；CI Linux main 仍 ~14 分钟正常。
