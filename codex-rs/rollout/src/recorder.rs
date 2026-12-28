@@ -1054,7 +1054,11 @@ impl RolloutRecorder {
         end_offset: u64,
         max_len: usize,
     ) -> std::io::Result<Vec<u8>> {
-        let path = resolve_fold_path(path).await?;
+        let path = if path.is_dir() {
+            resolve_current_segment_path(path).await?
+        } else {
+            path.to_path_buf()
+        };
         let mut file = tokio::fs::File::open(path).await?;
         let file_len = file.metadata().await?.len();
         if end_offset > file_len {
