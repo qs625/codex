@@ -3413,3 +3413,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-174（owner_dev_8，/tmp/t69-174-report.md，只读）：(1) live thread 的 thread/read 仍走 projected resume（保留 durable metadata/run config/repair/instruction 契约），load_snapshot 88ms 主因是 include_latest_run_config=true 的 EOF 反向扫描（segment ~19.6MB/5164 行，无独立 thread_run_config_updated 行）；(2) instr_ms 68.8ms 是 AgentsMdManager::user_instruction_assembly_with_fs 每次无缓存全量发现+读取（cwd ancestors 找 .git/AGENTS.md + ~/.morpheus/instructions 等），settings_lock 仅 0.000125ms，非锁竞争；(3) queue_wait 270ms 是同 thread thread/input（284ms，loaded_projected，resume_load 88.9 + resume_projected_read 53.7 + apply_metadata 31.2 + listener 193.6）独占 per-thread 串行队列所致，不是 resume_lock（0.0015ms）也不是另一 thread 的 1824ms input。建议顺序：P0 run-config 有界查找；P1 instruction 缓存（按 effective config/cwd/path + 文件 mtime/size）；P1 live-unchanged fast path（高风险）；P2 stat-keyed snapshot cache；P2 纯 view 读分离再改共享队列。任务 done。
 - 派 T69-175（owner_dev_3，任务 7c9061d0-ec21-46d0-89b5-ae65ee9af060，分支 fix/t69-175-runconfig-bounded-lookup，基线 b07efa6922）：消除/缩短 include_latest_run_config 的 EOF 全段反向扫描（权威 live/state-DB run config 或 有界尾部/索引），保留 stale repair 契约 + 单测（live unchanged / 新增 run_config 更新 / stale repair / compaction 换段 / 无 run_config）。
 - 在途：T69-172（owner_dev_6 实现中）、T69-175（owner_dev_3）。
+
+## 2026-12-29 00:15–00:20 派 T69-176（instruction 组装缓存）
+
+- 派 T69-176（owner_dev_4，任务 c48317d7-4a36-44c7-b0a6-f4a9fd7bf435，分支 fix/t69-176-instruction-assembly-cache，基线 b07efa6922）：AgentsMdManager 指令组装加进程级缓存（键 = effective config + 候选文件 canonical path/mtime/size，每次 resume stat 校验；共享给 instruction_sources；语义/顺序不变）+ 单测（命中、编辑失效、目录增删失效、config 变化失效、无文件、顺序一致）。
+- 在途：T69-172（owner_dev_6 实现中）、T69-175（owner_dev_3，doing）、T69-176（owner_dev_4）。
+- Capsule 0f7e03bb 生效后 00:00–00:20 无新的 thread/read 样本（只有 00:01:33 thread/input 与 00:06 504 错误日志），细粒度 lap 数据待用户再打开冷 thread。
