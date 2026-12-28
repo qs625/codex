@@ -1,0 +1,24 @@
+name: probe ci variables
+trigger:
+  manual: {}
+
+jobs:
+  probe:
+    name: Probe variables
+    image: python3.11.3:1.2
+    envs:
+      A_VARS: ${{ Vars.TOS_ACCESS_KEY_ID }}
+      B_VARIABLES: ${{ Variables.TOS_ACCESS_KEY_ID }}
+      C_SECRETS: ${{ Secrets.TOS_ACCESS_KEY_ID }}
+      D_ENV: ${{ Env.TOS_ACCESS_KEY_ID }}
+      E_CI_VARIABLES: ${{ CI_Variables.TOS_ACCESS_KEY_ID }}
+      F_PIPELINE_VARIABLES: ${{ Pipeline.Variables.TOS_ACCESS_KEY_ID }}
+      G_EVENT_VARS: ${{ Event.Vars.TOS_ACCESS_KEY_ID }}
+      H_CONTEXT: ${{ Context.TOS_ACCESS_KEY_ID }}
+    steps:
+      - name: Probe
+        commands:
+          - set -Eeo pipefail
+          - echo "plain_len=${#TOS_ACCESS_KEY_ID} plain_sk_len=${#TOS_SECRET_ACCESS_KEY}"
+          - echo "A_VARS_len=${#A_VARS} B_VARIABLES_len=${#B_VARIABLES} C_SECRETS_len=${#C_SECRETS} D_ENV_len=${#D_ENV} E_CI_VARIABLES_len=${#E_CI_VARIABLES} F_PIPELINE_VARIABLES_len=${#F_PIPELINE_VARIABLES} G_EVENT_VARS_len=${#G_EVENT_VARS} H_CONTEXT_len=${#H_CONTEXT}"
+          - env | cut -d= -f1 | sort | grep -i -E "TOS|ACCESS|SECRET|VAR|CI_" | head -40
