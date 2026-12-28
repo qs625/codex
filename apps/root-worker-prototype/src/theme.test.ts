@@ -236,3 +236,37 @@ test("dark theme: provider badges and provider description stay readable", () =>
     ),
   );
 });
+
+test("dark theme: sidebar row action hover keeps the row background only", () => {
+  const theme = readCss(new URL("./theme.css", import.meta.url));
+  for (const selector of [
+    ".chat-delete-button:hover",
+    ".chat-delete-button:focus-visible",
+    ".tree-delete-button:hover",
+    ".tree-delete-button:focus-visible",
+    ".cloud-agent-sidebar-delete:hover",
+    ".cloud-agent-sidebar-delete:focus-visible",
+  ]) {
+    assert.equal(darkValue(theme, selector, "color"), "var(--status-danger)", selector);
+    assert.equal(
+      darkValue(theme, selector, "background"),
+      undefined,
+      `${selector} must not paint its own background in dark theme`,
+    );
+  }
+  for (const selector of [
+    ".chat-config-button:hover",
+    ".chat-config-button:focus-visible",
+    ".tree-config-button:hover",
+    ".tree-config-button:focus-visible",
+    ".cloud-agent-sidebar-config:hover",
+    ".cloud-agent-sidebar-config:focus-visible",
+  ]) {
+    assert.equal(darkValue(theme, selector, "color"), "var(--text-primary)", selector);
+    assert.equal(
+      darkValue(theme, selector, "background"),
+      undefined,
+      `${selector} must not paint its own background in dark theme`,
+    );
+  }
+});

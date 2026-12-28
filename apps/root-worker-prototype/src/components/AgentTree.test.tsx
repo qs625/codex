@@ -629,38 +629,43 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
     ),
     "hover reveals the delete action",
   );
-  // Revealed actions sit on an opaque scrim so the label underneath never
-  // shows through the icons, and the scrim only appears on hover/focus.
-  assertCssDeclarations(css, ".sidebar .tree-node-row:has(> .tree-delete-button)::after", {
-    content: "\"\"",
-    position: "absolute",
-    top: "4px",
-    right: "0",
-    width: "56px",
-    height: "24px",
-    opacity: "0",
-    "pointer-events": "none",
-  });
-  assert.ok(
-    css.some(
-      (rule) =>
-        rule.selector.includes(
-          ".tree-node-row:has(> .tree-delete-button):hover::after",
-        ) &&
-        rule.declarations.get("opacity") === "1",
-    ),
-    "hover reveals the action scrim",
+  // No scrim overlay: the row's own hover/selected background is the only
+  // surface, and the row button reserves a right gutter only while the
+  // actions are revealed so the label never flows under the icons.
+  assert.equal(
+    css.some((rule) => rule.selector.includes(".tree-node-row") && rule.selector.includes("::after")),
+    false,
+    "no scrim ::after behind the row actions",
   );
-  assert.ok(
-    css.some(
-      (rule) =>
-        rule.selector.includes(
-          ".tree-node-row:has(> .tree-delete-button):focus-within::after",
-        ) &&
-        rule.declarations.get("opacity") === "1",
-    ),
-    "keyboard focus reveals the action scrim",
+  for (const selector of [
+    ".sidebar .tree-node > .tree-node-row:has(> .tree-delete-button):hover > .tree-node-button",
+    ".sidebar .tree-node > .tree-node-row:has(> .tree-delete-button):focus-within > .tree-node-button",
+  ]) {
+    assertCssDeclarations(css, selector, { "padding-right": "56px" });
+  }
+  // The row surface stays lit while the pointer/keyboard focus sits on the
+  // overlaid buttons, so they never need a background of their own.
+  assertCssDeclarations(
+    css,
+    ".sidebar .tree-node > .tree-node-row:hover > .tree-node-button:not(.selected)",
+    {
+      background: "var(--bg-hover)",
+      color: "var(--text-primary)",
+    },
   );
+  assertCssDeclarations(
+    css,
+    ".sidebar .tree-node > .tree-node-row:focus-within > .tree-node-button:not(.selected)",
+    {
+      background: "var(--bg-hover)",
+      color: "var(--text-primary)",
+    },
+  );
+  // The config/delete buttons paint no background of their own: only the row
+  // surface behind them shows.
+  for (const selector of [".tree-config-button:hover", ".tree-delete-button:hover"]) {
+    assertCssPropertyAbsent(css, selector, "background");
+  }
   for (const selector of [
     ".sidebar .tree-node > .tree-node-row > .tree-config-button",
     ".sidebar .tree-node > .tree-node-row > .tree-delete-button",

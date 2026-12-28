@@ -1122,12 +1122,10 @@
 }
 
 .ui-row__act:hover {
-  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
 .ui-row__act--danger:hover {
-  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
   color: var(--status-danger);
 }
 
@@ -1172,7 +1170,6 @@
 .tree-config-button:focus-visible,
 .chat-config-button:hover,
 .chat-config-button:focus-visible {
-  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
@@ -1180,7 +1177,6 @@
 .tree-delete-button:focus-visible,
 .chat-delete-button:hover,
 .chat-delete-button:focus-visible {
-  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
   color: var(--status-danger);
 }
 
