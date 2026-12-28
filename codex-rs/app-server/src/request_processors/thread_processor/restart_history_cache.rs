@@ -8,7 +8,14 @@
 //!
 //! The cache stores the projected events, never the raw items, and is keyed by
 //! a cheap stat of the segment the read would use. A cache hit skips the read
-//! entirely; a miss behaves exactly like today.
+//! entirely. When the same segment grows, the cached committed prefix is reused
+//! and only bytes after its consumed offset are scanned; segment switches,
+//! truncations, rewrites, and unverifiable boundary changes fall back to a full
+//! rescan. Incremental reuse also requires the same live writer open-segment
+//! generation, so a reopen or segment switch always forces a full rescan.
+//! This assumes the live rollout segment is append-only: an external in-place
+//! truncate or rewrite is not detected by the generation token. Failures are
+//! never cached.
 //!
 //! Note: `read_restart_history_items` deliberately reads only the *current*
 //! segment. That is existing behavior, not a bug, and this cache must not widen
@@ -48,6 +55,9 @@ const RETAINED_THREADS: usize = 256;
 /// Per-thread restart-history locks are only rendezvous points, so the map
 /// holds `Weak` references and sweeps dead slots once it grows past this size.
 const RETAINED_THREAD_LOCKS: usize = 256;
+/// Number of bytes immediately before the committed offset retained in the
+/// cache to prove the prefix boundary still belongs to the same file content.
+pub(crate) const PREFIX_BOUNDARY_BYTES: usize = 64;
 
 /// Identity of the durable content a read would observe.
 ///
@@ -58,17 +68,60 @@ const RETAINED_THREAD_LOCKS: usize = 256;
 /// hide an equal-length rewrite within the same tick; that is accepted here
 /// because the rollout writer only ever appends, and the segment path covers
 /// the one case that replaces the file wholesale (segment switch).
+///
+/// `writer_generation` is the authoritative append-only proof for a live local
+/// writer. It changes on recorder creation, writer reopen, and segment switch,
+/// while staying fixed for every append within one open segment. Incremental
+/// reuse requires an equal, non-`None` generation; a file without a live writer
+/// generation can still be cached by full rescan, but never extended. This token
+/// does not detect an external in-place truncate or rewrite of a live segment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RestartHistoryKey {
     segment_path: PathBuf,
     file_len: u64,
     modified: Option<SystemTime>,
+    /// File identity where the platform exposes one. Combined with the retained
+    /// boundary bytes, this rejects truncate-and-regrow on the same path without
+    /// rereading the committed prefix.
+    file_identity: Option<(u64, u64)>,
+    /// Live writer open-segment generation, when the local store owns a healthy
+    /// recorder for this thread.
+    writer_generation: Option<u64>,
+}
+
+impl RestartHistoryKey {
+    pub(crate) fn segment_path(&self) -> &Path {
+        &self.segment_path
+    }
+
+    pub(crate) fn file_len(&self) -> u64 {
+        self.file_len
+    }
+
+    pub(crate) fn writer_generation(&self) -> Option<u64> {
+        self.writer_generation
+    }
 }
 
 struct Entry {
     key: RestartHistoryKey,
     last_used: u64,
     events: Arc<Vec<RuntimeRestartHistoryEvent>>,
+    /// Number of `events` that came from newline-terminated lines. Events
+    /// projected from a final line without a trailing newline live after this
+    /// boundary and are reparsed on the next read.
+    committed_event_count: usize,
+    /// Absolute byte offset through the last newline-terminated line already
+    /// folded into `events`. Bytes after this offset are left pending until a
+    /// later read re-observes them together with whatever was appended.
+    consumed_offset: u64,
+    /// Whether `committed_event_count` and `consumed_offset` were produced by
+    /// the chunk scanner. Fallback reads cannot distinguish a pending tail
+    /// from committed lines, so they must never seed an incremental scan.
+    incremental_safe: bool,
+    /// Last bytes up to `consumed_offset`. Re-read before an incremental scan
+    /// to prove the committed prefix still ends at the same content.
+    prefix_boundary: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -99,8 +152,16 @@ pub(crate) fn shared() -> &'static RestartHistoryCache {
 /// `rollout_path`. The base path is the *old* segment after a switch, so keying
 /// on it would silently tie cache identity to the reader's own fallback. Callers
 /// treat `Err` as "do not use the cache", so this can only cost a cache miss.
+#[cfg(test)]
 pub(crate) async fn key_for_rollout_path(
     rollout_path: &Path,
+) -> std::io::Result<RestartHistoryKey> {
+    key_for_rollout_path_with_generation(rollout_path, None).await
+}
+
+pub(crate) async fn key_for_rollout_path_with_generation(
+    rollout_path: &Path,
+    writer_generation: Option<u64>,
 ) -> std::io::Result<RestartHistoryKey> {
     let segment_path = rollout::resolve_current_segment_path(rollout_path).await?;
     let metadata = tokio::fs::metadata(&segment_path).await?;
@@ -108,7 +169,69 @@ pub(crate) async fn key_for_rollout_path(
         segment_path,
         file_len: metadata.len(),
         modified: metadata.modified().ok(),
+        file_identity: file_identity(&metadata),
+        writer_generation,
     })
+}
+
+fn file_identity(metadata: &std::fs::Metadata) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some((metadata.dev(), metadata.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        None
+    }
+}
+
+/// Snapshot of the previous cache entry handed to a builder while the
+/// per-thread lock is held.
+#[derive(Clone)]
+pub(crate) struct EntrySnapshot {
+    segment_path: PathBuf,
+    file_len: u64,
+    file_identity: Option<(u64, u64)>,
+    writer_generation: Option<u64>,
+    consumed_offset: u64,
+    committed_event_count: usize,
+    events: Arc<Vec<RuntimeRestartHistoryEvent>>,
+    incremental_safe: bool,
+    prefix_boundary: Vec<u8>,
+}
+
+impl EntrySnapshot {
+    pub(crate) fn can_extend_to(&self, key: &RestartHistoryKey) -> bool {
+        self.incremental_safe
+            && self.segment_path == key.segment_path
+            && key.file_len > self.file_len
+            && self.consumed_offset <= key.file_len
+            && (key.file_identity.is_none() || key.file_identity == self.file_identity)
+            && self.writer_generation.is_some()
+            && self.writer_generation == key.writer_generation
+    }
+
+    pub(crate) fn consumed_offset(&self) -> u64 {
+        self.consumed_offset
+    }
+
+    pub(crate) fn committed_events(&self) -> &[RuntimeRestartHistoryEvent] {
+        &self.events[..self.committed_event_count.min(self.events.len())]
+    }
+
+    pub(crate) fn committed_prefix_matches(&self, boundary: &[u8]) -> bool {
+        self.consumed_offset == 0 || boundary == self.prefix_boundary
+    }
+}
+
+pub(crate) struct RestartHistoryComputed {
+    pub(crate) events: Vec<RuntimeRestartHistoryEvent>,
+    pub(crate) committed_event_count: usize,
+    pub(crate) consumed_offset: u64,
+    pub(crate) incremental_safe: bool,
+    pub(crate) prefix_boundary: Vec<u8>,
 }
 
 impl RestartHistoryCache {
@@ -122,6 +245,7 @@ impl RestartHistoryCache {
         clippy::await_holding_invalid_type,
         reason = "per-thread cache guard must stay held across build().await so concurrent reads of the same thread serialize and only one builder runs (double-checked after acquiring)"
     )]
+    #[cfg(test)]
     pub(crate) async fn get_or_compute<F, Fut>(
         &self,
         thread_id: ThreadId,
@@ -159,8 +283,91 @@ impl RestartHistoryCache {
         }
         let events = build().await.ok()?;
         let events = Arc::new(events);
-        self.publish(thread_id, key, Arc::clone(&events));
+        let consumed_offset = key.file_len;
+        self.publish(
+            thread_id,
+            key,
+            events.len(),
+            consumed_offset,
+            false,
+            Vec::new(),
+            Arc::clone(&events),
+        );
         Some(events)
+    }
+
+    /// Cache-aware builder that can reuse a previous entry when the segment
+    /// only grew, while keeping failures uncached and per-thread serialization.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "per-thread cache guard must stay held across build().await so concurrent reads of the same thread serialize and only one builder runs (double-checked after acquiring)"
+    )]
+    pub(crate) async fn get_or_compute_with_previous<F, Fut>(
+        &self,
+        thread_id: ThreadId,
+        key: RestartHistoryKey,
+        build: F,
+    ) -> Option<Arc<Vec<RuntimeRestartHistoryEvent>>>
+    where
+        F: FnOnce(Option<EntrySnapshot>) -> Fut,
+        Fut: std::future::Future<Output = std::io::Result<RestartHistoryComputed>>,
+    {
+        if let Some(hit) = self.lookup(thread_id, &key) {
+            return Some(hit);
+        }
+        let lock = {
+            let mut locks = self
+                .thread_locks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if locks.len() >= RETAINED_THREAD_LOCKS {
+                locks.retain(|_, lock| lock.strong_count() != 0);
+            }
+            match locks.get(&thread_id).and_then(Weak::upgrade) {
+                Some(lock) => lock,
+                None => {
+                    let lock = Arc::new(tokio::sync::Mutex::new(()));
+                    locks.insert(thread_id, Arc::downgrade(&lock));
+                    lock
+                }
+            }
+        };
+        let _guard = lock.lock().await;
+        if let Some(hit) = self.lookup(thread_id, &key) {
+            return Some(hit);
+        }
+        let previous = self.snapshot(thread_id);
+        let computed = build(previous).await.ok()?;
+        let events = Arc::new(computed.events);
+        self.publish(
+            thread_id,
+            key,
+            computed.committed_event_count,
+            computed.consumed_offset,
+            computed.incremental_safe,
+            computed.prefix_boundary,
+            Arc::clone(&events),
+        );
+        Some(events)
+    }
+
+    fn snapshot(&self, thread_id: ThreadId) -> Option<EntrySnapshot> {
+        let entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry = entries.get(&thread_id)?;
+        Some(EntrySnapshot {
+            segment_path: entry.key.segment_path.clone(),
+            file_len: entry.key.file_len,
+            file_identity: entry.key.file_identity,
+            writer_generation: entry.key.writer_generation,
+            consumed_offset: entry.consumed_offset,
+            committed_event_count: entry.committed_event_count,
+            events: Arc::clone(&entry.events),
+            incremental_safe: entry.incremental_safe,
+            prefix_boundary: entry.prefix_boundary.clone(),
+        })
     }
 
     fn lookup(
@@ -194,6 +401,10 @@ impl RestartHistoryCache {
         &self,
         thread_id: ThreadId,
         key: RestartHistoryKey,
+        committed_event_count: usize,
+        consumed_offset: u64,
+        incremental_safe: bool,
+        prefix_boundary: Vec<u8>,
         events: Arc<Vec<RuntimeRestartHistoryEvent>>,
     ) {
         let tick = self.next_tick();
@@ -207,6 +418,10 @@ impl RestartHistoryCache {
                 key,
                 last_used: tick,
                 events,
+                committed_event_count,
+                consumed_offset,
+                incremental_safe,
+                prefix_boundary,
             },
         );
         while entries.len() > RETAINED_THREADS {
@@ -260,7 +475,15 @@ mod tests {
             segment_path: PathBuf::from("/tmp/rollout.jsonl"),
             file_len: len,
             modified: None,
+            file_identity: None,
+            writer_generation: None,
         }
+    }
+
+    fn key_with_generation(len: u64, generation: u64) -> RestartHistoryKey {
+        let mut key = key(len);
+        key.writer_generation = Some(generation);
+        key
     }
 
     #[tokio::test]
@@ -349,6 +572,73 @@ mod tests {
             second.len(),
             2,
             "a new event on disk must not serve the old history"
+        );
+    }
+
+    #[tokio::test]
+    async fn incremental_snapshot_requires_matching_prefix_boundary() {
+        let cache = RestartHistoryCache::default();
+        let thread_id = ThreadId::new();
+
+        let _ = cache
+            .get_or_compute_with_previous(thread_id, key_with_generation(10, 1), |_| async {
+                Ok(RestartHistoryComputed {
+                    events: vec![event("before")],
+                    committed_event_count: 1,
+                    consumed_offset: 10,
+                    incremental_safe: true,
+                    prefix_boundary: b"prefix-10\n".to_vec(),
+                })
+            })
+            .await
+            .expect("initial build succeeds");
+
+        let snapshot = cache.snapshot(thread_id).expect("snapshot exists");
+        let mut grown = key_with_generation(20, 1);
+        grown.segment_path = snapshot.segment_path.clone();
+        assert!(snapshot.can_extend_to(&grown));
+        assert!(snapshot.committed_prefix_matches(b"prefix-10\n"));
+        assert!(
+            !snapshot.committed_prefix_matches(b"rewritten\n"),
+            "changed boundary bytes must reject incremental reuse"
+        );
+    }
+
+    #[tokio::test]
+    async fn incremental_snapshot_requires_matching_writer_generation() {
+        let cache = RestartHistoryCache::default();
+        let thread_id = ThreadId::new();
+
+        let _ = cache
+            .get_or_compute_with_previous(thread_id, key_with_generation(10, 1), |_| async {
+                Ok(RestartHistoryComputed {
+                    events: vec![event("before")],
+                    committed_event_count: 1,
+                    consumed_offset: 10,
+                    incremental_safe: true,
+                    prefix_boundary: b"prefix-10\n".to_vec(),
+                })
+            })
+            .await
+            .expect("initial build succeeds");
+
+        let snapshot = cache.snapshot(thread_id).expect("snapshot exists");
+        let mut same_generation = key_with_generation(20, 1);
+        same_generation.segment_path = snapshot.segment_path.clone();
+        assert!(snapshot.can_extend_to(&same_generation));
+
+        let mut reopened = key_with_generation(20, 2);
+        reopened.segment_path = snapshot.segment_path.clone();
+        assert!(
+            !snapshot.can_extend_to(&reopened),
+            "a writer reopen must reject incremental reuse"
+        );
+
+        let mut no_generation = key(20);
+        no_generation.segment_path = snapshot.segment_path.clone();
+        assert!(
+            !snapshot.can_extend_to(&no_generation),
+            "a missing live writer generation must reject incremental reuse"
         );
     }
 
@@ -653,6 +943,27 @@ mod tests {
         let first = key_for_rollout_path(&path).await.expect("stat");
         let second = key_for_rollout_path(&path).await.expect("stat");
         assert_eq!(first, second, "an unchanged file must produce the same key");
+    }
+
+    #[tokio::test]
+    async fn key_distinguishes_writer_generations_for_the_same_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout.jsonl");
+        tokio::fs::write(&path, "{\"a\":1}\n").await.expect("write");
+
+        let first = key_for_rollout_path_with_generation(&path, Some(1))
+            .await
+            .expect("stat generation 1");
+        let second = key_for_rollout_path_with_generation(&path, Some(2))
+            .await
+            .expect("stat generation 2");
+        let unknown = key_for_rollout_path(&path).await.expect("stat no generation");
+
+        assert_ne!(first, second, "a writer reopen must change the cache key");
+        assert_ne!(
+            first, unknown,
+            "a file without a live writer must not reuse a live-writer entry"
+        );
     }
 
     /// A manifest that parses but declares an unsupported version must surface
