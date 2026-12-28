@@ -3169,3 +3169,16 @@ Earlier records are archived verbatim and do not override the active queue:
 - 09:45 T69-132（owner_dev，7793537440，2 文件 +113/-22，分支 CI 1278510499330 succeeded 572s 8/8）→ PM review → merge --no-ff → sia/main 21987bfa5d → push → main CI 444（1278558764290）succeeded 725s。T69-132 任务板 7fd7fccf done。残余：跨 RPC code/message 统一未做（按 brief 保持 wire）；缓存类 test-only pub 方法未动。
 - T69-32 RDS 逃逸工单 122989563 仍一级审批（francis.yuan），bpm list 可查；RDS alter 工单格式参考 122729383（rds bpm get 122729383 → workflow_config 1341、config dbname sia_cp / region tjdt / sql）。通过后提交 0014 + 0015 alter 工单（每表一条 DDL）→ execute → control SCM build 1.0.0.124 → TCE upgrade → 线上验证。
 - 10:00 T69-127 审计项：已修 P1-1/P1-2/P2-1/P2-2/P2-3/P2-4/P2-5/P3-1/P3-2/P3-3；剩 P3-4 残余（listing.rs timing 包装）与 close_agent_archive 同类顺序问题。
+
+## 2026-12-28 10:05–10:40 T69-32 RDS 0014/0015 已执行；T69-133 派发并 CI 重试中
+
+- 10:10 派 T69-133（5853cddd-e483-4f2f-a05b-df68643b9a72，owner_dev，fix/t69-133-close-agent-archive-order @21987bfa5d）：close_agent_archive.rs archive_closed_agent_thread 先 archive_thread 成功再 prepare_thread_for_archive + 通知。owner 提交 3e994358ea（close_agent_archive.rs +9/-2、tests +233），分支 CI 1278558793730 首跑 service-crate-tests failed（tool-service domains::mcp::tests::changed_schema_for_same_tool_is_retried_then_warns_again，106 passed 1 failed，左 2 右 1，疑 flake），已 retry。
+- 10:25 T69-32 RDS 逃逸 BPM 122989563 完成（jianwei.shi）→ 提交 DDL 工单：122994769（0014 ALTER morpheus_instances ADD server_id + KEY）、122994787（0015 CREATE TABLE morpheus_servers），workflow_config_id 1341、dbname sia_cp、region tjdt、--no-auto-execute；审批通过后 10:33 bytedcli rds bpm execute <id> → 两张工单 执行成功。
+- 10:35 控制面 main d712453 已含 step4（0b5bbca）+ step5（e7517a9）+ T69-123（d712453）；SCM 1.0.0.123 构建于 d712453（含 server_id/ servers 表 SQL），但 TCE 1.0.0.123 在 08:37 上线时 DB 尚无 0014/0015 列/表（10:33 才执行）→ 需立刻检查控制面 pod 日志有无 unknown column / table doesn't exist，必要时重建 pod 或重发 1.0.0.124。
+
+## 2026-12-28 10:40–11:15 T69-133 合并；T69-32 RDS 0014/0015 生效；控制面日志核实
+
+- 10:43 T69-133（owner_dev，3e994358ea，2 文件 +240/-2，分支 CI 1278549156610 succeeded 731s；首跑 1278558793730 因 tool-service 并发 flaky 失败后自动恢复 succeeded）→ PM review → merge --no-ff → sia/main 3284bc8c7d → push → main CI 445（1278570812162）与 446（1278527831810）均已触发（重复触发，跑 446 即可）。
+- 10:40 RDS 核验：rds db query sia_cp 'DESCRIBE morpheus_instances' --region tjdt 含 server_id varchar(64) NOT NULL DEFAULT 'default' MUL；DESCRIBE morpheus_servers 存在（10 列）；SELECT server_id, COUNT(*) FROM morpheus_instances GROUP BY server_id → default 5 条；morpheus_servers 0 行（预期，单 server 合成 default）。
+- 控制面日志核实：08:37 上线的 1.0.0.123 在 DB 缺列期间（01:02Z–02:33Z）有 390 条 Unknown column 'i.server_id'；10:33:30Z 之后无新增（tail 至 03:03Z 仅 model proxy 正常日志），/morpheus/ 302、/api/servers 401、/api/instances 401，2 pod Running。风险已消除，无需重发。
+- 11:13 用户问进度 → 已 reply（客户端 Capsule 122 生效 + 445/446 跑中；控制面 1.0.0.123 在线；RDS 0014/0015 生效；待用户定 TOS 方案 + T69-32 后续）。
