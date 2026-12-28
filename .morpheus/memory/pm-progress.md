@@ -3481,3 +3481,7 @@ Earlier records are archived verbatim and do not override the active queue:
 
 - T69-177（owner_dev_2，任务 03f74f67-6abe-4f45-bd7f-04b7f60760ee，分支 fix/t69-177-turns-copy-elimination，基线 main b49ddb55c2）：按 T69-173 设计消除 thread/read include_turns=true 命中路径的 turns 深拷贝（view_proj_turns_copy_ms 实测 14.04 / 9.19 / 2.66ms）；必须保留 MCP image 裁剪、effective init context 恢复、active command exit reconcile 语义；wire schema/TS 不变。候选：Thread.turns 内部 Arc/COW 或局部无后处理快速路径。
 - Capsule 130 生效后：06:50:29 telebot 冷读 handler 184.9 / auto_resume 163.3（full_store_read 66.4 + restore 51.1）/ view 18.8（lookup 12.6 + copy 2.7）/ persisted_history ~0；06:49:33 主 thread 是旧进程样本（Capsule 129，persisted_history 309）。
+## 2026-12-29 07:15 T69-177 方案确认（Turn.items COW）
+
+- owner_dev_2：选定最小方案 = Turn.items: Vec<ThreadItem> 改为 COW 共享包装（内部 Arc<Vec<ThreadItem>> + Deref/DerefMut + 手写 serde 输出数组），wire schema/TS 不变（ThreadExport 用 schemars(with)/ts(as) 保持 items: Array<ThreadItem>）；thread.turns = turns.as_ref().clone() 只克隆 49 个 Turn 小字段 + Arc bump（预计 14ms → ~0.05ms）；MCP image 裁剪/effective init context 恢复/active command exit reconcile 均先只读预检、只对受影响 turn 做 Arc::make_mut。预计 30-45 分钟出 commit + CI。
+- 07:10 前 dev-2 无改动是 owner 在做只读调研/方案比对，非被打断。
