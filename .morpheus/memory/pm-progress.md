@@ -3375,3 +3375,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-170（owner_dev_8，e51c4d6835，toolInspector.ts 33 行 + test 131 行）：selectInspectableToolTransactionIds 改单遍 collectInspectableToolItemIds；benchmark seg0 8.67→0.41ms / seg1 11.62→0.30ms；CI 1278994990338 succeeded 1082s 8/8 → merge --no-ff main 0c7095cf7c → main CI 471（1279022849282）succeeded 1001s。T69-170 done。
 - Capsule 126（run 1278935766018 @9669c8f5fb）20:12 触发，job 3828286082 排队/重调度 50 分钟无任何 step 开始（timeCostSec 3059，jobs 列表时有时无）→ 21:03 cancel，重触发 Capsule 127（run 1279007900674 @0c7095cf7c，含 T69-170）。当前 macOS runner 队列很慢（capsule 124/126 都排很久）。
 - 用户连问冷 thread 慢；已回复 T69-168/169 结论与后续计划（见上节）。
+
+## 2026-12-28 22:00–22:05 冷读优化派发 T69-171；Capsule 127 仍在 macOS runner 排队
+
+- Capsule 127（run 1279007900674 @0c7095cf7c，21:03:42 触发）到 22:03 仍 running 且 jobs 为空（timeCostSec 3554，jobRunId 3828822712 查 job-run 返回 404）→ 仍在排队未开始任何 step。对比：Capsule 122 1020s、123 1793s 成功（都在上午）；124 14:03 触发后卡到 15:24 cancel；125/126 同样排队 50+ 分钟 cancel。macOS runner 池从 14:00 起持续饱和。
+- 派 T69-171（owner_dev_6，任务面板 037bc3db-dd05-4889-8019-b6cc52773d9f，分支 fix/t69-171-usage-revision，dev-6 checkout）：仅 usage/token（TokenCount / ThreadContextUsageUpdated）追加不推进 DisplayRolloutItems::items_revision，避免活跃 turn 中 thread/read turn_projection_cache 反复失效；先只读核实投影不依赖 usage 事件、usage 字段来自独立 snapshot，再加回归测试（仅 usage 追加 revision 不变+缓存命中；普通 item 追加仍失效）。owner_dev_6 已 set_status doing。
+- 冷读其它候选（未派，等 Capsule 127 的细粒度 lap）：restart-history 增量追加（offset 级，避免活跃 thread 每次写后重扫 head）、projection cache 命中后仍 clone turns、冷持久化路径解析跳过 usage/token 噪声、selection RPC fan-out、虚拟列表首帧。
