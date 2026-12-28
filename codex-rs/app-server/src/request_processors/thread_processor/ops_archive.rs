@@ -91,64 +91,72 @@ impl ThreadRequestProcessor {
 
         // Thread hierarchy is client-owned; the server archives exactly this
         // thread and never cascades into a server-side spawn subtree.
-        let mut archive_thread_id: Option<ThreadId> = None;
+        //
+        // Store error policy:
+        // - A requested thread with no rollout (or metadata pointing at a
+        //   missing rollout file) is idempotent success and still emits
+        //   `thread/archived`, so the client can remove its possibly stale row.
+        // - An already archived thread is idempotent success without emitting
+        //   another notification.
+        // - Other store failures stay errors and, crucially, must be returned
+        //   before live state is torn down so a failed archive never leaves the
+        //   thread half-removed.
         let parent_read_started = trace_enabled.then(std::time::Instant::now);
         match self
             .thread_store
             .read_thread(StoreReadThreadParams {
                 thread_id,
-                include_archived: false,
+                include_archived: true,
                 include_history: false,
             })
             .await
         {
             Ok(thread) => {
-                if thread.archived_at.is_none() {
-                    if let Some(rollout_path) = thread.rollout_path.as_ref() {
-                        match tokio::fs::try_exists(rollout_path).await {
-                            Ok(true) => {}
-                            Ok(false) => {
-                                return Ok((ThreadArchiveResponse {}, vec![params.thread_id]));
-                            }
-                            Err(err) => {
-                                return Err(internal_error(format!(
-                                    "failed to inspect rollout path for thread id {thread_id}: {err}"
-                                )));
-                            }
+                if thread.archived_at.is_some() {
+                    return Ok((ThreadArchiveResponse {}, Vec::new()));
+                }
+                if let Some(rollout_path) = thread.rollout_path.as_ref() {
+                    match tokio::fs::try_exists(rollout_path).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            return Ok((ThreadArchiveResponse {}, vec![params.thread_id]));
+                        }
+                        Err(err) => {
+                            return Err(internal_error(format!(
+                                "failed to inspect rollout path for thread id {thread_id}: {err}"
+                            )));
                         }
                     }
-                    archive_thread_id = Some(thread_id);
                 }
             }
             Err(err) if Self::is_missing_rollout_for_thread(&err, thread_id) => {
                 return Ok((ThreadArchiveResponse {}, vec![params.thread_id]));
             }
+            Err(err) if Self::is_already_archived_for_thread(&err, thread_id) => {
+                return Ok((ThreadArchiveResponse {}, Vec::new()));
+            }
             Err(err) => return Err(thread_store_archive_error("archive", err)),
         }
         let parent_read = parent_read_started.map(|started| started.elapsed());
 
-        let mut archived_thread_ids = Vec::new();
-        let Some(parent_thread_id) = archive_thread_id else {
-            return Ok((ThreadArchiveResponse {}, Vec::new()));
-        };
-
-        let prepare_started = trace_enabled.then(std::time::Instant::now);
-        self.prepare_thread_for_archive(parent_thread_id).await;
-        let prepare_phase = prepare_started.map(|started| started.elapsed());
+        // Persist the archive first. If the store write fails, the live thread
+        // remains intact and a retry can succeed; only after durable archive
+        // success do we tear down live state.
         let archive_started = trace_enabled.then(std::time::Instant::now);
-        match self
+        if let Err(err) = self
             .thread_store
             .archive_thread(StoreArchiveThreadParams {
-                thread_id: parent_thread_id,
+                thread_id,
             })
             .await
         {
-            Ok(()) => {
-                archived_thread_ids.push(parent_thread_id.to_string());
-            }
-            Err(err) => return Err(thread_store_archive_error("archive", err)),
+            return Err(thread_store_archive_error("archive", err));
         }
         let archive_phase = archive_started.map(|started| started.elapsed());
+        let prepare_started = trace_enabled.then(std::time::Instant::now);
+        self.prepare_thread_for_archive(thread_id).await;
+        let prepare_phase = prepare_started.map(|started| started.elapsed());
+        let archived_thread_ids = vec![thread_id.to_string()];
 
         if let Some(total) = total_started.map(|started| started.elapsed())
             && total >= Duration::from_millis(200)
@@ -176,6 +184,14 @@ impl ThreadRequestProcessor {
             ThreadStoreError::RolloutNotFound {
                 thread_id: missing_thread_id,
             } if *missing_thread_id == thread_id
+        )
+    }
+
+    fn is_already_archived_for_thread(err: &ThreadStoreError, thread_id: ThreadId) -> bool {
+        matches!(
+            err,
+            ThreadStoreError::InvalidRequest { message }
+                if message == &format!("thread {thread_id} is archived")
         )
     }
 }

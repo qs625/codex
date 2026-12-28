@@ -291,7 +291,7 @@ async fn thread_archive_missing_rollout_file_with_metadata_is_idempotent_success
 }
 
 #[tokio::test]
-async fn thread_archive_archives_spawned_descendants() -> Result<()> {
+async fn thread_archive_archives_only_requested_thread_and_notifies_once() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -321,7 +321,6 @@ async fn thread_archive_archives_spawned_descendants() -> Result<()> {
         /*git_info*/ None,
     )?;
 
-    let parent_thread_id = ThreadId::from_string(&parent_id)?;
     let child_thread_id = ThreadId::from_string(&child_id)?;
     let grandchild_thread_id = ThreadId::from_string(&grandchild_id)?;
     let state_db =
@@ -345,23 +344,46 @@ async fn thread_archive_archives_spawned_descendants() -> Result<()> {
     .await??;
     let _: ThreadArchiveResponse = to_response::<ThreadArchiveResponse>(archive_resp)?;
 
-    let mut archived_ids = Vec::new();
-    for _ in 0..3 {
-        let notification = timeout(
-            DEFAULT_READ_TIMEOUT,
+    let notification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("thread/archived"),
+    )
+    .await??;
+    let archived_notification: ThreadArchivedNotification = serde_json::from_value(
+        notification
+            .params
+            .expect("thread/archived notification params"),
+    )?;
+    assert_eq!(archived_notification.thread_id, parent_id);
+
+    assert!(
+        timeout(
+            std::time::Duration::from_millis(250),
             mcp.read_stream_until_notification_message("thread/archived"),
         )
-        .await??;
-        let archived_notification: ThreadArchivedNotification = serde_json::from_value(
-            notification
-                .params
-                .expect("thread/archived notification params"),
-        )?;
-        archived_ids.push(archived_notification.thread_id);
-    }
-    assert_eq!(archived_ids, vec![parent_id, grandchild_id, child_id]);
+        .await
+        .is_err(),
+        "thread/archive must not cascade into client-owned descendant threads"
+    );
 
-    for thread_id in [parent_thread_id, child_thread_id, grandchild_thread_id] {
+    assert!(
+        find_thread_path_by_id_str(codex_home.path(), &parent_id, /*state_db_ctx*/ None)
+            .await?
+            .is_none(),
+        "requested thread should leave active sessions"
+    );
+    assert!(
+        find_archived_thread_path_by_id_str(
+            codex_home.path(),
+            &parent_id,
+            /*state_db_ctx*/ None,
+        )
+        .await?
+        .is_some(),
+        "requested thread should be moved into archived sessions"
+    );
+
+    for thread_id in [child_thread_id, grandchild_thread_id] {
         assert!(
             find_thread_path_by_id_str(
                 codex_home.path(),
@@ -369,8 +391,8 @@ async fn thread_archive_archives_spawned_descendants() -> Result<()> {
                 /*state_db_ctx*/ None,
             )
             .await?
-            .is_none(),
-            "expected active rollout for {thread_id} to be archived"
+            .is_some(),
+            "unrequested descendant thread {thread_id} should stay active"
         );
         assert!(
             find_archived_thread_path_by_id_str(
@@ -379,8 +401,8 @@ async fn thread_archive_archives_spawned_descendants() -> Result<()> {
                 /*state_db_ctx*/ None,
             )
             .await?
-            .is_some(),
-            "expected archived rollout for {thread_id} to exist"
+            .is_none(),
+            "unrequested descendant thread {thread_id} must not be archived"
         );
     }
 
@@ -388,7 +410,7 @@ async fn thread_archive_archives_spawned_descendants() -> Result<()> {
 }
 
 #[tokio::test]
-async fn thread_archive_succeeds_when_descendant_archive_fails() -> Result<()> {
+async fn thread_archive_ignores_unrelated_descendant_storage_conflict() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -418,8 +440,7 @@ async fn thread_archive_succeeds_when_descendant_archive_fails() -> Result<()> {
         /*git_info*/ None,
     )?;
 
-    let parent_thread_id = ThreadId::from_string(&parent_id)?;
-    let _child_thread_id = ThreadId::from_string(&child_id)?;
+    let child_thread_id = ThreadId::from_string(&child_id)?;
     let grandchild_thread_id = ThreadId::from_string(&grandchild_id)?;
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
@@ -452,22 +473,17 @@ async fn thread_archive_succeeds_when_descendant_archive_fails() -> Result<()> {
     .await??;
     let _: ThreadArchiveResponse = to_response::<ThreadArchiveResponse>(archive_resp)?;
 
-    let mut archived_ids = Vec::new();
-    for _ in 0..2 {
-        let notification = timeout(
-            DEFAULT_READ_TIMEOUT,
-            mcp.read_stream_until_notification_message("thread/archived"),
-        )
-        .await??;
-        let archived_notification: ThreadArchivedNotification = serde_json::from_value(
-            notification
-                .params
-                .expect("thread/archived notification params"),
-        )?;
-        archived_ids.push(archived_notification.thread_id);
-    }
-    assert_eq!(archived_ids, vec![parent_id, grandchild_id]);
-
+    let notification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("thread/archived"),
+    )
+    .await??;
+    let archived_notification: ThreadArchivedNotification = serde_json::from_value(
+        notification
+            .params
+            .expect("thread/archived notification params"),
+    )?;
+    assert_eq!(archived_notification.thread_id, parent_id);
     assert!(
         timeout(
             std::time::Duration::from_millis(250),
@@ -479,13 +495,13 @@ async fn thread_archive_succeeds_when_descendant_archive_fails() -> Result<()> {
 
     assert!(
         child_rollout_path.exists(),
-        "child should stay active after descendant archive failure"
+        "unrelated child rollout must remain untouched"
     );
     assert!(
         archived_child_path.is_dir(),
-        "test conflict should remain in archived sessions"
+        "unrelated child archived directory must remain untouched"
     );
-    for thread_id in [parent_thread_id, grandchild_thread_id] {
+    for thread_id in [child_thread_id, grandchild_thread_id] {
         assert!(
             find_thread_path_by_id_str(
                 codex_home.path(),
@@ -493,26 +509,32 @@ async fn thread_archive_succeeds_when_descendant_archive_fails() -> Result<()> {
                 /*state_db_ctx*/ None,
             )
             .await?
-            .is_none(),
-            "expected active rollout for {thread_id} to be archived"
-        );
-        assert!(
-            find_archived_thread_path_by_id_str(
-                codex_home.path(),
-                &thread_id.to_string(),
-                /*state_db_ctx*/ None,
-            )
-            .await?
             .is_some(),
-            "expected archived rollout for {thread_id} to exist"
+            "unrequested descendant thread {thread_id} should stay active"
         );
     }
+    assert!(
+        find_archived_thread_path_by_id_str(
+            codex_home.path(),
+            &parent_id,
+            /*state_db_ctx*/ None,
+        )
+        .await?
+        .is_some(),
+        "requested thread should be archived"
+    );
+    assert!(
+        find_thread_path_by_id_str(codex_home.path(), &parent_id, /*state_db_ctx*/ None)
+            .await?
+            .is_none(),
+        "requested thread should leave active sessions"
+    );
 
     Ok(())
 }
 
 #[tokio::test]
-async fn thread_archive_succeeds_when_spawned_descendant_is_missing() -> Result<()> {
+async fn thread_archive_succeeds_without_touching_missing_unrelated_child() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -525,8 +547,7 @@ async fn thread_archive_succeeds_when_spawned_descendant_is_missing() -> Result<
         Some("mock_provider"),
         /*git_info*/ None,
     )?;
-    let _parent_thread_id = ThreadId::from_string(&parent_id)?;
-    let _missing_child_thread_id = ThreadId::from_string("00000000-0000-0000-0000-000000000901")?;
+    let missing_child_id = "00000000-0000-0000-0000-000000000901";
 
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
@@ -565,7 +586,7 @@ async fn thread_archive_succeeds_when_spawned_descendant_is_missing() -> Result<
         find_thread_path_by_id_str(codex_home.path(), &parent_id, /*state_db_ctx*/ None)
             .await?
             .is_none(),
-        "parent should be archived even when a descendant is missing"
+        "requested thread should be archived"
     );
     assert!(
         find_archived_thread_path_by_id_str(
@@ -575,7 +596,27 @@ async fn thread_archive_succeeds_when_spawned_descendant_is_missing() -> Result<
         )
         .await?
         .is_some(),
-        "parent should be moved into archived sessions"
+        "requested thread should be moved into archived sessions"
+    );
+    assert!(
+        find_thread_path_by_id_str(
+            codex_home.path(),
+            missing_child_id,
+            /*state_db_ctx*/ None,
+        )
+        .await?
+        .is_none(),
+        "unrelated missing child should stay absent"
+    );
+    assert!(
+        find_archived_thread_path_by_id_str(
+            codex_home.path(),
+            missing_child_id,
+            /*state_db_ctx*/ None,
+        )
+        .await?
+        .is_none(),
+        "unrelated missing child should never be archived"
     );
 
     Ok(())

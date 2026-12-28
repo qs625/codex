@@ -60,6 +60,8 @@ use wiremock::MockServer;
 
 const TEST_CONNECTION_ID: ConnectionId = ConnectionId(7);
 const TRACING_TEST_MESSAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const THREAD_STORE_ERROR_TEST_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(15);
 
 struct TestTracing {
     exporter: InMemorySpanExporter,
@@ -1298,6 +1300,415 @@ async fn read_response<T: serde::de::DeserializeOwned>(
         return serde_json::from_value(response.result)
             .expect("response payload should deserialize");
     }
+}
+
+enum ExpectedThreadReply {
+    Response,
+    Error,
+}
+
+struct ThreadReplyObservation {
+    error: Option<app_server_protocol::JSONRPCErrorError>,
+}
+
+async fn wait_for_thread_reply(
+    outgoing_rx: &mut mpsc::Receiver<crate::outgoing_message::OutgoingEnvelope>,
+    request_id: i64,
+    expected: ExpectedThreadReply,
+) -> Result<ThreadReplyObservation> {
+    loop {
+        let envelope = tokio::time::timeout(
+            THREAD_STORE_ERROR_TEST_TIMEOUT,
+            outgoing_rx.recv(),
+        )
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("outgoing channel closed"))?;
+        let (message, connection_id) = match envelope {
+            crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                connection_id,
+                message,
+                ..
+            } => (message, Some(connection_id)),
+            crate::outgoing_message::OutgoingEnvelope::Broadcast { message } => (message, None),
+        };
+        if let Some(connection_id) = connection_id
+            && connection_id != TEST_CONNECTION_ID
+        {
+            continue;
+        }
+        match message {
+            crate::outgoing_message::OutgoingMessage::AppServerNotification(_) => {}
+            crate::outgoing_message::OutgoingMessage::Error(error)
+                if error.id == RequestId::Integer(request_id) =>
+            {
+                assert!(
+                    matches!(expected, ExpectedThreadReply::Error),
+                    "request {request_id} failed unexpectedly: {:?}",
+                    error.error
+                );
+                return Ok(ThreadReplyObservation {
+                    error: Some(error.error),
+                });
+            }
+            crate::outgoing_message::OutgoingMessage::Response(response)
+                if response.id == RequestId::Integer(request_id) =>
+            {
+                assert!(
+                    matches!(expected, ExpectedThreadReply::Response),
+                    "request {request_id} unexpectedly succeeded"
+                );
+                return Ok(ThreadReplyObservation {
+                    error: None,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+async fn send_thread_request_for_reply(
+    harness: &mut TracingHarness,
+    request: ClientRequest,
+    expected: ExpectedThreadReply,
+) -> Result<ThreadReplyObservation> {
+    let request_id = match request.id() {
+        RequestId::Integer(request_id) => *request_id,
+        request_id => panic!("expected integer request id in test harness, got {request_id:?}"),
+    };
+    harness
+        .processor
+        .process_request(
+            TEST_CONNECTION_ID,
+            request_from_client_request(request),
+            &AppServerTransport::Stdio,
+            Arc::clone(&harness.session),
+        )
+        .await;
+    wait_for_thread_reply(&mut harness.outgoing_rx, request_id, expected).await
+}
+
+async fn wait_for_thread_archived_notification(
+    outgoing_rx: &mut mpsc::Receiver<crate::outgoing_message::OutgoingEnvelope>,
+) -> Result<String> {
+    loop {
+        let envelope = tokio::time::timeout(
+            THREAD_STORE_ERROR_TEST_TIMEOUT,
+            outgoing_rx.recv(),
+        )
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("outgoing channel closed"))?;
+        let (message, connection_id) = match envelope {
+            crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                connection_id,
+                message,
+                ..
+            } => (message, Some(connection_id)),
+            crate::outgoing_message::OutgoingEnvelope::Broadcast { message } => (message, None),
+        };
+        if let Some(connection_id) = connection_id
+            && connection_id != TEST_CONNECTION_ID
+        {
+            continue;
+        }
+        if let crate::outgoing_message::OutgoingMessage::AppServerNotification(
+            app_server_protocol::ServerNotification::ThreadArchived(notification),
+        ) = message
+        {
+            return Ok(notification.thread_id);
+        }
+    }
+}
+
+async fn assert_no_thread_archived_notification(
+    outgoing_rx: &mut mpsc::Receiver<crate::outgoing_message::OutgoingEnvelope>,
+) -> Result<()> {
+    let result = tokio::time::timeout(
+        std::time::Duration::from_millis(250),
+        async {
+            loop {
+                let envelope = outgoing_rx
+                    .recv()
+                    .await
+                    .expect("outgoing channel closed");
+                let message = match envelope {
+                    crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                        connection_id,
+                        message,
+                        ..
+                    } if connection_id == TEST_CONNECTION_ID => message,
+                    crate::outgoing_message::OutgoingEnvelope::Broadcast { message } => message,
+                    _ => continue,
+                };
+                assert!(
+                    !matches!(
+                        message,
+                        crate::outgoing_message::OutgoingMessage::AppServerNotification(
+                            app_server_protocol::ServerNotification::ThreadArchived(_)
+                        )
+                    ),
+                    "unexpected thread/archived notification"
+                );
+            }
+        },
+    )
+    .await;
+    assert!(
+        result.is_err(),
+        "expected no thread/archived notification, got one"
+    );
+    Ok(())
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn missing_rollout_error_contract_is_consistent_across_thread_rpcs() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "missing_rollout_error_contract_is_consistent_across_thread_rpcs",
+        async move {
+            let mut harness = TracingHarness::new().await?;
+            let missing_thread_id = uuid::Uuid::new_v4().to_string();
+
+            let archive = send_thread_request_for_reply(
+                &mut harness,
+                ClientRequest::ThreadArchive {
+                    request_id: RequestId::Integer(73_000),
+                    params: app_server_protocol::ThreadArchiveParams {
+                        thread_id: missing_thread_id.clone(),
+                    },
+                },
+                ExpectedThreadReply::Response,
+            )
+            .await?;
+            assert!(archive.error.is_none());
+            assert_eq!(
+                wait_for_thread_archived_notification(&mut harness.outgoing_rx).await?,
+                missing_thread_id
+            );
+
+            let missing_archive_again = send_thread_request_for_reply(
+                &mut harness,
+                ClientRequest::ThreadArchive {
+                    request_id: RequestId::Integer(73_001),
+                    params: app_server_protocol::ThreadArchiveParams {
+                        thread_id: missing_thread_id.clone(),
+                    },
+                },
+                ExpectedThreadReply::Response,
+            )
+            .await?;
+            assert!(missing_archive_again.error.is_none());
+            assert_eq!(
+                wait_for_thread_archived_notification(&mut harness.outgoing_rx).await?,
+                missing_thread_id
+            );
+
+            for request in [
+                ClientRequest::ThreadUnarchive {
+                    request_id: RequestId::Integer(73_002),
+                    params: app_server_protocol::ThreadUnarchiveParams {
+                        thread_id: missing_thread_id.clone(),
+                    },
+                },
+                ClientRequest::ThreadResume {
+                    request_id: RequestId::Integer(73_003),
+                    params: app_server_protocol::ThreadResumeParams {
+                        thread_id: missing_thread_id.clone(),
+                        ..Default::default()
+                    },
+                },
+                ClientRequest::ThreadFork {
+                    request_id: RequestId::Integer(73_004),
+                    params: app_server_protocol::ThreadForkParams {
+                        thread_id: missing_thread_id.clone(),
+                        ..Default::default()
+                    },
+                },
+                ClientRequest::ThreadRead {
+                    request_id: RequestId::Integer(73_005),
+                    params: ThreadReadParams {
+                        thread_id: missing_thread_id.clone(),
+                        include_turns: false,
+                    },
+                },
+                ClientRequest::ThreadTurnsList {
+                    request_id: RequestId::Integer(73_006),
+                    params: app_server_protocol::ThreadTurnsListParams {
+                        thread_id: missing_thread_id.clone(),
+                        cursor: None,
+                        limit: Some(10),
+                        sort_direction: None,
+                        items_view: None,
+                    },
+                },
+            ] {
+                let reply = send_thread_request_for_reply(
+                    &mut harness,
+                    request,
+                    ExpectedThreadReply::Error,
+                )
+                .await?;
+                let error = reply.error.expect("expected error reply");
+                assert_eq!(
+                    error.code,
+                    crate::error_code::INVALID_REQUEST_ERROR_CODE,
+                    "unexpected error code for missing rollout: {error:?}"
+                );
+                assert!(
+                    error.message.contains("no rollout found")
+                        || error.message.contains("no archived rollout found")
+                        || error.message.contains("thread not loaded"),
+                    "unexpected missing-rollout message: {error:?}"
+                );
+            }
+
+            let existing_rollout_id = create_fake_rollout_with_text_elements(
+                harness._codex_home.path(),
+                "2025-01-03T12-00-00",
+                "2025-01-03T12:00:00Z",
+                "already archived fixture",
+                Vec::new(),
+                Some("mock_provider"),
+                None,
+            )?;
+            let first_archive = send_thread_request_for_reply(
+                &mut harness,
+                ClientRequest::ThreadArchive {
+                    request_id: RequestId::Integer(73_007),
+                    params: app_server_protocol::ThreadArchiveParams {
+                        thread_id: existing_rollout_id.clone(),
+                    },
+                },
+                ExpectedThreadReply::Response,
+            )
+            .await?;
+            assert!(first_archive.error.is_none());
+            assert_eq!(
+                wait_for_thread_archived_notification(&mut harness.outgoing_rx).await?,
+                existing_rollout_id
+            );
+            let repeated_archive = send_thread_request_for_reply(
+                &mut harness,
+                ClientRequest::ThreadArchive {
+                    request_id: RequestId::Integer(73_008),
+                    params: app_server_protocol::ThreadArchiveParams {
+                        thread_id: existing_rollout_id,
+                    },
+                },
+                ExpectedThreadReply::Response,
+            )
+            .await?;
+            assert!(repeated_archive.error.is_none());
+            assert_no_thread_archived_notification(&mut harness.outgoing_rx).await?;
+
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn failed_archive_store_write_keeps_live_thread_intact() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "failed_archive_store_write_keeps_live_thread_intact",
+        async move {
+            let mut harness = TracingHarness::new().await?;
+            let started = harness
+                .start_thread(/*request_id*/ 74_000, /*trace*/ None)
+                .await;
+            let thread_id = started.thread.id.clone();
+            let thread_uuid = protocol::ThreadId::from_string(&thread_id)?;
+
+            // A regular file at the archive root makes `archive_thread` fail
+            // before it moves the rollout. The live state must stay intact.
+            std::fs::write(
+                harness._codex_home.path().join("archived_sessions"),
+                b"archive-root-conflict",
+            )?;
+
+            // Leave an outstanding server request so teardown is also observable
+            // through the outgoing cancellation hook.
+            let thread_outgoing = crate::outgoing_message::ThreadScopedOutgoingMessageSender::new(
+                Arc::clone(&harness.processor.outgoing),
+                vec![TEST_CONNECTION_ID],
+                thread_uuid,
+            );
+            let (_pending_request_id, mut pending_waiter) = thread_outgoing
+                .send_request(app_server_protocol::ServerRequestPayload::DynamicToolCall(
+                    app_server_protocol::DynamicToolCallParams {
+                        thread_id: thread_uuid.to_string(),
+                        turn_id: "turn-failed-archive".to_string(),
+                        call_id: "call-failed-archive".to_string(),
+                        namespace: None,
+                        tool: "pending-tool".to_string(),
+                        arguments: serde_json::json!({}),
+                    },
+                ))
+                .await;
+
+            let reply = send_thread_request_for_reply(
+                &mut harness,
+                ClientRequest::ThreadArchive {
+                    request_id: RequestId::Integer(74_001),
+                    params: app_server_protocol::ThreadArchiveParams { thread_id },
+                },
+                ExpectedThreadReply::Error,
+            )
+            .await?;
+            let error = reply.error.expect("archive must surface a store failure");
+            assert_eq!(error.code, crate::error_code::INTERNAL_ERROR_CODE);
+            assert!(
+                error.message.contains("failed to archive thread"),
+                "unexpected archive failure: {error:?}"
+            );
+
+            assert!(
+                harness
+                    .processor
+                    .thread_state_manager
+                    .existing_thread_state(thread_uuid)
+                    .await
+                    .is_some(),
+                "failed archive must not clear live thread state"
+            );
+            let loaded: app_server_protocol::ThreadLoadedListResponse = harness
+                .request(
+                    ClientRequest::ThreadLoadedList {
+                        request_id: RequestId::Integer(74_002),
+                        params: app_server_protocol::ThreadLoadedListParams {
+                            cursor: None,
+                            limit: None,
+                        },
+                    },
+                    None,
+                )
+                .await;
+            assert!(
+                loaded.data.iter().any(|id| id == &thread_uuid.to_string()),
+                "failed archive must keep the thread loaded"
+            );
+            assert!(
+                harness
+                    .processor
+                    .outgoing
+                    .pending_requests_for_thread(thread_uuid)
+                    .await
+                    .len()
+                    == 1,
+                "failed archive must not cancel pending server requests"
+            );
+            assert!(
+                matches!(
+                    pending_waiter.try_recv(),
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+                ),
+                "failed archive must leave pending server requests untouched"
+            );
+
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
 }
 
 async fn read_thread_started_notification(
