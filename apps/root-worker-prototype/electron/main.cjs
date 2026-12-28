@@ -2273,6 +2273,18 @@ registerIpcHandler("codex:clientUpdateInstall", async (options = {}) => {
   }
 });
 
+registerIpcHandler("codex:clientUpdateRelaunch", async () => {
+  const result = await appRelaunch.requestRelaunch("client update");
+  if (result?.ok === true && result.relaunching === true) {
+    return { ok: true, relaunching: true };
+  }
+  return {
+    ok: false,
+    relaunching: false,
+    reason: result?.reason ?? "Application relaunch is unavailable",
+  };
+});
+
 ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
   showSystemNotification(payload, { Notification }),
 );

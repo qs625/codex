@@ -216,12 +216,14 @@ test("packaged preload exposes bootstrap without the legacy thread-list bridge",
   assert.equal(exposedApi.health, undefined);
   assert.equal(exposedApi.listThreads, undefined);
   assert.equal(exposedApi.relaunchApp, undefined);
+  assert.equal(typeof exposedApi.clientUpdateRelaunch, "function");
   await exposedApi.bootstrap();
 
   assert.deepEqual(invocations, [{ channel: "codex:bootstrap", args: [] }]);
   assert.doesNotMatch(mainSource, /["']codex:health["']/);
   assert.doesNotMatch(mainSource, /codex:listThreads/);
   assert.doesNotMatch(mainSource, /["']codex:relaunchApp["']/);
+  assert.match(mainSource, /registerIpcHandler\("codex:clientUpdateRelaunch"/);
   // agentType/list was retired with agent types; neither bridge nor IPC remains.
   assert.equal(exposedApi.listAgentTypes, undefined);
   assert.doesNotMatch(mainSource, /codex:listAgentTypes/);

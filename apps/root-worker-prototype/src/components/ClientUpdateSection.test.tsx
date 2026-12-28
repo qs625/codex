@@ -48,6 +48,22 @@ test("ClientUpdateSection hides the version line when the bootstrap version is u
   assert.match(markup, /Check for updates/);
 });
 
+test("ClientUpdateSection renders a restart action after a successful install", async () => {
+  const previous = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const markup = renderToStaticMarkup(
+      <ClientUpdateSection currentVersion="1.3.0" />,
+    );
+    assert.doesNotMatch(markup, />Restart</);
+    const section = parseSourceFile(new URL("./ClientUpdateSection.tsx", import.meta.url));
+    assert.equal(namedCalls(section, "requestClientUpdateRelaunch").length, 1);
+    assert.match(section.getText(), /configT\("updateRestart"\)/);
+  } finally {
+    localeStore.setPreference(previous);
+  }
+});
+
 test("AppearanceSettings embeds the update entry and the Application page passes the bootstrap version", () => {
   const app = parseSourceFile(new URL("../App.tsx", import.meta.url));
   const workspace = parseSourceFile(new URL("./ConfigWorkspace.tsx", import.meta.url));

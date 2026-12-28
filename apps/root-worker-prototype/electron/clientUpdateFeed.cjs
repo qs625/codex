@@ -61,8 +61,32 @@ const MAX_VERSION_LENGTH = 100;
 const MAX_URL_LENGTH = 2048;
 const MAX_ARTIFACT_BYTES = 8 * 1024 * 1024 * 1024;
 const COMMAND_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+const FEED_FETCH_TIMEOUT_MS = 15_000;
+const DOWNLOAD_FETCH_TIMEOUT_MS = 120_000;
 const VERSION_PATTERN =
   /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:[0-9A-Za-z-]+)(?:\.(?:[0-9A-Za-z-]+))*))?(?:\+([0-9A-Za-z-]+(?:\.(?:[0-9A-Za-z-]+))*))?$/;
+
+function createFetchTimeoutSignal(timeoutMs) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return undefined;
+  }
+  if (
+    typeof AbortSignal === "undefined" ||
+    typeof AbortSignal.timeout !== "function"
+  ) {
+    return undefined;
+  }
+  return AbortSignal.timeout(timeoutMs);
+}
+
+function isAbortError(error, signal) {
+  return Boolean(
+    signal?.aborted ||
+      error?.name === "AbortError" ||
+      error?.name === "TimeoutError" ||
+      error?.code === "ABORT_ERR",
+  );
+}
 
 function parseLatestMacYml(text) {
   if (typeof text !== "string") {
@@ -733,10 +757,12 @@ async function* responseBodyChunks(response) {
   if (body != null) {
     if (typeof body.getReader === "function") {
       const reader = body.getReader();
+      let completed = false;
       try {
         while (true) {
           const { done, value } = await reader.read();
           if (done) {
+            completed = true;
             break;
           }
           if (value != null) {
@@ -744,6 +770,11 @@ async function* responseBodyChunks(response) {
           }
         }
       } finally {
+        if (!completed) {
+          try {
+            await reader.cancel?.();
+          } catch {}
+        }
         try {
           reader.releaseLock?.();
         } catch {}
@@ -803,6 +834,7 @@ async function checkForUpdate({
   currentVersion,
   feedUrl,
   fetchImpl = globalThis.fetch,
+  feedTimeoutMs = FEED_FETCH_TIMEOUT_MS,
   now = () => Date.now(),
   env = process.env,
   settings,
@@ -851,6 +883,7 @@ async function checkForUpdate({
   }
 
   let response;
+  const fetchSignal = createFetchTimeoutSignal(feedTimeoutMs);
   try {
     response = await fetchImpl(feedUrlValidation.url, {
       method: "GET",
@@ -858,6 +891,7 @@ async function checkForUpdate({
         Accept: "application/yaml, text/yaml, text/plain, */*",
       },
       redirect: "follow",
+      signal: fetchSignal,
     });
   } catch (error) {
     return typedError("feed_fetch_failed", errorMessage(error));
@@ -874,7 +908,10 @@ async function checkForUpdate({
   try {
     text = await readResponseText(response);
   } catch (error) {
-    return typedError("feed_read_failed", errorMessage(error));
+    return typedError(
+      isAbortError(error, fetchSignal) ? "feed_fetch_failed" : "feed_read_failed",
+      errorMessage(error),
+    );
   }
   const manifest = parseLatestMacYml(text);
   if (!manifest.ok) {
@@ -935,6 +972,7 @@ async function downloadAndVerify({
   size,
   workDir,
   fetchImpl = globalThis.fetch,
+  downloadTimeoutMs = DOWNLOAD_FETCH_TIMEOUT_MS,
   fsOps = fs,
   maxBytes = MAX_ARTIFACT_BYTES,
 } = {}) {
@@ -961,6 +999,7 @@ async function downloadAndVerify({
   const baseDir = workDir ? path.resolve(workDir) : os.tmpdir();
   let tempDir = null;
   let keepTempDir = false;
+  const fetchSignal = createFetchTimeoutSignal(downloadTimeoutMs);
   try {
     fsOps.mkdirSync(baseDir, { recursive: true, mode: 0o755 });
     tempDir = fsOps.mkdtempSync(path.join(baseDir, "morpheus-client-update-"));
@@ -971,6 +1010,7 @@ async function downloadAndVerify({
       response = await fetchImpl(zipUrlValidation.url, {
         method: "GET",
         redirect: "follow",
+        signal: fetchSignal,
       });
     } catch (error) {
       return typedError("download_failed", errorMessage(error));
@@ -1656,9 +1696,9 @@ function installClientUpdate({
   let unpacked = null;
   let stagedCapsuleRoot = null;
   let incomingRoot = null;
-  // `incomingRoot` is only removed when this call created it and the launcher
-  // did not accept the selection; an already existing incoming (retry of a
-  // successful install) is never touched.
+  // `incomingRoot` is only removed when this call owns it and the launcher did
+  // not accept the selection. A valid existing incoming is reused for an
+  // idempotent retry; an invalid one is cleared and recreated.
   let incomingCreated = false;
   let incomingSelected = false;
   try {
@@ -1704,41 +1744,57 @@ function installClientUpdate({
       `.${resolvedActivationId}.${process.pid}.${crypto.randomUUID()}.tmp`,
     );
     incomingRoot = path.join(incomingParent, resolvedActivationId);
+    let reuseExistingIncoming = false;
     if (fsOps.existsSync(incomingRoot)) {
-      return typedError(
-        "incoming_already_exists",
-        `Incoming Runtime Capsule already exists for activation ${resolvedActivationId}`,
-      );
-    }
-    try {
-      copyDirectorySync(stagedCapsuleRoot, temporaryIncoming, fsOps);
-      if (typeof runCommand !== "function") {
+      try {
+        assertValidCapsuleRoot(incomingRoot, {
+          expectedManifest: manifest,
+          fsOps,
+        });
+        reuseExistingIncoming = true;
+      } catch {
         try {
-          runSyncCommandWithCapture(
-            "xattr",
-            ["-cr", temporaryIncoming],
-            { cwd: path.dirname(temporaryIncoming), env },
-          );
-        } catch {}
-      }
-      normalizeRuntimeCapsuleTree(temporaryIncoming, fsOps);
-      fsOps.chmodSync(temporaryIncoming, 0o755);
-      assertValidCapsuleRoot(temporaryIncoming, {
-        expectedManifest: manifest,
-        fsOps,
-      });
-      fsOps.renameSync(temporaryIncoming, incomingRoot);
-      incomingCreated = true;
-    } catch (error) {
-      try {
-        fsOps.rmSync(temporaryIncoming, { force: true, recursive: true });
-      } catch {}
-      try {
-        if (incomingRoot && fsOps.existsSync(incomingRoot)) {
           fsOps.rmSync(incomingRoot, { force: true, recursive: true });
+        } catch (error) {
+          return typedError(
+            "incoming_already_exists",
+            `Could not clear invalid incoming Runtime Capsule for activation ${resolvedActivationId}: ${errorMessage(error)}`,
+            { activationId: resolvedActivationId },
+          );
         }
-      } catch {}
-      throw error;
+      }
+    }
+    if (!reuseExistingIncoming) {
+      try {
+        copyDirectorySync(stagedCapsuleRoot, temporaryIncoming, fsOps);
+        if (typeof runCommand !== "function") {
+          try {
+            runSyncCommandWithCapture(
+              "xattr",
+              ["-cr", temporaryIncoming],
+              { cwd: path.dirname(temporaryIncoming), env },
+            );
+          } catch {}
+        }
+        normalizeRuntimeCapsuleTree(temporaryIncoming, fsOps);
+        fsOps.chmodSync(temporaryIncoming, 0o755);
+        assertValidCapsuleRoot(temporaryIncoming, {
+          expectedManifest: manifest,
+          fsOps,
+        });
+        fsOps.renameSync(temporaryIncoming, incomingRoot);
+        incomingCreated = true;
+      } catch (error) {
+        try {
+          fsOps.rmSync(temporaryIncoming, { force: true, recursive: true });
+        } catch {}
+        try {
+          if (incomingRoot && fsOps.existsSync(incomingRoot)) {
+            fsOps.rmSync(incomingRoot, { force: true, recursive: true });
+          }
+        } catch {}
+        throw error;
+      }
     }
 
     const requestPath = path.join(
@@ -1886,6 +1942,7 @@ function createClientUpdateService({
         currentVersion: options.currentVersion ?? currentVersion,
         feedUrl: options.feedUrl ?? feedUrl,
         fetchImpl: options.fetchImpl ?? fetchImpl,
+        feedTimeoutMs: options.feedTimeoutMs,
         now: options.now ?? now,
         env: options.env ?? env,
         settings: options.settings ?? settings,
@@ -1899,6 +1956,7 @@ function createClientUpdateService({
         size: options.size,
         workDir: options.workDir ?? workDir,
         fetchImpl: options.fetchImpl ?? fetchImpl,
+        downloadTimeoutMs: options.downloadTimeoutMs,
         fsOps: options.fsOps ?? fsOps,
       }),
     install: (options = {}) =>
