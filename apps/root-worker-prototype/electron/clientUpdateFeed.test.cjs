@@ -20,6 +20,7 @@ const {
   prepareCapsuleRoot,
   resolveClientUpdateEnabled,
   resolveClientUpdateFeedUrl,
+  resolveExpectedAuthority,
   unpackAndVerifySignature,
 } = require("./clientUpdateFeed.cjs");
 const {
@@ -624,6 +625,92 @@ test("unpackAndVerifySignature reports ditto failures as unpack_failed", () => {
   }
 });
 
+test("unpackAndVerifySignature pins the dev signer by default and honors the authority env", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-authority-"));
+  const zipPath = path.join(root, "update.zip");
+  fs.writeFileSync(zipPath, "zip");
+  const appFixture = writeRuntimeApp(path.join(root, "fixture"));
+  const baseRun = (details) => (command, args) => {
+    if (command === "ditto") {
+      const destination = args.at(-1);
+      fs.rmSync(destination, { force: true, recursive: true });
+      fs.mkdirSync(destination, { recursive: true });
+      fs.cpSync(appFixture, path.join(destination, `${APP_NAME}.app`), {
+        recursive: true,
+      });
+      return { status: 0, stdout: "", stderr: "" };
+    }
+    if (command === "codesign" && args.includes("--verify")) {
+      return { status: 0, stdout: "", stderr: "" };
+    }
+    if (command === "codesign" && args[0] === "-dvv") {
+      return { status: 0, stdout: "", stderr: details };
+    }
+    throw new Error(`Unexpected command: ${command}`);
+  };
+  try {
+    // Unconfigured: the self-signed dev build authority is pinned by default.
+    assert.equal(
+      resolveExpectedAuthority({ env: {} }),
+      "Codex Dev Local Signer",
+    );
+    const defaultPinned = unpackAndVerifySignature({
+      zipPath,
+      workDir: root,
+      env: {},
+      runCommand: baseRun("Authority=Codex Dev Local Signer\n"),
+    });
+    assert.equal(defaultPinned.ok, true);
+    const defaultRejectsOther = unpackAndVerifySignature({
+      zipPath,
+      workDir: root,
+      env: {},
+      runCommand: baseRun("Authority=Developer ID Application: Other Corp\n"),
+    });
+    assert.equal(defaultRejectsOther.code, "authority_mismatch");
+    assert.equal(defaultRejectsOther.expectedAuthority, "Codex Dev Local Signer");
+
+    // Production overrides the pin through MORPHEUS_CLIENT_UPDATE_AUTHORITY.
+    const releaseAuthority =
+      "Developer ID Application: Example Corp (ABCDE12345)";
+    assert.equal(
+      resolveExpectedAuthority({
+        env: { MORPHEUS_CLIENT_UPDATE_AUTHORITY: ` ${releaseAuthority} ` },
+      }),
+      releaseAuthority,
+    );
+    assert.equal(
+      resolveExpectedAuthority({
+        env: { MORPHEUS_UPDATE_SIGNING_AUTHORITY: releaseAuthority },
+      }),
+      releaseAuthority,
+    );
+    assert.equal(
+      resolveExpectedAuthority({
+        expectedAuthority: "Explicit Authority",
+        env: { MORPHEUS_CLIENT_UPDATE_AUTHORITY: releaseAuthority },
+      }),
+      "Explicit Authority",
+    );
+    const envPinned = unpackAndVerifySignature({
+      zipPath,
+      workDir: root,
+      env: { MORPHEUS_CLIENT_UPDATE_AUTHORITY: releaseAuthority },
+      runCommand: baseRun(`Authority=${releaseAuthority}\n`),
+    });
+    assert.equal(envPinned.ok, true);
+    const envRejectsDevSigner = unpackAndVerifySignature({
+      zipPath,
+      workDir: root,
+      env: { MORPHEUS_CLIENT_UPDATE_AUTHORITY: releaseAuthority },
+      runCommand: baseRun("Authority=Codex Dev Local Signer\n"),
+    });
+    assert.equal(envRejectsDevSigner.code, "authority_mismatch");
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("prepareCapsuleRoot builds a valid Capsule for an app-only update", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-prepare-"));
   try {
@@ -693,6 +780,27 @@ test("prepareCapsuleRoot rejects a Capsule built for another target", () => {
           appPath: path.join(payloadDir, `${APP_NAME}.app`),
         }),
       /not supported on darwin\/arm64/,
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("prepareCapsuleRoot requires fsOps.cpSync instead of a hand-written copy fallback", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-no-cp-"));
+  try {
+    // App-only ZIP: the unpack root itself is the `.app` bundle, so preparing
+    // the capsule has to copy it into payload/.
+    const appPath = writeRuntimeApp(root);
+    const { cpSync: _cpSync, ...fsWithoutCpSync } = fs;
+    assert.throws(
+      () =>
+        prepareCapsuleRoot({
+          unpackRoot: appPath,
+          appPath,
+          fsOps: fsWithoutCpSync,
+        }),
+      /must provide cpSync/,
     );
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
@@ -806,6 +914,13 @@ test("installClientUpdate surfaces launcher failures and validates activation id
     assert.equal(launcherFailure.ok, false);
     assert.equal(launcherFailure.code, "select_candidate_failed");
     assert.match(launcherFailure.message, /selection denied/);
+    assert.equal(
+      fs.existsSync(
+        path.join(root, "state", "incoming", "activation-launcher-failure"),
+      ),
+      false,
+      "failed selection removes the incoming capsule",
+    );
 
     const malformedSelection = installClientUpdate({
       zipPath,
@@ -821,6 +936,12 @@ test("installClientUpdate surfaces launcher failures and validates activation id
     });
     assert.equal(malformedSelection.code, "select_candidate_failed");
     assert.match(malformedSelection.message, /typed selection result/);
+    assert.equal(
+      fs.existsSync(
+        path.join(root, "state", "incoming", "activation-malformed-selection"),
+      ),
+      false,
+    );
 
     const mismatchedSelection = installClientUpdate({
       zipPath,
@@ -840,9 +961,102 @@ test("installClientUpdate surfaces launcher failures and validates activation id
     });
     assert.equal(mismatchedSelection.code, "select_candidate_failed");
     assert.match(mismatchedSelection.message, /instead of/);
+    assert.equal(
+      fs.existsSync(
+        path.join(root, "state", "incoming", "activation-mismatched-selection"),
+      ),
+      false,
+    );
+
+    const rejectedSelection = installClientUpdate({
+      zipPath,
+      workDir: path.join(root, "work"),
+      stateRoot: path.join(root, "state"),
+      activationId: "activation-rejected-selection",
+      runCommand: fixture.runCommand,
+      runtimeLauncher: {
+        selectCandidate() {
+          return { ok: false, error: { message: "launcher rejected candidate" } };
+        },
+      },
+    });
+    assert.equal(rejectedSelection.code, "select_candidate_failed");
+    assert.match(rejectedSelection.message, /launcher rejected candidate/);
+    assert.equal(
+      fs.existsSync(
+        path.join(root, "state", "incoming", "activation-rejected-selection"),
+      ),
+      false,
+    );
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }
+});
+
+test("installClientUpdate retries the same activation id after select-candidate failure", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-retry-"));
+  const zipPath = path.join(root, "update.zip");
+  fs.writeFileSync(zipPath, "zip");
+  const fixture = writeAppOnlyZipFixture(path.join(root, "fixture"));
+  const stateRoot = path.join(root, "state");
+  try {
+    const failed = installClientUpdate({
+      zipPath,
+      workDir: path.join(root, "work"),
+      stateRoot,
+      activationId: "activation-retry",
+      runCommand: fixture.runCommand,
+      runtimeLauncher: {
+        selectCandidate() {
+          throw new Error("selection denied");
+        },
+      },
+    });
+    assert.equal(failed.code, "select_candidate_failed");
+    assert.equal(
+      fs.existsSync(path.join(stateRoot, "incoming", "activation-retry")),
+      false,
+    );
+
+    const retried = installClientUpdate({
+      zipPath,
+      workDir: path.join(root, "work"),
+      stateRoot,
+      activationId: "activation-retry",
+      runCommand: fixture.runCommand,
+      runtimeLauncher: {
+        selectCandidate() {
+          return {
+            activationId: "activation-retry",
+            releaseId: "sha256:result",
+            control: { selected: { kind: "external" } },
+          };
+        },
+      },
+    });
+    assert.equal(retried.ok, true);
+    assert.equal(retried.activationId, "activation-retry");
+    assert.equal(
+      fs.existsSync(path.join(stateRoot, "incoming", "activation-retry")),
+      true,
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("clientUpdateFeed exports only the public surface and main wires the authority pin", () => {
+  const feed = require("./clientUpdateFeed.cjs");
+  assert.equal("validateActivationId" in feed, false);
+  assert.equal("__test" in feed, false);
+  const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const createBlock = mainSource.slice(
+    mainSource.indexOf("createClientUpdateService({"),
+    mainSource.indexOf("let rendererRecoveryBudget"),
+  );
+  assert.match(createBlock, /expectedAuthority:/);
+  assert.match(createBlock, /MORPHEUS_CLIENT_UPDATE_AUTHORITY/);
+  assert.match(createBlock, /MORPHEUS_UPDATE_SIGNING_AUTHORITY/);
 });
 
 test("client update service wires check and install options", async () => {

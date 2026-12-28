@@ -1066,6 +1066,15 @@ const clientUpdateService = createClientUpdateService({
   runtimeLauncher,
   currentVersion:
     process.env.MORPHEUS_CLIENT_VERSION?.trim() || app.getVersion(),
+  // Pin the update capsule signing authority. Self-signed dev builds use the
+  // "Codex Dev Local Signer" default inside clientUpdateFeed; production
+  // builds must set MORPHEUS_CLIENT_UPDATE_AUTHORITY (or the legacy
+  // MORPHEUS_UPDATE_SIGNING_AUTHORITY) to the Developer ID authority that
+  // signs release capsules.
+  expectedAuthority:
+    process.env.MORPHEUS_CLIENT_UPDATE_AUTHORITY?.trim() ||
+    process.env.MORPHEUS_UPDATE_SIGNING_AUTHORITY?.trim() ||
+    undefined,
 });
 let rendererRecoveryBudget;
 function broadcastRuntimeStatus(status) {

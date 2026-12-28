@@ -45,6 +45,11 @@ const CLIENT_UPDATE_AUTHORITY_ENVS = [
   "MORPHEUS_CLIENT_UPDATE_AUTHORITY",
   "MORPHEUS_UPDATE_SIGNING_AUTHORITY",
 ];
+/// Default publisher authority for the self-signed dev build. Production
+/// builds must override it through `MORPHEUS_CLIENT_UPDATE_AUTHORITY` (or
+/// `MORPHEUS_UPDATE_SIGNING_AUTHORITY`) with the Developer ID authority that
+/// signs the release capsules.
+const DEFAULT_CLIENT_UPDATE_AUTHORITY = "Codex Dev Local Signer";
 const MAX_MANIFEST_BYTES = 256 * 1024;
 const MAX_FILES = 8;
 const MAX_VERSION_LENGTH = 100;
@@ -539,28 +544,46 @@ function compareVersions(left, right) {
   return 0;
 }
 
-function resolveClientUpdateFeedUrl({
-  feedUrl,
-  env = process.env,
+/// Shared "explicit → settings → env" fallback used by the update settings
+/// resolvers.
+function resolveConfiguredValue({
+  explicit,
   settings,
-} = {}) {
-  const explicit = normalizeString(feedUrl);
-  if (explicit) {
-    return explicit;
+  settingKeys = [],
+  env,
+  envKeys = [],
+}) {
+  const explicitValue = normalizeString(explicit);
+  if (explicitValue) {
+    return explicitValue;
   }
-  for (const key of ["clientUpdateFeedUrl", "updateFeedUrl"]) {
+  for (const key of settingKeys) {
     const configured = normalizeString(settings?.[key]);
     if (configured) {
       return configured;
     }
   }
-  for (const key of CLIENT_UPDATE_FEED_URL_ENVS) {
+  for (const key of envKeys) {
     const configured = normalizeString(env?.[key]);
     if (configured) {
       return configured;
     }
   }
   return null;
+}
+
+function resolveClientUpdateFeedUrl({
+  feedUrl,
+  env = process.env,
+  settings,
+} = {}) {
+  return resolveConfiguredValue({
+    explicit: feedUrl,
+    settings,
+    settingKeys: ["clientUpdateFeedUrl", "updateFeedUrl"],
+    env,
+    envKeys: CLIENT_UPDATE_FEED_URL_ENVS,
+  });
 }
 
 function resolveClientUpdateEnabled({
@@ -574,7 +597,10 @@ function resolveClientUpdateEnabled({
   if (typeof settings?.clientUpdateEnabled === "boolean") {
     return settings.clientUpdateEnabled;
   }
-  const raw = normalizeString(env?.[CLIENT_UPDATE_ENABLED_ENV]);
+  const raw = resolveConfiguredValue({
+    env,
+    envKeys: [CLIENT_UPDATE_ENABLED_ENV],
+  });
   if (!raw) {
     return true;
   }
@@ -589,17 +615,13 @@ function resolveClientUpdateEnabled({
 }
 
 function resolveExpectedAuthority({ expectedAuthority, env = process.env } = {}) {
-  const explicit = normalizeString(expectedAuthority);
-  if (explicit) {
-    return explicit;
-  }
-  for (const key of CLIENT_UPDATE_AUTHORITY_ENVS) {
-    const configured = normalizeString(env?.[key]);
-    if (configured) {
-      return configured;
-    }
-  }
-  return null;
+  return (
+    resolveConfiguredValue({
+      explicit: expectedAuthority,
+      env,
+      envKeys: CLIENT_UPDATE_AUTHORITY_ENVS,
+    }) ?? DEFAULT_CLIENT_UPDATE_AUTHORITY
+  );
 }
 
 function validateAbsoluteHttpUrl(value, label) {
@@ -757,26 +779,16 @@ async function readResponseText(response, maxBytes = MAX_MANIFEST_BYTES) {
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     throw new Error("Response body is too large");
   }
-  if (response?.body != null) {
-    const chunks = [];
-    let total = 0;
-    for await (const chunk of responseBodyChunks(response)) {
-      total += chunk.length;
-      if (total > maxBytes) {
-        throw new Error("Response body is too large");
-      }
-      chunks.push(chunk);
-    }
-    return Buffer.concat(chunks).toString("utf8");
-  }
-  if (typeof response?.text === "function") {
-    const text = await response.text();
-    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of responseBodyChunks(response)) {
+    total += chunk.length;
+    if (total > maxBytes) {
       throw new Error("Response body is too large");
     }
-    return text;
+    chunks.push(chunk);
   }
-  throw new Error("Response did not provide a readable body");
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 async function checkForUpdate({
@@ -1388,43 +1400,20 @@ function normalizeActivationId(value) {
   return normalized;
 }
 
-function validateActivationId(value) {
-  const normalized = normalizeActivationId(value);
-  if (normalized && typeof normalized === "object") {
-    return normalized;
-  }
-  if (!normalized) {
-    return typedError("invalid_activation_id", "Activation id is required");
-  }
-  return { ok: true, value: normalized };
-}
-
+/// Copy a staged capsule tree into its final location. Electron 37 (Node 22+)
+/// always provides `fs.cpSync`, so there is a single copy path; an injected
+/// `fsOps` without it is a programming error rather than a fallback trigger.
 function copyDirectorySync(source, target, fsOps = fs) {
-  if (typeof fsOps.cpSync === "function") {
-    fsOps.cpSync(source, target, {
-      recursive: true,
-      force: false,
-      errorOnExist: true,
-      dereference: false,
-      verbatimSymlinks: true,
-    });
-    return;
+  if (typeof fsOps.cpSync !== "function") {
+    throw new Error("File system operations must provide cpSync");
   }
-  fsOps.mkdirSync(target, { recursive: true, mode: 0o755 });
-  for (const child of fsOps.readdirSync(source, { withFileTypes: true })) {
-    const sourceChild = path.join(source, child.name);
-    const targetChild = path.join(target, child.name);
-    if (child.isDirectory()) {
-      copyDirectorySync(sourceChild, targetChild, fsOps);
-      continue;
-    }
-    if (child.isSymbolicLink()) {
-      fsOps.symlinkSync(fsOps.readlinkSync(sourceChild), targetChild);
-      continue;
-    }
-    fsOps.copyFileSync(sourceChild, targetChild);
-    fsOps.chmodSync(targetChild, fsOps.statSync(sourceChild).mode & 0o777);
-  }
+  fsOps.cpSync(source, target, {
+    recursive: true,
+    force: false,
+    errorOnExist: true,
+    dereference: false,
+    verbatimSymlinks: true,
+  });
 }
 
 function assertValidCapsuleRoot(root, { expectedManifest, fsOps = fs } = {}) {
@@ -1503,6 +1492,22 @@ function prepareCapsuleRoot({
     normalizeRuntimeCapsuleTree(directory, fsOps);
     normalizeStagingDirectory(directory);
   };
+  const finalizeCapsule = (root) => {
+    const manifest = createRuntimeCapsule(root, {
+      arch: "arm64",
+      executable: PAYLOAD_EXECUTABLE_RELATIVE_PATH.split(path.sep).join("/"),
+      metadata,
+      os: "darwin",
+      fsOps,
+    });
+    assertValidCapsuleRoot(root, { expectedManifest: manifest, fsOps });
+    return {
+      root,
+      manifest,
+      createdCapsule: true,
+      appRelativePath: "payload/" + appBundleName,
+    };
+  };
 
   if (path.basename(normalizedUnpackRoot) === appBundleName) {
     const stagedRoot = path.join(
@@ -1514,20 +1519,7 @@ function prepareCapsuleRoot({
     fsOps.mkdirSync(payloadDir, { recursive: true, mode: 0o755 });
     copyDirectorySync(normalizedAppPath, path.join(payloadDir, appBundleName), fsOps);
     normalizeTreeWithoutRoot(stagedRoot);
-    const manifest = createRuntimeCapsule(stagedRoot, {
-      arch: "arm64",
-      executable: PAYLOAD_EXECUTABLE_RELATIVE_PATH.split(path.sep).join("/"),
-      metadata,
-      os: "darwin",
-      fsOps,
-    });
-    assertValidCapsuleRoot(stagedRoot, { expectedManifest: manifest, fsOps });
-    return {
-      root: stagedRoot,
-      manifest,
-      createdCapsule: true,
-      appRelativePath: "payload/" + appBundleName,
-    };
+    return finalizeCapsule(stagedRoot);
   }
 
   const payloadAppPath = path.join(
@@ -1543,23 +1535,7 @@ function prepareCapsuleRoot({
       );
     }
     normalizeTreeWithoutRoot(normalizedUnpackRoot);
-    const manifest = createRuntimeCapsule(normalizedUnpackRoot, {
-      arch: "arm64",
-      executable: PAYLOAD_EXECUTABLE_RELATIVE_PATH.split(path.sep).join("/"),
-      metadata,
-      os: "darwin",
-      fsOps,
-    });
-    assertValidCapsuleRoot(normalizedUnpackRoot, {
-      expectedManifest: manifest,
-      fsOps,
-    });
-    return {
-      root: normalizedUnpackRoot,
-      manifest,
-      createdCapsule: true,
-      appRelativePath: "payload/" + appBundleName,
-    };
+    return finalizeCapsule(normalizedUnpackRoot);
   }
 
   const appDirectories = fsOps
@@ -1580,23 +1556,7 @@ function prepareCapsuleRoot({
     const payloadAppPath = path.join(payloadDir, appBundleName);
     fsOps.renameSync(normalizedAppPath, payloadAppPath);
     normalizeTreeWithoutRoot(normalizedUnpackRoot);
-    const manifest = createRuntimeCapsule(normalizedUnpackRoot, {
-      arch: "arm64",
-      executable: PAYLOAD_EXECUTABLE_RELATIVE_PATH.split(path.sep).join("/"),
-      metadata,
-      os: "darwin",
-      fsOps,
-    });
-    assertValidCapsuleRoot(normalizedUnpackRoot, {
-      expectedManifest: manifest,
-      fsOps,
-    });
-    return {
-      root: normalizedUnpackRoot,
-      manifest,
-      createdCapsule: true,
-      appRelativePath: "payload/" + appBundleName,
-    };
+    return finalizeCapsule(normalizedUnpackRoot);
   }
 
   throw new Error(
@@ -1686,6 +1646,11 @@ function installClientUpdate({
   let unpacked = null;
   let stagedCapsuleRoot = null;
   let incomingRoot = null;
+  // `incomingRoot` is only removed when this call created it and the launcher
+  // did not accept the selection; an already existing incoming (retry of a
+  // successful install) is never touched.
+  let incomingCreated = false;
+  let incomingSelected = false;
   try {
     unpacked = unpackAndVerifySignature({
       zipPath,
@@ -1753,6 +1718,7 @@ function installClientUpdate({
         fsOps,
       });
       fsOps.renameSync(temporaryIncoming, incomingRoot);
+      incomingCreated = true;
     } catch (error) {
       try {
         fsOps.rmSync(temporaryIncoming, { force: true, recursive: true });
@@ -1817,6 +1783,7 @@ function installClientUpdate({
         { activationId: resolvedActivationId, selectedActivationId: selected.activationId },
       );
     }
+    incomingSelected = true;
     return {
       ok: true,
       activationId: resolvedActivationId,
@@ -1839,6 +1806,11 @@ function installClientUpdate({
     if (stagedCapsuleRoot && stagedCapsuleRoot !== unpacked?.unpackRoot) {
       try {
         fsOps.rmSync(stagedCapsuleRoot, { force: true, recursive: true });
+      } catch {}
+    }
+    if (incomingRoot && incomingCreated && !incomingSelected) {
+      try {
+        fsOps.rmSync(incomingRoot, { force: true, recursive: true });
       } catch {}
     }
   }
@@ -1952,10 +1924,4 @@ module.exports = {
   resolveClientUpdateFeedUrl,
   resolveExpectedAuthority,
   unpackAndVerifySignature,
-  validateActivationId,
-  __test: {
-    extractCodesignAuthorities,
-    findAppBundle,
-    runRuntimeLauncherSelectCandidate,
-  },
 };
