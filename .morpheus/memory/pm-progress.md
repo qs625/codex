@@ -3472,3 +3472,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 下载 /tmp/capsule130/3830896434/morpheus-capsule-b49ddb55c-arm64.tar.gz → 解两层 → capsule-1798497946558-cf7c5a7e669c70fc（releaseId sha256:55b7633846ac…，sourceCommit b49ddb55c2168d28a0b0cec35f3aedf6fc250cc4，288 entries）→ cp incoming → select-candidate（/tmp/select-candidate-55b76338.json）rev 553576 → request_runtime_restart → 重启后 rev 553578，current/directChild(pid 81546) 均 55b76338，incoming 清空，diag None，performance-timings.flag 仍在。
 - Capsule 130 含：T69-172 restart-history 增量解析、T69-175 run-config 跳过 tail scan、T69-176 指令组装缓存 + 之前的 T69-170/171/155/164/166/167。
 - 下一步：让用户/自己开 telebot 冷读，看新 lap（persisted_history / load_snapshot / instr / turns copy）是否如预期下降；若 turns copy 仍占大头再派 T69-173 实现（A-prime）。
+## 2026-12-29 06:50–06:55 Capsule 130 生效后两条样本
+
+- 06:50:29 telebot 冷读（Capsule 130，projected_resume_applied=false）：handler 184.9，auto_resume 163.3（resume_full_store_read 66.4 + resume_full_restore 51.1 + config 12.8），view 18.8（turns lookup 12.6 + copy 2.7，cache_hit=false），persisted_history 0.00004（缓存命中）。
+- 06:49:33 主 thread 样本是重启前旧进程（Capsule 129）：handler 416.7、persisted_history 309.2（restart-history miss 属 T69-172 合并前）。
+- 待用户在 Capsule 130 上再开几次 live thread 冷读，观察 persisted_history / load_snapshot / instr / turns copy 是否按预期下降。
