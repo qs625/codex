@@ -15,8 +15,10 @@ name: morpheus client release
 #   client-release/<zip name>          update artifact (sha512 verified)
 #   client-release/latest-mac.yml      feed read by the client / control proxy
 #
-# Credentials and target come from the runner environment (repo CI variables),
-# never from this file: TOS_ACCESS_KEY_ID, TOS_SECRET_ACCESS_KEY, TOS_BUCKET
+# Credentials and target come from the runner environment: TOS_ACCESS_KEY_ID and
+# TOS_SECRET_ACCESS_KEY are repo CI variables referenced through the Bits Jet
+# expression scope (they are NOT injected into the shell automatically), while
+# TOS_BUCKET
 # (default sia-morpheus-client-update-ce), TOS_REGION (default cn-east),
 # optional TOS_ENDPOINT, CLIENT_RELEASE_PREFIX (default client-release) and
 # CLIENT_RELEASE_DOWNLOAD_BASE_URL. Without credentials the upload step fails
@@ -52,6 +54,10 @@ jobs:
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
       CARGO_NET_RETRY: "5"
       CARGO_HTTP_TIMEOUT: "60"
+      # Repo CI variables live in the Jet expression scope, not in the shell
+      # environment; map them explicitly so the upload script can read them.
+      TOS_ACCESS_KEY_ID: ${{ TOS_ACCESS_KEY_ID }}
+      TOS_SECRET_ACCESS_KEY: ${{ TOS_SECRET_ACCESS_KEY }}
     steps:
       - uses: actions/checkout@feat/mac
       - name: Prepare cache dirs
@@ -272,6 +278,7 @@ jobs:
         commands:
           - set -Eeo pipefail
           - . "$HOME/.capsule_env"
+          - '[ -n "$TOS_ACCESS_KEY_ID" ] && [ -n "$TOS_SECRET_ACCESS_KEY" ] || { echo "TOS credentials missing: repo CI variables TOS_ACCESS_KEY_ID/TOS_SECRET_ACCESS_KEY not mapped into job envs"; exit 1; }'
           - version="${{ Steps.version.Outputs.version }}"
           - zip_path="${{ Steps.zip.Outputs.path }}"
           - python3 apps/root-worker-prototype/scripts/upload-client-release-to-tos.py --zip "$zip_path" --version "$version" --manifest-out client-release-out/latest-mac.yml
