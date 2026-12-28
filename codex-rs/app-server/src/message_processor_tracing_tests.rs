@@ -3594,7 +3594,8 @@ fn connection_closed_paths_share_the_same_processor_cleanup_set() -> Result<()> 
                                     .expect("absolute temp path"),
                             },
                         )
-                        .await?;
+                        .await
+                        .expect("watch temp directory");
                 }
 
                 let command = &processor.command_exec_processor;
