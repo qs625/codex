@@ -5,7 +5,7 @@ trigger:
 jobs:
   probe:
     name: Probe variables
-    image: python3.11.3:1.2
+    image: hub.byted.org/compile/ci_go_latest
     envs:
       A_VARS: ${{ Vars.TOS_ACCESS_KEY_ID }}
       B_VARIABLES: ${{ Variables.TOS_ACCESS_KEY_ID }}
