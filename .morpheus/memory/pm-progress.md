@@ -3460,3 +3460,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-172（owner_dev_6）分支 fix/t69-172-restart-history-incremental：369835b328 + 0ecf31550d（6 文件：listing.rs、restart_history_cache.rs、rollout lib/recorder/recorder_tests、thread-store local/mod.rs）。CI 1279134080258 succeeded 559s 8/8；前一次 1279093763074 仅因 thread_read_phase_measurement_real_handler_baseline 的 scan 计数把 boundary read 的 tracing 事件计入失败（已修）。
 - 实现：同 segment 纯追加只解析新增字节（尾行未终止可重解析）；segment 切换/截断/等长重写/writer generation 变化/无法证明前缀一致 → 回退全量；全量与增量共享同一 prefilter/legacy/typed 解析；保留 256 LRU、单线程锁、失败不缓存。新增 7 个 rollout recorder 测试 + 7 个 app-server live_restart_history_cache 测试 + 3 个 cache 测试 + 1 个 thread-store 测试。
 - 分支基于 46c82bc394（未含 T69-175/176），已让 owner rebase 到 main d266ada33a 后 push --force-with-lease 并重跑 CI；绿后合并。
+## 2026-12-29 06:20–06:30 T69-172 rebase + CI 绿（1279152117762，20fdf5d1fe→d5dbe39fea/26690e0a68）→ 合并 main 3675e759c6；main CI 475 running
+
+- owner_dev_6 rebase 到 main 400cdbb45b（含 T69-175/176），无冲突；新 commits d5dbe39fea + 26690e0a68；CI 1279152117762 succeeded 550s 8/8。
+- PM merge --no-ff → sia/main 3675e759c6，已 push；触发 main CI 475（1279101117954 @3675e759c6）running。T69-172 done。
+- 下一步：main CI 475 绿后构建 Capsule 130（含 T69-172 restart-history 增量、T69-175 run-config 跳过 tail scan、T69-176 指令缓存）并激活验收；然后考虑 T69-173（turns clone 14ms ≈ view 60%）实现。
