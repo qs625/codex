@@ -94,6 +94,8 @@ function writeRuntimeApp(unpackRoot, appName = APP_NAME) {
   return appPath;
 }
 
+const INSTALL_TEST_AUTHORITY = "Developer ID Application: Example Corp (ABCDE12345)";
+
 function writeAppOnlyZipFixture(unpackRoot) {
   const appPath = writeRuntimeApp(unpackRoot);
   return {
@@ -824,6 +826,7 @@ test("installClientUpdate stages incoming, writes select request, and returns re
       stateRoot,
       activationId: "activation-client-update",
       now: () => 777,
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
       runCommand(command, args, options) {
         calls.push({ command, args, options });
         if (command === "ditto") {
@@ -894,6 +897,7 @@ test("installClientUpdate surfaces launcher failures and validates activation id
       workDir: path.join(root, "work"),
       stateRoot: path.join(root, "state"),
       activationId: "../escape",
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
       runCommand: fixture.runCommand,
       runtimeLauncher: { selectCandidate() {} },
     });
@@ -904,6 +908,7 @@ test("installClientUpdate surfaces launcher failures and validates activation id
       workDir: path.join(root, "work"),
       stateRoot: path.join(root, "state"),
       activationId: "activation-launcher-failure",
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
       runCommand: fixture.runCommand,
       runtimeLauncher: {
         selectCandidate() {
@@ -927,6 +932,7 @@ test("installClientUpdate surfaces launcher failures and validates activation id
       workDir: path.join(root, "work"),
       stateRoot: path.join(root, "state"),
       activationId: "activation-malformed-selection",
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
       runCommand: fixture.runCommand,
       runtimeLauncher: {
         selectCandidate() {
@@ -948,6 +954,7 @@ test("installClientUpdate surfaces launcher failures and validates activation id
       workDir: path.join(root, "work"),
       stateRoot: path.join(root, "state"),
       activationId: "activation-mismatched-selection",
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
       runCommand: fixture.runCommand,
       runtimeLauncher: {
         selectCandidate() {
@@ -973,6 +980,7 @@ test("installClientUpdate surfaces launcher failures and validates activation id
       workDir: path.join(root, "work"),
       stateRoot: path.join(root, "state"),
       activationId: "activation-rejected-selection",
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
       runCommand: fixture.runCommand,
       runtimeLauncher: {
         selectCandidate() {
@@ -1005,6 +1013,7 @@ test("installClientUpdate retries the same activation id after select-candidate 
       workDir: path.join(root, "work"),
       stateRoot,
       activationId: "activation-retry",
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
       runCommand: fixture.runCommand,
       runtimeLauncher: {
         selectCandidate() {
@@ -1023,6 +1032,7 @@ test("installClientUpdate retries the same activation id after select-candidate 
       workDir: path.join(root, "work"),
       stateRoot,
       activationId: "activation-retry",
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
       runCommand: fixture.runCommand,
       runtimeLauncher: {
         selectCandidate() {
