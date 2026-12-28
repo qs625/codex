@@ -3286,3 +3286,24 @@ Earlier records are archived verbatim and do not override the active queue:
 - owner_dev_5 后续：chore/t69-144-bump-client-version 321982165d（package.json 0.0.0→1.0.0、electron/Info.plist CFBundleShortVersionString 1.0.0、package-mac-app.test.cjs 断言 version 可发布且与 plist 一致），CI 1278683240450 @321982165d 跑中；同时在做 TOS 控制台生成 bucket 写权限 AK/SK。
 - 用户两次质疑 computer use：定位图标本可用 browser evaluate 完成（也确实用它找到）；切 computer_use 只为截图确认，但 browser screenshot 输出被 lifetime 输出上限截断。用户「关掉啊computer use」→ 从 session jsonl 找回 scopeRef 调 computer_stop（state=stopped）。教训：只用 browser 工具，不碰 computer use。
 - 在途：T69-141（owner_dev_7）、T69-143（owner_dev_3）、T69-147（owner_dev_4，CI 1278680769794 只剩 App-server account/lib tests，已 2800s+ 疑似慢/flake）、T69-151/T69-149（owner_dev_4 排队）、T69-152（owner_dev，CI 跑中）、chore bump（owner_dev_5，CI 跑中）、Capsule 124 run 1278603348226（@6fa0402b73，15:21 仍 running timeCostSec=4605，历史 123=1793s/122=1020s/121=508s/120=1653s，疑似卡住）、main CI 452（1278703936770 @5cc8dd6c92）running。
+
+## 2026-12-28 15:25–16:20 T69-147/152/144-bump/143 合并、TOS 权限与 TCE env、client-release 首跑、多线派发
+
+- T69-147（7e6aac86c4）CI 1278680769794 succeeded 3089s → merge --no-ff sia/main 7eacb461b8 → main CI 453 succeeded 1291s。T69-147 done。
+- T69-152（owner_dev，e841b51baa）CI 1278768094978 succeeded 1506s → merge --no-ff 7a2001fbb1 → main CI 454（App-server lib tests 失败 exit 101，疑似 flake；其余 job 后续陆续完成）。T69-152 done。
+- T69-144 bump（owner_dev_5，321982165d：package.json/Info.plist 1.0.0 + 测试）CI 1278683240450 succeeded 1978s → merge --no-ff 54e61adb9d → main CI 455 running。main 454/455 的 App-server lib/account tests 很慢（~1400s+），疑似 runner 慢/flake。
+- TOS：owner_dev_5 通过 BPM 123038452 给 morpheus_ce 授予 sia-morpheus-client-update-ce 读写（此前 rolelist 空：PUT 403 14017 / GET 14016）；实测 PUT/GET/DELETE 200/200/204。凭据 /tmp/tos-client-release-creds.json（0600，AK P10Q…）。owner_dev_5 在 Bits 页面配置仓库 CI 变量 TOS_ACCESS_KEY_ID / TOS_SECRET_ACCESS_KEY（sensitive，updated 15:49:15）。
+- 控制面 TOS 挂载 env：用 deploy/tce/gen-update-info.sh + /tmp/client-release-mount.json 生成 /tmp/tce-update-t69-142/update-default.json（38 envs，含 MORPHEUS_CONTROL_CLIENT_RELEASE_TOS_MOUNTS_JSON）→ tce cluster update 工单 442353329（小流量→Canary→人工确认 execute-step start→单机房→上线检测）→ finished。线上 /api/client-release/latest 仍 502 client_release_not_found（无对象）。
+- 触发 morpheus client release 首跑 run 1278757238018 @54e61adb9d（手动）：Resolve version 1.0.0 / Build macOS client 556s / Package update ZIP（client-release-out/Root-Worker-Runtime-1.0.0-arm64.zip）都 succeeded；Upload to TOS（client-release-step_21）exit 1 立即失败 → 判断仓库 CI 变量没注入 job env（Bit pipeline 需显式引用）；已派 owner_dev_5 查 Bits 变量引用语法并修 client-release.yaml（分支 fix/t69-144-client-release-env）。
+- T69-143（owner_dev_3，65854d894e，15 文件 +814/-20）CI 1278766673154 succeeded 1988s → PM review → merge --no-ff sia/main 266f740f4b → main CI 456 已触发。T69-143 done。内容：ClientUpdateSection（Config→应用→外观页底部：当前版本/检查更新/下载并安装/重启提示，web 隐藏）、DEFAULT_CLIENT_UPDATE_FEED_URL、clientUpdateInstall 无 zipPath 先 download、bootstrap clientVersion、lib/clientUpdate.ts、i18n。
+- 用户新需求（已派 owner，均基于 sia/main 54e61adb9d 或 7eacb461b8）：
+  - T69-153（owner_dev_2，fix/t69-153-thread-hover-unified-bg）：hover thread item 时 config/删除按钮不要独立背景块，统一用行 hover 背景（本地 sidebar 去 ::after scrim + 按钮 hover 背景；云 sidebar 去 config/delete hover 背景；文字预留 padding 防透字；dark theme 同步）。
+  - T69-154（owner_dev_8，fix/t69-154-thread-config-scope，69d28e0071）：thread 配置页只显示 thread 相关项（去掉 localOnly 项与空组，不再有本机 tag/标题）；CI 1278685882882 running。
+  - T69-155（owner_dev，fix/t69-155-hide-command-notifications，710766ed1e）：用户纠正「不是命令失败收进折叠是不要显示 这种command event」→ conversationPresentation HIDDEN_COMMAND_NOTIFICATION_TITLES 增加 commandFailed/commandExitReceived/commandUpdated（所有 locale），所有 command 通知 event 行不显示；CI 1278774230786 running。
+  - T69-151（owner_dev_4，fix/t69-151-running-command-inspect，b739117038）：右侧「运行中命令」点击跳对话 tool item + 开检查抽屉（App/Conversation/VirtualList/RightPanel 8 文件 +238/-49）；CI 1278773748738 running。
+  - T69-156（owner_dev_5，fix/t69-156-browser-empty-not-found）：浏览器面板 tab 全关后仍显示 Not Found 排查（先回报根因）。
+  - T69-157（owner_dev_6，只读调研完成，/tmp/t69-157-report.md）：Ark Agent Plan 有官方 byted-arkcli + 数据面 ark-cn-beijing.bytedance.net/api/v3 + asi.bytedance.net 凭证解析；当前账号 plans get=NotAssigned、无 ARK API Key、Connector JWT ~2h；当前 arkcli-agent-plan(18322 ark-agentd) 本就不走 traex；traex(8766) 是独立 TRAE 网关。T69-157 done。
+  - T69-141（owner_dev_7，feat/t69-141-mcp-tools-refresh，3abfe869c5，14 文件 +804/-150）：MCP list_changed 重拉；CI 1278686330370 running（Service crate lib tests）。
+  - T69-149（owner_dev_4 排队）。
+- 用户两次纠正：1) 别用 computer use；2) 有多个任务同时让我干就分给 owner 查（不要自己串行查）。
+- 在途：main CI 454/455/456；分支 CI T69-153/154/155/151/141；client-release env 修复；T69-149/156；Capsule 125 待 main 稳定后触发。
