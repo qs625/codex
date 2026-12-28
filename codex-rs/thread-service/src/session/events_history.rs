@@ -2176,14 +2176,11 @@ impl Session {
                 // (legacy durable role) or an unreadable file must keep its
                 // write access across compaction. Only a rollout with no role
                 // file at all drops the path.
-                let path = if tokio::fs::try_exists(&path)
-                    .await
-                    .unwrap_or(read_err.is_some())
-                {
-                    Some(path)
-                } else {
-                    None
-                };
+                let path = crate::role_file::present_role_file_path(
+                    &rollout_path,
+                    read_err.as_ref(),
+                )
+                .await;
                 (path, role)
             }
             Ok(None) => (None, None),

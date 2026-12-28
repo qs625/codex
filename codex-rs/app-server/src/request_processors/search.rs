@@ -140,6 +140,44 @@ impl SearchRequestProcessor {
             .retain(|(owner, _), _| *owner != connection_id);
     }
 
+    #[cfg(test)]
+    pub(crate) async fn has_session_for_connection_for_tests(
+        &self,
+        connection_id: ConnectionId,
+    ) -> bool {
+        self
+            .fuzzy_search_sessions
+            .lock()
+            .await
+            .keys()
+            .any(|(owner, _)| *owner == connection_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn has_pending_for_connection_for_tests(
+        &self,
+        connection_id: ConnectionId,
+    ) -> bool {
+        self
+            .pending_fuzzy_searches
+            .lock()
+            .await
+            .keys()
+            .any(|(owner, _)| *owner == connection_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn insert_pending_search_for_tests(
+        &self,
+        connection_id: ConnectionId,
+        token: &str,
+    ) {
+        self.pending_fuzzy_searches.lock().await.insert(
+            (connection_id, token.to_string()),
+            Arc::new(AtomicBool::new(false)),
+        );
+    }
+
     async fn prepare_one_shot_fuzzy_file_search(
         &self,
         connection_id: ConnectionId,

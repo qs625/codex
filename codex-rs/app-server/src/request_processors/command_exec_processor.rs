@@ -205,6 +205,20 @@ impl CommandExecRequestProcessor {
             .await;
     }
 
+    #[cfg(test)]
+    pub(crate) async fn has_session_for_connection(&self, connection_id: ConnectionId) -> bool {
+        self.command_exec_manager
+            .has_session_for_connection(connection_id)
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn insert_session_for_tests(&self, connection_id: ConnectionId) {
+        self.command_exec_manager
+            .insert_session_for_tests(connection_id)
+            .await;
+    }
+
     async fn exec_one_off_command(
         &self,
         request_id: &ConnectionRequestId,

@@ -3753,6 +3753,15 @@ async fn snapshot_is_invalidated_by_manager_shutdown() {
         "a stale snapshot must not serve tools after manager shutdown"
     );
     assert_eq!(
+        snapshot.server_origin("docs"),
+        None,
+        "a stale snapshot must not expose server metadata after manager shutdown"
+    );
+    assert!(
+        !snapshot.server_pollutes_memory("docs"),
+        "a stale snapshot must not expose server metadata after manager shutdown"
+    );
+    assert_eq!(
         starter.start_count(),
         0,
         "a stale snapshot must not restart a child after manager shutdown"

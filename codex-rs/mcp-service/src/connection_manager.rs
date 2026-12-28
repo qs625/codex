@@ -948,6 +948,9 @@ impl McpConnectionManager {
     }
 
     pub fn server_origin(&self, server_name: &str) -> Option<&str> {
+        if self.closed.load(Ordering::Acquire) {
+            return None;
+        }
         self.server_metadata
             .get(server_name)
             .and_then(|metadata| metadata.origin.as_ref())
@@ -955,6 +958,9 @@ impl McpConnectionManager {
     }
 
     pub fn server_pollutes_memory(&self, server_name: &str) -> bool {
+        if self.closed.load(Ordering::Acquire) {
+            return false;
+        }
         self.server_metadata
             .get(server_name)
             .is_none_or(|metadata| metadata.pollutes_memory)

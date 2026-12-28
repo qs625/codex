@@ -1,7 +1,6 @@
-// Archive cluster lifted out of `ops.rs`. Behavior-preserving move: method
-// bodies are byte-identical to their previous definitions; only the module
-// location changed. This module is a sibling of `ops` under `thread_processor`
-// and shares that same enclosing scope via `use super::*`, so the
+// Archive cluster extracted from `ops.rs`. The store-first archive order and
+// missing/already-archived error policy are the current contract; this sibling
+// module shares the `thread_processor` scope via `use super::*` so the
 // `ThreadRequestProcessor` private fields stay reachable.
 use super::*;
 

@@ -1106,6 +1106,10 @@ impl MessageProcessor {
         session_state: &ConnectionSessionState,
     ) {
         session_state.rpc_gate.shutdown().await;
+        self.close_connection_processors(connection_id).await;
+    }
+
+    async fn close_connection_processors(&self, connection_id: ConnectionId) {
         self.outgoing.connection_closed(connection_id).await;
         self.search_processor.connection_closed(connection_id).await;
         self.fs_processor.connection_closed(connection_id).await;
@@ -1130,16 +1134,7 @@ impl MessageProcessor {
         session_state
             .rpc_gate
             .wait_for_inflight_in_background(CONNECTION_CLOSE_RPC_DRAIN_TIMEOUT);
-        self.outgoing.connection_closed(connection_id).await;
-        self.search_processor.connection_closed(connection_id).await;
-        self.fs_processor.connection_closed(connection_id).await;
-        self.command_exec_processor
-            .connection_closed(connection_id)
-            .await;
-        self.process_exec_processor
-            .connection_closed(connection_id)
-            .await;
-        self.thread_processor.connection_closed(connection_id).await;
+        self.close_connection_processors(connection_id).await;
     }
 
     pub(crate) fn subscribe_running_assistant_turn_count(&self) -> watch::Receiver<usize> {

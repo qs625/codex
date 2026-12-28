@@ -522,6 +522,26 @@ impl CommandExecManager {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) async fn has_session_for_connection(&self, connection_id: ConnectionId) -> bool {
+        self.sessions
+            .lock()
+            .await
+            .keys()
+            .any(|key| key.connection_id == connection_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn insert_session_for_tests(&self, connection_id: ConnectionId) {
+        self.sessions.lock().await.insert(
+            ConnectionProcessId {
+                connection_id,
+                process_id: InternalProcessId::Client(format!("command-{}", connection_id.0)),
+            },
+            CommandExecSession::UnsupportedWindowsSandbox,
+        );
+    }
+
     async fn send_control(
         &self,
         process_id: ConnectionProcessId,

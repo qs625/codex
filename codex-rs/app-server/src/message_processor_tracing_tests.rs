@@ -14,6 +14,8 @@ use app_server_protocol::InitializeParams;
 use app_server_protocol::InitializeResponse;
 use app_server_protocol::JSONRPCRequest;
 use app_server_protocol::RequestId;
+use app_server_protocol::FuzzyFileSearchSessionStartParams;
+use app_server_protocol::FsWatchParams;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::ThreadUnsubscribeParams;
@@ -56,6 +58,7 @@ use tempfile::TempDir;
 use thread_service::config::Config;
 use tokio::sync::mpsc;
 use tracing_subscriber::layer::SubscriberExt;
+use utils_absolute_path::AbsolutePathBuf;
 use wiremock::MockServer;
 
 const TEST_CONNECTION_ID: ConnectionId = ConnectionId(7);
@@ -3541,6 +3544,192 @@ fn connection_closed_does_not_wait_for_a_stuck_rpc_handler() -> Result<()> {
 
             stuck.abort();
             let _ = stuck.await;
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
+/// Both connection-close paths must clear every connection-owned processor.
+/// Register state in each owner for the closing connection and a sibling, then
+/// verify that both paths remove exactly the closing connection's entries.
+#[test]
+#[serial(app_server_tracing)]
+fn connection_closed_paths_share_the_same_processor_cleanup_set() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "connection_closed_paths_share_the_same_processor_cleanup_set",
+        async {
+            for nonblocking in [false, true] {
+                let harness = TracingHarness::new().await?;
+                let closing = ConnectionId(31);
+                let sibling = ConnectionId(32);
+
+                let processor = &harness.processor;
+                let search = &processor.search_processor;
+                let dir = TempDir::new()?;
+                for connection_id in [closing, sibling] {
+                    search
+                        .fuzzy_file_search_session_start_response(
+                            connection_id,
+                            FuzzyFileSearchSessionStartParams {
+                                session_id: "session".to_string(),
+                                roots: vec![dir.path().to_string_lossy().to_string()],
+                            },
+                        )
+                        .await
+                        .expect("start fuzzy search session");
+                    search
+                        .insert_pending_search_for_tests(connection_id, "token")
+                        .await;
+                }
+
+                let fs = &processor.fs_processor;
+                for connection_id in [closing, sibling] {
+                    fs
+                        .watch(
+                            connection_id,
+                            FsWatchParams {
+                                watch_id: format!("watch-{}", connection_id.0),
+                                path: AbsolutePathBuf::try_from(dir.path().to_path_buf())
+                                    .expect("absolute temp path"),
+                            },
+                        )
+                        .await?;
+                }
+
+                let command = &processor.command_exec_processor;
+                for connection_id in [closing, sibling] {
+                    command.insert_session_for_tests(connection_id).await;
+                }
+
+                let process = &processor.process_exec_processor;
+                for connection_id in [closing, sibling] {
+                    process.insert_session_for_tests(connection_id).await;
+                }
+
+                if nonblocking {
+                    harness
+                        .processor
+                        .connection_closed_nonblocking(closing, &harness.session)
+                        .await;
+                } else {
+                    harness
+                        .processor
+                        .connection_closed(closing, &harness.session)
+                        .await;
+                }
+
+                assert!(
+                    !search.has_session_for_connection_for_tests(closing).await,
+                    "search sessions for the closing connection must be cleared"
+                );
+                assert!(
+                    !search.has_pending_for_connection_for_tests(closing).await,
+                    "pending search flags for the closing connection must be cleared"
+                );
+                assert!(
+                    !fs.has_watch_for_connection(closing).await,
+                    "filesystem watches for the closing connection must be cleared"
+                );
+                assert!(
+                    !command.has_session_for_connection(closing).await,
+                    "command exec sessions for the closing connection must be cleared"
+                );
+                assert!(
+                    !process.has_session_for_connection(closing).await,
+                    "process exec sessions for the closing connection must be cleared"
+                );
+                assert!(
+                    search.has_session_for_connection_for_tests(sibling).await,
+                    "the sibling search session must remain"
+                );
+                assert!(
+                    fs.has_watch_for_connection(sibling).await,
+                    "the sibling filesystem watch must remain"
+                );
+                assert!(
+                    command.has_session_for_connection(sibling).await,
+                    "the sibling command exec session must remain"
+                );
+                assert!(
+                    process.has_session_for_connection(sibling).await,
+                    "the sibling process exec session must remain"
+                );
+                harness.shutdown().await;
+            }
+            Ok(())
+        },
+    )
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn path_resume_rejects_the_resolved_thread_while_it_is_closing() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "path_resume_rejects_the_resolved_thread_while_it_is_closing",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            let stamp = "2026-01-08T12-00-00";
+            let thread_id = create_fake_rollout_with_text_elements(
+                harness._codex_home.path(),
+                stamp,
+                "2026-01-08T12:00:00Z",
+                "closing path resume fixture",
+                Vec::new(),
+                Some("mock_provider"),
+                None,
+            )?;
+            let path = app_test_support::rollout_path(
+                harness._codex_home.path(),
+                stamp,
+                &thread_id,
+            );
+            let resolved_thread_id = protocol::ThreadId::from_string(&thread_id)?;
+            harness
+                .processor
+                .thread_processor
+                .pending_thread_unloads_for_tests()
+                .lock()
+                .await
+                .insert(resolved_thread_id);
+
+            let reply = send_thread_request_for_reply(
+                &mut harness,
+                ClientRequest::ThreadResume {
+                    request_id: RequestId::Integer(74_001),
+                    params: app_server_protocol::ThreadResumeParams {
+                        thread_id: uuid::Uuid::new_v4().to_string(),
+                        path: Some(path),
+                        ..Default::default()
+                    },
+                },
+                ExpectedThreadReply::Error,
+            )
+            .await?;
+            let error = reply.error.expect("closing path resume must fail");
+            assert_eq!(error.code, crate::error_code::INVALID_REQUEST_ERROR_CODE);
+            assert!(
+                error
+                    .message
+                    .contains(&format!("thread {thread_id} is closing")),
+                "unexpected error: {error:?}"
+            );
+            let loaded: app_server_protocol::ThreadLoadedListResponse = harness
+                .request(
+                    ClientRequest::ThreadLoadedList {
+                        request_id: RequestId::Integer(74_002),
+                        params: app_server_protocol::ThreadLoadedListParams {
+                            cursor: None,
+                            limit: None,
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            assert!(
+                !loaded.data.iter().any(|id| id == &thread_id),
+                "a rejected path resume must not establish live thread state"
+            );
             harness.shutdown().await;
             Ok(())
         },
