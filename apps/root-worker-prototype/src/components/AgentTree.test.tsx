@@ -647,7 +647,7 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
   // overlaid buttons, so they never need a background of their own.
   assertCssDeclarations(
     css,
-    ".sidebar .tree-node > .tree-node-row:hover > .tree-node-button",
+    ".sidebar .tree-node > .tree-node-row:hover > .tree-node-button:not(.selected)",
     {
       background: "var(--bg-hover)",
       color: "var(--text-primary)",
