@@ -8,6 +8,27 @@ import type { ThreadGoal } from "../types";
 
 type ThreadGoalActionKind = "set" | "pause" | "resume" | "clear";
 
+function isRemoteThreadNotConnectedError(error: unknown) {
+  if (error && typeof error === "object") {
+    const code = (error as { code?: unknown }).code;
+    if (code === "remote_not_connected") {
+      return true;
+    }
+    const connectionCode = (error as { connectionCode?: unknown }).connectionCode;
+    if (
+      connectionCode === "not_connected" ||
+      connectionCode === "connection_closed" ||
+      connectionCode === "disconnected"
+    ) {
+      return true;
+    }
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /the cloud thread is not connected|the cloud thread connection is closed|remote app-server disconnected/i.test(
+    message,
+  );
+}
+
 type ThreadGoalControllerDependencies = {
   applyGoal: (threadId: string, goal: ThreadGoal | null) => void;
   captureComposerDraftCleanup: (threadId: string) => () => void;
@@ -84,6 +105,12 @@ export function createThreadGoalController({
       // thread already showed (a transient IPC failure used to blank the goal
       // strip). The authoritative "no goal" case is a successful `null`.
       if (getSelectedThreadId() !== threadId) {
+        return;
+      }
+      // A disconnected cloud thread has no app-server to answer the goal read.
+      // That is connection state, not a goal error: keep the current goal (or
+      // the empty "No active goal." state) without surfacing a red diagnostic.
+      if (isRemoteThreadNotConnectedError(error)) {
         return;
       }
       setActionError(threadId, formatError(error));

@@ -195,6 +195,39 @@ test("refresh applies only selected successes and keeps the goal on a failed rea
   assert.equal(harness.errors.get("thread-a"), "offline");
 });
 
+test("refresh silently ignores a disconnected cloud thread and keeps the current goal state", async () => {
+  const coded = Object.assign(
+    new Error("the cloud thread is not connected; its app-server is unavailable"),
+    { code: "remote_not_connected" },
+  );
+  const withGoal = createHarness({
+    getThreadGoal: async () => {
+      throw coded;
+    },
+  });
+  withGoal.goals.set("thread-a", goal("thread-a"));
+
+  await withGoal.controller.refresh("thread-a");
+
+  assert.equal(withGoal.goals.get("thread-a")?.objective, "Goal for thread-a");
+  assert.equal(withGoal.errors.has("thread-a"), false);
+  assert.deepEqual(withGoal.events, []);
+
+  const messageOnly = createHarness({
+    getThreadGoal: async () => {
+      throw new Error(
+        "Error invoking remote method 'codex:getThreadGoal': Error: the cloud thread is not connected; its app-server is unavailable",
+      );
+    },
+  });
+
+  await messageOnly.controller.refresh("thread-a");
+
+  assert.equal(messageOnly.goals.has("thread-a"), false);
+  assert.equal(messageOnly.errors.has("thread-a"), false);
+  assert.deepEqual(messageOnly.events, []);
+});
+
 test("set command preserves pending, update, draft, and final cleanup ordering", async () => {
   const harness = createHarness();
 
