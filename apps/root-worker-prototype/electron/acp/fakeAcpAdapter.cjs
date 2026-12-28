@@ -11,6 +11,7 @@ const args = process.argv.slice(2);
 const stateFile = process.env.FAKE_ACP_STATE_FILE || "";
 const resumeFails = process.env.FAKE_ACP_RESUME_FAIL === "1";
 const failNewSession = process.env.FAKE_ACP_NEW_SESSION_FAIL === "1";
+const failLoadSession = process.env.FAKE_ACP_LOAD_FAIL === "1";
 const authStatusOnInitialize = process.env.FAKE_ACP_AUTH_STATUS || "";
 const modeId = args.includes("--mode") ? args[args.indexOf("--mode") + 1] : "default";
 const noConfigOptions = args.includes("--no-config-options");
@@ -420,6 +421,10 @@ function handle(message) {
     }
     case "session/load": {
       record({ loadParams: { sessionId: params.sessionId, cwd: params.cwd } });
+      if (failLoadSession) {
+        respondError(id, -32603, "fake session/load failure");
+        return;
+      }
       sessionUpdate(params.sessionId, {
         sessionUpdate: "user_message_chunk",
         messageId: "replay-user-1",

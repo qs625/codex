@@ -1213,15 +1213,19 @@ test("serviceTier survives a cache round trip", async () => {
 
 test("a failed session/new closes the spawned adapter and revokes the issued MCP token", async () => {
   const dir = tempDir();
+  const clients = [];
   const { service, mcp } = makeService({
     dir,
-    clientFactory: (options) =>
-      createAcpClient({
+    clientFactory: (options) => {
+      const client = createAcpClient({
         ...options,
         command: process.execPath,
         args: [FAKE_ADAPTER],
         env: { ...options.env, FAKE_ACP_NEW_SESSION_FAIL: "1" },
-      }),
+      });
+      clients.push(client);
+      return client;
+    },
   });
   await assert.rejects(
     service.createThread({ threadProvider: "codex-acp", cwd: dir }),
@@ -1230,8 +1234,77 @@ test("a failed session/new closes the spawned adapter and revokes the issued MCP
       return true;
     },
   );
+  assert.equal(clients.length, 1);
+  assert.equal(clients[0].exited, true);
   assert.equal(mcp.calls.issued.length, 1);
   assert.deepEqual(mcp.calls.revoked, [mcp.calls.issued[0].threadId]);
   assert.equal(service.listCachedThreads().length, 0);
   await service.closeAll();
+});
+
+test("a failed resume closes the spawned adapter, revokes the token and keeps the cached thread", async () => {
+  const dir = tempDir();
+  const first = makeService({ dir });
+  const created = await first.service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  await first.service.closeAll();
+
+  const clients = [];
+  const second = makeService({
+    dir,
+    clientFactory: (options) => {
+      const client = createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: {
+          ...options.env,
+          FAKE_ACP_RESUME_FAIL: "1",
+          FAKE_ACP_LOAD_FAIL: "1",
+        },
+      });
+      clients.push(client);
+      return client;
+    },
+  });
+
+  const send = () =>
+    second.service.sendInput({
+      threadId: created.thread.id,
+      input: [{ type: "text", text: "hello" }],
+    });
+  await assert.rejects(send(), (error) => {
+    assert.equal(error.code, "acp_rpc_error");
+    assert.equal(error.phase, "session/load");
+    return true;
+  });
+  assert.equal(clients.length, 1);
+  assert.equal(clients[0].exited, true);
+  // session/resume and the session/load fallback each issue a token; the
+  // failed state revokes it once on teardown.
+  assert.equal(second.mcp.calls.issued.length, 2);
+  assert.deepEqual(
+    second.mcp.calls.issued.map((call) => call.threadId),
+    [created.thread.id, created.thread.id],
+  );
+  assert.deepEqual(second.mcp.calls.revoked, [created.thread.id]);
+  // The failed resume must not drop the cached session: a later attempt can
+  // still retry the resume instead of losing the thread.
+  assert.equal(second.service.stateFor(created.thread.id), null);
+  assert.deepEqual(
+    second.service.listCachedThreads().map((thread) => thread.id),
+    [created.thread.id],
+  );
+
+  // A retry spawns a fresh adapter rather than failing with a dead state.
+  await assert.rejects(send(), (error) => {
+    assert.equal(error.code, "acp_rpc_error");
+    return true;
+  });
+  assert.equal(clients.length, 2);
+  assert.equal(clients[1].exited, true);
+  assert.deepEqual(second.mcp.calls.revoked, [created.thread.id, created.thread.id]);
+  await second.service.closeAll();
 });
