@@ -45,6 +45,11 @@ const CLIENT_UPDATE_AUTHORITY_ENVS = [
   "MORPHEUS_CLIENT_UPDATE_AUTHORITY",
   "MORPHEUS_UPDATE_SIGNING_AUTHORITY",
 ];
+/// Default update feed served by the control-plane proxy. Explicit options,
+/// settings (`clientUpdateFeedUrl` / `updateFeedUrl`) and env
+/// (`MORPHEUS_CLIENT_UPDATE_FEED_URL` / `MORPHEUS_UPDATE_FEED_URL`) override it.
+const DEFAULT_CLIENT_UPDATE_FEED_URL =
+  "https://sia-workflow.byted.org/morpheus/api/client-release/latest";
 /// Default publisher authority for the self-signed dev build. Production
 /// builds must override it through `MORPHEUS_CLIENT_UPDATE_AUTHORITY` (or
 /// `MORPHEUS_UPDATE_SIGNING_AUTHORITY`) with the Developer ID authority that
@@ -576,14 +581,17 @@ function resolveClientUpdateFeedUrl({
   feedUrl,
   env = process.env,
   settings,
+  defaultFeedUrl = DEFAULT_CLIENT_UPDATE_FEED_URL,
 } = {}) {
-  return resolveConfiguredValue({
-    explicit: feedUrl,
-    settings,
-    settingKeys: ["clientUpdateFeedUrl", "updateFeedUrl"],
-    env,
-    envKeys: CLIENT_UPDATE_FEED_URL_ENVS,
-  });
+  return (
+    resolveConfiguredValue({
+      explicit: feedUrl,
+      settings,
+      settingKeys: ["clientUpdateFeedUrl", "updateFeedUrl"],
+      env,
+      envKeys: CLIENT_UPDATE_FEED_URL_ENVS,
+    }) ?? normalizeString(defaultFeedUrl)
+  );
 }
 
 function resolveClientUpdateEnabled({
@@ -799,11 +807,13 @@ async function checkForUpdate({
   env = process.env,
   settings,
   enabled,
+  defaultFeedUrl,
 } = {}) {
   const resolvedFeedUrl = resolveClientUpdateFeedUrl({
     feedUrl,
     env,
     settings,
+    defaultFeedUrl,
   });
   if (!resolvedFeedUrl) {
     return {
@@ -1880,6 +1890,16 @@ function createClientUpdateService({
         env: options.env ?? env,
         settings: options.settings ?? settings,
         enabled: options.enabled,
+        defaultFeedUrl: options.defaultFeedUrl,
+      }),
+    download: (options = {}) =>
+      downloadAndVerify({
+        zipUrl: options.zipUrl,
+        sha512: options.sha512,
+        size: options.size,
+        workDir: options.workDir ?? workDir,
+        fetchImpl: options.fetchImpl ?? fetchImpl,
+        fsOps: options.fsOps ?? fsOps,
       }),
     install: (options = {}) =>
       installClientUpdate({
@@ -1906,6 +1926,7 @@ module.exports = {
   CLIENT_UPDATE_AUTHORITY_ENVS,
   CLIENT_UPDATE_ENABLED_ENV,
   CLIENT_UPDATE_FEED_URL_ENVS,
+  DEFAULT_CLIENT_UPDATE_FEED_URL,
   CAPSULE_MANIFEST_FILE,
   MAX_ARTIFACT_BYTES,
   PAYLOAD_EXECUTABLE_RELATIVE_PATH,

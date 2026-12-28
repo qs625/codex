@@ -176,6 +176,17 @@
 .config-account-action { flex: 0 0 auto; }
 .config-account-primary { min-height: 32px; padding: 6px 16px; border-radius: var(--radius-md); font-weight: 600; white-space: nowrap; }
 .config-account-text-button { min-height: 32px; padding: 6px 10px; border-radius: var(--radius-md); font-weight: 500; white-space: nowrap; }
+.config-update { max-width: 720px; margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
+.config-update-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.config-update-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.config-update-copy h3 { margin: 0; }
+.config-update-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.config-update-actions .ui-btn svg { width: 14px; height: 14px; }
+.config-update-available { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); }
+.config-update-status { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--text-tertiary); }
+.config-update-status svg { width: 14px; height: 14px; }
+.config-update-status.ok { color: var(--status-success); }
+.config-update-status.error { color: var(--status-danger); }
 .config-workspace-resource pre { margin: 14px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: var(--text-sm); border-top: 1px solid var(--border-subtle); padding: 14px 0; }
 .config-compact-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: 10px; }
 .config-compact-heading h3 { margin: 0; }

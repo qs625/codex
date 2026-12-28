@@ -8,6 +8,7 @@ const path = require("node:path");
 const test = require("node:test");
 const {
   APP_NAME,
+  DEFAULT_CLIENT_UPDATE_FEED_URL,
   checkForUpdate,
   compareVersions,
   createClientUpdateService,
@@ -274,7 +275,20 @@ test("feed URL and enablement resolve explicit, settings, and env configuration"
     }),
     "https://env.example/latest-mac.yml",
   );
-  assert.equal(resolveClientUpdateFeedUrl({ env: {} }), null);
+  // Unconfigured builds fall back to the control-plane proxy feed.
+  assert.equal(
+    DEFAULT_CLIENT_UPDATE_FEED_URL,
+    "https://sia-workflow.byted.org/morpheus/api/client-release/latest",
+  );
+  assert.equal(resolveClientUpdateFeedUrl({ env: {} }), DEFAULT_CLIENT_UPDATE_FEED_URL);
+  assert.equal(resolveClientUpdateFeedUrl({ env: {}, defaultFeedUrl: "" }), null);
+  assert.equal(
+    resolveClientUpdateFeedUrl({
+      env: { MORPHEUS_CLIENT_UPDATE_FEED_URL: "https://env.example/latest-mac.yml" },
+    }),
+    "https://env.example/latest-mac.yml",
+    "env still overrides the default feed",
+  );
   assert.equal(resolveClientUpdateEnabled({ env: {} }), true);
   assert.equal(
     resolveClientUpdateEnabled({ env: { MORPHEUS_CLIENT_UPDATE_ENABLED: "false" } }),
@@ -290,6 +304,7 @@ test("checkForUpdate returns not_configured when no feed URL is configured", asy
   const result = await checkForUpdate({
     currentVersion: "1.0.0",
     env: {},
+    defaultFeedUrl: "",
     fetchImpl() {
       throw new Error("fetch must not run");
     },
@@ -1084,4 +1099,60 @@ test("client update service wires check and install options", async () => {
   assert.equal(check.reason, "up_to_date");
   assert.equal(defaultActivationId("sha256:abc", 123).startsWith("capsule-123-"), true);
   assert.equal(normalizeActivationId("activation-1"), "activation-1");
+});
+
+test("client update service downloads the checked artifact and verifies its sha512", async () => {
+  const artifact = Buffer.from("zip-bytes");
+  const digest = sha512Base64("zip-bytes");
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-service-download-"));
+  try {
+    const service = createClientUpdateService({
+      env: {},
+      currentVersion: "1.0.0",
+      feedUrl: "https://updates.example/latest-mac.yml",
+      fetchImpl: async (url) => {
+        if (String(url).endsWith("latest-mac.yml")) {
+          return response({
+            body: `version: 1.1.0\nfiles:\n  - url: app.zip\n    sha512: ${digest}\n`,
+          });
+        }
+        return response({ body: artifact, stream: true });
+      },
+    });
+    const check = await service.check();
+    assert.equal(check.ok, true);
+    assert.equal(check.available, true);
+    const downloaded = await service.download({
+      zipUrl: check.zipUrl,
+      sha512: check.sha512,
+      size: check.size,
+      workDir,
+    });
+    assert.equal(downloaded.ok, true);
+    assert.equal(fs.readFileSync(downloaded.zipPath).toString("utf8"), "zip-bytes");
+    const bad = await service.download({
+      zipUrl: check.zipUrl,
+      sha512: sha512Base64("other"),
+      workDir,
+    });
+    assert.equal(bad.ok, false);
+    assert.equal(bad.code, "sha512_mismatch");
+  } finally {
+    fs.rmSync(workDir, { force: true, recursive: true });
+  }
+});
+
+test("main wires the client version into bootstrap and downloads before installing", () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const bootstrapStart = mainSource.indexOf('ipcMain.handle("codex:bootstrap"');
+  const bootstrapEnd = mainSource.indexOf("\n});", bootstrapStart);
+  const bootstrapSource = mainSource.slice(bootstrapStart, bootstrapEnd);
+  assert.match(bootstrapSource, /clientVersion,/);
+  const installStart = mainSource.indexOf('registerIpcHandler("codex:clientUpdateInstall"');
+  const installEnd = mainSource.indexOf('ipcMain.handle("codex:showSystemNotification"', installStart);
+  const installSource = mainSource.slice(installStart, installEnd);
+  assert.match(installSource, /clientUpdateService\.download\(/);
+  assert.match(installSource, /clientUpdateService\.install\(/);
+  assert.match(installSource, /zipUrl: options\?\.zipUrl/);
+  assert.match(installSource, /sha512: options\?\.sha512/);
 });

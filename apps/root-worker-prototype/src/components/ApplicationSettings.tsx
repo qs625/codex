@@ -13,6 +13,7 @@ import {
   themeStore,
   type ThemePreference,
 } from "../lib/themePreference";
+import { ClientUpdateSection } from "./ClientUpdateSection";
 import { RefreshIcon } from "./icons";
 import { IconButton, Input, Select } from "./ui";
 
@@ -62,11 +63,18 @@ export function TerminalDisplayFields() {
 /// Config "Appearance & language" sub-page: only language and appearance. The
 /// page heading is rendered by the workspace (local view) or the thread scope
 /// heading, so this only adds the group label.
-export function AppearanceSettings() {
+export function AppearanceSettings({
+  clientVersion,
+  showUpdate = true,
+}: {
+  clientVersion?: string;
+  showUpdate?: boolean;
+} = {}) {
   useI18n("config");
   return <>
     <h3 className="config-subpage-heading">{configT("appearanceHeading")}</h3>
     <AppearanceFields />
+    {showUpdate && <ClientUpdateSection currentVersion={clientVersion} />}
   </>;
 }
 
@@ -78,12 +86,13 @@ export function TerminalDisplaySettings() {
 
 /// Standalone composition kept for the preferences harness and any caller that
 /// still wants the whole Application page in one block.
-export function ApplicationSettings() {
+export function ApplicationSettings({ clientVersion }: { clientVersion?: string } = {}) {
   useI18n("config");
   useEffect(() => { document.getElementById("config-application-heading")?.focus(); }, []);
   return <>
     <h2 tabIndex={-1} id="config-application-heading">{configT("application")}</h2>
     <AppearanceFields />
     <TerminalDisplayFields />
+    <ClientUpdateSection currentVersion={clientVersion} />
   </>;
 }

@@ -192,7 +192,12 @@ declare global {
         checkedAt?: number;
       }>;
       clientUpdateInstall: (options: {
-        zipPath: string;
+        /// Pre-downloaded ZIP path; when omitted the main process downloads and
+        /// verifies the artifact reported by `clientUpdateCheck` first.
+        zipPath?: string;
+        zipUrl?: string;
+        sha512?: string;
+        size?: number;
         activationId?: string;
       }) => Promise<{
         ok: boolean;
@@ -239,6 +244,7 @@ declare global {
         threads: unknown[];
         materializedSelfThreadId?: string | null;
         selfProjectThreadId?: string | null;
+        clientVersion?: string;
         appServer: {
           connected: boolean;
           pid: number | null;
