@@ -29,6 +29,7 @@ pub use perform_oauth_login::perform_oauth_login_return_url;
 pub use protocol::protocol::McpAuthStatus;
 pub use rmcp_client::Elicitation;
 pub use rmcp_client::ListToolsWithConnectorIdResult;
+pub use rmcp_client::OnToolsListChanged;
 pub use rmcp_client::RmcpClient;
 pub use rmcp_client::SendElicitation;
 pub use rmcp_client::SendMcpInput;

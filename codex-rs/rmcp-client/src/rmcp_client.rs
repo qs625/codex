@@ -248,6 +248,13 @@ pub type SendElicitation = Box<
 pub type SendMcpInput =
     Box<dyn Fn(mcp_types::McpInputPayload) -> BoxFuture<'static, Result<()>> + Send + Sync>;
 
+/// Callback invoked when an MCP server notifies that its tool list changed
+/// (`notifications/tools/list_changed`).
+///
+/// It runs on the client notification handler task, so it must be cheap and
+/// must not block: callers only flip a dirty flag and re-list lazily.
+pub type OnToolsListChanged = Box<dyn Fn() + Send + Sync>;
+
 pub struct ToolWithConnectorId {
     pub tool: Tool,
     pub connector_id: Option<String>,
@@ -368,11 +375,13 @@ impl RmcpClient {
         timeout: Option<Duration>,
         send_elicitation: SendElicitation,
         send_mcp_input: Option<SendMcpInput>,
+        on_tools_list_changed: Option<OnToolsListChanged>,
     ) -> Result<InitializeResult> {
         let client_service = ElicitationClientService::new(
             params.clone(),
             send_elicitation,
             send_mcp_input,
+            on_tools_list_changed,
             self.elicitation_pause_state.clone(),
         );
         let pending_transport = {

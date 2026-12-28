@@ -16,6 +16,8 @@ mod elicitation;
 mod elicitation_review;
 #[cfg(test)]
 mod elicitation_review_tests;
+#[cfg(test)]
+mod mcp_test_support;
 mod mcp;
 mod openai_file;
 mod push_channel;

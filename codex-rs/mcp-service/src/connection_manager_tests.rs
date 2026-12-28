@@ -5,6 +5,7 @@ use crate::elicitation::MAX_PENDING_ELICITATIONS;
 use crate::elicitation::elicitation_is_rejected_by_policy;
 use crate::rmcp_client::AsyncManagedClient;
 use crate::rmcp_client::ManagedClient;
+use crate::rmcp_client::SharedToolCatalog;
 use crate::rmcp_client::StartupOutcomeError;
 use crate::server::McpServerOrigin;
 use crate::tools::ToolFilter;
@@ -2683,7 +2684,12 @@ async fn snapshot_skipped_server_still_starts_on_first_tool_call() {
         .await
         .expect("the first tool call must start the skipped server");
     assert_eq!(starter.start_count(), 1);
-    assert!(client.tools.iter().any(|tool| tool.tool.name == "search"));
+    assert!(
+        client
+            .current_tools()
+            .iter()
+            .any(|tool| tool.tool.name == "search")
+    );
 }
 
 /// A snapshot-served server must still report a terminal startup status. The
@@ -2805,9 +2811,11 @@ fn scripted_client(tools: Vec<ToolInfo>) -> AsyncManagedClient {
             })?;
         Ok(ManagedClient {
             client: Arc::new(rmcp),
-            tools: Arc::new(tools),
+            server_name: "test-server".to_string(),
+            catalog: Arc::new(SharedToolCatalog::new(Arc::new(tools))),
             tool_filter: ToolFilter::default(),
             tool_timeout: Some(Duration::from_secs(3)),
+            refresh_timeout: Some(Duration::from_secs(3)),
             server_instructions: None,
             server_supports_sandbox_state_meta_capability: false,
             tools_cache: None,
@@ -2869,9 +2877,11 @@ impl ServerStarter for TokenAwareStarter {
                             error: error.to_string(),
                         })?,
                 ),
-                tools: Arc::new(tools),
+                server_name: "test-server".to_string(),
+                catalog: Arc::new(SharedToolCatalog::new(Arc::new(tools))),
                 tool_filter: ToolFilter::default(),
                 tool_timeout: Some(Duration::from_secs(3)),
+                refresh_timeout: Some(Duration::from_secs(3)),
                 server_instructions: None,
                 server_supports_sandbox_state_meta_capability: false,
                 tools_cache: None,
@@ -3101,7 +3111,7 @@ async fn release_keeps_catalog_and_next_request_restarts_with_same_tools() {
     let client = entry.ensure_client().await.expect("restart succeeds");
     assert_eq!(
         client
-            .tools
+            .current_tools()
             .iter()
             .map(|tool| tool.callable_name.as_str())
             .collect::<Vec<_>>(),
@@ -3368,7 +3378,7 @@ async fn release_then_request_restarts_after_root_survives_shutdown() {
         .ensure_client()
         .await
         .expect("restart must succeed after a release");
-    assert_eq!(client.tools.len(), 1);
+    assert_eq!(client.current_tools().len(), 1);
     assert_eq!(starter.start_count(), 2, "initial + one restart");
 }
 
@@ -3486,7 +3496,7 @@ async fn failed_release_does_not_block_next_request_or_leak_in_flight() {
         .await
         .expect("restart after failed release succeeds");
     assert_eq!(starter.start_count(), 1);
-    assert_eq!(client.tools.len(), 1);
+    assert_eq!(client.current_tools().len(), 1);
 }
 
 /// A `rea`-shaped cache must seed the startup snapshot with exactly the catalog
@@ -3539,9 +3549,11 @@ fn ready_client_with_instructions(instructions: Option<&str>) -> AsyncManagedCli
             })?;
         Ok(ManagedClient {
             client: Arc::new(rmcp),
-            tools: Arc::new(Vec::new()),
+            server_name: "ready".to_string(),
+            catalog: Arc::new(SharedToolCatalog::new(Arc::new(Vec::new()))),
             tool_filter: ToolFilter::default(),
             tool_timeout: Some(Duration::from_secs(3)),
+            refresh_timeout: Some(Duration::from_secs(3)),
             server_instructions: instructions,
             server_supports_sandbox_state_meta_capability: false,
             tools_cache: None,
@@ -3766,4 +3778,67 @@ async fn snapshot_is_invalidated_by_manager_shutdown() {
         0,
         "a stale snapshot must not restart a child after manager shutdown"
     );
+}
+
+#[tokio::test]
+async fn list_all_tools_reflects_tools_list_changed_notification() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+
+    let state = Arc::new(crate::mcp_test_support::LocalServerState::new(vec![
+        "first_tool".to_string(),
+    ]));
+    let (client, transport) = crate::mcp_test_support::start_managed_client(
+        "docs",
+        Arc::clone(&state),
+        None,
+    )
+    .await;
+    manager.insert_test_client("docs", client);
+
+    let first = manager.list_all_tools().await;
+    assert!(
+        first
+            .iter()
+            .any(|tool| tool.callable_name == "first_tool"),
+        "initial catalog must expose the startup tools"
+    );
+
+    state
+        .notify_tools_changed(vec!["second_tool".to_string()])
+        .await;
+
+    // The notification is delivered asynchronously; retry the turn-assembly
+    // path until the refreshed catalog is visible, bounded so a lost
+    // notification fails the test instead of hanging.
+    let mut refreshed = Vec::new();
+    for _ in 0..200 {
+        refreshed = manager.list_all_tools().await;
+        if refreshed
+            .iter()
+            .any(|tool| tool.callable_name == "second_tool")
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        refreshed
+            .iter()
+            .any(|tool| tool.callable_name == "second_tool"),
+        "list_all_tools must return the refreshed tools after list_changed"
+    );
+    assert!(
+        refreshed
+            .iter()
+            .all(|tool| tool.callable_name != "first_tool"),
+        "the removed tool must disappear from the model-visible catalog"
+    );
+
+    manager
+        .shutdown(McpChildShutdownReason::ConfigRefresh)
+        .await;
+    transport.stop_tasks().await;
 }
