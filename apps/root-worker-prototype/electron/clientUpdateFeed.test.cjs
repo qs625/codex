@@ -1074,6 +1074,14 @@ test("clientUpdateFeed exports only the public surface and main wires the author
   const feed = require("./clientUpdateFeed.cjs");
   assert.equal("validateActivationId" in feed, false);
   assert.equal("__test" in feed, false);
+  assert.equal("APP_BUNDLE_NAME" in feed, false);
+  assert.equal("CLIENT_UPDATE_AUTHORITY_ENVS" in feed, false);
+  assert.equal("CLIENT_UPDATE_ENABLED_ENV" in feed, false);
+  assert.equal("CLIENT_UPDATE_FEED_URL_ENVS" in feed, false);
+  assert.equal("MAX_ARTIFACT_BYTES" in feed, false);
+  assert.equal("CAPSULE_MANIFEST_FILE" in feed, false);
+  assert.equal("PAYLOAD_EXECUTABLE_RELATIVE_PATH" in feed, false);
+  assert.equal("PAYLOAD_RELATIVE_PATH" in feed, false);
   const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
   const createBlock = mainSource.slice(
     mainSource.indexOf("createClientUpdateService({"),
