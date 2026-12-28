@@ -852,7 +852,6 @@ test("followup_task maps an ACP timeout (acp_timeout) to the typed timeout code"
       calls += 1;
       const error = new Error("session/prompt timed out after 600s");
       error.code = "acp_timeout";
-      error.timedOut = true;
       throw error;
     },
   };
