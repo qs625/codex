@@ -3477,3 +3477,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - 06:50:29 telebot 冷读（Capsule 130，projected_resume_applied=false）：handler 184.9，auto_resume 163.3（resume_full_store_read 66.4 + resume_full_restore 51.1 + config 12.8），view 18.8（turns lookup 12.6 + copy 2.7，cache_hit=false），persisted_history 0.00004（缓存命中）。
 - 06:49:33 主 thread 样本是重启前旧进程（Capsule 129）：handler 416.7、persisted_history 309.2（restart-history miss 属 T69-172 合并前）。
 - 待用户在 Capsule 130 上再开几次 live thread 冷读，观察 persisted_history / load_snapshot / instr / turns copy 是否按预期下降。
+## 2026-12-29 06:55 派 T69-177（消除 turns 整份深拷贝）
+
+- T69-177（owner_dev_2，任务 03f74f67-6abe-4f45-bd7f-04b7f60760ee，分支 fix/t69-177-turns-copy-elimination，基线 main b49ddb55c2）：按 T69-173 设计消除 thread/read include_turns=true 命中路径的 turns 深拷贝（view_proj_turns_copy_ms 实测 14.04 / 9.19 / 2.66ms）；必须保留 MCP image 裁剪、effective init context 恢复、active command exit reconcile 语义；wire schema/TS 不变。候选：Thread.turns 内部 Arc/COW 或局部无后处理快速路径。
+- Capsule 130 生效后：06:50:29 telebot 冷读 handler 184.9 / auto_resume 163.3（full_store_read 66.4 + restore 51.1）/ view 18.8（lookup 12.6 + copy 2.7）/ persisted_history ~0；06:49:33 主 thread 是旧进程样本（Capsule 129，persisted_history 309）。
