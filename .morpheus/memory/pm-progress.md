@@ -3158,3 +3158,5 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 122（run 1278557157122 @b8e5062551）succeeded 1020s → /tmp/capsule122/3822197467 → capsule-1798420175539-11e5282b3fac725b（releaseId sha256:13632aee5ec6a068d66e13c20e93e683dd36a570ce110b0786e37b728a1908a0，sourceCommit b8e5062551）→ incoming → select-candidate rev 553564 → request_runtime_restart → 生效 rev 553566，directChild pid 95579，externalPrevious d939df04（Capsule 121）。安装态核对：app-server 二进制含 'failed to inspect rollout path'（1）、'is archived'（2）。
 - 本批 T69-120/121/122/123/124/125/126/128/129/130/131/113 全部合并进 Capsule 122 生效；控制面 1.0.0.123 已上线（TCE 442236305 finished）。
 - 待用户：T69-32 决策 + RDS 0014/0015 逃逸；TOS 方案 A/B。
+
+- 09:18 T69-32 RDS 逃逸：PM 用 bytedcli 直接提交 iam policy exception submit --apply --policy-uid d1c1b20f-f993-47fd-983a-7a76e3af763b --exception-user qushuo.625 --node-id 13082895 --permission rds.alter_ticket.create --psm-exists --duration 3h → 工单 122989563（发起审核，need_check_config=true）。通过后提交 0014/0015 RDS alter 工单 → 执行 → control SCM build 1.0.0.124 → TCE upgrade → 线上验证。
