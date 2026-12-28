@@ -3160,3 +3160,6 @@ Earlier records are archived verbatim and do not override the active queue:
 - 待用户：T69-32 决策 + RDS 0014/0015 逃逸；TOS 方案 A/B。
 
 - 09:18 T69-32 RDS 逃逸：PM 用 bytedcli 直接提交 iam policy exception submit --apply --policy-uid d1c1b20f-f993-47fd-983a-7a76e3af763b --exception-user qushuo.625 --node-id 13082895 --permission rds.alter_ticket.create --psm-exists --duration 3h → 工单 122989563（发起审核，need_check_config=true）。通过后提交 0014/0015 RDS alter 工单 → 执行 → control SCM build 1.0.0.124 → TCE upgrade → 线上验证。
+
+- 09:20 T69-32 RDS 逃逸工单 122989563 是 BPM（flow_type 2）不是 Cloud Ticket：cloud-approval ticket get --ticket-id 122989563 --flow-type 2 可读；apply list 显示 InProcess，approval_users francis.yuan，need_level_2_approval true，duration 10800。reminder 对该 BPM 工单返回 400（不支持催办）。
+- 09:22 新建 T69-132（7fd7fccf-68b2-468a-a3f5-bd6b2b22854e）派 owner_dev（refactor/t69-132-thread-status-error-classifier @b8e5062551）：T69-127 P2-5（thread_status_probe 复用 support.rs classifier）+ P3-1（listing 仅测试 pub 包装收进 cfg(test)）。
