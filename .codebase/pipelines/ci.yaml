@@ -12,9 +12,11 @@
 #   - service-crate-tests       : `cargo test -p <crate> --lib` for tool-service / command-service / config-service
 #   - runtime-launcher-tests    : `cargo test -p runtime-launcher` (inside rust-check; small crate, reuses its target cache)
 #   - node-test                 : frontend typecheck / unit tests / renderer build
-# Add a new job when another lib target gains regression value; keep the
-# per-job target caches keyed separately (`rust-target-<job>-`) so parallel
-# jobs on separate runners do not race on first-writer-wins cache keys.
+# Add a new job when another lib target gains regression value. Target caches
+# use `rust-target-<job>-main-<YYYYMMDD>` per-day keys; jobs that never win a
+# first-writer-wins write (app-server-account-tests, service-crate-tests) reuse
+# an existing family's key so they exact-hit an entry another job in the same
+# run wrote instead of re-uploading ~15GiB every run.
 
 name: morpheus ci
 trigger:
@@ -82,19 +84,22 @@ jobs:
       # no restore-only mode, so we scope by branch role:
       # - main writes a per-day key (rust-target-main-<YYYYMMDD>) so each day
       #   starts a fresh writable entry; same-day reruns hit that day's key.
-      # - every other branch writes a throwaway key nobody reads and restores
-      #   from the newest `rust-target-main-` entry. The branch key must be
-      #   unique per commit (branch+sha): a stable branch key would exact-match
-      #   the branch's own previous throwaway entry and shadow main's cache.
+      # - every other branch reuses yesterday's UTC main key
+      #   (rust-target-main-<YYYYMMDD-1>) as its own key, so the restore is an
+      #   exact hit on a key main already wrote and the post-job save is a
+      #   no-op. That keeps branch runs from uploading throwaway 15GiB entries
+      #   while main keeps refreshing today's key. restore_keys fall back to
+      #   the `-main-` prefix for the first run of a UTC day (yesterday's key
+      #   not written yet) or when main skipped a day.
       # `Head.CommitDate` does not exist in Bits, so compute the date here.
       - id: cache_scope
         name: Compute cache scope
         commands:
-          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          # Bits rejects cache keys containing "/" (branch names like ci/foo
-          # would produce "...-ci/foo-<sha>" and fail with "illegal cache key"),
-          # so sanitize the branch segment to "_".
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+          - 'echo "::set-output name=scope::main"'
+          # Branch runs reuse yesterday's UTC main key so the restore is an
+          # exact hit on a key main already wrote; main keeps writing today's
+          # key (date -u +%Y%m%d).
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || date -u -d "yesterday" +%Y%m%d )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -114,12 +119,18 @@ jobs:
         inputs:
           paths:
             - /root/.cargo/registry
-          # main writes a per-day key; branches write a throwaway key and
-          # restore the newest main entry. Bits actions/cache is
-          # first-writer-wins with no restore-only mode.
+          # main writes today's key; branches reuse yesterday's key so the
+          # restore is an exact hit and the post-job save is a no-op (Bits
+          # actions/cache is first-writer-wins with no restore-only mode).
           key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Bits actions/cache restores by renaming into the target path; when
+      # /root/.cargo/git is missing the restore fails with load_error (observed
+      # on every run), so create the empty dir first.
+      - name: Prepare cargo git cache dir
+        commands:
+          - mkdir -p /root/.cargo/git
       - name: Cache cargo git deps
         uses: actions/cache
         inputs:
@@ -134,11 +145,11 @@ jobs:
           paths:
             - codex-rs/target
           # main refreshes a per-day entry (rust-target-main-<YYYYMMDD>);
-          # branches restore the newest main entry and write a throwaway
-          # branch key. Bits actions/cache is first-writer-wins: once a key is
-          # written it is frozen for its TTL, so a fixed key would stop
-          # updating after the first writer. Do NOT collapse back to a single
-          # fixed key.
+          # branches reuse yesterday's entry so the restore is an exact hit and
+          # the post-job save is a no-op. Bits actions/cache is
+          # first-writer-wins: once a key is written it is frozen for its TTL,
+          # so a fixed key would stop updating after the first writer. Do NOT
+          # collapse back to a single fixed key.
           key: rust-target-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - rust-target-main-
@@ -224,8 +235,8 @@ jobs:
       - id: cache_scope
         name: Compute cache scope
         commands:
-          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+          - 'echo "::set-output name=scope::main"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || date -u -d "yesterday" +%Y%m%d )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -242,6 +253,12 @@ jobs:
           key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Bits actions/cache restores by renaming into the target path; when
+      # /root/.cargo/git is missing the restore fails with load_error (observed
+      # on every run), so create the empty dir first.
+      - name: Prepare cargo git cache dir
+        commands:
+          - mkdir -p /root/.cargo/git
       - name: Cache cargo git deps
         uses: actions/cache
         inputs:
@@ -309,8 +326,8 @@ jobs:
       - id: cache_scope
         name: Compute cache scope
         commands:
-          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+          - 'echo "::set-output name=scope::main"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || date -u -d "yesterday" +%Y%m%d )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -327,6 +344,12 @@ jobs:
           key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Bits actions/cache restores by renaming into the target path; when
+      # /root/.cargo/git is missing the restore fails with load_error (observed
+      # on every run), so create the empty dir first.
+      - name: Prepare cargo git cache dir
+        commands:
+          - mkdir -p /root/.cargo/git
       - name: Cache cargo git deps
         uses: actions/cache
         inputs:
@@ -335,16 +358,20 @@ jobs:
           key: cargo-git-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - cargo-git-main-${{ Steps.cargo_checksum.Outputs.hash }}-
-      # Keep this job's test-codegen target cache separate from rust-check and
-      # thread-service so first-writer-wins keys do not collide. Fall back to
-      # the thread-service and rust-check caches for dependency metadata.
+      # Reuse app-server-lib-tests' target cache family: its per-day key is
+      # written by a job that runs in the same pipeline, so this job always
+      # exact-hits an existing entry instead of restoring a stale
+      # `rust-target-app-tests-main-<old-date>` key that no job ever writes
+      # (the old own-key family was never written, so every run re-uploaded
+      # ~15GiB at post). Fall back to the other app-server / check caches.
       - name: Cache rust target
         uses: actions/cache
         inputs:
           paths:
             - codex-rs/target
-          key: rust-target-app-tests-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
+          key: rust-target-app-lib-tests-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
+            - rust-target-app-lib-tests-main-
             - rust-target-app-tests-main-
             - rust-target-ts-main-
             - rust-target-main-
@@ -393,8 +420,8 @@ jobs:
       - id: cache_scope
         name: Compute cache scope
         commands:
-          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+          - 'echo "::set-output name=scope::main"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || date -u -d "yesterday" +%Y%m%d )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -411,6 +438,12 @@ jobs:
           key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Bits actions/cache restores by renaming into the target path; when
+      # /root/.cargo/git is missing the restore fails with load_error (observed
+      # on every run), so create the empty dir first.
+      - name: Prepare cargo git cache dir
+        commands:
+          - mkdir -p /root/.cargo/git
       - name: Cache cargo git deps
         uses: actions/cache
         inputs:
@@ -474,8 +507,8 @@ jobs:
       - id: cache_scope
         name: Compute cache scope
         commands:
-          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+          - 'echo "::set-output name=scope::main"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || date -u -d "yesterday" +%Y%m%d )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -490,6 +523,12 @@ jobs:
           key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Bits actions/cache restores by renaming into the target path; when
+      # /root/.cargo/git is missing the restore fails with load_error (observed
+      # on every run), so create the empty dir first.
+      - name: Prepare cargo git cache dir
+        commands:
+          - mkdir -p /root/.cargo/git
       - name: Cache cargo git deps
         uses: actions/cache
         inputs:
@@ -551,8 +590,8 @@ jobs:
       - id: cache_scope
         name: Compute cache scope
         commands:
-          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+          - 'echo "::set-output name=scope::main"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || date -u -d "yesterday" +%Y%m%d )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -567,6 +606,12 @@ jobs:
           key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Bits actions/cache restores by renaming into the target path; when
+      # /root/.cargo/git is missing the restore fails with load_error (observed
+      # on every run), so create the empty dir first.
+      - name: Prepare cargo git cache dir
+        commands:
+          - mkdir -p /root/.cargo/git
       - name: Cache cargo git deps
         uses: actions/cache
         inputs:
@@ -627,8 +672,8 @@ jobs:
       - id: cache_scope
         name: Compute cache scope
         commands:
-          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+          - 'echo "::set-output name=scope::main"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || date -u -d "yesterday" +%Y%m%d )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -643,6 +688,12 @@ jobs:
           key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Bits actions/cache restores by renaming into the target path; when
+      # /root/.cargo/git is missing the restore fails with load_error (observed
+      # on every run), so create the empty dir first.
+      - name: Prepare cargo git cache dir
+        commands:
+          - mkdir -p /root/.cargo/git
       - name: Cache cargo git deps
         uses: actions/cache
         inputs:
@@ -651,17 +702,19 @@ jobs:
           key: cargo-git-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - cargo-git-main-${{ Steps.cargo_checksum.Outputs.hash }}-
-      # Distinct key prefix (`rust-target-service-tests-`) from the other test
-      # jobs so first-writer-wins keys do not collide. Fall back to the core
-      # tests, app-server and rust-check caches for dependency metadata.
+      # Reuse core-crate-tests' target cache family: its per-day key is written
+      # by a job that runs in the same pipeline, so this job always exact-hits
+      # an existing entry instead of restoring a stale
+      # `rust-target-service-tests-main-<old-date>` key that no job ever writes
+      # (the old own-key family was never written, so every run re-uploaded
+      # ~15GiB at post). Fall back to the other caches.
       - name: Cache rust target
         uses: actions/cache
         inputs:
           paths:
             - codex-rs/target
-          key: rust-target-service-tests-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
+          key: rust-target-core-tests-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
-            - rust-target-service-tests-main-
             - rust-target-core-tests-main-
             - rust-target-app-lib-tests-main-
             - rust-target-app-tests-main-
@@ -697,16 +750,16 @@ jobs:
         inputs:
           depth: 1
       - uses: actions/setup-proxy
-      # Same cache scoping as rust-check: main writes a per-day key, other
-      # branches restore the newest main entry and write a throwaway key.
+      # Same cache scoping as rust-check: main writes today's per-day key,
+      # other branches reuse yesterday's key for an exact-hit restore.
       - id: cache_scope
         name: Compute cache scope
         commands:
-          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          # Bits rejects cache keys containing "/" (branch names like ci/foo
-          # would produce "...-ci/foo-<sha>" and fail with "illegal cache key"),
-          # so sanitize the branch segment to "_".
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+          - 'echo "::set-output name=scope::main"'
+          # Branch runs reuse yesterday's UTC main key so the restore is an
+          # exact hit on a key main already wrote; main keeps writing today's
+          # key (date -u +%Y%m%d).
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || date -u -d "yesterday" +%Y%m%d )"'
       - id: pnpm_checksum
         uses: actions/checksum@v1
         inputs:
@@ -722,8 +775,9 @@ jobs:
             - /root/.local/share/pnpm/store
             - node_modules
           # Same rationale as the rust target cache: main refreshes a per-day
-          # entry, branches restore the newest main entry and write a throwaway
-          # branch key (Bits actions/cache is first-writer-wins).
+          # entry, branches reuse yesterday's entry so the restore is an exact
+          # hit and the post-job save is a no-op (Bits actions/cache is
+          # first-writer-wins).
           key: pnpm-store-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
             - pnpm-store-main-
