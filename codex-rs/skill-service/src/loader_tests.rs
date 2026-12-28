@@ -2079,6 +2079,8 @@ impl OrderedTestFs {
             is_symlink: false,
             created_at_ms: 0,
             modified_at_ms: 0,
+            size_bytes: 0,
+            modified_at_ns: 0,
         }
     }
 
@@ -2089,6 +2091,8 @@ impl OrderedTestFs {
             is_symlink: false,
             created_at_ms: 0,
             modified_at_ms: 0,
+            size_bytes: 0,
+            modified_at_ns: 0,
         }
     }
 

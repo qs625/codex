@@ -168,6 +168,16 @@ async fn get_metadata_and_canonicalize_match_std() {
     assert!(metadata.is_file);
     assert!(!metadata.is_directory);
     assert!(!metadata.is_symlink);
+    assert_eq!(metadata.size_bytes, 5);
+    assert_eq!(
+        metadata.modified_at_ns,
+        std_metadata
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
+            .unwrap_or(0)
+    );
     assert_eq!(
         metadata.modified_at_ms,
         std_metadata

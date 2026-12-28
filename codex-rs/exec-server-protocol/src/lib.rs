@@ -463,13 +463,30 @@ mod tests {
             is_symlink: true,
             created_at_ms: i64::MIN,
             modified_at_ms: i64::MAX,
+            size_bytes: u64::MAX,
+            modified_at_ns: u64::MAX,
         };
-        let json = r#"{"isDirectory":false,"isFile":true,"isSymlink":true,"createdAtMs":-9223372036854775808,"modifiedAtMs":9223372036854775807}"#;
+        let json = r#"{"isDirectory":false,"isFile":true,"isSymlink":true,"createdAtMs":-9223372036854775808,"modifiedAtMs":9223372036854775807,"sizeBytes":18446744073709551615,"modifiedAtNs":18446744073709551615}"#;
         assert_eq!(serde_json::to_string(&value).unwrap(), json);
         assert_eq!(
             serde_json::from_str::<FsGetMetadataResponse>(json).unwrap(),
             value
         );
+        let legacy_json = r#"{"isDirectory":false,"isFile":true,"isSymlink":true,"createdAtMs":-9223372036854775808,"modifiedAtMs":9223372036854775807}"#;
+        assert_eq!(
+            serde_json::from_str::<FsGetMetadataResponse>(legacy_json).unwrap(),
+            FsGetMetadataResponse {
+                size_bytes: 0,
+                modified_at_ns: 0,
+                ..value
+            }
+        );
+        let zero_value = FsGetMetadataResponse {
+            size_bytes: 0,
+            modified_at_ns: 0,
+            ..value
+        };
+        assert_eq!(serde_json::to_string(&zero_value).unwrap(), legacy_json);
     }
 
     #[test]

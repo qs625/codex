@@ -80,6 +80,10 @@ impl LocalFileSystem {
 }
 
 impl ExecutorFileSystem for LocalFileSystem {
+    fn cache_namespace(&self) -> Option<&'static str> {
+        (self.sandboxed.is_none()).then_some("local")
+    }
+
     fn canonicalize_identity<'a>(
         &'a self,
         path: &'a AbsolutePathBuf,

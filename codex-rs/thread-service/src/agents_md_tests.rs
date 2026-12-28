@@ -1034,6 +1034,128 @@ impl ExecutorFileSystem for OptionalDirFailingFs {
     }
 }
 
+struct RecordingInstructionFs {
+    inner: Arc<dyn ExecutorFileSystem>,
+    read_paths: Mutex<Vec<AbsolutePathBuf>>,
+    cache_namespace: Option<&'static str>,
+    read_override: Option<Vec<u8>>,
+}
+
+impl RecordingInstructionFs {
+    fn new() -> Self {
+        let inner = LOCAL_FS.clone();
+        let cache_namespace = inner.cache_namespace();
+        Self {
+            inner,
+            read_paths: Mutex::new(Vec::new()),
+            cache_namespace,
+            read_override: None,
+        }
+    }
+
+    fn with_conflicting_content(contents: &[u8]) -> Self {
+        Self {
+            inner: LOCAL_FS.clone(),
+            read_paths: Mutex::new(Vec::new()),
+            cache_namespace: None,
+            read_override: Some(contents.to_vec()),
+        }
+    }
+
+    fn read_count(&self, path: &AbsolutePathBuf) -> usize {
+        self.read_paths
+            .lock()
+            .expect("read path mutex")
+            .iter()
+            .filter(|candidate| *candidate == path)
+            .count()
+    }
+}
+
+impl ExecutorFileSystem for RecordingInstructionFs {
+    fn cache_namespace(&self) -> Option<&'static str> {
+        self.cache_namespace
+    }
+
+    fn canonicalize_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, AbsolutePathBuf> {
+        self.inner.canonicalize_identity(path, sandbox)
+    }
+
+    fn read_file<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, Vec<u8>> {
+        self.read_paths
+            .lock()
+            .expect("read path mutex")
+            .push(path.clone());
+        if let Some(contents) = &self.read_override {
+            let contents = contents.clone();
+            return Box::pin(async move { Ok(contents) });
+        }
+        self.inner.read_file(path, sandbox)
+    }
+
+    fn write_file<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        contents: Vec<u8>,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        self.inner.write_file(path, contents, sandbox)
+    }
+
+    fn create_directory<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        options: CreateDirectoryOptions,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        self.inner.create_directory(path, options, sandbox)
+    }
+
+    fn get_metadata<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, FileMetadata> {
+        self.inner.get_metadata(path, sandbox)
+    }
+
+    fn read_directory<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, Vec<ReadDirectoryEntry>> {
+        self.inner.read_directory(path, sandbox)
+    }
+
+    fn remove<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        options: RemoveOptions,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        self.inner.remove(path, options, sandbox)
+    }
+
+    fn copy<'a>(
+        &'a self,
+        source_path: &'a AbsolutePathBuf,
+        destination_path: &'a AbsolutePathBuf,
+        options: CopyOptions,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        self.inner
+            .copy(source_path, destination_path, options, sandbox)
+    }
+}
+
 /// Captures WARN-and-above events as text so a test can assert that an optional
 /// directory miss stays quiet while a real failure is still reported.
 fn capture_warn_logs<F, T>(future: F) -> impl std::future::Future<Output = (T, String)>
@@ -1137,5 +1259,243 @@ async fn unreadable_optional_instruction_directory_still_warns() {
     assert!(
         logs.contains("failed to enumerate optional instruction directory"),
         "a real IO error must still warn: {logs}"
+    );
+}
+
+#[tokio::test]
+async fn instruction_assembly_cache_hits_until_file_changes() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let instructions_dir = tmp.path().join("instructions");
+    fs::create_dir_all(&instructions_dir).unwrap();
+    let instruction_path = instructions_dir.join("project.md");
+    fs::write(&instruction_path, "first").unwrap();
+    let config =
+        make_config_with_instruction_files(&tmp, 4096, None, vec![instruction_path.abs()]).await;
+    let manager = AgentsMdManager::new(&config);
+    let fs = RecordingInstructionFs::new();
+
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("first".to_string())
+    );
+    assert_eq!(fs.read_count(&instruction_path.abs()), 1);
+
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("first".to_string())
+    );
+    assert_eq!(fs.read_count(&instruction_path.abs()), 1);
+
+    fs::write(&instruction_path, "other").unwrap();
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(&instruction_path)
+        .unwrap();
+    file.set_times(
+        fs::FileTimes::new()
+            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(1)),
+    )
+    .unwrap();
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("other".to_string())
+    );
+    assert_eq!(fs.read_count(&instruction_path.abs()), 2);
+}
+
+#[tokio::test]
+async fn instruction_assembly_cache_isolates_custom_filesystem_state() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let instruction_path = tmp.path().join("project.md");
+    fs::write(&instruction_path, "local").unwrap();
+    let config =
+        make_config_with_instruction_files(&tmp, 4096, None, vec![instruction_path.abs()]).await;
+    let manager = AgentsMdManager::new(&config);
+    let local = RecordingInstructionFs::new();
+    let custom = RecordingInstructionFs::with_conflicting_content(b"conflicting");
+
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&local)
+            .await
+            .unwrap()
+            .combined(),
+        Some("local".to_string())
+    );
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&custom)
+            .await
+            .unwrap()
+            .combined(),
+        Some("conflicting".to_string())
+    );
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&custom)
+            .await
+            .unwrap()
+            .combined(),
+        Some("conflicting".to_string())
+    );
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&local)
+            .await
+            .unwrap()
+            .combined(),
+        Some("local".to_string())
+    );
+    assert_eq!(custom.read_count(&instruction_path.abs()), 2);
+    assert_eq!(local.read_count(&instruction_path.abs()), 1);
+}
+
+#[tokio::test]
+async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut config = make_config(&tmp, 4096, None).await;
+    let instructions_dir = config.codex_home.join(MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME);
+    fs::create_dir_all(&instructions_dir).unwrap();
+    let first = instructions_dir.join("10-first.md");
+    let second = instructions_dir.join("20-second.md");
+    fs::write(&first, "first").unwrap();
+    let fs = RecordingInstructionFs::new();
+
+    assert_eq!(
+        AgentsMdManager::new(&config)
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("first".to_string())
+    );
+    assert_eq!(fs.read_count(&first), 1);
+
+    fs::write(&second, "second").unwrap();
+    assert_eq!(
+        AgentsMdManager::new(&config)
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("first\n\nsecond".to_string())
+    );
+    assert_eq!(fs.read_count(&first), 2);
+
+    config.project_doc_max_bytes = 5;
+    assert_eq!(
+        AgentsMdManager::new(&config)
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("first".to_string())
+    );
+    assert_eq!(fs.read_count(&first), 3);
+
+    let fallback = tmp.path().join("PROJECT.md");
+    fs::write(&fallback, "fallback").unwrap();
+    config.project_doc_max_bytes = 4096;
+    config.project_doc_fallback_filenames = vec!["PROJECT.md".to_string()];
+    assert_eq!(
+        AgentsMdManager::new(&config)
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("fallback\n\nfirst\n\nsecond".to_string())
+    );
+    assert_eq!(fs.read_count(&first), 4);
+
+    fs::remove_file(&second).unwrap();
+    assert_eq!(
+        AgentsMdManager::new(&config)
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("fallback\n\nfirst".to_string())
+    );
+    assert_eq!(fs.read_count(&first), 5);
+}
+
+#[tokio::test]
+async fn instruction_sources_share_cached_assembly() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let instructions_dir = tmp.path().join("instructions");
+    fs::create_dir_all(&instructions_dir).unwrap();
+    let instruction_path = instructions_dir.join("project.md");
+    fs::write(&instruction_path, "cached").unwrap();
+    let config =
+        make_config_with_instruction_files(&tmp, 4096, None, vec![instruction_path.abs()]).await;
+    let manager = AgentsMdManager::new(&config);
+    let fs = RecordingInstructionFs::new();
+
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("cached".to_string())
+    );
+    assert_eq!(fs.read_count(&instruction_path.abs()), 1);
+    assert_eq!(
+        manager.instruction_sources(&fs).await,
+        vec![instruction_path.abs()]
+    );
+    assert_eq!(fs.read_count(&instruction_path.abs()), 1);
+}
+
+#[tokio::test]
+async fn instruction_assembly_cache_preserves_order_and_empty_result() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let first = tmp.path().join("first.md");
+    let second = tmp.path().join("second.md");
+    fs::write(&first, "one").unwrap();
+    fs::write(&second, "two").unwrap();
+    let config =
+        make_config_with_instruction_files(&tmp, 4096, None, vec![first.abs(), second.abs()]).await;
+    let manager = AgentsMdManager::new(&config);
+    let fs = RecordingInstructionFs::new();
+    let first_assembly = manager
+        .try_user_instruction_assembly_with_fs(&fs)
+        .await
+        .unwrap();
+    let second_assembly = manager
+        .try_user_instruction_assembly_with_fs(&fs)
+        .await
+        .unwrap();
+    assert_eq!(first_assembly.combined(), Some("one\n\ntwo".to_string()));
+    assert_eq!(second_assembly.combined(), first_assembly.combined());
+    assert_eq!(first_assembly.render_sections("/scope").len(), 2);
+    assert_eq!(second_assembly.render_sections("/scope").len(), 2);
+    assert_eq!(
+        manager.instruction_sources(&fs).await,
+        vec![first.abs(), second.abs()]
+    );
+
+    let empty_tmp = tempfile::tempdir().expect("empty tempdir");
+    let empty_config = make_config(&empty_tmp, 4096, None).await;
+    let empty_manager = AgentsMdManager::new(&empty_config);
+    assert!(
+        empty_manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined()
+            .is_none()
     );
 }

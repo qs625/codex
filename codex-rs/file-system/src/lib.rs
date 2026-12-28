@@ -48,6 +48,14 @@ pub struct FileMetadata {
     pub is_symlink: bool,
     pub created_at_ms: i64,
     pub modified_at_ms: i64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub size_bytes: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub modified_at_ns: u64,
+}
+
+fn is_zero_u64(value: &u64) -> bool {
+    *value == 0
 }
 
 pub fn file_metadata_from_std(
@@ -60,6 +68,14 @@ pub fn file_metadata_from_std(
         is_symlink: symlink_metadata.file_type().is_symlink(),
         created_at_ms: metadata.created().ok().map_or(0, system_time_to_unix_ms),
         modified_at_ms: metadata.modified().ok().map_or(0, system_time_to_unix_ms),
+        size_bytes: metadata.len(),
+        modified_at_ns: metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |duration| {
+                u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+            }),
     }
 }
 
@@ -160,6 +176,13 @@ pub type FileSystemFuture<'a, T> = Pin<Box<dyn Future<Output = FileSystemResult<
 /// Abstract filesystem access used by components that may operate locally or via
 /// a remote executor.
 pub trait ExecutorFileSystem: Send + Sync {
+    /// Returns a stable cache namespace when this filesystem can share
+    /// process-local cached file reads safely. Implementations backed by an
+    /// injected or remote source should leave this as `None`.
+    fn cache_namespace(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Returns a stable identity for deduplicating paths on this filesystem.
     ///
     /// Remote implementations may keep the original path when their protocol
@@ -239,6 +262,10 @@ pub trait ExecutorFileSystem: Send + Sync {
 pub struct LocalFileSystem;
 
 impl ExecutorFileSystem for LocalFileSystem {
+    fn cache_namespace(&self) -> Option<&'static str> {
+        Some("local")
+    }
+
     fn canonicalize_identity<'a>(
         &'a self,
         path: &'a AbsolutePathBuf,
