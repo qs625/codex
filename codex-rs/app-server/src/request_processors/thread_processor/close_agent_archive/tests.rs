@@ -1,16 +1,21 @@
 use super::*;
 use crate::outgoing_message::OutgoingEnvelope;
 use crate::outgoing_message::OutgoingMessage;
+use crate::outgoing_message::ThreadScopedOutgoingMessageSender;
 use crate::thread_state::ThreadStateManager;
 use crate::thread_status::ThreadWatchManager;
 use analytics::AnalyticsEventsClient;
 use app_server_protocol::ServerNotification;
+use app_server_protocol::ThreadLifecycleStatus;
 use thread_service_api::LiveThreadInfo;
 use thread_service_api::ThreadServiceFuture;
 use thread_store::CreateThreadParams;
 use thread_store::InMemoryThreadStore;
+use thread_store::LocalThreadStore;
+use thread_store::LocalThreadStoreConfig;
 use thread_store::ThreadEventPersistenceMode;
 use thread_store::ThreadPersistenceMetadata;
+use thread_store::ThreadStore;
 use tokio::sync::mpsc;
 
 fn tid(raw: &str) -> ThreadId {
@@ -175,6 +180,13 @@ fn build_harness(
     store: Arc<InMemoryThreadStore>,
     inspection: Arc<FakeInspection>,
 ) -> Harness {
+    build_harness_with_store(store, inspection)
+}
+
+fn build_harness_with_store(
+    store: Arc<dyn ThreadStore>,
+    inspection: Arc<FakeInspection>,
+) -> Harness {
     let (tx, rx) = mpsc::channel(16);
     let outgoing = Arc::new(OutgoingMessageSender::new(
         tx,
@@ -193,6 +205,101 @@ fn build_harness(
         thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
     };
     Harness { deps, rx }
+}
+
+fn local_store_with_rollout(
+    home: &std::path::Path,
+    stamp: &str,
+) -> (ThreadId, std::path::PathBuf) {
+    let id_string = app_test_support::create_fake_rollout(
+        home,
+        stamp,
+        "2026-01-05T12:00:00Z",
+        "closed agent thread",
+        Some("test-provider"),
+        None,
+    )
+    .expect("create fake rollout");
+    let thread_id = ThreadId::from_string(&id_string).expect("valid thread id");
+    let rollout_path = app_test_support::rollout_path(home, stamp, &id_string);
+    (thread_id, rollout_path)
+}
+
+fn local_store(home: &std::path::Path) -> Arc<LocalThreadStore> {
+    Arc::new(LocalThreadStore::new(
+        LocalThreadStoreConfig {
+            codex_home: home.to_path_buf(),
+            sqlite_home: home.to_path_buf(),
+            default_model_provider_id: "test-provider".to_string(),
+        },
+        /*state_db*/ None,
+    ))
+}
+
+async fn seed_live_state(harness: &Harness, thread_id: ThreadId) {
+    let live_thread_state = harness
+        .deps
+        .archive
+        .thread_state_manager
+        .thread_state(thread_id)
+        .await;
+    live_thread_state.lock().await.push_pending_interrupt(
+        crate::outgoing_message::ConnectionRequestId {
+            connection_id: crate::outgoing_message::ConnectionId(7),
+            request_id: app_server_protocol::RequestId::Integer(99),
+        },
+    );
+    harness
+        .deps
+        .archive
+        .thread_watch_manager
+        .note_turn_started(&thread_id.to_string())
+        .await;
+    let thread_outgoing = ThreadScopedOutgoingMessageSender::new(
+        Arc::clone(&harness.deps.archive.outgoing),
+        vec![crate::outgoing_message::ConnectionId(7)],
+        thread_id,
+    );
+    let (_request_id, _response_rx) = thread_outgoing
+        .send_request(app_server_protocol::ServerRequestPayload::DynamicToolCall(
+            app_server_protocol::DynamicToolCallParams {
+                thread_id: thread_id.to_string(),
+                turn_id: "turn-close-agent-archive".to_string(),
+                call_id: "call-close-agent-archive".to_string(),
+                namespace: None,
+                tool: "pending-tool".to_string(),
+                arguments: serde_json::json!({}),
+            },
+        ))
+        .await;
+    assert_eq!(
+        harness
+            .deps
+            .archive
+            .outgoing
+            .pending_requests_for_thread(thread_id)
+            .await
+            .len(),
+        1
+    );
+    assert!(
+        harness
+            .deps
+            .archive
+            .thread_state_manager
+            .existing_thread_state(thread_id)
+            .await
+            .is_some()
+    );
+    assert_ne!(
+        harness
+            .deps
+            .archive
+            .thread_watch_manager
+            .loaded_status_for_thread(&thread_id.to_string())
+            .await,
+        ThreadLifecycleStatus::NotLoaded
+    );
 }
 
 fn drain_archived(rx: &mut mpsc::Receiver<OutgoingEnvelope>) -> Vec<String> {
@@ -344,5 +451,131 @@ async fn archive_skips_missing_thread_and_still_notifies_archived_receiver() {
     assert_eq!(
         drain_archived(&mut harness.rx),
         vec![receiver.to_string()]
+    );
+}
+
+#[tokio::test]
+async fn failed_store_archive_keeps_live_state_and_skips_notification() {
+    let home = tempfile::TempDir::new().expect("temp dir");
+    let (receiver, rollout_path) = local_store_with_rollout(home.path(), "2026-01-05T12-00-00");
+    // A regular file where the archived_sessions directory belongs makes the
+    // store archive write fail after the rollout is found but before any move.
+    std::fs::write(home.path().join("archived_sessions"), b"archive-root-conflict")
+        .expect("write archive-root conflict");
+    let store = local_store(home.path());
+    let mut harness = build_harness_with_store(store.clone(), FakeInspection::new([]));
+    seed_live_state(&harness, receiver).await;
+
+    let archived = harness.deps.archive_closed_agent_thread(receiver).await;
+    assert!(archived.is_empty());
+    assert!(drain_archived(&mut harness.rx).is_empty());
+    assert!(
+        rollout_path.exists(),
+        "failed archive must leave the persisted rollout active"
+    );
+    assert!(
+        harness
+            .deps
+            .archive
+            .thread_state_manager
+            .existing_thread_state(receiver)
+            .await
+            .is_some(),
+        "failed archive must not remove live thread state"
+    );
+    assert!(
+        !harness
+            .deps
+            .archive
+            .thread_state_manager
+            .existing_thread_state(receiver)
+            .await
+            .expect("live thread state")
+            .lock()
+            .await
+            .pending_interrupts
+            .is_empty(),
+        "failed archive must not clear pending thread state"
+    );
+    assert_eq!(
+        harness
+            .deps
+            .archive
+            .thread_watch_manager
+            .loaded_status_for_thread(&receiver.to_string())
+            .await,
+        ThreadLifecycleStatus::Active {
+            active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
+        },
+        "failed archive must not clear watch status"
+    );
+    assert_eq!(
+        harness
+            .deps
+            .archive
+            .outgoing
+            .pending_requests_for_thread(receiver)
+            .await
+            .len(),
+        1,
+        "failed archive must not cancel pending server requests"
+    );
+}
+
+#[tokio::test]
+async fn successful_store_archive_tears_down_live_state_before_notifying() {
+    let home = tempfile::TempDir::new().expect("temp dir");
+    let (receiver, rollout_path) = local_store_with_rollout(home.path(), "2026-01-05T12-00-00");
+    let store = local_store(home.path());
+    let mut harness = build_harness_with_store(store.clone(), FakeInspection::new([]));
+    seed_live_state(&harness, receiver).await;
+
+    let archived = harness.deps.archive_closed_agent_thread(receiver).await;
+    assert_eq!(archived, vec![receiver]);
+    assert_eq!(
+        drain_archived(&mut harness.rx),
+        vec![receiver.to_string()]
+    );
+    assert!(
+        !rollout_path.exists(),
+        "successful archive must move the rollout out of active sessions"
+    );
+    let stored = store
+        .read_thread(ReadThreadParams {
+            thread_id: receiver,
+            include_archived: true,
+            include_history: false,
+        })
+        .await
+        .expect("read archived thread");
+    assert!(stored.archived_at.is_some());
+    assert!(
+        harness
+            .deps
+            .archive
+            .thread_state_manager
+            .existing_thread_state(receiver)
+            .await
+            .is_none(),
+        "successful archive must tear down live thread state"
+    );
+    assert_eq!(
+        harness
+            .deps
+            .archive
+            .thread_watch_manager
+            .loaded_status_for_thread(&receiver.to_string())
+            .await,
+        ThreadLifecycleStatus::NotLoaded
+    );
+    assert!(
+        harness
+            .deps
+            .archive
+            .outgoing
+            .pending_requests_for_thread(receiver)
+            .await
+            .is_empty(),
+        "successful archive must cancel pending server requests"
     );
 }

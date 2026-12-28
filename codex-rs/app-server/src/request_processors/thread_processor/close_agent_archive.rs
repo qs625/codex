@@ -6,6 +6,10 @@
 //! disappear from clients' sidebars we archive the receiver's persisted thread
 //! and broadcast the existing `thread/archived` notification.
 //!
+//! The store archive write happens first; live state is torn down only after
+//! the durable archive succeeds, so a failed store write cannot leave the
+//! thread half-removed.
+//!
 //! This is strictly a side effect of an already-successful close. Any error is
 //! logged and swallowed, and the work runs detached so it can never delay or
 //! fail the `close_agent` tool result or its `ItemCompleted` notification.
@@ -164,7 +168,8 @@ impl CloseAgentArchiveDeps {
     ///
     /// Idempotent and concurrency-safe: the receiver's lifecycle is locked and
     /// read before archiving, so repeated or concurrent closes archive it at
-    /// most once. All failures are logged and skipped.
+    /// most once. The store write runs before live teardown so a failed archive
+    /// leaves live state intact. All failures are logged and skipped.
     pub(crate) async fn archive_closed_agent_thread(
         &self,
         receiver_thread_id: ThreadId,
@@ -189,13 +194,13 @@ impl CloseAgentArchiveDeps {
         let mut archived_thread_ids = Vec::new();
         let thread_id = receiver_thread_id;
         if self.thread_needs_archive(thread_id).await {
-            self.archive.prepare_thread_for_archive(thread_id).await;
             match self
                 .thread_store
                 .archive_thread(ArchiveThreadParams { thread_id })
                 .await
             {
                 Ok(()) => {
+                    self.archive.prepare_thread_for_archive(thread_id).await;
                     self.archive
                         .outgoing
                         .send_server_notification(ServerNotification::ThreadArchived(
