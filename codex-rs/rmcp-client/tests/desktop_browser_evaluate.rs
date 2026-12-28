@@ -33,7 +33,7 @@ async fn client(endpoint: &str) -> RmcpClient {
         }, protocol_version: ProtocolVersion::V_2025_06_18,
     }, Some(Duration::from_secs(5)),
     Box::new(|_, _| async { anyhow::bail!("unexpected elicitation") }.boxed()),
-    None).await.unwrap();
+    None, None).await.unwrap();
     client
 }
 

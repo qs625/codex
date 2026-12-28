@@ -171,6 +171,7 @@ async fn connect_once(
             Some(DEFAULT_STARTUP_TIMEOUT),
             send_elicitation,
             Some(send_mcp_input),
+            /*on_tools_list_changed*/ None,
         )
         .await?;
     Ok(client)

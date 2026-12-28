@@ -17,6 +17,7 @@ use tracing::error;
 use tracing::info;
 use tracing::warn;
 
+use crate::rmcp_client::OnToolsListChanged;
 use crate::rmcp_client::SendElicitation;
 use crate::rmcp_client::create_elicitation_result_from_response;
 
@@ -24,13 +25,19 @@ use crate::rmcp_client::create_elicitation_result_from_response;
 pub(crate) struct LoggingClientHandler {
     client_info: ClientInfo,
     send_elicitation: Arc<SendElicitation>,
+    on_tools_list_changed: Option<Arc<OnToolsListChanged>>,
 }
 
 impl LoggingClientHandler {
-    pub(crate) fn new(client_info: ClientInfo, send_elicitation: SendElicitation) -> Self {
+    pub(crate) fn new(
+        client_info: ClientInfo,
+        send_elicitation: SendElicitation,
+        on_tools_list_changed: Option<OnToolsListChanged>,
+    ) -> Self {
         Self {
             client_info,
             send_elicitation: Arc::new(send_elicitation),
+            on_tools_list_changed: on_tools_list_changed.map(Arc::new),
         }
     }
 }
@@ -83,6 +90,9 @@ impl ClientHandler for LoggingClientHandler {
 
     async fn on_tool_list_changed(&self, _context: NotificationContext<RoleClient>) {
         info!("MCP server tool list changed");
+        if let Some(callback) = self.on_tools_list_changed.as_ref() {
+            callback();
+        }
     }
 
     async fn on_prompt_list_changed(&self, _context: NotificationContext<RoleClient>) {

@@ -117,6 +117,7 @@ pub(crate) async fn create_client(base_url: &str) -> anyhow::Result<RmcpClient> 
                 .boxed()
             }),
             None,
+            None,
         )
         .await?;
 
@@ -155,6 +156,7 @@ pub(crate) async fn create_remote_client(
                 }
                 .boxed()
             }),
+            None,
             None,
         )
         .await?;

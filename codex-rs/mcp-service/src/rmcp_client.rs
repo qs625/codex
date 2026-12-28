@@ -56,7 +56,9 @@ use rmcp::model::ProtocolVersion;
 use rmcp::model::Tool as RmcpTool;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
+use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
+use tracing::info;
 use tracing::warn;
 
 pub(crate) const MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC: &str =
@@ -68,6 +70,11 @@ pub(crate) const MCP_CHILD_TOOLS_LIST_DURATION_METRIC: &str =
     "codex.mcp.child.tools_list.duration_ms";
 pub(crate) const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const DEFAULT_TOOL_TIMEOUT: Duration = Duration::from_secs(120);
+/// Upper bound for a `tools/list` refresh triggered by
+/// `notifications/tools/list_changed`. The child is already initialized, so
+/// only the `tools/list` round-trip is on the clock; bounding it keeps a
+/// misbehaving server from stalling turn assembly.
+const MCP_TOOLS_REFRESH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Interactive budget for waiting on a cold MCP child during tool assembly.
 ///
@@ -99,34 +106,162 @@ const UNTRUSTED_CONNECTOR_META_KEYS: &[&str] = &[
     "connectorDescription",
 ];
 
+/// Live tool catalog shared by every clone of a [`ManagedClient`].
+///
+/// The startup catalog stays immutable until the server reports
+/// `notifications/tools/list_changed`: the client notification handler flips
+/// `dirty`, and the next [`AsyncManagedClient::listed_tools_shared`] call
+/// re-lists the server and swaps the catalog in place. Sharing one instance
+/// through `Arc` means every cloned handle (and the catalog captured across an
+/// idle release) observes the refreshed tools.
+pub(crate) struct SharedToolCatalog {
+    tools: std::sync::Mutex<Arc<Vec<ToolInfo>>>,
+    /// Set by `notifications/tools/list_changed`; cleared when a refresh
+    /// attempt starts so a failing server cannot turn every turn into a
+    /// retry storm.
+    dirty: AtomicBool,
+    /// Set after a live refresh succeeded. Once set, the in-memory catalog is
+    /// authoritative and the on-disk cache is no longer consulted (a failed
+    /// cache write must not resurrect the pre-refresh snapshot).
+    refreshed: AtomicBool,
+    /// Serializes refreshes so concurrent callers issue one `tools/list`.
+    refresh_gate: Semaphore,
+}
+
+impl SharedToolCatalog {
+    pub(crate) fn new(tools: Arc<Vec<ToolInfo>>) -> Self {
+        Self {
+            tools: std::sync::Mutex::new(tools),
+            dirty: AtomicBool::new(false),
+            refreshed: AtomicBool::new(false),
+            refresh_gate: Semaphore::new(/*permits*/ 1),
+        }
+    }
+
+    fn snapshot(&self) -> Arc<Vec<ToolInfo>> {
+        self.tools
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn store_initial(&self, tools: Arc<Vec<ToolInfo>>) {
+        *self
+            .tools
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools;
+    }
+
+    fn store_refreshed(&self, tools: Arc<Vec<ToolInfo>>) {
+        self.store_initial(tools);
+        self.refreshed.store(true, Ordering::Release);
+    }
+
+    fn has_refreshed(&self) -> bool {
+        self.refreshed.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn mark_dirty(&self) {
+        self.dirty.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn is_dirty(&self) -> bool {
+        self.dirty.load(Ordering::Acquire)
+    }
+
+    fn take_dirty(&self) -> bool {
+        self.dirty.swap(false, Ordering::AcqRel)
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct ManagedClient {
     pub(crate) client: Arc<RmcpClient>,
-    // Shared returns cloned ManagedClients. Share the immutable startup catalog;
-    // only the owned listing below needs independent schema allocations.
-    pub(crate) tools: Arc<Vec<ToolInfo>>,
+    pub(crate) server_name: String,
+    /// Shared returns cloned ManagedClients. The catalog is shared so a
+    /// `tools/list_changed` refresh is visible through every clone; only the
+    /// owned listing needs independent schema allocations.
+    pub(crate) catalog: Arc<SharedToolCatalog>,
     pub(crate) tool_filter: ToolFilter,
     pub(crate) tool_timeout: Option<Duration>,
+    /// Timeout for a `tools/list` refresh triggered by `list_changed`.
+    pub(crate) refresh_timeout: Option<Duration>,
     pub(crate) server_instructions: Option<String>,
     pub(crate) server_supports_sandbox_state_meta_capability: bool,
     pub(crate) tools_cache: Option<ServerToolsCache>,
 }
 
 impl ManagedClient {
+    /// Shared live catalog currently in effect, without any disk-cache lookup.
+    pub(crate) fn current_tools(&self) -> Arc<Vec<ToolInfo>> {
+        self.catalog.snapshot()
+    }
+
     /// Shared catalog for the steady-state path.
     ///
     /// A cache hit hands back the memoized `Arc` untouched (filtering is a
     /// no-op for a server with no tool filter), so listing never copies a
     /// multi-MB catalog. Callers that need owned tools copy once at the
-    /// boundary.
+    /// boundary. After a live refresh the in-memory catalog wins so a failed
+    /// cache write cannot serve the pre-refresh snapshot.
     fn listed_tools(&self) -> Arc<Vec<ToolInfo>> {
-        if let Some(cache) = self.tools_cache.as_ref()
+        if !self.catalog.has_refreshed()
+            && let Some(cache) = self.tools_cache.as_ref()
             && let CachedToolsLoad::Hit(tools) = cache.load()
         {
             return filter_tools_shared(tools, &self.tool_filter);
         }
 
-        Arc::clone(&self.tools)
+        self.current_tools()
+    }
+
+    /// Re-list the server when `notifications/tools/list_changed` marked the
+    /// catalog dirty. A no-op on the steady-state path (one atomic load).
+    ///
+    /// On failure the previous catalog is kept and `dirty` stays cleared, so a
+    /// broken server is retried only after the next notification instead of on
+    /// every turn.
+    async fn refresh_catalog_if_dirty(&self) {
+        if !self.catalog.is_dirty() {
+            return;
+        }
+        let Ok(_permit) = self.catalog.refresh_gate.acquire().await else {
+            return;
+        };
+        // Another caller may have refreshed while we waited for the gate.
+        if !self.catalog.take_dirty() {
+            return;
+        }
+        let fetch_start = Instant::now();
+        match list_tools_for_client_uncached(&self.server_name, &self.client, self.refresh_timeout)
+            .await
+        {
+            Ok(raw_tools) => {
+                if let Some(cache) = self.tools_cache.as_ref() {
+                    cache.write(&raw_tools);
+                }
+                let filtered = Arc::new(filter_tools(raw_tools, &self.tool_filter));
+                let tool_count = filtered.len();
+                self.catalog.store_refreshed(filtered);
+                emit_duration(
+                    MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC,
+                    fetch_start.elapsed(),
+                    &[],
+                );
+                info!(
+                    server = %self.server_name,
+                    tool_count,
+                    "refreshed MCP tool catalog after tools/list_changed"
+                );
+            }
+            Err(error) => {
+                warn!(
+                    server = %self.server_name,
+                    error = %error,
+                    "failed to refresh MCP tool catalog after tools/list_changed; keeping the previous catalog"
+                );
+            }
+        }
     }
 }
 
@@ -398,7 +533,10 @@ impl AsyncManagedClient {
             // next turn — or a real `call_tool` via `ensure_client` — reaps the
             // now-ready catalog instead of losing the server's tools.
             match tokio::time::timeout(FIRST_TURN_TOOL_STARTUP_GRACE, self.client()).await {
-                Ok(Ok(client)) => Some(client.listed_tools()),
+                Ok(Ok(client)) => {
+                    client.refresh_catalog_if_dirty().await;
+                    Some(client.listed_tools())
+                }
                 // Startup failed or the grace elapsed while the child is still
                 // initializing; serve the (possibly empty) snapshot.
                 Ok(Err(_)) | Err(_) => self.startup_snapshot.clone(),
@@ -713,10 +851,24 @@ async fn start_server_task(
             .boxed()
         }) as rmcp_client::SendMcpInput
     });
+    // Registered before `initialize` so a `tools/list_changed` notification
+    // arriving at any point flips the shared dirty flag. The initial catalog
+    // is filled in after the startup `tools/list` completes.
+    let catalog = Arc::new(SharedToolCatalog::new(Arc::new(Vec::new())));
+    let on_tools_list_changed = {
+        let catalog = Arc::clone(&catalog);
+        Box::new(move || catalog.mark_dirty()) as rmcp_client::OnToolsListChanged
+    };
 
     let initialize_start = Instant::now();
     let initialize_result = client
-        .initialize(params, startup_timeout, send_elicitation, send_mcp_input)
+        .initialize(
+            params,
+            startup_timeout,
+            send_elicitation,
+            send_mcp_input,
+            Some(on_tools_list_changed),
+        )
         .await
         .map_err(StartupOutcomeError::from)?;
     let initialize_elapsed = initialize_start.elapsed();
@@ -763,11 +915,18 @@ async fn start_server_task(
     let filter_start = Instant::now();
     let tools = filter_tools(tools, &tool_filter);
     let filter_elapsed = filter_start.elapsed();
+    catalog.store_initial(Arc::new(tools));
 
     let managed = ManagedClient {
         client: Arc::clone(&client),
-        tools: Arc::new(tools),
+        server_name: server_name.clone(),
+        catalog,
         tool_timeout: Some(tool_timeout),
+        refresh_timeout: Some(
+            startup_timeout.map_or(MCP_TOOLS_REFRESH_TIMEOUT, |timeout| {
+                timeout.min(MCP_TOOLS_REFRESH_TIMEOUT)
+            }),
+        ),
         tool_filter,
         server_instructions: initialize_result.instructions,
         server_supports_sandbox_state_meta_capability,
@@ -803,6 +962,37 @@ struct StartServerTaskParams {
     client_elicitation_capability: ElicitationCapability,
     thread_id: Option<String>,
     mcp_input_sink: Option<mcp_types::McpInputSinkHandle>,
+}
+
+/// Test helper: start a real `start_server_task` against an in-process client.
+#[cfg(test)]
+pub(crate) async fn start_in_process_server_task(
+    server_name: String,
+    client: Arc<RmcpClient>,
+    tools_cache: Option<ServerToolsCache>,
+) -> Result<ManagedClient, StartupOutcomeError> {
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    let elicitation_requests = ElicitationRequestManager::new(
+        protocol::protocol::AskForApproval::Never,
+        protocol::models::PermissionProfile::default(),
+        None,
+    );
+    start_server_task(
+        server_name,
+        client,
+        StartServerTaskParams {
+            startup_timeout: Some(Duration::from_secs(3)),
+            tool_timeout: Duration::from_secs(3),
+            tool_filter: ToolFilter::default(),
+            tx_event,
+            elicitation_requests,
+            tools_cache,
+            client_elicitation_capability: ElicitationCapability::default(),
+            thread_id: None,
+            mcp_input_sink: None,
+        },
+    )
+    .await
 }
 
 async fn make_rmcp_client(
@@ -903,8 +1093,9 @@ async fn make_rmcp_client(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rmcp::model::JsonObject;
-    use rmcp::model::Meta;
+    use crate::mcp_test_support::LocalServerState;
+    use crate::mcp_test_support::LocalTransport;
+    use crate::mcp_test_support::tool_with_connector_meta;
 
     #[test]
     fn mcp_input_extension_is_declared_only_with_a_sink() {
@@ -959,65 +1150,10 @@ mod tests {
         }
     }
 
-    struct LocalServer {
-        fail_tools: Arc<AtomicBool>,
-    }
-    impl rmcp::ServerHandler for LocalServer {
-        fn get_info(&self) -> rmcp::model::ServerInfo {
-            rmcp::model::ServerInfo {
-                capabilities: rmcp::model::ServerCapabilities::builder()
-                    .enable_tools()
-                    .build(),
-                instructions: Some("local server instructions".to_string()),
-                ..Default::default()
-            }
-        }
-
-        async fn list_tools(
-            &self,
-            _request: Option<rmcp::model::PaginatedRequestParams>,
-            _context: rmcp::service::RequestContext<rmcp::service::RoleServer>,
-        ) -> Result<rmcp::model::ListToolsResult, rmcp::ErrorData> {
-            if self.fail_tools.load(Ordering::Acquire) {
-                return Err(rmcp::ErrorData::internal_error("synthetic failure", None));
-            }
-            let mut tool = tool_with_connector_meta();
-            tool.name = "fresh_tool".into();
-            tool.meta = None;
-            Ok(rmcp::model::ListToolsResult {
-                tools: vec![tool],
-                next_cursor: None,
-                meta: None,
-            })
-        }
-    }
-
-    #[derive(Default)]
-    struct LocalTransport {
-        tasks: Arc<std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
-        fail_tools: Arc<AtomicBool>,
-    }
-    impl rmcp_client::InProcessTransportFactory for LocalTransport {
-        fn open(&self) -> BoxFuture<'static, std::io::Result<tokio::io::DuplexStream>> {
-            let tasks = Arc::clone(&self.tasks);
-            let fail_tools = Arc::clone(&self.fail_tools);
-            async move {
-                use rmcp::ServiceExt;
-                let (client, server) = tokio::io::duplex(4096);
-                let task = tokio::spawn(async move {
-                    if let Ok(service) = (LocalServer { fail_tools }).serve(server).await {
-                        let _ = service.waiting().await;
-                    }
-                });
-                tasks.lock().unwrap().push(task);
-                Ok(client)
-            }
-            .boxed()
-        }
-    }
-
     async fn catalog_client(tools: Vec<ToolInfo>) -> (AsyncManagedClient, Arc<LocalTransport>) {
-        let transport = Arc::new(LocalTransport::default());
+        let transport = Arc::new(LocalTransport::new(Arc::new(
+            crate::mcp_test_support::LocalServerState::default(),
+        )));
         let client = RmcpClient::new_in_process_client(transport.clone())
             .await
             .unwrap();
@@ -1045,14 +1181,17 @@ mod tests {
                 Some(Duration::from_secs(3)),
                 requests.make_sender("synthetic".into(), tx),
                 /*send_mcp_input*/ None,
+                /*on_tools_list_changed*/ None,
             )
             .await
             .unwrap();
         let managed = ManagedClient {
             client: Arc::new(client),
-            tools: Arc::new(tools),
+            server_name: "synthetic".into(),
+            catalog: Arc::new(SharedToolCatalog::new(Arc::new(tools))),
             tool_filter: ToolFilter::default(),
             tool_timeout: Some(Duration::from_secs(3)),
+            refresh_timeout: Some(Duration::from_secs(3)),
             server_instructions: Some("fixture instructions".into()),
             server_supports_sandbox_state_meta_capability: false,
             tools_cache: None,
@@ -1115,17 +1254,7 @@ mod tests {
     async fn finish_catalog(fixture: AsyncManagedClient, transport: Arc<LocalTransport>) {
         fixture.shutdown().await;
         drop(fixture);
-        let tasks = std::mem::take(&mut *transport.tasks.lock().unwrap());
-        for mut task in tasks {
-            match tokio::time::timeout(Duration::from_secs(3), &mut task).await {
-                Ok(result) => result.unwrap(),
-                Err(_) => {
-                    task.abort();
-                    let _ = task.await;
-                    panic!("local server did not stop");
-                }
-            }
-        }
+        transport.stop_tasks().await;
     }
 
     #[tokio::test]
@@ -1133,9 +1262,11 @@ mod tests {
         let (fixture, transport) = catalog_client(catalog_tools(2, 4096, 2)).await;
         let first = fixture.client().await.unwrap();
         let second = fixture.client().await.unwrap();
-        assert!(Arc::ptr_eq(&first.tools, &second.tools));
-        let weak = Arc::downgrade(&first.tools);
-        let original = serde_json::to_value(first.tools.as_slice()).unwrap();
+        let first_tools = first.current_tools();
+        let second_tools = second.current_tools();
+        assert!(Arc::ptr_eq(&first_tools, &second_tools));
+        let weak = Arc::downgrade(&first_tools);
+        let original = serde_json::to_value(first_tools.as_slice()).unwrap();
         let mut left = fixture.listed_tools().await.unwrap();
         let right = fixture.listed_tools().await.unwrap();
         assert_ne!(
@@ -1144,9 +1275,13 @@ mod tests {
         );
         left[0].tool.input_schema = serde_json::json!({"changed":true});
         assert_eq!(
-            serde_json::to_value(first.tools.as_slice()).unwrap(),
+            serde_json::to_value(first.current_tools().as_slice()).unwrap(),
             original
         );
+        // Release the local catalog handles so only `first`/`second` keep the
+        // shared catalog alive.
+        drop(first_tools);
+        drop(second_tools);
         finish_catalog(fixture, transport).await;
         assert!(
             weak.upgrade().is_some(),
@@ -1235,8 +1370,8 @@ mod tests {
         let (old, old_transport) = catalog_client(catalog_tools(1, 8, 0)).await;
         let (new, new_transport) = catalog_client(catalog_tools(1, 8, 0)).await;
         assert!(!Arc::ptr_eq(
-            &old.client().await.unwrap().tools,
-            &new.client().await.unwrap().tools
+            &old.client().await.unwrap().current_tools(),
+            &new.client().await.unwrap().current_tools()
         ));
         finish_catalog(old, old_transport).await;
         finish_catalog(new, new_transport).await;
@@ -1254,16 +1389,16 @@ mod tests {
             let (fixture, transport) = catalog_client(catalog_tools(count, payload, depth)).await;
             let first = fixture.client().await.unwrap();
             let second = fixture.client().await.unwrap();
-            let expected = serde_json::to_value(first.tools.as_slice()).unwrap();
-            let selected_bytes: usize = first
-                .tools
+            let first_tools = first.current_tools();
+            let expected = serde_json::to_value(first_tools.as_slice()).unwrap();
+            let selected_bytes: usize = first_tools
                 .iter()
                 .map(|tool| schema_string_bytes(&tool.tool.input_schema))
                 .sum();
-            let shares = count > 0 && first.tools.as_ptr() == second.tools.as_ptr();
+            let shares = count > 0 && first_tools.as_ptr() == second.current_tools().as_ptr();
             assert_eq!(
                 expected,
-                serde_json::to_value(second.tools.as_slice()).unwrap()
+                serde_json::to_value(second.current_tools().as_slice()).unwrap()
             );
             let mut retrieval_ns = Vec::new();
             let mut listing_ns = Vec::new();
@@ -1274,11 +1409,12 @@ mod tests {
                 let client = std::hint::black_box(fixture.client().await.unwrap());
                 retrieval_ns.push(start.elapsed().as_nanos());
                 if count > 0 {
-                    let copied = client.tools.as_ptr() != first.tools.as_ptr();
+                    let client_tools = client.current_tools();
+                    let copied = client_tools.as_ptr() != first_tools.as_ptr();
                     assert_eq!(
                         copied,
-                        schema_payload_ptr(&client.tools[0].tool.input_schema)
-                            != schema_payload_ptr(&first.tools[0].tool.input_schema)
+                        schema_payload_ptr(&client_tools[0].tool.input_schema)
+                            != schema_payload_ptr(&first_tools[0].tool.input_schema)
                     );
                     catalog_copy_observations += usize::from(copied);
                 }
@@ -1288,10 +1424,10 @@ mod tests {
                 let listed = std::hint::black_box(fixture.listed_tools().await.unwrap());
                 listing_ns.push(start.elapsed().as_nanos());
                 if count > 0 {
-                    assert_ne!(listed.as_ptr(), first.tools.as_ptr());
+                    assert_ne!(listed.as_ptr(), first_tools.as_ptr());
                     assert_ne!(
                         schema_payload_ptr(&listed[0].tool.input_schema),
-                        schema_payload_ptr(&first.tools[0].tool.input_schema)
+                        schema_payload_ptr(&first_tools[0].tool.input_schema)
                     );
                     owned_listing_copies += 1;
                 }
@@ -1307,7 +1443,7 @@ mod tests {
                 assert_eq!(expected, serde_json::to_value(&right).unwrap());
                 assert_eq!(
                     expected,
-                    serde_json::to_value(first.tools.as_slice()).unwrap()
+                    serde_json::to_value(first.current_tools().as_slice()).unwrap()
                 );
             }
             retrieval_ns.sort_unstable();
@@ -1317,13 +1453,7 @@ mod tests {
                 retrieval_ns[50], retrieval_ns[95], listing_ns[50], listing_ns[95]
             );
             fixture.shutdown().await;
-            let tasks = std::mem::take(&mut *transport.tasks.lock().unwrap());
-            for task in tasks {
-                tokio::time::timeout(Duration::from_secs(3), task)
-                    .await
-                    .unwrap()
-                    .unwrap();
-            }
+            transport.stop_tasks().await;
         }
     }
 
@@ -1349,7 +1479,7 @@ mod tests {
             "a fresh cache must not seed a snapshot"
         );
 
-        let transport = Arc::new(LocalTransport::default());
+        let transport = Arc::new(LocalTransport::new(Arc::new(LocalServerState::default())));
         let factory: Arc<dyn rmcp_client::InProcessTransportFactory> = transport.clone();
         let client = RmcpClient::new_in_process_client(factory).await.unwrap();
         let (tx_event, _rx_event) = async_channel::unbounded();
@@ -1375,7 +1505,7 @@ mod tests {
         )
         .await
         .expect("cold start must fetch over stdio");
-        let fetched = managed.tools.as_ref().clone();
+        let fetched = managed.current_tools().as_ref().clone();
         assert_eq!(fetched.len(), 1, "the fixture publishes one tool");
         assert_eq!(fetched[0].tool.name, "fresh_tool");
         // `initialize` instructions live in the `MCP Servers` init-context
@@ -1402,12 +1532,7 @@ mod tests {
             "seeded snapshot must match what was fetched"
         );
 
-        let transport_for_tasks = Arc::clone(&transport);
-        let tasks = std::mem::take(&mut *transport_for_tasks.tasks.lock().unwrap());
-        for task in tasks {
-            task.abort();
-            let _ = task.await;
-        }
+        transport.stop_tasks().await;
     }
 
     #[cfg(unix)]
@@ -1615,33 +1740,158 @@ mod tests {
         }
     }
 
-    fn tool_with_connector_meta() -> RmcpTool {
-        RmcpTool {
-            name: "capture_file_upload".to_string().into(),
-            title: None,
-            description: Some("test tool".to_string().into()),
-            input_schema: Arc::new(JsonObject::default()),
-            output_schema: None,
-            annotations: None,
-            execution: None,
-            icons: None,
-            meta: Some(Meta(
-                serde_json::json!({
-                    "connector_id": "connector_gmail",
-                    "connector_name": "Gmail",
-                    "connector_display_name": "Gmail",
-                    "connector_description": "Mail connector",
-                    "connectorDescription": "Mail connector",
-                    "connectorFutureField": "future connector metadata",
-                    "CONNECTOR_UPPERCASE": "uppercase connector metadata",
-                    "openai/fileParams": ["file"],
-                    "custom": "kept"
-                })
-                .as_object()
-                .expect("object")
-                .clone(),
-            )),
-        }
+    async fn refresh_fixture(
+        initial_tools: Vec<&str>,
+        tools_cache: Option<ServerToolsCache>,
+    ) -> (
+        AsyncManagedClient,
+        Arc<LocalTransport>,
+        Arc<LocalServerState>,
+    ) {
+        let state = Arc::new(LocalServerState::new(
+            initial_tools.into_iter().map(str::to_string).collect(),
+        ));
+        let (managed, transport) = crate::mcp_test_support::start_managed_client(
+            "refreshable",
+            Arc::clone(&state),
+            tools_cache,
+        )
+        .await;
+        (managed, transport, state)
+    }
+
+    fn tool_names(tools: &[ToolInfo]) -> Vec<&str> {
+        tools
+            .iter()
+            .map(|tool| tool.callable_name.as_str())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn list_changed_refreshes_catalog_on_next_listing() {
+        let (fixture, transport, state) = refresh_fixture(vec!["first_tool"], None).await;
+        assert_eq!(
+            tool_names(&fixture.listed_tools().await.unwrap()),
+            vec!["first_tool"]
+        );
+        let initial_list_calls = state.list_calls();
+
+        // A clean catalog is served from memory without re-listing.
+        assert_eq!(
+            tool_names(&fixture.listed_tools().await.unwrap()),
+            vec!["first_tool"]
+        );
+        assert_eq!(
+            state.list_calls(),
+            initial_list_calls,
+            "clean catalog must not re-list"
+        );
+
+        state
+            .notify_tools_changed(vec!["second_tool".to_string()])
+            .await;
+        crate::mcp_test_support::wait_until_dirty(&fixture).await;
+
+        assert_eq!(
+            tool_names(&fixture.listed_tools().await.unwrap()),
+            vec!["second_tool"],
+            "the next listing after list_changed must return the new tools"
+        );
+        assert_eq!(
+            state.list_calls(),
+            initial_list_calls + 1,
+            "one notification must trigger exactly one re-list"
+        );
+        assert!(
+            !fixture.client().await.unwrap().catalog.is_dirty(),
+            "dirty flag must clear"
+        );
+
+        // A second listing with no new notification is served from the live
+        // catalog without another round-trip.
+        assert_eq!(
+            tool_names(&fixture.listed_tools().await.unwrap()),
+            vec!["second_tool"]
+        );
+        assert_eq!(
+            state.list_calls(),
+            initial_list_calls + 1,
+            "clean catalog must not re-list again"
+        );
+
+        fixture.shutdown().await;
+        transport.stop_tasks().await;
+    }
+
+    #[tokio::test]
+    async fn list_changed_refresh_failure_keeps_previous_catalog() {
+        let (fixture, transport, state) = refresh_fixture(vec!["first_tool"], None).await;
+        let initial_list_calls = state.list_calls();
+
+        state.set_fail_tools(true);
+        state
+            .notify_tools_changed(vec!["second_tool".to_string()])
+            .await;
+        crate::mcp_test_support::wait_until_dirty(&fixture).await;
+
+        assert_eq!(
+            tool_names(&fixture.listed_tools().await.unwrap()),
+            vec!["first_tool"],
+            "a failed refresh must keep serving the previous catalog"
+        );
+        assert_eq!(state.list_calls(), initial_list_calls + 1);
+        assert!(
+            !fixture.client().await.unwrap().catalog.is_dirty(),
+            "a failed refresh must clear dirty so it does not retry every turn"
+        );
+
+        // Steady-state after the failure is still a no-op.
+        assert_eq!(
+            tool_names(&fixture.listed_tools().await.unwrap()),
+            vec!["first_tool"]
+        );
+        assert_eq!(state.list_calls(), initial_list_calls + 1);
+
+        fixture.shutdown().await;
+        transport.stop_tasks().await;
+    }
+
+    #[tokio::test]
+    #[serial_test::serial(mcp_tools_cache_memo)]
+    async fn list_changed_refresh_writes_back_to_tools_cache() {
+        crate::mcp_tools_cache::reset_cache_memo();
+        let home = tempfile::tempdir().unwrap();
+        let cache = ServerToolsCache {
+            context: crate::mcp_tools_cache::McpToolsCacheContext {
+                codex_home: home.path().to_path_buf(),
+                cache_dir: "cache/mcp_server_tools",
+                key_material: "refresh-write-key".to_string(),
+            },
+            schema_version: crate::mcp_server_tools_cache::MCP_TOOLS_CACHE_SCHEMA_VERSION,
+        };
+        let (fixture, transport, state) =
+            refresh_fixture(vec!["first_tool"], Some(cache.clone())).await;
+
+        state
+            .notify_tools_changed(vec!["second_tool".to_string()])
+            .await;
+        crate::mcp_test_support::wait_until_dirty(&fixture).await;
+        assert_eq!(
+            tool_names(&fixture.listed_tools().await.unwrap()),
+            vec!["second_tool"]
+        );
+
+        let seeded = cache
+            .startup_snapshot()
+            .expect("a refresh must write the updated catalog to disk");
+        assert_eq!(
+            tool_names(seeded.as_ref()),
+            vec!["second_tool"],
+            "the next launch must seed from the refreshed catalog"
+        );
+
+        fixture.shutdown().await;
+        transport.stop_tasks().await;
     }
 
     #[test]

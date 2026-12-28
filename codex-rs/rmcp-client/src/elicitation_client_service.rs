@@ -19,8 +19,9 @@ use serde_json::Value;
 use crate::logging_client_handler::LoggingClientHandler;
 use crate::rmcp_client::Elicitation;
 use crate::rmcp_client::ElicitationPauseState;
-use crate::rmcp_client::SendMcpInput;
+use crate::rmcp_client::OnToolsListChanged;
 use crate::rmcp_client::SendElicitation;
+use crate::rmcp_client::SendMcpInput;
 
 const MCP_PROGRESS_TOKEN_META_KEY: &str = "progressToken";
 
@@ -56,6 +57,7 @@ impl ElicitationClientService {
         client_info: ClientInfo,
         send_elicitation: SendElicitation,
         send_mcp_input: Option<SendMcpInput>,
+        on_tools_list_changed: Option<OnToolsListChanged>,
         pause_state: ElicitationPauseState,
     ) -> Self {
         let send_elicitation = Arc::new(send_elicitation);
@@ -63,6 +65,7 @@ impl ElicitationClientService {
             handler: LoggingClientHandler::new(
                 client_info,
                 clone_send_elicitation(Arc::clone(&send_elicitation)),
+                on_tools_list_changed,
             ),
             send_elicitation,
             send_mcp_input: send_mcp_input.map(Arc::new),
@@ -316,6 +319,7 @@ mod tests {
             rmcp::model::ClientInfo::default(),
             send_elicitation,
             send_mcp_input,
+            /*on_tools_list_changed*/ None,
             crate::rmcp_client::ElicitationPauseState::new(),
         )
     }
