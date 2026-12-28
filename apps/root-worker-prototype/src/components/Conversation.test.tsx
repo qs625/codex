@@ -3276,7 +3276,7 @@ test("terminal output preview resets through the xterm write queue", () => {
   assert.equal(namedCalls(component, "clear").length, 0, "no terminal.clear()");
 });
 
-test("command activity stays left while failed input facts render separately", () => {
+test("command activity stays left while failed command notifications stay hidden", () => {
   const state = buildConversationState({
     id: "thread-1",
     updatedAt: 1,
@@ -3331,10 +3331,7 @@ test("command activity stays left while failed input facts render separately", (
       cell.kind,
       cell.entries.map((entry) => entry.id),
     ]),
-    [
-      ["tool", ["cmd-1"]],
-      ["event", ["cmd-1:notification:exit"]],
-    ],
+    [["tool", ["cmd-1"]]],
   );
 
   const listMarkup = renderToStaticMarkup(
@@ -3343,19 +3340,6 @@ test("command activity stays left while failed input facts render separately", (
   assert.match(listMarkup, /npm test/);
   assert.doesNotMatch(listMarkup, /stdout line/);
   assert.doesNotMatch(listMarkup, /stderr line/);
-
-  const exitFactMarkup = renderToStaticMarkup(
-    <EventRow
-      entry={displayCells[1]!.entries[0]!}
-      inspectableEntryIds={new Set(["cmd-1"])}
-      selectedEntryId="cmd-1"
-      isInspectorOpen
-      onInspectEntry={() => {}}
-    />,
-  );
-  assert.match(exitFactMarkup, /input-fact-row selected active/);
-  assert.match(exitFactMarkup, /Command failed/);
-  assert.doesNotMatch(exitFactMarkup, /npm test|stderr line/);
 });
 
 test("subscription input facts never fabricate an inspector target", () => {

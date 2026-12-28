@@ -314,7 +314,7 @@ test("allocates a new cell only when a commandNotification entry is dropped", ()
   assert.deepEqual(filtered[1].entries.map((e) => e.id), ["m1"]);
 });
 
-test("hides command output/completed input facts but keeps other command notifications", () => {
+test("hides every command input-fact notification in both locales", () => {
   const commandFact = (
     id: string,
     title: string,
@@ -338,9 +338,12 @@ test("hides command output/completed input facts but keeps other command notific
         commandFact("completed", "Command completed", "completed"),
         commandFact("failed", "Command failed", "failed"),
         commandFact("exit", "Command exit received", "received"),
-        commandFact("updated", "Command updated", "received"),
+        commandFact("updated", "Command update received", "received"),
         commandFact("zh-output", "命令输出已就绪", "received"),
         commandFact("zh-completed", "命令已完成", "completed"),
+        commandFact("zh-failed", "命令失败", "failed"),
+        commandFact("zh-exit", "已收到命令退出事件", "received"),
+        commandFact("zh-updated", "已收到命令更新", "received"),
       ],
     },
   ] satisfies ConversationCell[];
@@ -349,7 +352,55 @@ test("hides command output/completed input facts but keeps other command notific
     filterConversationCellsForDisplay(cells).flatMap((cell) =>
       cell.entries.map((displayEntry) => displayEntry.id),
     ),
-    ["failed", "exit", "updated"],
+    [],
+  );
+});
+
+test("hides failed command exit input facts while keeping the command tool row", () => {
+  const tool = toolEntry("cmd-1");
+  const failure: ConversationEntry = {
+    ...eventEntry("cmd-1:notification:exit", "Command failed"),
+    inputFact: {
+      kind: "command",
+      title: "Command failed",
+      detail: null,
+      status: "failed",
+      inspectItemId: "cmd-1",
+    },
+  };
+  const cells: ConversationCell[] = [
+    { id: "cmd-1", kind: "tool", entries: [tool] },
+    { id: "failed-notification", kind: "event", entries: [failure] },
+  ];
+
+  const filtered = filterConversationCellsForDisplay(cells);
+
+  assert.deepEqual(
+    filtered.map((cell) => [cell.kind, cell.entries.map((e) => e.id)]),
+    [["tool", ["cmd-1"]]],
+  );
+  assert.ok(Object.is(filtered[0], cells[0]), "untouched tool cell keeps identity");
+});
+
+test("keeps non-command input facts visible", () => {
+  const subscription: ConversationEntry = {
+    ...eventEntry("sub-1", "Subscription event"),
+    inputFact: {
+      kind: "subscription",
+      title: "Subscription event",
+      detail: "child notification",
+      status: "received",
+    },
+  };
+  const cells: ConversationCell[] = [
+    { id: "sub-1", kind: "event", entries: [subscription] },
+  ];
+
+  const filtered = filterConversationCellsForDisplay(cells);
+
+  assert.deepEqual(
+    filtered.map((cell) => cell.entries.map((e) => e.id)),
+    [["sub-1"]],
   );
 });
 
@@ -393,20 +444,22 @@ test("re-groups tool cells that a hidden command notification separated", () => 
   assert.equal(filtered[0]!.id, "t1");
 });
 
-test("re-groups tool cells separated by a hidden command output/completed input fact", () => {
+test("re-groups tool cells separated by hidden command input facts", () => {
   const fact = (id: string, title: string): ConversationEntry => ({
     ...eventEntry(id, title),
     inputFact: {
       kind: "command",
       title,
       detail: null,
-      status: "completed",
+      status: title === "Command failed" ? "failed" : "received",
       inspectItemId: "cmd-1",
     },
   });
   const cells: ConversationCell[] = [
     { id: "t1", kind: "tool", entries: [toolEntry("t1")] },
     { id: "fact", kind: "event", entries: [fact("f1", "Command completed")] },
+    { id: "fact2", kind: "event", entries: [fact("f2", "Command failed")] },
+    { id: "fact3", kind: "event", entries: [fact("f3", "Command exit received")] },
     { id: "t2", kind: "tool", entries: [toolEntry("t2")] },
   ];
 

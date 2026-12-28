@@ -629,7 +629,6 @@ for (const diagnostics of [false, true]) test(`virtual transcript retains visibl
       const tool = (id: string) => page.locator(`[data-conversation-entry-ids="${id}"] .tool-v3-header`);
       await assertConversationRowsDoNotOverlap(page);
       assert.equal(await page.locator(".tool-v3-header[aria-expanded=false]").count(), 4);
-      assert.equal(await page.locator('[data-conversation-entry-ids="failure"]').count(), 1);
 
       // Hide long enough for ResizeObserver and its measurement batch to run.
       await page.getByTestId("transcript-panel").evaluate((element) => { element.style.display = "none"; });
@@ -649,7 +648,7 @@ for (const diagnostics of [false, true]) test(`virtual transcript retains visibl
         });
       });
       assert.ok(restored.length >= 4);
-      for (const id of ["tool-2", "tool-3", "tool-4", "failure"]) {
+      for (const id of ["tool-2", "tool-3", "tool-4"]) {
         assert.ok(restored.some((row) => row.id === id), `missing first-visible ${id}`);
       }
       for (let index = 1; index < restored.length; index++) {

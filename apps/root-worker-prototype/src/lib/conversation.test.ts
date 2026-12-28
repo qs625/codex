@@ -596,6 +596,12 @@ test("cell notifications render as command input facts without inline ordered co
       undefined,
       "output must not be carried inline on the entry; the inspector reads it from the tool call",
     );
+    // The failed cell notification is an internal input fact only; the
+    // displayed transcript must not show a standalone command failure row.
+    assert.deepEqual(
+      filterConversationCellsForDisplay(buildConversationCells(live)),
+      [],
+    );
   } finally {
     localeStore.setPreference(previousLocale);
   }
@@ -1851,7 +1857,7 @@ test("system event rows (recovery) are not folded as activity", () => {
   assert.equal(folded[0]?.id, "rec-1");
 });
 
-test("command failure/exit event rows stay visible and split surrounding tool runs", () => {
+test("raw command input-fact event rows are not folded before display filtering", () => {
   const tool = (id: string) => ({
     id,
     kind: "tool" as const,
@@ -1895,9 +1901,20 @@ test("command failure/exit event rows stay visible and split surrounding tool ru
       ["activityFold", ["t3", "t4"]],
     ],
   );
+  // The display layer drops command input-fact events entirely; the raw fold
+  // test above only proves the fold helper leaves event cells first-class.
+  assert.deepEqual(
+    filterConversationCellsForDisplay(cells).map((cell) => [
+      cell.kind,
+      cell.entries.map((entry) => entry.id),
+    ]),
+    [
+      ["tool", ["t1", "t2", "t3", "t4"]],
+    ],
+  );
 });
 
-test("filtered command output/completed rows stay hidden while failed rows split tool folds", () => {
+test("all command notification rows stay hidden and no longer split tool folds", () => {
   const previousLocale = localeStore.getSnapshot().preference;
   localeStore.setPreference("en");
   try {
@@ -1940,18 +1957,14 @@ test("filtered command output/completed rows stay hidden while failed rows split
     assert.deepEqual(
       visible.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
       [
-        ["tool", ["c1", "c2"]],
-        ["event", ["n-failed"]],
-        ["tool", ["c3", "c4"]],
+        ["tool", ["c1", "c2", "c3", "c4"]],
       ],
     );
     const folded = foldConversationActivity(visible, { threadStreaming: false });
     assert.deepEqual(
       folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
       [
-        ["activityFold", ["c1", "c2"]],
-        ["event", ["n-failed"]],
-        ["activityFold", ["c3", "c4"]],
+        ["activityFold", ["c1", "c2", "c3", "c4"]],
       ],
     );
   } finally {
@@ -3486,7 +3499,7 @@ test("preserves independent same-text user messages as separate bubbles", () => 
   );
 });
 
-test("renders command notifications as right-side typed input facts", () => {
+test("command notifications project as input facts but stay out of the displayed transcript", () => {
   const entries = buildConversationState(
     makeThread([
       {
@@ -3636,6 +3649,62 @@ test("renders command notifications as right-side typed input facts", () => {
       },
     ],
   );
+
+  // All command notifications (output/completed/failed/exit) are hidden in the
+  // display layer; the command tool row remains inspectable on its own.
+  const displayCells = filterConversationCellsForDisplay(cells);
+  assert.deepEqual(
+    displayCells.map((cell) => [
+      cell.kind,
+      cell.entries.map((entry) => entry.id),
+    ]),
+    [["tool", ["cmd-1"]]],
+  );
+});
+
+test("failed command exit notification is hidden while the command tool row remains", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const thread = makeThread([
+      {
+        type: "commandExecution",
+        id: "cmd-1",
+        command: "npm test",
+        cwd: "/tmp/project",
+        status: "failed",
+        aggregatedOutput: "stderr line",
+        exitCode: 1,
+        durationMs: 10,
+      },
+      {
+        type: "commandExecutionNotification",
+        id: "cmd-1:notification:exit",
+        commandItemId: "cmd-1",
+        kind: "exit",
+        message: "Command exit notification received.",
+        output: "stderr line",
+        exitCode: 1,
+        createdAtMs: 2_000,
+      },
+    ]);
+    const state = buildConversationState(thread);
+    const displayCells = filterConversationCellsForDisplay(state.cells);
+    assert.deepEqual(
+      displayCells.map((cell) => [
+        cell.kind,
+        cell.entries.map((entry) => entry.id),
+      ]),
+      [["tool", ["cmd-1"]]],
+    );
+    const tool = displayCells[0]?.entries[0];
+    assert.equal(tool?.toolName, "npm test");
+    assert.equal(tool?.toolStatus, "failed");
+    assert.match(tool?.toolDetails ?? "", /Exit Code\n1/);
+    assert.equal(tool?.toolDetails?.includes("stderr line"), false);
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
 });
 
 test("keeps command notification payload out of the compact input fact", () => {
