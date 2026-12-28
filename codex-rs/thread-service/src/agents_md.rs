@@ -15,11 +15,14 @@ use context_manager::ContextualUserFragment;
 use context_manager::UserInstructions;
 use features::Feature;
 use file_system::ExecutorFileSystem;
+use file_system::FileMetadata;
 use utils_absolute_path::AbsolutePathBuf;
 #[cfg(test)]
 use exec_server_api::ExecEnvironment;
 use std::collections::BTreeSet;
 use std::io;
+use std::sync::LazyLock;
+use std::sync::Mutex;
 use tracing::error;
 
 pub(crate) const HIERARCHICAL_AGENTS_MESSAGE: &str =
@@ -43,12 +46,60 @@ pub struct AgentsMdManager<'a> {
     config: &'a Config,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct InstructionFileAssembly {
     contents: Option<String>,
     loaded_sources: Vec<AbsolutePathBuf>,
     parts: Vec<String>,
 }
+
+const INSTRUCTION_ASSEMBLY_CACHE_CAPACITY: usize = 64;
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+struct InstructionCacheKey {
+    cache_namespace: &'static str,
+    config: InstructionConfigKey,
+    files: Vec<InstructionFileIdentity>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+struct InstructionConfigKey {
+    cwd: AbsolutePathBuf,
+    codex_home: AbsolutePathBuf,
+    project_doc_max_bytes: usize,
+    project_doc_fallback_filenames: Vec<String>,
+    instruction_files: Vec<AbsolutePathBuf>,
+    project_root_markers: Vec<String>,
+    layers: Vec<InstructionLayerKey>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+struct InstructionLayerKey {
+    name: String,
+    version: String,
+    disabled: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+struct InstructionFileIdentity {
+    path: AbsolutePathBuf,
+    canonical_path: AbsolutePathBuf,
+    size_bytes: u64,
+    modified_at_ms: i64,
+    modified_at_ns: u64,
+    created_at_ms: i64,
+    is_symlink: bool,
+}
+
+#[derive(Clone, Debug)]
+struct InstructionCandidate {
+    path: AbsolutePathBuf,
+    canonical_path: AbsolutePathBuf,
+}
+
+static INSTRUCTION_ASSEMBLY_CACHE: LazyLock<
+    Mutex<std::collections::BTreeMap<InstructionCacheKey, InstructionFileAssembly>>,
+> = LazyLock::new(|| Mutex::new(std::collections::BTreeMap::new()));
 
 /// One assembly with a compatibility projection and a file-granular diff baseline.
 /// Restored sections are opaque: historical wrappers are never parsed for sources.
@@ -152,7 +203,7 @@ impl<'a> AgentsMdManager<'a> {
         &self,
         fs: &dyn ExecutorFileSystem,
     ) -> io::Result<UserInstructionsAssembly> {
-        Ok(self.render_assembly(self.assemble_instruction_files(fs).await?))
+        Ok(self.render_assembly(self.assemble_instruction_files_cached(fs).await?))
     }
 
     fn render_assembly(&self, assembly: InstructionFileAssembly) -> UserInstructionsAssembly {
@@ -204,7 +255,7 @@ impl<'a> AgentsMdManager<'a> {
     /// Returns the source files that contributed model-visible instruction
     /// content, in the same order as the assembled content.
     pub async fn instruction_sources(&self, fs: &dyn ExecutorFileSystem) -> Vec<AbsolutePathBuf> {
-        match self.assemble_instruction_files(fs).await {
+        match self.assemble_instruction_files_cached(fs).await {
             Ok(assembly) => assembly.loaded_sources,
             Err(err) => {
                 tracing::warn!(error = %err, "failed to assemble instruction sources");
@@ -216,7 +267,7 @@ impl<'a> AgentsMdManager<'a> {
     async fn instruction_candidates(
         &self,
         fs: &dyn ExecutorFileSystem,
-    ) -> io::Result<Vec<AbsolutePathBuf>> {
+    ) -> io::Result<Vec<InstructionCandidate>> {
         let mut candidates = self.agents_md_sources(fs).await?;
         candidates.extend(
             Self::instruction_dir_sources(
@@ -234,12 +285,15 @@ impl<'a> AgentsMdManager<'a> {
         let mut sources = Vec::new();
         let mut seen = BTreeSet::new();
         for path in candidates {
-            let identity = fs
+            let canonical_path = fs
                 .canonicalize_identity(&path, /*sandbox*/ None)
                 .await
                 .unwrap_or_else(|_| path.clone());
-            if seen.insert(identity) {
-                sources.push(path);
+            if seen.insert(canonical_path.clone()) {
+                sources.push(InstructionCandidate {
+                    path,
+                    canonical_path,
+                });
             }
         }
         Ok(sources)
@@ -385,28 +439,7 @@ impl<'a> AgentsMdManager<'a> {
         }
 
         let cwd = self.config.cwd.clone();
-
-        let mut merged = toml::Value::Table(toml::map::Map::new());
-        for layer in self.config.config_layer_stack.get_layers(
-            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
-            /*include_disabled*/ false,
-        ) {
-            if matches!(
-                &layer.name,
-                config_types::ConfigLayerSource::Project { .. }
-            ) {
-                continue;
-            }
-            config_service::merge_toml_values(&mut merged, &layer.config);
-        }
-        let project_root_markers = match config_service::project_root_markers_from_config(&merged) {
-            Ok(Some(markers)) => markers,
-            Ok(None) => config_service::default_project_root_markers(),
-            Err(err) => {
-                tracing::warn!("invalid project_root_markers: {err}");
-                config_service::default_project_root_markers()
-            }
-        };
+        let project_root_markers = self.project_root_markers();
 
         let mut project_root = None;
         if !project_root_markers.is_empty() {
@@ -484,7 +517,7 @@ impl<'a> AgentsMdManager<'a> {
         names
     }
 
-    async fn assemble_instruction_files(
+    async fn assemble_instruction_files_cached(
         &self,
         fs: &dyn ExecutorFileSystem,
     ) -> io::Result<InstructionFileAssembly> {
@@ -494,12 +527,142 @@ impl<'a> AgentsMdManager<'a> {
         }
 
         let instruction_files = self.instruction_candidates(fs).await?;
+        let Some(cache_namespace) = fs.cache_namespace() else {
+            return self
+                .assemble_instruction_files_from_candidates(fs, &instruction_files, max_total)
+                .await;
+        };
+        let Some(file_identities) = Self::instruction_file_identities(fs, &instruction_files).await
+        else {
+            return self
+                .assemble_instruction_files_from_candidates(fs, &instruction_files, max_total)
+                .await;
+        };
+
+        let key = InstructionCacheKey {
+            cache_namespace,
+            config: self.instruction_config_key(),
+            files: file_identities,
+        };
+        {
+            let cache = INSTRUCTION_ASSEMBLY_CACHE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(assembly) = cache.get(&key) {
+                return Ok(assembly.clone());
+            }
+        }
+
+        let assembly = self
+            .assemble_instruction_files_from_candidates(fs, &instruction_files, max_total)
+            .await?;
+        {
+            let mut cache = INSTRUCTION_ASSEMBLY_CACHE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if cache.len() >= INSTRUCTION_ASSEMBLY_CACHE_CAPACITY {
+                cache.clear();
+            }
+            cache.insert(key, assembly.clone());
+        }
+        Ok(assembly)
+    }
+
+    fn instruction_config_key(&self) -> InstructionConfigKey {
+        let mut layers = Vec::new();
+        for layer in self.config.config_layer_stack.get_layers(
+            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
+            /*include_disabled*/ true,
+        ) {
+            layers.push(InstructionLayerKey {
+                name: serde_json::to_string(&layer.name).unwrap_or_default(),
+                version: layer.version.clone(),
+                disabled: layer.is_disabled(),
+            });
+        }
+
+        InstructionConfigKey {
+            cwd: self.config.cwd.clone(),
+            codex_home: self.config.codex_home.clone(),
+            project_doc_max_bytes: self.config.project_doc_max_bytes,
+            project_doc_fallback_filenames: self.config.project_doc_fallback_filenames.clone(),
+            instruction_files: self.config.instruction_files.clone(),
+            project_root_markers: self.project_root_markers(),
+            layers,
+        }
+    }
+
+    fn project_root_markers(&self) -> Vec<String> {
+        let mut merged = toml::Value::Table(toml::map::Map::new());
+        for layer in self.config.config_layer_stack.get_layers(
+            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
+            /*include_disabled*/ false,
+        ) {
+            if matches!(&layer.name, config_types::ConfigLayerSource::Project { .. }) {
+                continue;
+            }
+            config_service::merge_toml_values(&mut merged, &layer.config);
+        }
+        match config_service::project_root_markers_from_config(&merged) {
+            Ok(Some(markers)) => markers,
+            Ok(None) => config_service::default_project_root_markers(),
+            Err(err) => {
+                tracing::warn!("invalid project_root_markers: {err}");
+                config_service::default_project_root_markers()
+            }
+        }
+    }
+
+    async fn instruction_file_identities(
+        fs: &dyn ExecutorFileSystem,
+        instruction_files: &[InstructionCandidate],
+    ) -> Option<Vec<InstructionFileIdentity>> {
+        let mut identities = Vec::with_capacity(instruction_files.len());
+        for candidate in instruction_files {
+            let metadata = match fs.get_metadata(&candidate.path, /*sandbox*/ None).await {
+                Ok(metadata) if metadata.is_file => metadata,
+                Ok(_) => continue,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            identities.push(Self::file_identity(
+                &candidate.path,
+                candidate.canonical_path.clone(),
+                metadata,
+            ));
+        }
+        Some(identities)
+    }
+
+    fn file_identity(
+        path: &AbsolutePathBuf,
+        canonical_path: AbsolutePathBuf,
+        metadata: FileMetadata,
+    ) -> InstructionFileIdentity {
+        InstructionFileIdentity {
+            path: path.clone(),
+            canonical_path,
+            size_bytes: metadata.size_bytes,
+            modified_at_ms: metadata.modified_at_ms,
+            modified_at_ns: metadata.modified_at_ns,
+            created_at_ms: metadata.created_at_ms,
+            is_symlink: metadata.is_symlink,
+        }
+    }
+
+    async fn assemble_instruction_files_from_candidates(
+        &self,
+        fs: &dyn ExecutorFileSystem,
+        instruction_files: &[InstructionCandidate],
+        max_total: usize,
+    ) -> io::Result<InstructionFileAssembly> {
         let mut remaining: u64 = max_total as u64;
         let mut parts = Vec::new();
         let mut loaded_sources = Vec::new();
         let mut source_parts = Vec::new();
 
-        for path in &instruction_files {
+        for candidate in instruction_files {
+            let path = &candidate.path;
             if remaining == 0 {
                 break;
             }

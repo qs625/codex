@@ -296,7 +296,9 @@ async fn file_system_get_metadata_returns_expected_fields(use_remote: bool) -> R
     assert_eq!(metadata.is_directory, false);
     assert_eq!(metadata.is_file, true);
     assert_eq!(metadata.is_symlink, false);
+    assert_eq!(metadata.size_bytes, 5);
     assert!(metadata.modified_at_ms > 0);
+    assert!(metadata.modified_at_ns > 0);
 
     let symlink_path = tmp.path().join("note-link.txt");
     symlink(&file_path, &symlink_path)?;
@@ -307,7 +309,9 @@ async fn file_system_get_metadata_returns_expected_fields(use_remote: bool) -> R
     assert_eq!(symlink_metadata.is_directory, false);
     assert_eq!(symlink_metadata.is_file, true);
     assert_eq!(symlink_metadata.is_symlink, true);
+    assert_eq!(symlink_metadata.size_bytes, 5);
     assert!(symlink_metadata.modified_at_ms > 0);
+    assert!(symlink_metadata.modified_at_ns > 0);
 
     let dir_path = tmp.path().join("notes");
     std::fs::create_dir(&dir_path)?;
