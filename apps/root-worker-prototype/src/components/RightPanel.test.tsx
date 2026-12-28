@@ -5261,7 +5261,20 @@ test("Git rail does not present conversation changes as a repository count befor
     /Pull Git refs/,
     /More Git actions/,
     /Thread File Deltas/,
+    /git-section-marker/,
   ]);
+  // The graph header has no toggle/collapse affordance, so it must not render
+  // a static chevron; only the Changes header carries the real disclosure.
+  assert.equal((markup.match(/git-section-toggle/g) ?? []).length, 1);
+  assert.match(markup, /Collapse Changes/);
+  assert.match(markup, /aria-expanded="true"/);
+  const graphHeader = markup.slice(
+    markup.indexOf("git-section-header graph-toolbar"),
+    markup.indexOf("git-graph-list"),
+  );
+  assert.doesNotMatch(graphHeader, /git-section-marker/);
+  assert.doesNotMatch(graphHeader, /git-section-toggle/);
+  assert.doesNotMatch(graphHeader, /ui-disclosure/);
 });
 
 test("git change groups hide rows when collapsed and expose row diff navigation semantics", () => {
@@ -6110,6 +6123,20 @@ test("precomputes git graph mainline anchors with linear indexed reads", () => {
 test("git graph styles keep a light theme and full-size visible rail overlay", () => {
   const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
   const css = readCss(new URL("../styles.css", import.meta.url));
+  const themeCss = readCss(new URL("../theme.css", import.meta.url));
+
+  // The graph header no longer renders a static marker chevron, so both the
+  // light and dark `.git-section-marker` rules are gone.
+  assertCssSelectorAbsent(css, ".git-section-marker");
+  assertCssSelectorAbsent(css, ".git-graph-section .git-section-marker");
+  assertCssSelectorAbsent(
+    themeCss,
+    '[data-resolved-theme="dark"] .git-section-marker',
+  );
+  assertCssSelectorAbsent(
+    themeCss,
+    '[data-resolved-theme="dark"] .git-graph-section .git-section-marker',
+  );
 
   assertCssDeclarations(css, ".git-panel", {
     "--git-surface": "rgba(252, 251, 249, 0.58)",

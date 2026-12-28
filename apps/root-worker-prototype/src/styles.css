@@ -6329,10 +6329,6 @@ button.input-fact-content {
   color: #1f2937;
 }
 
-.git-graph-section .git-section-marker {
-  color: #64748b;
-}
-
 .git-section-title,
 .git-section-actions {
   display: flex;
@@ -6366,10 +6362,6 @@ button.input-fact-content {
   flex: 0 1 auto;
   justify-content: flex-start;
   gap: 3px;
-}
-
-.git-section-marker {
-  color: #78716c;
 }
 
 .git-section-count,
