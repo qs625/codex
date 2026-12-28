@@ -917,30 +917,6 @@ export function ContextUsageSection({
               ? `${formatTokenCount(contextUsage.usedTokens)} / ${formatTokenCount(contextUsage.contextWindowTokens)}`
               : t("waitingUsage")}
           </span>
-          {hasBudget && hiddenCategories.length > 0 ? (
-            <IconButton
-              className={`ta__toggle${expanded ? " is-open" : ""}`}
-              label={
-                expanded
-                  ? t("hideContextBreakdown")
-                  : t("showAllCategories", {
-                      count: hiddenCategories.length,
-                    })
-              }
-              title={
-                expanded
-                  ? t("hideContextBreakdown")
-                  : t("showAllCategories", {
-                      count: hiddenCategories.length,
-                    })
-              }
-              aria-expanded={expanded}
-              aria-controls={detailId}
-              onClick={onToggleExpanded}
-            >
-              <ChevronDownIcon />
-            </IconButton>
-          ) : null}
         </div>
       </div>
       <p className="ta__ctx-value">{percentLabel}</p>
@@ -978,31 +954,55 @@ export function ContextUsageSection({
             ) : null}
           </div>
           {topCategories.length > 0 ? (
-            <div className="ta__ctx-top">
+            <div className="ta__ctx-list">
               {topCategories.map((category) => (
-                <span key={category.id} className="ta__ctx-top-item">
+                <span key={category.id} className="ta__ctx-item ta__ctx-top-item">
                   <ContextCategorySwatch color={contextCategoryColor(category.id)} />
-                  <span>{category.label}</span>
-                  <span className="ta__ctx-top-value">
-                    {category.sharePercent}%
-                  </span>
+                  <span className="ta__ctx-label" title={category.label}>{category.label}</span>
+                  <span className="ta__ctx-value-share">{category.sharePercent}%</span>
                 </span>
               ))}
-            </div>
-          ) : null}
-          {expanded && hiddenCategories.length > 0 ? (
-            <div id={detailId} className="ta__ctx-detail">
-              {hiddenCategories.map((category) => (
-                <span key={category.id} className="ta__ctx-detail-row">
-                  <ContextCategorySwatch color={contextCategoryColor(category.id)} />
-                  <span className="ta__ctx-detail-label" title={category.label}>
-                    {category.label}
-                  </span>
-                  <span className="ta__ctx-detail-value">
-                    {category.sharePercent}%
-                  </span>
-                </span>
-              ))}
+              {expanded && hiddenCategories.length > 0 ? (
+                <div id={detailId} className="ta__ctx-detail">
+                  {hiddenCategories.map((category) => (
+                    <span key={category.id} className="ta__ctx-item ta__ctx-detail-row">
+                      <ContextCategorySwatch color={contextCategoryColor(category.id)} />
+                      <span className="ta__ctx-label" title={category.label}>
+                        {category.label}
+                      </span>
+                      <span className="ta__ctx-value-share">
+                        {category.sharePercent}%
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              {hiddenCategories.length > 0 ? (
+                <div className="ta__ctx-toggle-row">
+                  <IconButton
+                    className={`ta__toggle${expanded ? " is-open" : ""}`}
+                    label={
+                      expanded
+                        ? t("hideContextBreakdown")
+                        : t("showAllCategories", {
+                            count: hiddenCategories.length,
+                          })
+                    }
+                    title={
+                      expanded
+                        ? t("hideContextBreakdown")
+                        : t("showAllCategories", {
+                            count: hiddenCategories.length,
+                          })
+                    }
+                    aria-expanded={expanded}
+                    aria-controls={detailId}
+                    onClick={onToggleExpanded}
+                  >
+                    <ChevronDownIcon />
+                  </IconButton>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </>
