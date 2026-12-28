@@ -3388,3 +3388,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 127（1279007900674 @0c7095cf7c）21:03→22:54 一直 queued（110 分钟，无 step 开始，jobs 列表反复空）→ 22:54 cancel，重触发 Capsule 128（run 1279097435394 @46c82bc394，含 T69-171）。
 - 派 T69-172（owner_dev_6，任务 167aac01-63c2-44b9-b006-0b56ad9a2cd4，分支 fix/t69-172-restart-history-incremental）：restart_history_cache 对同 segment 纯追加做增量解析（只读 [old_len,new_len) 新增字节，按 RolloutRecorder 同 prefilter/is_restart_history_event_type/is_restart_history_item 规则），换段/截断/重写/解析错误回退全量；单测对比增量==全量。owner 已接单。
 - 备注：macOS runner 池（bitscloud-onesite-mac）自 14:00 起持续饱和（124/125/126/127 全部排队 50–110 分钟无 step）；CI Linux main 仍 ~14 分钟正常。
+
+## 2026-12-28 23:00–23:30 T69-173 只读设计完成（turns clone 消除）；Capsule 128 仍在排队；T69-172 在途
+
+- Capsule 128（1279097435394 @46c82bc394，22:54 触发）到 23:29 仍 queued（35 分钟，无 step 开始）→ macOS runner 池仍饱和。
+- T69-173（owner_dev_8，/tmp/t69-173-report.md）只读设计：main 已把 lookup 与 clone 拆成 view_proj_turns_ms / view_proj_turns_copy_ms 并有 view_proj_turns_cache_hit，T69-168 的 9d63814cee 样本无细分字段，71–92ms view_ms 不能直接归因 clone；证据边界两档（clone 占 15–40% 或 40–80%，粗估 10–35ms 或 30–70ms），需 main 细粒度 lap 实测。方案：A 缓存 turns JSON 直拼当前不可裸用（响应层 to_value、MCP 图片裁剪、effective init context 恢复、active command exit reconcile 都会改 turns）→ A-prime（不可变快照 + 局部 patch/回退）；B Thread.turns 改 Arc 能真正消除但波及 schema/TS 与约 241 处 .turns 引用；C Turn/ThreadItem 内部 Arc/COW 较局部但 &mut 遍历会 make_mut 整份拷贝，需只读探测+局部 COW；D 分页接口 thread/turns/list 仍全量 replay。推荐：P0 先用 main 细粒度 lap 采 3–5 次同 revision thread/read 看 copy_ms/view_ms；>=40% 再做 A-prime/D1（只改 app-server 内部，wire schema 不变），之后 C，最后 B/分页。任务 done。
