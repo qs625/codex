@@ -2874,7 +2874,7 @@ test("command start notifications create new active command identity for live pr
   ]);
 });
 
-test("conversation display keeps exec command item and hides completed notifications", () => {
+test("conversation display keeps exec command item and hides command notifications", () => {
   const commandStart = makeCommandExecution({
     command: "git rev-parse --short HEAD",
     cwd: "/repo",

@@ -69,10 +69,6 @@ function cellsForThread(thread: string): ConversationCell[] {
   });
   return [
     ...messages, tool("tool-1"),
-    { id: "failure", kind: "event", entries: [{
-      ...entry("failure", "event"),
-      inputFact: { kind: "command", status: "failed", title: "Command failed" },
-    }] },
     tool("tool-2"), tool("tool-3"), tool("tool-4"),
   ];
 }

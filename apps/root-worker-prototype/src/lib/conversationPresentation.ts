@@ -6,10 +6,20 @@ import { canMergeConversationEntries } from "./conversationCompact";
 const HIDDEN_COMMAND_NOTIFICATION_TITLES = new Set(
   (["en", "zh-CN"] as const).flatMap((locale) => {
     const text = getTranslator("conversation", locale);
-    return [text("commandOutputAvailable"), text("commandCompleted")];
+    return [
+      text("commandOutputAvailable"),
+      text("commandCompleted"),
+      text("commandFailed"),
+      text("commandExitReceived"),
+      text("commandUpdated"),
+    ];
   }),
 );
 
+// Command notifications are background progress/status facts; the command tool
+// row already carries the inspectable output drawer. Keep these rows out of the
+// transcript in every locale (covers both commandExecutionNotification and
+// codeModeCellNotification input facts).
 function isHiddenCommandNotification(
   entry: ConversationCell["entries"][number],
 ) {
