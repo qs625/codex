@@ -173,6 +173,16 @@ fn items_need_display_projection(items: &[RolloutItem]) -> bool {
     })
 }
 
+/// Usage/token notifications are persisted in the display mirror for replay and
+/// snapshot consumers, but they never project into a turn item. A batch made
+/// only of these notifications must not invalidate the turn projection cache.
+fn is_turn_projection_neutral(item: &RolloutItem) -> bool {
+    matches!(
+        item,
+        RolloutItem::EventMsg(EventMsg::TokenCount(_) | EventMsg::ThreadContextUsageUpdated(_))
+    )
+}
+
 /// The pre-guard cold-batch projection body, kept for the parity test so it can
 /// prove the `items_need_display_projection` skip is output-identical.
 #[cfg(test)]
@@ -390,13 +400,15 @@ fn clone_batch_item(
 
 pub(crate) struct DisplayRolloutItems {
     groups: Vec<Group>,
-    /// Monotonic counter bumped on every mutation of the visible item sequence.
+    /// Monotonic counter bumped on every mutation that can change the projected
+    /// turn sequence.
     ///
     /// Readers that project the whole sequence (e.g. `thread/read` turn
     /// projection) cache their result against this value. It must therefore be
-    /// bumped by every method that can change what `iter()`/`snapshot()`
-    /// yields, including in-place payload rewrites that keep the item count and
-    /// the `Arc` identity unchanged.
+    /// bumped by every method that can change projected turns, including
+    /// in-place payload rewrites that keep the item count and the `Arc`
+    /// identity unchanged. Appending only usage/token notifications leaves the
+    /// projected turns unchanged and therefore keeps the revision stable.
     revision: u64,
     /// Prepared ids for which a full section payload was appended into this
     /// mirror during the current replay window.
@@ -469,6 +481,11 @@ impl DisplayRolloutItems {
 mod tests {
     use super::*;
     use protocol::protocol::CompactedItem;
+    use protocol::protocol::{
+        ThreadContextUsage, ThreadContextUsageCategoryBreakdown,
+        ThreadContextUsageLoadedSkills, ThreadContextUsageToolBreakdown,
+        ThreadContextUsageUpdatedEvent, TokenCountEvent, TokenUsageInfo,
+    };
 
     #[test]
     fn borrowed_display_append_preserves_order_and_only_omits_configured_replay() {
@@ -525,6 +542,50 @@ mod tests {
             "initial_messages": [{"type": "thread_rolled_back", "num_turns": 2}],
         });
         serde_json::from_value(full).unwrap()
+    }
+
+    fn token_count_item(total_tokens: i64) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+            info: Some(TokenUsageInfo::full_context_window(total_tokens)),
+            rate_limits: None,
+            cache_usage: None,
+        }))
+    }
+
+    fn context_usage_item(total_bytes: i64) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(
+            ThreadContextUsageUpdatedEvent {
+                usage: ThreadContextUsage {
+                    budget_tokens: None,
+                    budget_context_window: None,
+                    compact_trigger_tokens: None,
+                    reasoning_bytes_known: None,
+                    tools_metadata_source: None,
+                    total_bytes,
+                    budget_used_percent: None,
+                    categories: ThreadContextUsageCategoryBreakdown {
+                        compact: 0,
+                        skills_metadata: 0,
+                        concrete_skills: 0,
+                        tools_metadata: 0,
+                        tool_calls: 0,
+                        user_messages: 0,
+                        llm_messages: 0,
+                        reasoning: 0,
+                    },
+                    loaded_skills: ThreadContextUsageLoadedSkills {
+                        loaded_count: 0,
+                        total_count: None,
+                        skills: Vec::new(),
+                    },
+                    tool_breakdown: ThreadContextUsageToolBreakdown::default(),
+                },
+            },
+        ))
+    }
+
+    fn usage_batch() -> Vec<RolloutItem> {
+        vec![token_count_item(1_000), context_usage_item(2_048)]
     }
 
     #[test]
@@ -1683,6 +1744,95 @@ mod tests {
         assert_eq!(display.revision(), after, "unchanged display is stable");
     }
 
+    #[test]
+    fn usage_only_append_keeps_revision_and_display_content() {
+        let mut display = DisplayRolloutItems::from(vec![rollback_item(1)]);
+        let before_revision = display.revision();
+        let before_items = display.to_vec();
+        let before_turns = thread_history::build_turns_from_rollout_items(&before_items);
+        let usage = usage_batch();
+
+        display.extend(usage.clone());
+
+        assert_eq!(
+            display.revision(),
+            before_revision,
+            "usage-only append must not invalidate the turn projection cache"
+        );
+        let after_items = display.to_vec();
+        assert_eq!(after_items.len(), before_items.len() + usage.len());
+        assert_items(&after_items[..before_items.len()], &before_items);
+        assert_items(&after_items[before_items.len()..], &usage);
+        let after_turns = thread_history::build_turns_from_rollout_items(&after_items);
+        assert_eq!(
+            serde_json::to_value(&after_turns).unwrap(),
+            serde_json::to_value(&before_turns).unwrap(),
+            "usage notifications must not change projected turns"
+        );
+    }
+
+    #[test]
+    fn usage_only_append_through_borrowed_and_resumed_paths_keeps_revision() {
+        let usage = usage_batch();
+
+        let mut cold = DisplayRolloutItems::default();
+        let cold_before = cold.revision();
+        cold.extend_from_slice(&usage);
+        assert_eq!(
+            cold.revision(),
+            cold_before,
+            "cold borrowed usage-only append must keep the revision"
+        );
+        assert_items(&cold.to_vec(), &usage);
+
+        let mut resumed = DisplayRolloutItems::from_resumed(vec![rollback_item(1)]);
+        let resumed_before = resumed.revision();
+        resumed.extend_from_slice(&usage);
+        assert_eq!(
+            resumed.revision(),
+            resumed_before,
+            "resumed borrowed usage-only append must keep the revision"
+        );
+        assert_items(&resumed.to_vec()[1..], &usage);
+    }
+
+    #[test]
+    fn mixed_usage_and_visible_append_advances_revision() {
+        let mut display = DisplayRolloutItems::from(vec![rollback_item(1)]);
+        let before_revision = display.revision();
+
+        display.extend(vec![context_usage_item(2_048), rollback_item(2)]);
+
+        assert!(
+            display.revision() > before_revision,
+            "a batch with any projected item must still invalidate the cache"
+        );
+        assert_eq!(display.to_vec().len(), 3);
+    }
+
+    #[test]
+    fn append_checkpoint_usage_fallback_and_visible_checkpoint_advance_revision() {
+        let mut display = DisplayRolloutItems::from(vec![rollback_item(1)]);
+
+        let before_usage_revision = display.revision();
+        display.append_checkpoint(&usage_batch());
+        assert_eq!(
+            display.revision(),
+            before_usage_revision,
+            "a usage-only checkpoint fallback must keep the revision"
+        );
+        assert_eq!(display.to_vec().len(), 3);
+
+        let before_checkpoint_revision = display.revision();
+        let checkpoint = checkpoint(Some(vec![response("post")]));
+        display.append_checkpoint(&checkpoint);
+        assert!(
+            display.revision() > before_checkpoint_revision,
+            "a visible checkpoint must invalidate the cache"
+        );
+        assert_eq!(display.to_vec().len(), 5);
+    }
+
     /// Measurement-only: attribute Session::new's history-scaling work on a
     /// real rollout head segment. This has no assertions and carries no
     /// regression responsibility; it only prints timings. Ignored by default.
@@ -2016,7 +2166,9 @@ impl DisplayRolloutItems {
 
     fn append_owned_items(&mut self, mut items: Vec<RolloutItem>) {
         if items.is_empty() { return; }
-        self.bump_revision();
+        if items.iter().any(|item| !is_turn_projection_neutral(item)) {
+            self.bump_revision();
+        }
         self.record_durable_full_prepared_ids(&items);
         if !self.groups.is_empty() {
             // Runtime append onto an already-populated display. `groups` is
@@ -2052,7 +2204,6 @@ impl DisplayRolloutItems {
     }
 
     pub(crate) fn append_checkpoint(&mut self, items: &[RolloutItem]) {
-        self.bump_revision();
         // A checkpoint batch durably writes its full reference `TurnContext`
         // into the new segment, so its prepared id owns the payload from here on.
         self.record_durable_full_prepared_ids(items);
@@ -2086,6 +2237,7 @@ impl DisplayRolloutItems {
         } else {
             suffix.to_vec()
         };
+        self.bump_revision();
         self.groups.push(Group::Checkpoint {
             compacted: Arc::new(items[0].clone()),
             suffix: suffix.into_iter().map(Arc::new).collect(),
