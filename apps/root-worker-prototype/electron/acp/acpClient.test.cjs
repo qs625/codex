@@ -19,7 +19,7 @@ function makeClient(options = {}) {
     args: [FAKE_ADAPTER],
     cwd: __dirname,
     env: { ...process.env, ...(options.env ?? {}) },
-    timeouts: { initializeMs: 5_000, newSessionMs: 5_000, promptIdleMs: 5_000, closeMs: 1_000 },
+    timeouts: { initializeMs: 5_000, newSessionMs: 5_000, closeMs: 1_000 },
     onNotification: (params) => notifications.push(params),
     onPermissionRequest: (request) =>
       options.onPermissionRequest?.(request) ?? { outcome: { outcome: "cancelled" } },
