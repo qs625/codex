@@ -3455,3 +3455,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 474（1279101100290 @d266ada33a）succeeded 574s（8/8）。
 - T69-172（owner_dev_6）已 push 分支 fix/t69-172-restart-history-incremental @369835b328（基于 46c82bc394，未含 T69-175/176，合并前需 rebase 到 main d266ada33a）；尚未在 Bits 看到该分支 CI run，已 followup 询问是否触发并补记任务面板。
 - Capsule 129（014712da，main 527c772a00）当前生效；T69-175 尚未进 Capsule，计划等 T69-172 合并后一起构建新 Capsule。
+## 2026-12-29 06:10–06:20 T69-172 CI 绿（1279134080258，0ecf31550d）；等 rebase 到 main d266ada33a 后合并
+
+- T69-172（owner_dev_6）分支 fix/t69-172-restart-history-incremental：369835b328 + 0ecf31550d（6 文件：listing.rs、restart_history_cache.rs、rollout lib/recorder/recorder_tests、thread-store local/mod.rs）。CI 1279134080258 succeeded 559s 8/8；前一次 1279093763074 仅因 thread_read_phase_measurement_real_handler_baseline 的 scan 计数把 boundary read 的 tracing 事件计入失败（已修）。
+- 实现：同 segment 纯追加只解析新增字节（尾行未终止可重解析）；segment 切换/截断/等长重写/writer generation 变化/无法证明前缀一致 → 回退全量；全量与增量共享同一 prefilter/legacy/typed 解析；保留 256 LRU、单线程锁、失败不缓存。新增 7 个 rollout recorder 测试 + 7 个 app-server live_restart_history_cache 测试 + 3 个 cache 测试 + 1 个 thread-store 测试。
+- 分支基于 46c82bc394（未含 T69-175/176），已让 owner rebase 到 main d266ada33a 后 push --force-with-lease 并重跑 CI；绿后合并。
