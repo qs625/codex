@@ -1572,16 +1572,6 @@ impl ThreadRequestProcessor {
     }
 }
 
-/// Convenience wrapper over owned items; used by the projection tests and by
-/// callers that already hold an owned history.
-#[cfg(test)]
-pub(crate) fn effective_init_context_from_display_items(
-    items: &[RolloutItem],
-) -> Option<EffectiveInitContext> {
-    let borrowed: Vec<&RolloutItem> = items.iter().collect();
-    effective_init_context_from_display_item_refs(&borrowed)
-}
-
 fn effective_init_context_from_display_item_refs(
     items: &[&RolloutItem],
 ) -> Option<EffectiveInitContext> {
@@ -2501,6 +2491,14 @@ mod tests {
     use tokio::sync::Barrier;
     use utils_absolute_path::test_support::PathBufExt;
     use utils_absolute_path::test_support::test_path_buf;
+
+    /// Convenience wrapper over owned items used by the projection tests.
+    fn effective_init_context_from_display_items(
+        items: &[RolloutItem],
+    ) -> Option<EffectiveInitContext> {
+        let borrowed: Vec<&RolloutItem> = items.iter().collect();
+        effective_init_context_from_display_item_refs(&borrowed)
+    }
 
     fn turn_context(
         turn_id: &str,

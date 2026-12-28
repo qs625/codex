@@ -53,6 +53,9 @@ impl ThreadRequestProcessor {
     ) -> Result<Option<PersistedThreadStatus>, JSONRPCErrorError> {
         if let Some(state_db) = self.state_db.as_ref() {
             let metadata = state_db.get_thread(thread_id).await.map_err(|err| {
+                // Unlike read paths that warn and degrade, `thread/status`
+                // surfaces a metadata read failure as an internal error so a
+                // broken database is not mistaken for a missing thread.
                 internal_error(format!("failed to read thread metadata for {thread_id}: {err}"))
             })?;
             if let Some(metadata) = metadata {
@@ -66,7 +69,7 @@ impl ThreadRequestProcessor {
             // reported as not found.
         }
 
-        match self
+        let stored = match self
             .thread_store
             .read_thread_provider_facts(ReadThreadProviderFactsParams {
                 thread_id,
@@ -74,17 +77,13 @@ impl ThreadRequestProcessor {
             })
             .await
         {
-            Ok(stored) => Ok(Some(PersistedThreadStatus {
-                status: stored.thread_status.unwrap_or_default(),
-                updated_at: Some(stored.updated_at.timestamp()),
-            })),
-            Err(ThreadStoreError::ThreadNotFound { .. })
-            | Err(ThreadStoreError::RolloutNotFound { .. }) => Ok(None),
-            Err(ThreadStoreError::InvalidRequest { message }) => Err(invalid_request(message)),
-            Err(err) => Err(internal_error(format!(
-                "failed to read thread metadata for {thread_id}: {err}"
-            ))),
-        }
+            Ok(stored) => stored,
+            Err(err) => return status_probe_store_error_result(thread_id, err),
+        };
+        Ok(Some(PersistedThreadStatus {
+            status: stored.thread_status.unwrap_or_default(),
+            updated_at: Some(stored.updated_at.timestamp()),
+        }))
     }
 
     async fn live_thread_status_response(
@@ -153,6 +152,29 @@ impl ThreadRequestProcessor {
     }
 }
 
+/// Maps a `read_thread_provider_facts` failure into `thread/status`'s result.
+/// Missing metadata for the requested thread means "no persisted row here", so
+/// the caller still checks the live runtime. The remaining classes reuse the
+/// shared store-error classifier while keeping the probe's existing wire
+/// contract: invalid requests keep their message, and internal/unsupported
+/// store failures stay internal errors.
+fn status_probe_store_error_result(
+    thread_id: ThreadId,
+    err: ThreadStoreError,
+) -> Result<Option<PersistedThreadStatus>, JSONRPCErrorError> {
+    match classify_thread_store_error(&err, thread_id) {
+        ThreadStoreErrorClass::NotFound | ThreadStoreErrorClass::RolloutMissing => Ok(None),
+        ThreadStoreErrorClass::Invalid => {
+            Err(invalid_request(invalid_thread_store_request_message(&err)))
+        }
+        ThreadStoreErrorClass::Internal | ThreadStoreErrorClass::Unsupported => {
+            Err(internal_error(format!(
+                "failed to read thread metadata for {thread_id}: {err}"
+            )))
+        }
+    }
+}
+
 /// Maps a persisted lifecycle fact for a thread that is not loaded into a turn
 /// status. A persisted `active`/`waiting` fact on an unloaded thread is stale —
 /// the runtime that owned it is gone — so it reports `interrupted` instead of
@@ -206,8 +228,11 @@ fn turn_status_from_lifecycle_status(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error_code::INTERNAL_ERROR_CODE;
+    use crate::error_code::INVALID_REQUEST_ERROR_CODE;
     use app_server_protocol::ThreadLifecycleActiveFlag;
     use app_server_protocol::ThreadLifecycleWaitReason;
+    use pretty_assertions::assert_eq;
 
     #[test]
     fn live_active_and_waiting_report_in_progress() {
@@ -330,5 +355,73 @@ mod tests {
             turn_status_from_lifecycle_status(&ThreadLifecycleStatus::completed(None), false),
             TurnStatus::Completed
         );
+    }
+
+    #[test]
+    fn provider_facts_missing_for_requested_thread_reports_no_persisted_status() {
+        let thread_id = ThreadId::new();
+        for err in [
+            ThreadStoreError::ThreadNotFound { thread_id },
+            ThreadStoreError::RolloutNotFound { thread_id },
+        ] {
+            let result = status_probe_store_error_result(thread_id, err)
+                .expect("missing metadata is not an error");
+            assert!(result.is_none());
+        }
+    }
+
+    #[test]
+    fn provider_facts_invalid_request_preserves_message() {
+        let thread_id = ThreadId::new();
+        let Err(err) = status_probe_store_error_result(
+            thread_id,
+            ThreadStoreError::InvalidRequest {
+                message: "invalid status probe request".to_string(),
+            },
+        ) else {
+            panic!("invalid request must fail");
+        };
+        assert_eq!(err.code, INVALID_REQUEST_ERROR_CODE);
+        assert_eq!(err.message, "invalid status probe request");
+    }
+
+    #[test]
+    fn provider_facts_internal_and_unsupported_failures_stay_internal() {
+        let thread_id = ThreadId::new();
+        for err in [
+            ThreadStoreError::Conflict {
+                message: "conflict".to_string(),
+            },
+            ThreadStoreError::Unsupported {
+                operation: "read_thread_provider_facts",
+            },
+            ThreadStoreError::Internal {
+                message: "boom".to_string(),
+            },
+        ] {
+            let expected_message = format!("failed to read thread metadata for {thread_id}: {err}");
+            let Err(error) = status_probe_store_error_result(thread_id, err) else {
+                panic!("store failure must be an error");
+            };
+            assert_eq!(error.code, INTERNAL_ERROR_CODE);
+            assert_eq!(error.message, expected_message);
+        }
+    }
+
+    #[test]
+    fn provider_facts_mismatched_missing_thread_fails_internal() {
+        let requested = ThreadId::new();
+        let other = ThreadId::new();
+        for err in [
+            ThreadStoreError::ThreadNotFound { thread_id: other },
+            ThreadStoreError::RolloutNotFound { thread_id: other },
+        ] {
+            let expected_message = format!("failed to read thread metadata for {requested}: {err}");
+            let Err(error) = status_probe_store_error_result(requested, err) else {
+                panic!("mismatched store error must not be treated as missing");
+            };
+            assert_eq!(error.code, INTERNAL_ERROR_CODE);
+            assert_eq!(error.message, expected_message);
+        }
     }
 }
