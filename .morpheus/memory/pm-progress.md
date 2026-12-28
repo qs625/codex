@@ -3216,3 +3216,11 @@ Earlier records are archived verbatim and do not override the active queue:
   - T69-135（3dbc2f9b，owner_dev_3，dev-3，audit/t69-135-renderer）：renderer 12-26 后新增/重构组件与样式（ThreadAnalysis、ConfigWorkspace IA、RightPanel、Panels、AgentTree、Conversation、ui-primitives/theme/styles 新增段、contextUsage）。
   - T69-136（71656f86，owner_dev_4，dev-4，audit/t69-136-rust）：Rust thread-service session 12-26 后改动段 + app-server message_processor/thread_processor（T69-127 残余 P3-2/3/4）+ mcp-service connection_manager catalog 路径。
 - 报告路径 /tmp/t69-134-report.md、/tmp/t69-135-report.md、/tmp/t69-136-report.md。等回报。
+
+## 2026-12-28 12:25–12:40 T69-135 / T69-136 审计完成；派 T69-137（renderer P2）与 T69-138（Rust P2）
+
+- T69-135（owner_dev_3，/tmp/t69-135-report.md，P1=0 P2=6 P3=8）：configWorkspaceSections 仅测试死代码；ConfigWorkspace heading/title 三套重复映射；getFieldDefinitions 每次 render 重建 + 与 MODEL/EXECUTION keys 重复枚举；T69-77 后约 300 行旧 analysis 死 CSS（styles.css 5309-5689/6527-6580/9158-9205、theme.css 760-813/1542-1605/2875-2882）且 3 处测试断言旧类；RightPanel todoItems 死 prop + App buildCurrentThreadTodoItems 无消费者；ThreadAnalysisPanel 两份同构 expand state + render 内 reduce 计数 + 内联闭包。
+- 派 T69-137（45a1e4d0，owner_dev_3，dev-3，fix/t69-137-renderer-p2 @ sia/main）：P2-1..6 + P3-3（5 未用 i18n key）+ P3-5（Compact 硬编码 / 1_200 常量）+ P3-6 InterAgentOrderedContent 死 props + P3-4 ConfigWorkspace.css:224 重复声明。
+- T69-136（owner_dev_4，/tmp/t69-136-report.md，P1=0 P2=3 P3=9）：P2-1 path 模式 thread/resume 未检查 resolved id 的 pending unload（start.rs:348-392）；P2-2 idle thread/input 的 MCP refresh 失败直接丢用户输入（handlers.rs:173-204）；P2-3 role_file_path resume try_exists 与 compact 策略不一致（session/mod.rs:2052-2077 vs events_history.rs:2159-2187）；P3-1 MCP snapshot shutdown 后 metadata 过期；P3-2 shutdown_session_runtime 手写 write-lock timeout；P3-3 classifier 二次匹配 unreachable；P3-4 ops_archive 过期注释；P3-5 already-archived 文案精确匹配；P3-6 lifecycle 终态分类重复；P3-7 listing 四个单调用 *_inner；P3-8 message_processor connection-close 两条路径重复清理；P3-9 role-base 三处重复判定。
+- 派 T69-138（1f972d94，owner_dev_4，dev-4，fix/t69-138-rust-p2 @ sia/main）：P2-1/2/3 + P3-1/2/4/6/7/8。P3-3/5/9 另开。
+- 在途：T69-137（dev-3）、T69-138（dev-4）、T69-134（owner_dev_2 审计，待报告）。
