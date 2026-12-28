@@ -79,10 +79,6 @@ import {
   type WorkspaceOpenableRightPanelObject,
   type WorkspaceObjectDragPayload,
 } from "../lib/workspaceObjectDrag";
-import type { TerminalCommandFocusRequest } from "../lib/terminalCommandFocus";
-import {
-  resolveThreadAnalysisCommandFocus,
-} from "../lib/threadAnalysisCommandFocus";
 import {
   buildThreadAnalysis,
   type MonitorSummary,
@@ -368,8 +364,6 @@ export function RightPanel({
     thread?.agentPath,
     threadProjectTaskCwd,
   );
-  const [terminalCommandFocusRequest, setTerminalCommandFocusRequest] =
-    useState<TerminalCommandFocusRequest | null>(null);
   const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken] =
     useState(0);
   const [contextTooltipVisible, setContextTooltipVisible] = useState(false);
@@ -396,20 +390,7 @@ export function RightPanel({
     if (collapseLocked) {
       return;
     }
-    if (onFocusCommandMonitor) {
-      onFocusCommandMonitor(monitor);
-      return;
-    }
-    const target = resolveThreadAnalysisCommandFocus(thread, monitor);
-    if (!target) {
-      return;
-    }
-    setTerminalCommandFocusRequest((current) => ({
-      ...target,
-      token: (current?.token ?? 0) + 1,
-    }));
-    onSetActiveView("terminal");
-    onSetCollapsed(false);
+    onFocusCommandMonitor?.(monitor);
   };
   function openTreeFileFromPreview(path: string) {
     openCwdTreeFilePreview({
@@ -571,7 +552,6 @@ export function RightPanel({
             ) : activeView === "terminal" ? (
               <TerminalPanel
                 thread={thread}
-                focusCommandRequest={terminalCommandFocusRequest}
                 focusPanelRequestToken={terminalPanelFocusRequestToken}
                 onOpenTerminalTabInWorkspace={onOpenTerminalTabInWorkspace}
                 focusTerminalTabRequest={terminalTabFocusRequest}
@@ -744,8 +724,8 @@ function ThreadAnalysisPanel({
   /// Cloud threads read their task board from the control service.
   projectTaskIsCloud?: boolean;
   onSendProjectTaskMessage?: (text: string) => Promise<void>;
-  /// The web client cannot open the local terminal or read local project task
-  /// storage; the analysis keeps its read-only cloud facts instead.
+  /// The web client cannot read local project task storage; command monitors
+  /// remain inspectable because the tool inspector is renderer-only.
   webRuntime?: boolean;
 }) {
   const t = workspaceText();
@@ -839,12 +819,12 @@ function ThreadAnalysisPanel({
                 {section.monitors.length > 0 ? (
                   <div className="ta__mon-list">
                     {section.monitors.map((monitor) =>
-                      monitor.kind === "command" && !webRuntime ? (
+                      monitor.kind === "command" ? (
                         <button
                           key={monitor.id}
                           type="button"
                           className="ta__mon-row clickable"
-                          aria-label={t("openMonitor", { label: monitor.label })}
+                          aria-label={t("inspectMonitor", { label: monitor.label })}
                           onClick={() => onFocusCommandMonitor(monitor)}
                         >
                           <MonitorRowContent monitor={monitor} />

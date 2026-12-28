@@ -169,12 +169,12 @@ import {
   selectInspectableToolTransactionIds,
   shouldPruneToolInspectorSelection,
 } from "./lib/toolInspector";
+import type { MonitorSummary } from "./lib/threadAnalysis";
 import {
   isSafeRendererRecoverySearch,
   pickRendererRetryThread,
   rendererContextThreadId,
 } from "./lib/rendererRecovery";
-import { resolveThreadAnalysisCommandFocus } from "./lib/threadAnalysisCommandFocus";
 import {
   hasWorkspaceObjectDragData,
   readWorkspaceObjectDragData,
@@ -202,7 +202,6 @@ import {
 import { isThreadNotFoundError, toErrorMessage, UiError } from "./lib/shared";
 import { maybeNotifyProjectThreadCompleted } from "./lib/systemNotification";
 import { isChatCompatCwd } from "./lib/chatCompat";
-import type { TerminalCommandFocusRequest } from "./lib/terminalCommandFocus";
 import {
   compactCompletionConvergenceAction,
   decideThreadSelectionAction,
@@ -1019,10 +1018,13 @@ function App() {
     token: number;
   } | null>(null);
   const browserNavigationRequestTokenRef = useRef(0);
-  const [terminalCommandFocusRequest, setTerminalCommandFocusRequest] =
-    useState<TerminalCommandFocusRequest | null>(null);
   const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken] =
     useState(0);
+  const [focusedConversationItem, setFocusedConversationItem] = useState<{
+    threadId: string;
+    itemId: string;
+    token: number;
+  } | null>(null);
   const [gitDiffWorkspaceStateById, setGitDiffWorkspaceStateById] = useState<
     Record<string, GitDiffPreviewState>
   >({});
@@ -1638,6 +1640,7 @@ function App() {
     toolInspectorTriggerRef.current = null;
     setAnnotationInspectorSelection(null);
     annotationInspectorTriggerRef.current = null;
+    setFocusedConversationItem(null);
   }, [selectedThreadId]);
   // Settled/exhausted retry rows are session-only history: drop them on thread
   // switch so they do not reappear when returning to the thread. Active
@@ -5254,20 +5257,54 @@ function App() {
   }
 
   function handleThreadAnalysisCommandFocus(
-    monitor: Parameters<typeof resolveThreadAnalysisCommandFocus>[1],
+    monitor: MonitorSummary,
   ) {
-    const target = resolveThreadAnalysisCommandFocus(selectedThread, monitor);
-    if (!target) {
+    if (!selectedThread || monitor.kind !== "command") {
       return;
     }
-    setTerminalCommandFocusRequest((current) => ({
-      ...target,
-      token: (current?.token ?? 0) + 1,
+    if (!findInspectableToolItem(selectedThread, monitor.id)) {
+      return;
+    }
+    openConversationWorkspaceTab(selectedThread.id);
+    setFocusedConversationItem((current) => ({
+      threadId: selectedThread.id,
+      itemId: monitor.id,
+      token:
+        current?.threadId === selectedThread.id &&
+        current.itemId === monitor.id
+          ? current.token + 1
+          : 1,
     }));
-    setTerminalPanelFocusRequestToken((current) => current + 1);
-    setRightPanelView("terminal");
-    setIsRightPanelCollapsed(false);
   }
+
+  useEffect(() => {
+    if (!focusedConversationItem) {
+      return;
+    }
+    const { itemId, token } = focusedConversationItem;
+    let frameId = 0;
+    let attempts = 0;
+    const selectWhenVisible = () => {
+      const element = document.querySelector<HTMLElement>(
+        `[data-tool-transaction-id="${CSS.escape(itemId)}"]`,
+      );
+      const isVisible =
+        element?.isConnected &&
+        element.getClientRects().length > 0 &&
+        !element.closest("[hidden]");
+      if (isVisible) {
+        element.scrollIntoView({ block: "center", behavior: "smooth" });
+        selectToolTransaction(itemId, element);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 60) {
+        frameId = window.requestAnimationFrame(selectWhenVisible);
+      }
+    };
+    frameId = window.requestAnimationFrame(selectWhenVisible);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [focusedConversationItem?.itemId, focusedConversationItem?.token]);
 
   useLayoutEffect(() => {
     const origin = patchReturnRef.current;
@@ -6010,7 +6047,14 @@ function App() {
                     ? pendingComposerSubmission.draft
                     : null
                 }
-                focusedConversationItem={null}
+                focusedConversationItem={
+                  focusedConversationItem?.threadId === selectedThreadId
+                    ? {
+                        itemId: focusedConversationItem.itemId,
+                        token: focusedConversationItem.token,
+                      }
+                    : null
+                }
                 imageInputRef={imageInputRef}
                 isHydrationStale={isSelectedThreadHydrationStale}
                 isLoadingThread={isLoadingThread}
@@ -6192,7 +6236,6 @@ function App() {
                 <TerminalPanel
                   variant="workspace"
                   thread={activeTerminalThread}
-                  focusCommandRequest={terminalCommandFocusRequest}
                   focusPanelRequestToken={terminalPanelFocusRequestToken}
                   onOpenTerminalTabInWorkspace={openTerminalInWorkspace}
                   activeTerminalTabId={activeWorkspaceTab.terminalTabId ?? null}

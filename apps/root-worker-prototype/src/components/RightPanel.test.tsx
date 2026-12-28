@@ -3849,6 +3849,74 @@ test("RightPanel handles locked return drops and command monitor focus without e
   assert.equal(prevented, false);
 });
 
+test("RightPanel command monitor focus delegates without a terminal fallback", () => {
+  const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
+  const focusCommandMonitor = findNodes(rightPanel, ts.isVariableDeclaration).find(
+    (declaration) =>
+      ts.isIdentifier(declaration.name) &&
+      declaration.name.text === "focusCommandMonitor",
+  );
+  assert.ok(focusCommandMonitor?.initializer, "focusCommandMonitor declaration");
+  const text = compactText(focusCommandMonitor!.initializer!);
+  assert.ok(text.includes("if(collapseLocked){return;}"));
+  assert.ok(text.includes("onFocusCommandMonitor?.(monitor)"));
+  assert.equal(text.includes("setRightPanelView"), false);
+  assert.equal(text.includes("setIsRightPanelCollapsed"), false);
+  assert.equal(text.includes("setTerminalCommandFocusRequest"), false);
+});
+
+test("App command monitor focus opens the conversation item instead of terminal", () => {
+  const appSource = readRawSource("app");
+  const calls: unknown[] = [];
+  const bindings = loadProductionBindings(
+    appSource,
+    ["handleThreadAnalysisCommandFocus"],
+    {
+      selectedThread: {
+        id: "thread-1",
+        turns: [],
+        activeCommandItems: [
+          {
+            type: "commandExecution",
+            id: "command-1",
+            command: "tail -f /tmp/out.log",
+            cwd: "/tmp",
+            processId: "pid-1",
+            status: "running",
+            aggregatedOutput: null,
+            exitCode: null,
+            durationMs: null,
+          },
+        ],
+      },
+      findInspectableToolItem: () => ({ id: "command-1" }),
+      openConversationWorkspaceTab: (threadId: string) =>
+        calls.push(["openConversation", threadId]),
+      setFocusedConversationItem: (
+        update: (current: unknown) => unknown,
+      ) => calls.push(["focus", update(null)]),
+      setRightPanelView: (view: string) =>
+        calls.push(["rightPanelView", view]),
+      setIsRightPanelCollapsed: (value: boolean) =>
+        calls.push(["rightPanelCollapsed", value]),
+    },
+  );
+  bindings.handleThreadAnalysisCommandFocus({
+    id: "command-1",
+    subscriptionId: "command-1",
+    kind: "command",
+    label: "tail -f /tmp/out.log",
+    detail: "/tmp",
+    status: "Running",
+    eventCount: 0,
+    latestEvent: null,
+  });
+  assert.deepEqual(calls, [
+    ["openConversation", "thread-1"],
+    ["focus", { threadId: "thread-1", itemId: "command-1", token: 1 }],
+  ]);
+});
+
 test("RightPanel derives Monaco theme from the resolved theme", () => {
   const rightPanel = parseSourceFile(new URL("./RightPanel.tsx", import.meta.url));
   const themes = jsxElements(rightPanel, "Editor").concat(
@@ -3991,7 +4059,7 @@ test("keeps live commands visible without output while rendering schedules", () 
 
   assert.match(markup, /Live Commands/);
   assert.match(markup, /tail -f \/tmp\/out\.log/);
-  assert.match(markup, /Open terminal for tail -f \/tmp\/out\.log/);
+  assert.match(markup, /Inspect tail -f \/tmp\/out\.log/);
   assert.match(markup, /Lifetime/);
   assert.match(markup, /2 compactions/);
   assert.doesNotMatch(markup, /changed:\/tmp\/out\.log/);
@@ -4455,7 +4523,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /closeOwnedTerminalTab/,
   );
   assertMatches(appSource, [
-    /function handleThreadAnalysisCommandFocus[\s\S]*setRightPanelView\("terminal"\)/,
+    /function handleThreadAnalysisCommandFocus[\s\S]*openConversationWorkspaceTab\(selectedThread\.id\)[\s\S]*setFocusedConversationItem/,
     /onOpenWorkspaceObject=\{openRightPanelObjectInWorkspace\}/,
     /function lazyRightPanelComponent\(exportName: LazyRightPanelExport\)/,
     /await import\("\.\/components\/RightPanel"\)/,
@@ -7628,13 +7696,13 @@ test("web runtime hides the local project task list and command monitor links", 
     compactText(taskCwd).includes("threadIsCloud||(!webRuntime&&!isChatCompatCwd(thread.cwd))"),
     "web runtime hides the local task list scope but keeps cloud scopes",
   );
-  // Command monitors can only jump to the local terminal, which the web client
-  // has no bridge for; they render as plain facts instead of clickable rows.
+  // Command monitors inspect conversation tool items; the inspector is
+  // renderer-only, so the link stays available in the web runtime.
   const monitorConditional = findNodes(rightPanel, ts.isConditionalExpression).find(
     (conditional) =>
-      compactText(conditional.condition) === 'monitor.kind==="command"&&!webRuntime',
+      compactText(conditional.condition) === 'monitor.kind==="command"',
   );
-  assert.ok(monitorConditional, "web runtime drops the command monitor jump");
+  assert.ok(monitorConditional, "command monitor rows remain clickable in the web runtime");
   assert.equal(jsxElements(monitorConditional!.whenTrue, "button").length, 1);
   assert.equal(jsxElements(monitorConditional!.whenFalse, "article").length, 1);
 });

@@ -315,6 +315,10 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   const [foldOpenOverrides, setFoldOpenOverrides] = useState<
     Map<string, boolean>
   >(() => new Map());
+  const [focusedEntryId, setFocusedEntryId] = useState<string | null>(null);
+  const [focusedEntryToken, setFocusedEntryToken] = useState<number | null>(
+    null,
+  );
   const [highlightedCellId, setHighlightedCellId] = useState<string | null>(
     null,
   );
@@ -457,6 +461,8 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     }
     setToolCellOpenOverrides(new Map());
     setFoldOpenOverrides(new Map());
+    setFocusedEntryId(null);
+    setFocusedEntryToken(null);
     setHighlightedCellId(null);
     setHeightVersion((version) => version + 1);
   }, [conversationKey]);
@@ -799,6 +805,21 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     }
 
     const cell = cells[index];
+    if (cell.kind === "activityFold") {
+      setFoldOpenOverrides((current) =>
+        current.get(cell.id) === true
+          ? current
+          : new Map(current).set(cell.id, true),
+      );
+    } else if (cell.kind === "tool") {
+      setToolCellOpenOverrides((current) =>
+        current.get(cell.id) === true
+          ? current
+          : new Map(current).set(cell.id, true),
+      );
+    }
+    setFocusedEntryId(pendingRequest.itemId);
+    setFocusedEntryToken(pendingRequest.token);
     const container = containerRef.current;
     const top = layoutRef.current?.cellTop[index] ?? 0;
     if (container) {
@@ -1003,6 +1024,8 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
                 selectedInjectedContextItemId={selectedInjectedContextItemId}
                 onSelectInjectedContext={onSelectInjectedContext}
                 onOpenRecordedPatch={onOpenRecordedPatch}
+                focusedEntryId={focusedEntryId}
+                focusedEntryToken={focusedEntryToken}
                 isFoldOpen={
                   foldOpenOverrides.get(cell.id) ?? false
                 }
@@ -1057,6 +1080,8 @@ function renderConversationCell(
   selectedInjectedContextItemId: string | null,
   onSelectInjectedContextSection: ((sectionIndex?: number) => void) | undefined,
   onOpenRecordedPatch?: OpenRecordedPatch,
+  focusedEntryId: string | null = null,
+  focusedEntryToken: number | null = null,
   isFoldOpen = false,
   onFoldToggleOpen: ((open: boolean) => void) | undefined = undefined,
 ) {
@@ -1073,6 +1098,8 @@ function renderConversationCell(
         inProgress={fold.inProgress}
         isOpen={isFoldOpen}
         onToggleOpen={onFoldToggleOpen ?? (() => {})}
+        focusedEntryId={focusedEntryId}
+        focusedEntryToken={focusedEntryToken}
         selectedToolEntryId={selectedToolEntryId}
         inspectableToolTransactionIds={inspectableToolTransactionIds}
         isToolInspectorOpen={isToolInspectorOpen}
@@ -1175,6 +1202,8 @@ const ConversationCellRow = memo(function ConversationCellRow({
   selectedInjectedContextItemId,
   onSelectInjectedContext,
   onOpenRecordedPatch,
+  focusedEntryId,
+  focusedEntryToken,
   isFoldOpen,
   onFoldOpenChange,
 }: {
@@ -1200,6 +1229,8 @@ const ConversationCellRow = memo(function ConversationCellRow({
     | ((itemId: string, sectionIndex?: number | null) => void)
     | undefined;
   onOpenRecordedPatch?: OpenRecordedPatch;
+  focusedEntryId: string | null;
+  focusedEntryToken: number | null;
   isFoldOpen: boolean;
   onFoldOpenChange: (cellId: string, isOpen: boolean) => void;
 }) {
@@ -1236,6 +1267,8 @@ const ConversationCellRow = memo(function ConversationCellRow({
     selectedInjectedContextItemId,
     contextEntryId != null ? onSelectInjectedContextSection : undefined,
     onOpenRecordedPatch,
+    focusedEntryId,
+    focusedEntryToken,
     isFoldOpen,
     onFoldToggleOpen,
   );
