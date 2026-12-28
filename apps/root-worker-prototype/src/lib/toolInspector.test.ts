@@ -162,6 +162,137 @@ test("inspectable transaction ids keep their Set identity while the content is u
   assert.deepEqual([...facts], ["live-command"]);
 });
 
+test("inspectable transaction ids preserve first-match semantics for duplicate ids within a turn", () => {
+  const cells = [
+    { entries: [{ id: "duplicate", kind: "tool" as const }] },
+  ];
+  const thread = {
+    id: "thread-duplicate",
+    turns: [
+      {
+        id: "turn-1",
+        items: [
+          { type: "agentMessage", id: "duplicate", text: "first" } as ThreadItem,
+          builtin({ id: "duplicate" }),
+        ],
+      },
+    ],
+  } as Thread;
+  assert.deepEqual([
+    ...selectInspectableToolTransactionIds(thread, cells, null),
+  ], []);
+
+  const laterThread = {
+    ...thread,
+    turns: [
+      ...thread.turns,
+      { id: "turn-2", items: [builtin({ id: "duplicate" })] },
+    ],
+  } as Thread;
+  assert.deepEqual([
+    ...selectInspectableToolTransactionIds(laterThread, cells, null),
+  ], ["duplicate"]);
+});
+
+test("inspectable transaction ids match linear lookup across a large fixture", () => {
+  const inspectableTypes = new Set([
+    "builtinToolCall",
+    "dynamicToolCall",
+    "mcpToolCall",
+    "eventDrivenToolCall",
+    "eventCommandCall",
+    "commandExecution",
+  ]);
+  const inspectable = (item: ThreadItem) => inspectableTypes.has(item.type);
+  const reference = (
+    thread: Thread,
+    cells: Array<{
+      entries: Array<{
+        id: string;
+        kind: string;
+        inputFact?: { inspectItemId?: string };
+      }>;
+    }>,
+  ) => {
+    const result = new Set<string>();
+    for (const cell of cells) {
+      for (const entry of cell.entries) {
+        const itemId =
+          entry.kind === "tool" ? entry.id : entry.inputFact?.inspectItemId;
+        if (!itemId || result.has(itemId)) continue;
+        const found =
+          thread.turns.some((turn) =>
+            turn.items.some(
+              (item) => item.id === itemId && inspectable(item),
+            ),
+          ) ||
+          [
+            ...(thread.activeCommandItems ?? []),
+            ...(thread.activeSubscriptionItems ?? []),
+          ].some((item) => item.id === itemId && inspectable(item));
+        if (found) result.add(itemId);
+      }
+    }
+    return result;
+  };
+
+  const toolIds: string[] = [];
+  const turns = Array.from({ length: 80 }, (_, turnIndex) => {
+    const items = Array.from({ length: 30 }, (_, itemIndex) => {
+      const id = `turn-${turnIndex}-item-${itemIndex}`;
+      if (itemIndex % 3 === 0) toolIds.push(id);
+      return itemIndex % 3 === 0
+        ? builtin({ id, tool: `tool-${itemIndex}` })
+        : ({ type: "agentMessage", id, text: `message ${itemIndex}` } as ThreadItem);
+    });
+    return { id: `turn-${turnIndex}`, items };
+  });
+  const activeCommands = Array.from({ length: 12 }, (_, index) => ({
+    type: "commandExecution" as const,
+    id: `active-command-${index}`,
+    command: `echo ${index}`,
+    cwd: "/work",
+    status: "running" as const,
+    aggregatedOutput: "",
+    exitCode: null,
+    durationMs: null,
+  }));
+  const thread = {
+    id: "thread-large",
+    turns,
+    activeCommandItems: activeCommands,
+  } as Thread;
+  const visibleIds = [
+    ...toolIds,
+    ...activeCommands.map((item) => item.id),
+    "missing",
+  ];
+  const cells = [
+    { entries: visibleIds.map((id) => ({ id, kind: "tool" })) },
+    {
+      entries: [
+        {
+          id: "fact",
+          kind: "event",
+          inputFact: { inspectItemId: "active-command-0" },
+        },
+      ],
+    },
+  ];
+
+  const actual = selectInspectableToolTransactionIds(thread, cells, null);
+  const expected = reference(thread, cells);
+  assert.deepEqual([...actual].sort(), [...expected].sort());
+  assert.equal(actual.size, toolIds.length + activeCommands.length);
+
+  const repeated = selectInspectableToolTransactionIds(thread, cells, actual);
+  assert.equal(
+    repeated,
+    actual,
+    "unchanged selection reuses the previous Set identity",
+  );
+});
+
 test("thread switching preserves the source selection and prunes only missing current items", () => {
   assert.equal(
     shouldPruneToolInspectorSelection({
