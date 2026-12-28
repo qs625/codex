@@ -341,12 +341,33 @@ test("init context is a persistent typed RightPanel route", () => {
   const selectionText = selection.getText();
   const order = [
     "effectiveInitContext",
+    "selectedInjectedContextItem?.id",
     "updateInitContextPreference",
     'setRightPanelView("context-inspector")',
     "setIsRightPanelCollapsed(false)",
   ].map((needle) => selectionText.indexOf(needle));
   assert.ok(order.every((index) => index >= 0), "selectInjectedContext wiring");
   assert.deepEqual([...order].sort((a, b) => a - b), order, "wiring order");
+
+  // A blank thread's live initialization snapshot (no effective identity yet)
+  // resolves the same item for the transcript row and the right panel; an
+  // effective identity still wins so historical snapshots are rejected.
+  const selectedItem = variableInitializer(app, "selectedInjectedContextItem");
+  const selectedItemText = compactText(selectedItem);
+  assert.ok(
+    selectedItemText.includes("resolveSelectedInitContextItem(initContextSnapshots,selectedInitContextSnapshotId)??blankThreadInitContextItem"),
+    "selected item falls back to the blank-thread snapshot",
+  );
+  assert.ok(
+    compactText(variableInitializer(app, "blankThreadInitContextItem")).includes(
+      "conversationCells.length===0?selectedBlankInitContextItem:null",
+    ),
+    "only a thread without transcript rows uses the blank-thread snapshot",
+  );
+  assert.ok(
+    selectionText.includes("historicalContext"),
+    "historical snapshot guard stays in place",
+  );
 
   // No separate dock/overlay implementation survives.
   assert.equal(hasIdentifier(app, "previousContextInspectorViewRef"), false);

@@ -1,5 +1,6 @@
 import "../i18n/catalogs/composer";
 import "../i18n/catalogs/cloudAgent";
+import "../i18n/catalogs/initContext";
 import { useI18n } from "../i18n/react";
 import { getTranslator } from "../i18n";
 import { formatNumber } from "../i18n";
@@ -22,9 +23,14 @@ import {
 import { createPortal } from "react-dom";
 
 import { AgentTreeNode } from "./AgentTree";
-import { ApprovalRequestsPanel, ThinkingIndicator, UserInputRequestsPanel } from "./Conversation";
-import { InitContextEmptyState } from "./ContextInspector";
+import {
+  ApprovalRequestsPanel,
+  ContextRow,
+  ThinkingIndicator,
+  UserInputRequestsPanel,
+} from "./Conversation";
 import type { InjectedContextItem } from "../lib/contextInspector";
+import { buildInjectedContextConversationEntry } from "../lib/conversation";
 import type { UserInputDraft } from "../lib/userInputRequests";
 import {
   ConversationVirtualList,
@@ -76,6 +82,7 @@ import {
 } from "./icons";
 import { DisclosureChevron } from "./ui";
 import {
+  createClockTimeFormatter,
   getThreadPath,
   getThreadProviderBadge,
   isThreadThinking,
@@ -1707,6 +1714,7 @@ function ConversationPanelImpl({
 }) {
   const { t: tComposer, locale } = useI18n("composer");
   const { t: tCloud } = useI18n("cloudAgent");
+  const { t: tInitContext } = useI18n("initContext");
   const {
     text: draft,
     images: draftImages,
@@ -1910,6 +1918,21 @@ function ConversationPanelImpl({
   ]);
   const hasConversationFlowRows =
     conversationCells.length > 0 || (conversationExtraRows?.length ?? 0) > 0;
+  const blankInitContextEntry = useMemo(() => {
+    if (!initContextItem) {
+      return null;
+    }
+    const timestampMs =
+      initContextItem.createdAtMs ??
+      initContextItem.completedAtMs ??
+      initContextItem.startedAtMs ??
+      (selectedThread ? selectedThread.updatedAt * 1000 : null);
+    const timestamp =
+      timestampMs !== null
+        ? createClockTimeFormatter(locale)(timestampMs / 1000)
+        : "";
+    return buildInjectedContextConversationEntry(initContextItem, timestamp);
+  }, [initContextItem, locale, selectedThread?.updatedAt]);
 
   const conversationSearchMatches = conversationSearchResults.results;
   const safeActiveSearchIndex =
@@ -2210,13 +2233,37 @@ function ConversationPanelImpl({
             <div className="conversation-empty">
               <p>{tCloud("conversationEmpty")}</p>
             </div>
+          ) : initContextLoading ? (
+            <div
+              className="conversation-empty conversation-init-context-status"
+              role="status"
+              aria-busy="true"
+            >
+              <p>{tInitContext("loading")}</p>
+            </div>
+          ) : blankInitContextEntry ? (
+            <div className="conversation-init-context-item">
+              <ContextRow
+                entry={blankInitContextEntry}
+                isSelected={selectedInjectedContextItemId === initContextItem?.id}
+                onSelect={(sectionIndex) => {
+                  if (initContextItem) {
+                    onSelectInjectedContext(initContextItem.id, sectionIndex ?? null);
+                  }
+                }}
+              />
+            </div>
+          ) : initContextRequested ? (
+            <div className="conversation-empty conversation-init-context-status" role="alert">
+              <p>{tInitContext("unavailable")}</p>
+              <button type="button" className="ui-btn ui-btn--sm ui-btn--secondary" onClick={onRetryInitContext}>
+                {tInitContext("retryThread")}
+              </button>
+            </div>
           ) : (
-            <InitContextEmptyState
-              item={initContextItem}
-              requested={initContextRequested}
-              loading={initContextLoading}
-              onRetry={onRetryInitContext}
-            />
+            <div className="conversation-empty conversation-init-context-status">
+              <p>{tInitContext("noCurrent")}</p>
+            </div>
           )
         ) : (
           <div className="conversation-empty">

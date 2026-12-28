@@ -1,7 +1,6 @@
 import React, {
   useEffect,
   useLayoutEffect,
-  useMemo,
   useReducer,
   useRef,
   useState,
@@ -1024,70 +1023,4 @@ function toolSchemaStatus(
 
 function yesNo(value: boolean): string {
   return value ? initText()("yes") : initText()("no");
-}
-
-/**
- * Blank-thread Init Context state shown in the conversation area. It reuses the
- * same inspector (tabs, structured facts, exact text) as the right-panel route
- * without sharing that route's DOM ids or scroll memory.
- */
-export function InitContextEmptyState({
-  item,
-  requested = false,
-  loading = false,
-  onRetry,
-}: {
-  item: InjectedContextItem | null;
-  requested?: boolean;
-  loading?: boolean;
-  onRetry?: () => void;
-}) {
-  const { t } = useI18n("initContext");
-  const [selectedSectionIndex, setSelectedSectionIndex] = useState<number | null>(0);
-  useEffect(() => {
-    setSelectedSectionIndex(item ? 0 : null);
-  }, [item?.id]);
-  // Keep disclosure ids distinct from the right-panel route when both render
-  // the same effective item. The id is internal to inspector state keys.
-  const blankInspectorItem = useMemo(
-    () =>
-      item
-        ? { ...item, id: `${item.id}:blank`, sections: withVisibleInitContextSections(item).sections }
-        : null,
-    [item],
-  );
-  return (
-    <section
-      className="conversation-empty conversation-init-context"
-      aria-label={t("title")}
-      aria-busy={loading}
-    >
-      <header className="conversation-init-context-header">
-        <h2>{t("title")}</h2>
-      </header>
-      {loading ? (
-        <section className="context-inspector-empty" role="status">
-          <strong>{t("loading")}</strong>
-        </section>
-      ) : blankInspectorItem ? (
-        <ContextInspector
-          item={blankInspectorItem}
-          selectedSectionIndex={selectedSectionIndex}
-          showHeader={false}
-          onSelectSection={setSelectedSectionIndex}
-        />
-      ) : requested ? (
-        <section className="context-inspector-unavailable" role="alert">
-          <strong>{t("unavailable")}</strong>
-          <button type="button" onClick={onRetry}>
-            {t("retryThread")}
-          </button>
-        </section>
-      ) : (
-        <section className="context-inspector-empty">
-          <strong>{t("noCurrent")}</strong>
-        </section>
-      )}
-    </section>
-  );
 }
