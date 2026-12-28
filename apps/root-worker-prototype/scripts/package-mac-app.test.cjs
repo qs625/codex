@@ -564,6 +564,28 @@ test("packageMacApp validates and forwards MORPHEUS_ELECTRON_ZIP_DIR before stag
   );
 });
 
+test("client version is publishable and matches the outer Info.plist", () => {
+  const pkg = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"),
+  );
+  const info = fs.readFileSync(
+    path.join(__dirname, "..", "electron", "Info.plist"),
+    "utf8",
+  );
+  assert.match(
+    pkg.version,
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/,
+  );
+  // client-release.yaml refuses to publish 0.0.0: the feed would always be
+  // "up to date" and no client could ever be offered an update.
+  assert.notEqual(pkg.version, "0.0.0");
+  assert.ok(
+    info.includes(
+      `<key>CFBundleShortVersionString</key>\n  <string>${pkg.version}</string>`,
+    ),
+  );
+});
+
 test("Seed Capsule contains the signed complete payload and outer app contains only Launcher plus Seed", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "seed-package-"));
   try {
