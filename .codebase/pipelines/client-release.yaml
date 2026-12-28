@@ -1,0 +1,296 @@
+name: morpheus client release
+
+# Manual-only: macOS runners are scarce and a cold client build (cargo release
+# + electron-packager + dmg) is slow, so this pipeline is never triggered by
+# push. Run it on demand for the branch or commit that should become the next
+# client update:
+#
+#   bytedcli codebase pipeline run -R sia/sia-code-agent \
+#     --branch <branch> --file client-release.yaml
+#
+# It packages the macOS client (app + dmg), turns the signed Seed Capsule into
+# the update ZIP the desktop client installs (`clientUpdateFeed.cjs`), renders
+# `latest-mac.yml` and uploads both objects to TOS under `client-release/`:
+#
+#   client-release/<zip name>          update artifact (sha512 verified)
+#   client-release/latest-mac.yml      feed read by the client / control proxy
+#
+# Credentials and target come from the runner environment (repo CI variables),
+# never from this file: TOS_ACCESS_KEY_ID, TOS_SECRET_ACCESS_KEY, TOS_BUCKET
+# (default sia-morpheus-client-update-ce), TOS_REGION (default cn-east),
+# optional TOS_ENDPOINT, CLIENT_RELEASE_PREFIX (default client-release) and
+# CLIENT_RELEASE_DOWNLOAD_BASE_URL. Without credentials the upload step fails
+# with a clear message; use `--dry-run` locally to inspect the plan.
+trigger:
+  manual: {}
+
+jobs:
+  client-release:
+    name: macOS Client Release
+    # Same Apple Silicon cluster as capsule.yaml (see its comment for why the
+    # image tag is required and why native arm64 needs no cross-compilation).
+    image: python3.11.3:1.2
+    runs-on:
+      cluster: bitscloud-onesite-mac
+      selectors:
+        - key: cloudbuild/xcodeVersion
+          operator: in
+          values: ["26.0"]
+    auto-cache: false
+    timeout: 180
+    envs:
+      CI: "true"
+      FROM_GITLAB_CI: "1"
+      Force_Bash_As_Shell: "1"
+      npm_config_registry: https://bnpm.byted.org/
+      ELECTRON_MIRROR: https://bnpm.bytedance.net/mirrors/electron/
+      # @electron/get builds "<mirror><customDir>/<file>"; the internal mirror
+      # lays out versions without the leading "v".
+      ELECTRON_CUSTOM_DIR: "37.10.3"
+      http_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      https_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout@feat/mac
+      - name: Prepare cache dirs
+        commands:
+          - set -Eeo pipefail
+          - mkdir -p /tmp/morpheus-cargo /tmp/morpheus-rustup
+      - name: Report host and toolchain
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - echo "uname_m=$(uname -m) cpu=$(sysctl -n machdep.cpu.brand_string 2>&1 || echo unknown)"
+          - echo "xcodebuild=$(xcodebuild -version 2>&1 | tr '\n' ' ' || echo missing)"
+          - echo "swiftc=$(swiftc --version 2>&1 | head -1 || echo missing)"
+          - echo "node=$(node --version 2>&1 || echo missing) corepack=$(corepack --version 2>&1 || echo missing)"
+          - echo "python3=$(python3 --version 2>&1 || echo missing)"
+      # Same cache scoping as capsule.yaml/ci.yaml: main writes a per-day key,
+      # other branches write a throwaway per-commit key and restore the newest
+      # `-main-` entry. macOS runners get a fresh $HOME per run, so every
+      # HOME-based cache lives under workspace-relative ./.cache/*.
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "${CI_HEAD_SHA:-nosha}" | cut -c1-12 )"'
+      - id: cargo_checksum
+        name: Compute cargo checksum
+        commands:
+          - |
+            h=$( { cat codex-rs/Cargo.lock; cat codex-rs/rust-toolchain.toml; } | shasum -a 256 | cut -d' ' -f1)
+            echo "::set-output name=hash::$(echo "$h" | cut -c1-16)"
+      - id: pnpm_checksum
+        name: Compute pnpm checksum
+        commands:
+          - |
+            h=$( { cat pnpm-lock.yaml; cat pnpm-workspace.yaml; cat package.json; cat apps/root-worker-prototype/package.json; } | shasum -a 256 | cut -d' ' -f1)
+            echo "::set-output name=hash::$(echo "$h" | cut -c1-16)"
+      - id: packager_checksum
+        name: Compute packager checksum
+        commands:
+          - |
+            h=$( { cat tools/macos-packager/pnpm-lock.yaml; cat tools/macos-packager/package.json; } | shasum -a 256 | cut -d' ' -f1)
+            echo "::set-output name=hash::$(echo "$h" | cut -c1-16)"
+      - name: Cache rustup toolchains
+        uses: actions/cache
+        inputs:
+          paths:
+            - /tmp/morpheus-rustup
+          key: client-release-rustup-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - client-release-rustup-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # CARGO_HOME must be a stable absolute path: cargo fingerprints record
+      # registry source paths, so a moving CARGO_HOME dirties every crate.
+      - name: Cache cargo home
+        uses: actions/cache
+        inputs:
+          paths:
+            - /tmp/morpheus-cargo
+          key: client-release-cargo-home-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - client-release-cargo-home-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # package:mac builds app-server + runtime-launcher in release profile.
+      - name: Cache cargo target
+        uses: actions/cache
+        inputs:
+          paths:
+            - codex-rs/target
+          key: client-release-rust-target-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - client-release-rust-target-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      - name: Cache pnpm store and node_modules
+        uses: actions/cache
+        inputs:
+          paths:
+            - .cache/pnpm-store
+            - node_modules
+            - apps/root-worker-prototype/node_modules
+          key: client-release-pnpm-store-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.pnpm_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - client-release-pnpm-store-main-${{ Steps.pnpm_checksum.Outputs.hash }}-
+      - name: Cache macos-packager node_modules
+        uses: actions/cache
+        inputs:
+          paths:
+            - tools/macos-packager/node_modules
+          key: client-release-packager-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.packager_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - client-release-packager-main-${{ Steps.packager_checksum.Outputs.hash }}-
+      # electron's postinstall fetches the arm64 zip into .cache/electron; the
+      # pipeline reuses that exact file as the packager's --electron-zip-dir
+      # because the mirror's private bucket 403s when packager hits it directly.
+      - name: Cache electron zip
+        uses: actions/cache
+        inputs:
+          paths:
+            - .cache/electron
+          key: client-release-electron-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.pnpm_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - client-release-electron-main-${{ Steps.pnpm_checksum.Outputs.hash }}-
+      - name: Install Rust toolchain
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - mkdir -p /tmp/morpheus-rustup /tmp/morpheus-cargo "$PWD/.cache/pnpm-store" "$PWD/.cache/electron"
+          - export RUSTUP_HOME=/tmp/morpheus-rustup
+          - export CARGO_HOME=/tmp/morpheus-cargo
+          - |
+            if [ ! -x "$CARGO_HOME/bin/cargo" ]; then
+              curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            fi
+          - export PATH="$CARGO_HOME/bin:$PATH"
+          - printf '%s\n' 'export RUSTUP_HOME=/tmp/morpheus-rustup' 'export CARGO_HOME=/tmp/morpheus-cargo' 'export npm_config_store_dir="$PWD/.cache/pnpm-store"' 'export electron_config_cache="$PWD/.cache/electron"' > "$HOME/.capsule_env"
+          - echo "rustc=$(rustc --version) cargo=$(cargo --version)"
+      - name: Enable pnpm
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - . "$HOME/.capsule_env"
+          # The host node is v18; the workspace requires Node >= 22. Install a
+          # user-local Node 22 LTS and pnpm into a user prefix.
+          - NODE_VERSION=v22.24.0
+          - NODE_DIR="$HOME/.local/node-$NODE_VERSION"
+          - if [ ! -x "$NODE_DIR/bin/node" ]; then curl -fsSL --retry 3 "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o /tmp/node.tar.gz || curl -fsSL --retry 3 "https://cdn.npmmirror.com/binaries/node/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o /tmp/node.tar.gz; mkdir -p "$NODE_DIR" && tar -xzf /tmp/node.tar.gz -C "$NODE_DIR" --strip-components=1; fi
+          - export npm_config_prefix="$HOME/.local"
+          - printf 'export PATH="%s/bin:%s/.local/bin:/tmp/morpheus-cargo/bin:$PATH"\n' "$NODE_DIR" "$HOME" >> "$HOME/.capsule_env"
+          - . "$HOME/.capsule_env"
+          - echo "node=$(node --version)"
+          - npm install -g pnpm@10.33.0
+          - echo "pnpm=$(pnpm --version)"
+      - name: Install dependencies
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - . "$HOME/.capsule_env"
+          - pnpm install --frozen-lockfile
+          - pnpm --dir tools/macos-packager --ignore-workspace install --frozen-lockfile --ignore-scripts
+      - name: Report available signing identities
+        commands:
+          - set -Eeo pipefail
+          - echo "MORPHEUS_CODESIGN_IDENTITY=${MORPHEUS_CODESIGN_IDENTITY:-<adhoc>}"
+          - security find-identity -v -p codesigning || true
+      - id: version
+        name: Resolve release version
+        commands:
+          - set -Eeo pipefail
+          - . "$HOME/.capsule_env"
+          # The version published in latest-mac.yml must be greater than what
+          # the installed client reports (`CFBundleShortVersionString`, set by
+          # electron-packager from apps/root-worker-prototype/package.json).
+          # Pass MORPHEUS_CLIENT_VERSION to override; otherwise the package.json
+          # version is used. A 0.0.0 build is rejected: publishing 0.0.0 would
+          # be "up to date" and publishing any higher number without a version
+          # bump would make every check offer the same update again.
+          - |
+            version="${MORPHEUS_CLIENT_VERSION:-}"
+            if [ -z "$version" ]; then
+              version="$(node -p "require('./apps/root-worker-prototype/package.json').version")"
+            fi
+            version="${version#v}"
+            echo "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || { echo "invalid client version: $version"; exit 1; }
+            if [ "$version" = "0.0.0" ]; then
+              echo "client version is still 0.0.0: bump apps/root-worker-prototype/package.json (and Info.plist) or set MORPHEUS_CLIENT_VERSION"
+              exit 1
+            fi
+            echo "CLIENT_VERSION=$version"
+            echo "::set-output name=version::$version"
+      - name: Build macOS client
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - . "$HOME/.capsule_env"
+          - git config --global http.proxy "$http_proxy" || true
+          # A self-signed "Codex Dev Local Signer" identity on the runner lets
+          # the produced update pass clientUpdateFeed's authority check (which
+          # rejects ad-hoc signatures). Override via MORPHEUS_CODESIGN_IDENTITY.
+          - |
+            if [ -z "${MORPHEUS_CODESIGN_IDENTITY:-}" ] && security find-identity -v -p codesigning 2>/dev/null | grep -q "Codex Dev Local Signer"; then
+              export MORPHEUS_CODESIGN_IDENTITY="Codex Dev Local Signer"
+            fi
+          - echo "codesign identity=${MORPHEUS_CODESIGN_IDENTITY:-<adhoc>}"
+          - export MORPHEUS_CLIENT_VERSION="${{ Steps.version.Outputs.version }}"
+          # Reuse the electron zip cached by postinstall instead of letting
+          # packager re-download it (the mirror's private bucket 403s).
+          - |
+            zip_name="electron-v37.10.3-darwin-arm64.zip"
+            src_zip="$(find "$PWD/.cache/electron" -name "$zip_name" 2>/dev/null | head -1)"
+            if [ -z "$src_zip" ]; then
+              echo "electron zip not found in .cache/electron; continuing without offline zip dir"
+            else
+              zip_dir="$HOME/.capsule-electron"
+              mkdir -p "$zip_dir"
+              chmod 755 "$zip_dir"
+              cp -f "$src_zip" "$zip_dir/$zip_name"
+              chmod 644 "$zip_dir/$zip_name"
+              export MORPHEUS_ELECTRON_ZIP_DIR="$zip_dir"
+              echo "electron zip: $zip_dir/$zip_name"
+            fi
+          - pnpm --dir apps/root-worker-prototype run package:mac
+      - id: zip
+        name: Package update ZIP
+        commands:
+          - set -Eeo pipefail
+          - . "$HOME/.capsule_env"
+          - version="${{ Steps.version.Outputs.version }}"
+          - seed="apps/root-worker-prototype/dist-app/Root Worker Prototype-darwin-arm64/Root Worker Prototype.app/Contents/Resources/seed-capsule"
+          - test -f "$seed/capsule.json" || { echo "seed capsule missing at $seed"; exit 1; }
+          - test -d "$seed/payload/Root Worker Runtime.app" || { echo "seed capsule payload missing"; exit 1; }
+          - mkdir -p client-release-out
+          # The client unpacks with `ditto -x -k` and expects capsule.json plus
+          # payload/Root Worker Runtime.app at the ZIP root (prepareCapsuleRoot).
+          # --norsrc/--noextattr/--noqtn/--noacl keeps AppleDouble `._*` files
+          # and extended attributes out of the archive; symlinks stay symlinks.
+          - out="client-release-out/Root-Worker-Runtime-${version}-arm64.zip"
+          - ditto -c -k --norsrc --noextattr --noqtn --noacl "$seed" "$out"
+          - ls -lh "$out"
+          - echo "zip=$out"
+          - echo "::set-output name=path::$out"
+      - name: Upload to TOS
+        commands:
+          - set -Eeo pipefail
+          - . "$HOME/.capsule_env"
+          - version="${{ Steps.version.Outputs.version }}"
+          - zip_path="${{ Steps.zip.Outputs.path }}"
+          - python3 apps/root-worker-prototype/scripts/upload-client-release-to-tos.py --zip "$zip_path" --version "$version" --manifest-out client-release-out/latest-mac.yml
+          # Keep the DMG alongside the update ZIP/manifest in the run artifact
+          # for manual installs and verification.
+          - cp -f "apps/root-worker-prototype/dist-app/Root Worker Prototype-arm64.dmg" client-release-out/ || echo "dmg not found; uploading zip + manifest only"
+      - name: Summarize release
+        commands:
+          - set -Eeo pipefail
+          - ls -lh client-release-out
+          - cat client-release-out/latest-mac.yml
+      - id: archive
+        name: Archive release artifacts
+        commands:
+          - set -Eeo pipefail
+          - base="client-release-${{ Steps.version.Outputs.version }}-$(git rev-parse --short HEAD)"
+          - echo "::set-output name=name::$base"
+      - name: Upload release artifacts
+        uses: actions/upload-artifact
+        inputs:
+          name: ${{ Steps.archive.Outputs.name }}
+          path: client-release-out/*

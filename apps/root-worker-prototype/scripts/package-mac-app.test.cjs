@@ -315,6 +315,17 @@ test("Electron packager creates the complete inner Runtime app", () => {
     args.some((arg) => arg.endsWith("/resources/native")),
     false,
   );
+  assert.equal(args.some((arg) => arg.startsWith("--app-version=")), false);
+  assert.ok(
+    buildElectronPackagerArgs({
+      cwd: "/repo/apps/root-worker-prototype",
+      payloadStagingDir: "/repo/payload",
+      binResourceDir: "/repo/resources/bin",
+      computerUseHelperResourceDir: "/repo/resources/computer-use-helper",
+      defaultConfigResourceDir: "/repo/resources/default-config",
+      appVersion: "1.4.0",
+    }).includes("--app-version=1.4.0"),
+  );
 });
 
 test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => {
@@ -486,7 +497,7 @@ test("full mac packaging reuses the Runtime Capsule stage before Launcher packag
   const source = fs.readFileSync(path.join(__dirname, "package-mac-app.cjs"), "utf8");
   const fullPackageStart = source.indexOf("function packageMacApp");
   const runtimePackageStart = source.indexOf("function packageMacRuntimeCapsule");
-  const capsuleCall = source.indexOf("packageMacRuntimeCapsule(plan)", fullPackageStart);
+  const capsuleCall = source.indexOf("packageRuntimeCapsule(plan", fullPackageStart);
   const launcherCall = source.indexOf("buildLauncher(plan, manifest.releaseId)", fullPackageStart);
   const dmgReference = source.indexOf("create-mac-dmg", fullPackageStart);
   const packagerCall = source.indexOf("packagerCli,", runtimePackageStart);
@@ -505,6 +516,52 @@ test("full mac packaging reuses the Runtime Capsule stage before Launcher packag
   assert.ok(iconInstallCall < seedPrepareCall);
   assert.equal(dmgReference, -1);
   assert.equal(typeof packageMacRuntimeCapsule, "function");
+});
+
+test("packageMacApp validates and forwards MORPHEUS_ELECTRON_ZIP_DIR before staging", () => {
+  const cwd = path.resolve(__dirname, "..");
+  const plan = buildMacAppPackagePlan({ cwd });
+  assert.throws(
+    () => packageMacApp({
+      cwd,
+      platform: "darwin",
+      env: { MORPHEUS_CLIENT_VERSION: "not-a-version" },
+      requirePackager() {},
+    }),
+    /MORPHEUS_CLIENT_VERSION must be a semantic version/,
+  );
+  assert.throws(
+    () => packageMacApp({
+      cwd,
+      platform: "darwin",
+      env: { MORPHEUS_ELECTRON_ZIP_DIR: "relative/dir" },
+      requirePackager() {},
+      fsOps: {
+        ...fs,
+        rmSync() { assert.fail("invalid zip dir must fail before clearing staging"); },
+      },
+    }),
+    /must be an absolute directory path/,
+  );
+
+  const env = {};
+  const stopped = new Error("stop at Runtime Capsule");
+  assert.throws(
+    () => packageMacApp({
+      cwd,
+      platform: "darwin",
+      env,
+      requirePackager() {},
+      fsOps: { ...fs, rmSync() {} },
+      packageRuntimeCapsule(runtimePlan, options) {
+        assert.equal(runtimePlan.appBundlePath, plan.appBundlePath);
+        assert.equal(options.electronZipDir, undefined);
+        assert.equal(options.env, env);
+        throw stopped;
+      },
+    }),
+    (error) => error === stopped,
+  );
 });
 
 test("Seed Capsule contains the signed complete payload and outer app contains only Launcher plus Seed", () => {

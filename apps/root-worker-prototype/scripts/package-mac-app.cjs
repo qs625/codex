@@ -141,6 +141,7 @@ function buildElectronPackagerArgs({
   binResourceDir,
   defaultConfigResourceDir,
   computerUseHelperResourceDir,
+  appVersion,
 } = {}) {
   return [
     ".",
@@ -153,6 +154,7 @@ function buildElectronPackagerArgs({
     "--app-category-type=public.app-category.developer-tools",
     "--extend-info=electron/PayloadInfo.plist",
     `--icon=${APP_ICON_BASE_PATH}`,
+    ...(appVersion ? [`--app-version=${appVersion}`] : []),
     "--asar",
     ...GENERATED_SOURCE_DIR_NAMES.map(
       (name) => `--ignore=^/${name}($|/)`,
@@ -448,6 +450,7 @@ function packageMacRuntimeCapsule(
   } = {},
 ) {
   const packagerCli = requireLocalMacPackager(plan, fsOps);
+  const appVersion = normalizeAppVersion(env.MORPHEUS_CLIENT_VERSION);
   runCommand("pnpm", ["build"], { cwd: plan.sourceAppDir });
   runCommand(
     resolveCargoCommand(),
@@ -474,6 +477,7 @@ function packageMacRuntimeCapsule(
         binResourceDir: plan.binResourceDir,
         defaultConfigResourceDir: plan.defaultConfigResourceDir,
         computerUseHelperResourceDir: plan.computerUseHelperResourceDir,
+        appVersion,
       }),
       ...offlineElectronArgs(plan, electronZipDir, fsOps),
     ],
@@ -492,30 +496,54 @@ function packageMacRuntimeCapsule(
   return { manifest, sourceCommit };
 }
 
+function normalizeAppVersion(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const normalized = value.trim().replace(/^v/, "");
+  if (!normalized) {
+    return null;
+  }
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(normalized)) {
+    throw new Error(
+      `MORPHEUS_CLIENT_VERSION must be a semantic version, received ${value}`,
+    );
+  }
+  return normalized;
+}
+
 function packageMacApp({ cwd = process.cwd(), platform = process.platform, appServerProfile = "release",
-  diagnosticMalloc = false } = {}) {
+  diagnosticMalloc = false, env = process.env, fsOps = fs,
+  packageRuntimeCapsule = packageMacRuntimeCapsule,
+  requirePackager = requireLocalMacPackager } = {}) {
   if (platform !== "darwin") {
     throw new Error("macOS app packaging requires codesign and must run on macOS.");
   }
+  normalizeAppVersion(env.MORPHEUS_CLIENT_VERSION);
   const plan = buildMacAppPackagePlan({ cwd, appServerProfile, diagnosticMalloc });
-  requireLocalMacPackager(plan);
+  requirePackager(plan);
+  // Reuse the Electron ZIP cached by electron's postinstall (see
+  // capsule.yaml) instead of letting Packager re-download it from the
+  // internal mirror, which 403s on its private bucket when hit directly.
+  const electronZipDir = env.MORPHEUS_ELECTRON_ZIP_DIR;
+  offlineElectronArgs(plan, electronZipDir, fsOps);
   for (const target of [
     plan.distDir,
     plan.payloadStagingDir,
     plan.seedStagingDir,
   ]) {
-    fs.rmSync(target, { force: true, recursive: true });
+    fsOps.rmSync(target, { force: true, recursive: true });
   }
   try {
-    const { manifest } = packageMacRuntimeCapsule(plan);
+    const { manifest } = packageRuntimeCapsule(plan, { electronZipDir, env });
     buildLauncher(plan, manifest.releaseId);
-    assembleOuterApp(plan);
-    finalizeMacRuntimeBundle(plan, manifest);
+    assembleOuterApp(plan, { fsOps });
+    finalizeMacRuntimeBundle(plan, manifest, { env, fsOps });
     return { manifest, plan };
   } finally {
-    fs.rmSync(plan.payloadStagingDir, { force: true, recursive: true });
-    fs.rmSync(plan.seedStagingDir, { force: true, recursive: true });
-    fs.rmSync(plan.resourceStagingDir, { force: true, recursive: true });
+    fsOps.rmSync(plan.payloadStagingDir, { force: true, recursive: true });
+    fsOps.rmSync(plan.seedStagingDir, { force: true, recursive: true });
+    fsOps.rmSync(plan.resourceStagingDir, { force: true, recursive: true });
   }
 }
 
