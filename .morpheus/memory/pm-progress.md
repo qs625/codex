@@ -3431,3 +3431,8 @@ Earlier records are archived verbatim and do not override the active queue:
   - persisted_history 0.000125ms（restart-history 缓存命中）
   - 对比 23:51 live 样本：persisted_history 141ms / load_snapshot 88.5ms / instr 68.8ms / turns copy 14ms 都是 live projected resume 与 cache miss 的成本 → 对应 T69-172/175/176。
 - 已用 lark_reply_message 回复用户。
+## 2026-12-29 05:25–05:35 T69-176 合并（main 400024ea3c）；main CI 473 running；T69-172/175 在途
+
+- T69-176（owner_dev_4，10864caf85，8 文件 +621/-32）：AgentsMdManager 进程级 BTreeMap 缓存（容量 64，满清空），键 = cache_namespace + config 层（cwd/codex_home/预算/fallback/instruction_files/project_root_markers/layers 含 disabled）+ 候选 canonical path/size/mtime ns+ms/created/is_symlink；每次仍重新发现+stat/canonicalize，命中才复用；instruction_sources 共享；非 local FS 不缓存；FileMetadata 加 size_bytes/modified_at_ns（0 省略兼容 legacy）。首轮 CI 1279075248642 失败（agents_md_tests.rs 5 处 AbsolutePathBuf.abs() E0599 测试编译错）→ owner 修 10864caf85 → CI 1279151139842 succeeded 417s 8/8 → merge --no-ff main 400024ea3c → 触发 main CI 473（1279195867650 @400024ea3c）running。T69-176 done。
+- 用户 Lark 05:26 纠正：PM 不要自己先查明白再派 owner 查一遍（并发无意义）；要判断什么该看什么不该看 → 已写入 role.md（/Users/bytedance/.morpheus/sessions/2026/11/20/rollout-2026-11-20T18-27-51-01a1f87f-8fd4-7f33-a593-c3ab66dc2581/role.md，新增「分工纪律（2026-12-29 用户纠正）」）与 user-preferences.md（commit 260b74f697）。
+- 在途：T69-172（owner_dev_6 在修 2 个 correctness blocker）、T69-175（owner_dev_3 实现 state DB run_config 权威跳过 tail scan，dev-3 已改 1 文件）。
