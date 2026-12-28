@@ -1,7 +1,6 @@
 "use strict";
 
 const fs = require("node:fs");
-const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { createAcpClient, acpError } = require("./acpClient.cjs");
@@ -12,20 +11,12 @@ const {
 } = require("./acpEvents.cjs");
 const { createAcpProviderCatalog } = require("./acpProviders.cjs");
 const { prependExecutableDirsToEnv } = require("./acpExecutable.cjs");
+const { DEFAULT_PROMPT_IDLE_MS, nowMs, nowSeconds } = require("./acpShared.cjs");
 
 const CACHE_VERSION = 1;
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
-const DEFAULT_PROMPT_IDLE_MS = 600_000;
 const MAX_CACHED_THREADS = 500;
 const MAX_PERMISSION_TEXT = 4_000;
-
-function nowMs(now = Date.now) {
-  return typeof now === "function" ? now() : Date.now();
-}
-
-function nowSeconds(now = Date.now) {
-  return Math.floor(nowMs(now) / 1000);
-}
 
 function readJsonFileSync(filePath) {
   try {
@@ -360,6 +351,10 @@ function createAcpThreadService({
   const threads = new Map();
   const pendingPermissions = new Map();
   const activePrompts = new Map();
+  // Inputs accepted while a prompt is already running (the native
+  // thread/input semantics: inject/queue rather than reject). Flushed in order
+  // as each prompt settles.
+  const queuedPrompts = new Map();
   const idleTimers = new Map();
   const closingThreads = new Map();
   let permissionSequence = 0;
@@ -481,7 +476,7 @@ function createAcpThreadService({
       modelProvider: provider.id,
       model: entry.model ?? null,
       reasoningEffort: entry.reasoningEffort ?? null,
-      serviceTier: null,
+      serviceTier: entry.serviceTier ?? null,
       createdAt: entry.createdAt ?? nowSeconds(now),
       updatedAt: entry.updatedAt ?? entry.createdAt ?? nowSeconds(now),
       lifecycleStatus: { type: "final", result: { type: "completed" } },
@@ -678,7 +673,13 @@ function createAcpThreadService({
             state.activeTurnId = null;
             activePrompts.delete(threadId);
           }
-          saveThreadCache(state);
+          queuedPrompts.delete(threadId);
+          // Only persist a thread that actually got a session: an adapter that
+          // died before session/new must not leave a sessionId-less cache row.
+          if (state.sessionId) saveThreadCache(state);
+          // Drop the dead state so the next request resumes from the cached
+          // session instead of failing forever with acp_not_connected.
+          threads.delete(threadId);
         }
       },
       onStderr: (chunk) => {
@@ -818,6 +819,7 @@ function createAcpThreadService({
       turns: state.thread.turns ?? [],
       model: state.thread.model ?? null,
       reasoningEffort: state.thread.reasoningEffort ?? null,
+      serviceTier: state.thread.serviceTier ?? null,
       configOptions: state.projector.configOptions ?? [],
       tokenUsage,
       contextUsage,
@@ -896,7 +898,6 @@ function createAcpThreadService({
       const request = permissionApprovalRequest(state, params);
       const pending = pendingPermissions.get(request.id);
       pending.resolve = resolve;
-      pending.cancelled = false;
       emitRequest(state.threadId, request);
       idleTouch(state.threadId);
     });
@@ -1059,6 +1060,96 @@ function createAcpThreadService({
     return result;
   }
 
+  async function disposeFailedState(state) {
+    if (!state) return;
+    if (state.client) {
+      try {
+        await state.client.close({ sendSessionClose: false });
+      } catch {}
+      state.client = null;
+    }
+    try {
+      browserMcpServer?.revokeThreadToken?.(state.threadId);
+    } catch {}
+  }
+
+  function startPrompt(state, prompt) {
+    const started = state.projector.beginPrompt({
+      userText: textFromPrompt(prompt),
+      resumed: false,
+    });
+    const turn = state.projector.currentTurn;
+    state.activeTurnId = started.turnId;
+    const promptPromise = state.client.request(
+      "session/prompt",
+      { sessionId: state.sessionId, prompt },
+      {
+        timeoutMs: promptIdleMs,
+        phase: "session/prompt",
+        onActivity: () => {
+          state.thread.updatedAt = nowSeconds(now);
+        },
+      },
+    );
+    // Identity token for this in-flight prompt: the map only needs to tell
+    // "is this still the active prompt for the thread?" so the promise chain
+    // does not re-enter after a newer prompt took over.
+    const active = { threadId: state.threadId };
+    activePrompts.set(state.threadId, active);
+    idleTouch(state.threadId);
+    void promptPromise
+      .then((result) => {
+        if (activePrompts.get(state.threadId) !== active) return;
+        state.projector.endPrompt({
+          stopReason: result?.stopReason ?? "end_turn",
+        });
+        syncThreadFromProjector(state);
+        state.activeTurnId = null;
+        saveThreadCache(state);
+      })
+      .catch((error) => {
+        if (activePrompts.get(state.threadId) !== active) return;
+        state.projector.endPrompt({ stopReason: "error", error });
+        syncThreadFromProjector(state);
+        state.activeTurnId = null;
+        saveThreadCache(state);
+      })
+      .finally(() => {
+        if (activePrompts.get(state.threadId) === active) {
+          activePrompts.delete(state.threadId);
+          flushQueuedPrompt(state.threadId);
+        }
+        idleTouch(state.threadId);
+      });
+    return turn;
+  }
+
+  function flushQueuedPrompt(threadId) {
+    const queue = queuedPrompts.get(threadId);
+    if (!queue || queue.length === 0) return;
+    const next = queue.shift();
+    if (queue.length === 0) queuedPrompts.delete(threadId);
+    const state = stateFor(threadId);
+    if (state && state.client && !state.client.exited && !state.closing) {
+      startPrompt(state, next);
+      return;
+    }
+    void ensureState(threadId, { resume: true })
+      .then((resumed) => {
+        if (stateFor(threadId) !== resumed || activePrompts.has(threadId)) {
+          // Another prompt took over; put the queued input back at the front.
+          const pending = queuedPrompts.get(threadId) ?? [];
+          pending.unshift(next);
+          queuedPrompts.set(threadId, pending);
+          return;
+        }
+        startPrompt(resumed, next);
+      })
+      .catch((error) => {
+        warn("[acp] queued prompt could not resume the adapter", error?.message ?? error);
+      });
+  }
+
   async function ensureState(threadId, { resume = false } = {}) {
     const existing = stateFor(threadId);
     if (existing) {
@@ -1098,6 +1189,7 @@ function createAcpThreadService({
     state.thread.name = cached.name ?? null;
     state.thread.model = cached.model ?? null;
     state.thread.reasoningEffort = cached.reasoningEffort ?? null;
+    state.thread.serviceTier = cached.serviceTier ?? null;
     state.thread.turns = Array.isArray(cached.turns) ? cached.turns : [];
     state.thread.tokenUsage = cached.tokenUsage ?? null;
     state.thread.contextUsage = cached.contextUsage ?? null;
@@ -1107,7 +1199,12 @@ function createAcpThreadService({
     };
     state.thread.lifecycleStatus = { type: "final", result: { type: "completed" } };
     state.projector.setExistingTurns(state.thread.turns);
-    await createSession(state, { resumed: true });
+    try {
+      await createSession(state, { resumed: true });
+    } catch (error) {
+      await disposeFailedState(state);
+      throw error;
+    }
     return state;
   }
 
@@ -1139,7 +1236,12 @@ function createAcpThreadService({
       cwd,
     });
     state.thread.name = requestedName;
-    await createSession(state, { resumed: false });
+    try {
+      await createSession(state, { resumed: false });
+    } catch (error) {
+      await disposeFailedState(state);
+      throw error;
+    }
     if (requestedName) {
       try {
         await state.client.request(
@@ -1192,63 +1294,21 @@ function createAcpThreadService({
     if (typeof threadId !== "string" || !threadId) {
       throw acpError("acp_invalid_arguments", "sendInput requires threadId");
     }
-    if (activePrompts.has(threadId)) {
-      throw acpError(
-        "acp_turn_in_progress",
-        "an ACP turn is already running for this thread",
-      );
-    }
-    const state = await ensureState(threadId, { resume: true });
     const prompt = extractPromptInputs(payload);
     if (prompt.length === 0) {
       throw acpError("acp_invalid_arguments", "sendInput requires non-empty input");
     }
-    const started = state.projector.beginPrompt({
-      userText: textFromPrompt(prompt),
-      resumed: false,
-    });
-    const turn = state.projector.currentTurn;
-    state.activeTurnId = started.turnId;
-    const promptPromise = state.client.request(
-      "session/prompt",
-      { sessionId: state.sessionId, prompt },
-      {
-        timeoutMs: promptIdleMs,
-        phase: "session/prompt",
-        onActivity: () => {
-          state.thread.updatedAt = nowSeconds(now);
-        },
-      },
-    );
-    // Identity token for this in-flight prompt: the map only needs to tell
-    // "is this still the active prompt for the thread?" so the promise chain
-    // does not re-enter after a newer prompt took over.
-    const active = { threadId };
-    activePrompts.set(threadId, active);
-    idleTouch(threadId);
-    void promptPromise
-      .then((result) => {
-        if (activePrompts.get(threadId) !== active) return;
-        state.projector.endPrompt({
-          stopReason: result?.stopReason ?? "end_turn",
-        });
-        syncThreadFromProjector(state);
-        state.activeTurnId = null;
-        saveThreadCache(state);
-      })
-      .catch((error) => {
-        if (activePrompts.get(threadId) !== active) return;
-        state.projector.endPrompt({ stopReason: "error", error });
-        syncThreadFromProjector(state);
-        state.activeTurnId = null;
-        saveThreadCache(state);
-      })
-      .finally(() => {
-        if (activePrompts.get(threadId) === active) {
-          activePrompts.delete(threadId);
-        }
-        idleTouch(threadId);
-      });
+    if (activePrompts.has(threadId)) {
+      // Native thread/input accepts input while a turn is running; ACP has no
+      // in-turn steer, so queue it and start the next prompt when this turn
+      // settles instead of failing the followup.
+      const queue = queuedPrompts.get(threadId) ?? [];
+      queue.push(prompt);
+      queuedPrompts.set(threadId, queue);
+      return { queued: true };
+    }
+    const state = await ensureState(threadId, { resume: true });
+    const turn = startPrompt(state, prompt);
     return {
       turn: {
         ...turn,
@@ -1405,6 +1465,7 @@ function createAcpThreadService({
       }
       threads.delete(threadId);
       activePrompts.delete(threadId);
+      queuedPrompts.delete(threadId);
       saveThreadCache(state);
       if (reason === "archive" || reason === "delete") {
         removeCacheEntry(threadId);
@@ -1422,6 +1483,7 @@ function createAcpThreadService({
   async function archiveThread(threadId) {
     browserMcpServer?.revokeThreadToken?.(threadId);
     await closeThread(threadId, { reason: "archive" });
+    removeCacheEntry(threadId);
     browserMcpServer?.forgetThreadKind?.(threadId);
     emitNotification(threadId, {
       method: "thread/archived",
@@ -1532,5 +1594,4 @@ module.exports = {
   choosePermissionOption,
   createAcpThreadService,
   extractPromptInputs,
-  permissionKind,
 };

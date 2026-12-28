@@ -298,7 +298,7 @@ test("sendInput returns the running turn immediately and completes asynchronousl
   await service.closeAll();
 });
 
-test("concurrent sendInput is rejected while a turn is active", async () => {
+test("sendInput while a turn is active queues the input and starts the next prompt when it settles", async () => {
   const { service, notifications, dir } = makeService();
   const created = await service.createThread({
     threadProvider: "codex-acp",
@@ -309,23 +309,38 @@ test("concurrent sendInput is rejected while a turn is active", async () => {
     threadId,
     input: [{ type: "text", text: "slow work" }],
   });
-  await assert.rejects(
-    service.sendInput({ threadId, input: [{ type: "text", text: "again" }] }),
-    (error) => {
-      assert.equal(error.code, "acp_turn_in_progress");
-      return true;
-    },
-  );
+  const queued = await service.sendInput({
+    threadId,
+    input: [{ type: "text", text: "again" }],
+  });
+  assert.deepEqual(queued, { queued: true });
+
   await service.interruptTurn(threadId);
   await waitFor(() =>
     notifications.some(
       (notification) =>
         notification.method === "turn/completed" &&
+        notification.threadId === threadId &&
         notification.params.turn.status === "interrupted",
     ),
   );
+  // The queued prompt starts a fresh turn after the interrupted one settles.
+  await waitFor(() =>
+    notifications.some(
+      (notification) =>
+        notification.method === "turn/completed" &&
+        notification.threadId === threadId &&
+        notification.params.turn.status === "completed",
+    ),
+  );
   const read = await service.readThread(threadId);
+  assert.equal(read.thread.turns.length, 2);
   assert.equal(read.thread.turns[0].status, "interrupted");
+  assert.equal(read.thread.turns[1].status, "completed");
+  const agentMessage = read.thread.turns[1].items.find(
+    (item) => item.type === "agentMessage",
+  );
+  assert.equal(agentMessage.text, "echo:again");
   await service.closeAll();
 });
 
@@ -440,13 +455,29 @@ test("adapter exit mid-prompt fails the turn and keeps the cached history", asyn
   const read = await service.readThread(threadId);
   assert.equal(read.thread.turns[0].status, "failed");
   assert.match(read.thread.turns[0].error.message, /fake adapter crashing/);
-  await assert.rejects(
-    service.sendInput({ threadId, input: [{ type: "text", text: "next" }] }),
-    (error) => {
-      assert.equal(error.code, "acp_not_connected");
-      return true;
-    },
+
+  // The crashed adapter is dropped from the live map, so the next sendInput
+  // resumes the cached session instead of failing forever with
+  // acp_not_connected.
+  const resumed = await service.sendInput({
+    threadId,
+    input: [{ type: "text", text: "next" }],
+  });
+  assert.equal(resumed.turn.status, "running");
+  await waitFor(() =>
+    notifications.some(
+      (notification) =>
+        notification.method === "turn/completed" &&
+        notification.threadId === threadId &&
+        notification.params.turn.status === "completed",
+    ),
   );
+  const afterResume = await service.readThread(threadId);
+  assert.equal(afterResume.thread.turns.length, 2);
+  const lastMessage = afterResume.thread.turns[1].items.find(
+    (item) => item.type === "agentMessage",
+  );
+  assert.equal(lastMessage.text, "echo:next");
   await service.closeAll();
 });
 
@@ -1093,5 +1124,114 @@ test("sendInput folds an inter_agent envelope into the model-visible prompt", as
     agentMessage.text,
     "echo:Inter-agent communication received.\nAuthor: /self\nRecipient: /self/worker\nOperation: spawn_agent\nContent:\ndo the work",
   );
+  await service.closeAll();
+});
+
+test("archive of a cached-only thread removes it from the cache so it cannot come back", async () => {
+  const { service, dir, cachePath } = makeService();
+  const created = await service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  await service.closeAll();
+
+  const restarted = makeService({ dir });
+  assert.equal(restarted.service.isAcpThread(created.thread.id), true);
+  await restarted.service.archiveThread(created.thread.id);
+  assert.equal(restarted.service.isAcpThread(created.thread.id), false);
+  assert.deepEqual(
+    restarted.service.listCachedThreads().map((thread) => thread.id),
+    [],
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const persisted = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+  assert.equal(persisted.threads.length, 0);
+  await restarted.service.closeAll();
+});
+
+test("serviceTier survives a cache round trip", async () => {
+  const dir = tempDir();
+  const stateFile = path.join(dir, "adapter-state.json");
+  const first = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const created = await first.service.createThread({
+    threadProvider: "codex-acp",
+    cwd: dir,
+  });
+  const result = await first.service.request("thread/runConfig/set", {
+    threadId: created.thread.id,
+    runConfig: {
+      model: "fake-model-b",
+      modelProvider: "codex-acp",
+      reasoningEffort: "high",
+      serviceTier: "priority",
+    },
+  });
+  assert.equal(result.runConfig.serviceTier, "priority");
+  const live = await first.service.readThread(created.thread.id);
+  assert.equal(live.thread.serviceTier, "priority");
+  await first.service.closeAll();
+
+  const cache = JSON.parse(fs.readFileSync(path.join(dir, "acp-threads.json"), "utf8"));
+  assert.equal(cache.threads[0].serviceTier, "priority");
+
+  const second = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_STATE_FILE: stateFile },
+      }),
+  });
+  const cached = await second.service.readThread(created.thread.id);
+  assert.equal(cached.thread.serviceTier, "priority");
+  await second.service.sendInput({
+    threadId: created.thread.id,
+    input: [{ type: "text", text: "hello" }],
+  });
+  await waitFor(() =>
+    second.notifications.some(
+      (notification) =>
+        notification.method === "turn/completed" &&
+        notification.threadId === created.thread.id,
+    ),
+  );
+  const resumed = await second.service.readThread(created.thread.id);
+  assert.equal(resumed.thread.serviceTier, "priority");
+  await second.service.closeAll();
+});
+
+test("a failed session/new closes the spawned adapter and revokes the issued MCP token", async () => {
+  const dir = tempDir();
+  const { service, mcp } = makeService({
+    dir,
+    clientFactory: (options) =>
+      createAcpClient({
+        ...options,
+        command: process.execPath,
+        args: [FAKE_ADAPTER],
+        env: { ...options.env, FAKE_ACP_NEW_SESSION_FAIL: "1" },
+      }),
+  });
+  await assert.rejects(
+    service.createThread({ threadProvider: "codex-acp", cwd: dir }),
+    (error) => {
+      assert.equal(error.code, "acp_rpc_error");
+      return true;
+    },
+  );
+  assert.equal(mcp.calls.issued.length, 1);
+  assert.deepEqual(mcp.calls.revoked, [mcp.calls.issued[0].threadId]);
+  assert.equal(service.listCachedThreads().length, 0);
   await service.closeAll();
 });

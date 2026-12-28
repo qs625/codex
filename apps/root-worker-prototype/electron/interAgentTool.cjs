@@ -405,7 +405,12 @@ async function executeInterAgentTool(name, args, deps) {
 }
 
 function isTimeoutError(error) {
-  return Boolean(error) && (error.code === "timeout" || error.timedOut === true);
+  return (
+    Boolean(error) &&
+    (error.code === "timeout" ||
+      error.code === "acp_timeout" ||
+      error.timedOut === true)
+  );
 }
 
 const NATIVE_AGENT_PROVIDER_ID = "native";
@@ -858,6 +863,5 @@ module.exports = {
   INTER_AGENT_TOOL_SPECS,
   executeInterAgentTool,
   isInterAgentToolName,
-  isTimeoutError,
   toolLifecycleStatus,
 };

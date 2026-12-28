@@ -5,6 +5,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 const { createRootAgentPathGate } = require("../rootAgentPathGate.cjs");
 const { InterAgentStore } = require("../interAgentStore.cjs");
+const { applyAcpThreadRunConfig } = require("./acpRunConfig.cjs");
 
 const mainSource = readFileSync(join(__dirname, "..", "main.cjs"), "utf8");
 
@@ -131,6 +132,7 @@ test("codex:createThread routes ACP providers to the ACP service and keeps nativ
       getStore: () => store,
       liveAgentPaths: () => [],
     }),
+    applyAcpThreadRunConfig,
     normalizeThread: (thread, value) => ({ ...thread, runtime: value }),
     buildCreateThreadStartParams: (payload) => ({ ...payload }),
     appServerClient: {
@@ -207,6 +209,88 @@ test("codex:createThread routes ACP providers to the ACP service and keeps nativ
   store.dispose();
 });
 
+test("codex:createThread applies model/effort overrides to a new ACP root thread", async () => {
+  const store = new InterAgentStore({ filePath: ":memory:", now: () => 1_000 });
+  const runConfigCalls = [];
+  const runtimes = [];
+  const handler = loadHandler("codex:createThread", {
+    app: { getPath: () => "/user-data" },
+    fs: { mkdir: async () => {} },
+    ensureDefaultWorkspace: async () => {},
+    buildChatCompatCwd: () => "/chat-cwd",
+    resolveInitialThreadName: (payload) => payload?.name ?? null,
+    acpProviderCatalog: { has: (id) => id === "codex-acp" },
+    acpThreadService: {
+      async createThread(payload) {
+        return {
+          thread: {
+            id: "acp-override",
+            name: payload.name,
+            cwd: payload.cwd,
+            model: "fake-model-a",
+            modelProvider: "codex-acp",
+            reasoningEffort: "low",
+          },
+        };
+      },
+      async setRunConfig(payload) {
+        runConfigCalls.push(payload);
+        return {
+          runConfig: {
+            model: payload.runConfig.model || "fake-model-a",
+            modelProvider: payload.runConfig.modelProvider,
+            reasoningEffort: payload.runConfig.reasoningEffort,
+            serviceTier: payload.runConfig.serviceTier,
+          },
+        };
+      },
+    },
+    rememberThreadRuntime: (id, value) => runtimes.push({ id, value }),
+    registerThreadIdentity: () => {},
+    rememberThreadIdentity: () => {},
+    getInterAgentStore: () => store,
+    rootAgentPathGate: createRootAgentPathGate({
+      getStore: () => store,
+      liveAgentPaths: () => [],
+    }),
+    applyAcpThreadRunConfig,
+    normalizeThread: (thread, value) => ({ ...thread, runtime: value }),
+    buildCreateThreadStartParams: (payload) => ({ ...payload }),
+    appServerClient: { async request() { throw new Error("must not hit native app-server"); } },
+  });
+
+  const result = await handler({}, {
+    threadProvider: "codex-acp",
+    threadMode: "project",
+    cwd: "/override-project",
+    name: "ACP override",
+    model: "fake-model-b",
+    reasoningEffort: "high",
+    serviceTier: "priority",
+  });
+  assert.equal(runConfigCalls.length, 1);
+  assert.equal(runConfigCalls[0].threadId, "acp-override");
+  assert.deepEqual(plain(runConfigCalls[0].runConfig), {
+    model: "fake-model-b",
+    modelProvider: "codex-acp",
+    reasoningEffort: "high",
+    serviceTier: "priority",
+  });
+  assert.equal(result.thread.model, "fake-model-b");
+  assert.equal(result.thread.reasoningEffort, "high");
+  assert.equal(result.thread.serviceTier, "priority");
+  assert.deepEqual(plain(runtimes), [{
+    id: "acp-override",
+    value: {
+      model: "fake-model-b",
+      modelProvider: "codex-acp",
+      reasoningEffort: "high",
+      serviceTier: "priority",
+    },
+  }]);
+  store.dispose();
+});
+
 test("codex:createThread rejects a second root for the same cwd and tears down the backend thread", async () => {
   const store = new InterAgentStore({ filePath: ":memory:", now: () => 1_000 });
   store.claimRootIdentity({ agentPath: "/source_workspace", threadId: "existing-root" });
@@ -247,6 +331,7 @@ test("codex:createThread rejects a second root for the same cwd and tears down t
     rememberThreadIdentity: () => {},
     getInterAgentStore: () => store,
     rootAgentPathGate: gate,
+    applyAcpThreadRunConfig,
     normalizeThread: (thread) => thread,
     buildCreateThreadStartParams: (payload) => ({ ...payload }),
     appServerClient: {
@@ -343,6 +428,7 @@ test("codex:createThread rolls back the backend thread when the claim races into
     rememberThreadIdentity: () => {},
     getInterAgentStore: () => store,
     rootAgentPathGate: racingGate,
+    applyAcpThreadRunConfig,
     normalizeThread: (thread) => thread,
     buildCreateThreadStartParams: (payload) => ({ ...payload }),
     appServerClient: {
@@ -518,6 +604,7 @@ function loadBrowserMcpAdapter(sandbox) {
     threadTransport: { isAcpThread: () => false },
     acpProviderCatalog: { has: () => false, get: () => null },
     acpThreadService: null,
+    applyAcpThreadRunConfig,
     ...sandbox,
   });
 }
@@ -536,7 +623,11 @@ test("browserMcpAdapter.startAgentThread creates an ACP child when threadProvide
       },
       async setRunConfig(payload) {
         runConfigs.push(payload);
-        return { runConfig: { model: payload.runConfig.model, reasoningEffort: payload.runConfig.reasoningEffort } };
+        return { runConfig: {
+          model: payload.runConfig.model,
+          reasoningEffort: payload.runConfig.reasoningEffort,
+          serviceTier: payload.runConfig.serviceTier,
+        } };
       },
     },
     rememberThreadRuntime: (id, runtime) => runtimes.push({ id, runtime }),
@@ -549,6 +640,7 @@ test("browserMcpAdapter.startAgentThread creates an ACP child when threadProvide
     threadProvider: "codex-acp",
     model: "o3",
     reasoningEffort: "high",
+    serviceTier: "priority",
   });
   assert.equal(started.thread.id, "acp-child");
   assert.equal(created[0].threadProvider, "codex-acp");
@@ -557,7 +649,7 @@ test("browserMcpAdapter.startAgentThread creates an ACP child when threadProvide
   assert.equal(runConfigs[0].threadId, "acp-child");
   assert.equal(runConfigs[0].runConfig.model, "o3");
   assert.equal(runConfigs[0].runConfig.modelProvider, "codex-acp");
-  assert.deepEqual(plain(runtimes), [{ id: "acp-child", runtime: { model: "o3", modelProvider: "codex-acp", reasoningEffort: "high", serviceTier: null } }]);
+  assert.deepEqual(plain(runtimes), [{ id: "acp-child", runtime: { model: "o3", modelProvider: "codex-acp", reasoningEffort: "high", serviceTier: "priority" } }]);
   assert.deepEqual(identities, ["acp-child"]);
 });
 

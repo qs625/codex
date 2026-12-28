@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const { nowMs, nowSeconds } = require("./acpShared.cjs");
 
 function stableId(prefix, value) {
   const digest = crypto
@@ -9,14 +10,6 @@ function stableId(prefix, value) {
     .digest("hex")
     .slice(0, 16);
   return `${prefix}-${digest}`;
-}
-
-function nowMs(now = Date.now) {
-  return typeof now === "function" ? now() : Date.now();
-}
-
-function nowSeconds(now = Date.now) {
-  return Math.floor(nowMs(now) / 1000);
 }
 
 function contentText(content) {
@@ -1029,12 +1022,9 @@ function createAcpEventProjector({
 }
 
 module.exports = {
-  contentText,
   contextUsageFromAcpUsage,
   createAcpEventProjector,
-  normalizeAcpUsage,
   normalizeStopReason,
   normalizeToolStatus,
-  stableId,
   tokenUsageFromAcpUsage,
 };
