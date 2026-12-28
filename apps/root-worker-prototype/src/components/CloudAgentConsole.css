@@ -249,6 +249,16 @@
   background: rgba(0, 0, 0, 0.04);
 }
 
+/* The config/delete buttons are siblings overlaid on the row, so hovering or
+   focusing them leaves the row itself un-hovered. Keep the row surface lit so
+   the buttons never paint a background of their own. */
+.cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-config:hover) > .cloud-agent-sidebar-row:not(.selected),
+.cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-delete:hover) > .cloud-agent-sidebar-row:not(.selected),
+.cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-config:focus-visible) > .cloud-agent-sidebar-row:not(.selected),
+.cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-delete:focus-visible) > .cloud-agent-sidebar-row:not(.selected) {
+  background: rgba(0, 0, 0, 0.04);
+}
+
 .cloud-agent-sidebar-row.selected {
   background: rgba(0, 0, 0, 0.06);
 }
@@ -312,7 +322,6 @@
 }
 
 .cloud-agent-sidebar-config:hover, .cloud-agent-sidebar-config:focus-visible {
-  background: rgba(28, 25, 23, 0.08);
   color: #18181b;
   outline: none;
 }
@@ -364,7 +373,6 @@
 }
 
 .cloud-agent-sidebar-delete:hover, .cloud-agent-sidebar-delete:focus-visible {
-  background: rgba(185, 28, 28, 0.1);
   color: #b91c1c;
   outline: none;
 }

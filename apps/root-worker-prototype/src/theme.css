@@ -1056,7 +1056,6 @@
 [data-resolved-theme="dark"] .chat-delete-button:focus-visible,
 [data-resolved-theme="dark"] .tree-delete-button:hover,
 [data-resolved-theme="dark"] .tree-delete-button:focus-visible {
-  background: var(--status-danger-bg);
   color: var(--status-danger);
 }
 
@@ -1064,7 +1063,6 @@
 [data-resolved-theme="dark"] .chat-config-button:focus-visible,
 [data-resolved-theme="dark"] .tree-config-button:hover,
 [data-resolved-theme="dark"] .tree-config-button:focus-visible {
-  background: var(--bg-active);
   color: var(--text-primary);
 }
 
@@ -3380,6 +3378,13 @@
   background: var(--bg-hover);
 }
 
+[data-resolved-theme="dark"] .cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-config:hover) > .cloud-agent-sidebar-row:not(.selected),
+[data-resolved-theme="dark"] .cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-delete:hover) > .cloud-agent-sidebar-row:not(.selected),
+[data-resolved-theme="dark"] .cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-config:focus-visible) > .cloud-agent-sidebar-row:not(.selected),
+[data-resolved-theme="dark"] .cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-delete:focus-visible) > .cloud-agent-sidebar-row:not(.selected) {
+  background: var(--bg-hover);
+}
+
 [data-resolved-theme="dark"] .cloud-agent-sidebar-row.selected {
   background: var(--bg-active);
   color: var(--text-primary);
@@ -3398,13 +3403,11 @@
 
 [data-resolved-theme="dark"] .cloud-agent-sidebar-config:hover,
 [data-resolved-theme="dark"] .cloud-agent-sidebar-config:focus-visible {
-  background: var(--bg-active);
   color: var(--text-primary);
 }
 
 [data-resolved-theme="dark"] .cloud-agent-sidebar-delete:hover,
 [data-resolved-theme="dark"] .cloud-agent-sidebar-delete:focus-visible {
-  background: var(--status-danger-bg);
   color: var(--status-danger);
 }
 

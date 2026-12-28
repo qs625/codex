@@ -2,6 +2,7 @@ import test from "node:test";
 import ts from "typescript";
 import assert from "node:assert/strict";
 import {
+  assertCssPropertyAbsent,
   assertCssDeclarations,
   hasCssSelector,
   readCss,
@@ -413,8 +414,29 @@ test("cloud sidebar delete CSS mirrors the local tree hover/focus reveal", () =>
     ".cloud-agent-sidebar-delete:focus-visible",
   ]) {
     assertCssDeclarations(cloudCss, selector, {
-      background: "rgba(185, 28, 28, 0.1)",
       color: "#b91c1c",
+    });
+    assertCssPropertyAbsent(cloudCss, selector, "background");
+  }
+  for (const selector of [
+    ".cloud-agent-sidebar-config:hover",
+    ".cloud-agent-sidebar-config:focus-visible",
+  ]) {
+    assertCssDeclarations(cloudCss, selector, {
+      color: "#18181b",
+    });
+    assertCssPropertyAbsent(cloudCss, selector, "background");
+  }
+  // Hovering/focusing an overlaid action keeps the row's own hover surface
+  // lit instead of giving the button a separate background.
+  for (const selector of [
+    ".cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-config:hover) > .cloud-agent-sidebar-row:not(.selected)",
+    ".cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-delete:hover) > .cloud-agent-sidebar-row:not(.selected)",
+    ".cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-config:focus-visible) > .cloud-agent-sidebar-row:not(.selected)",
+    ".cloud-agent-sidebar-node:has(> .cloud-agent-sidebar-delete:focus-visible) > .cloud-agent-sidebar-row:not(.selected)",
+  ]) {
+    assertCssDeclarations(cloudCss, selector, {
+      background: "rgba(0, 0, 0, 0.04)",
     });
   }
   // The row reserves a right gutter so the name never sits under the config + delete icons.

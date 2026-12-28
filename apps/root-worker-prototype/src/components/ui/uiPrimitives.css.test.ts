@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   assertAnyCssRuleDeclarations,
   assertCssDeclarations,
+  assertCssPropertyAbsent,
   cssRulesFor,
   hasCssSelector,
   readCss,
@@ -238,6 +239,18 @@ test("state recipes match hover, active, selected, error and invalid contracts",
   assertCssDeclarations(primitives, ".ui-row:focus-within .ui-row__actions", {
     display: "inline-flex",
   });
+  // Sidebar row actions share the row's hover background instead of painting
+  // their own surface behind the icons.
+  for (const selector of [
+    ".ui-row__act:hover",
+    ".ui-row__act--danger:hover",
+    ".tree-config-button:hover",
+    ".tree-delete-button:hover",
+    ".chat-config-button:hover",
+    ".chat-delete-button:hover",
+  ]) {
+    assertCssPropertyAbsent(primitives, selector, "background");
+  }
 });
 
 test("all P1 primitive class families are present", () => {

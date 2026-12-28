@@ -1318,7 +1318,6 @@ body.macos-window-chrome
 
 .chat-config-button:hover,
 .chat-config-button:focus-visible {
-  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
@@ -1356,7 +1355,6 @@ body.macos-window-chrome
 
 .chat-delete-button:hover,
 .chat-delete-button:focus-visible {
-  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
   color: var(--status-danger);
 }
 
@@ -1424,7 +1422,6 @@ body.macos-window-chrome
 
 .tree-config-button:hover,
 .tree-config-button:focus-visible {
-  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
@@ -1444,7 +1441,6 @@ body.macos-window-chrome
 
 .tree-delete-button:hover,
 .tree-delete-button:focus-visible {
-  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
   color: var(--status-danger);
 }
 
@@ -9546,39 +9542,9 @@ button.input-fact-content {
 
 /* The row actions are absolutely positioned over the right end of the row, so
    the row reserves no right gutter at rest and the label keeps the full width.
-   While revealed, a scrim behind the icons paints an opaque surface matching
-   the hovered (or selected) row, so the label underneath never shows through
-   the icons and nothing shifts when the actions fade in. */
-.sidebar .tree-node-row:has(> .tree-delete-button)::after {
-  content: "";
-  position: absolute;
-  top: 4px;
-  right: 0;
-  width: 56px;
-  height: 24px;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background:
-    linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-sidebar);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-  z-index: 1;
-}
-
-.sidebar .tree-node-row:has(> .tree-node-button.selected):has(> .tree-delete-button)::after {
-  background:
-    linear-gradient(var(--bg-active), var(--bg-active)), var(--bg-sidebar);
-}
-
-.sidebar .tree-node-row:has(> .tree-node-button.selected):hover::after {
-  background:
-    linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-sidebar);
-}
-
-.sidebar .tree-node > .tree-node-row:has(> .tree-delete-button):hover::after,
-.sidebar .tree-node > .tree-node-row:has(> .tree-delete-button):focus-within::after {
-  opacity: 1;
-}
+   While the actions are revealed the row button reserves a right gutter so the
+   label never flows under the icons; the icons themselves paint no background,
+   so only the row's own hover/selected surface is visible. */
 
 .sidebar .tree-node > .tree-node-row > .tree-node-button {
   position: relative;
@@ -9596,6 +9562,20 @@ button.input-fact-content {
   text-align: left;
   cursor: pointer;
   box-sizing: border-box;
+}
+
+.sidebar .tree-node > .tree-node-row:has(> .tree-delete-button):hover > .tree-node-button,
+.sidebar .tree-node > .tree-node-row:has(> .tree-delete-button):focus-within > .tree-node-button {
+  padding-right: 56px;
+}
+
+/* While the pointer or keyboard focus is on the overlaid action buttons the
+   row button itself is no longer hovered, so paint the row surface here. That
+   keeps the row highlight visible without giving the buttons a background. */
+.sidebar .tree-node > .tree-node-row:hover > .tree-node-button:not(.selected),
+.sidebar .tree-node > .tree-node-row:focus-within > .tree-node-button:not(.selected) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .sidebar .tree-node > .tree-node-row > .tree-node-button:disabled {
@@ -9687,8 +9667,8 @@ button.input-fact-content {
 /* All thread rows (root + every subagent) reveal the config/delete actions on
    hover or keyboard focus. The actions are absolutely positioned over the
    right end of the row: at rest the row reserves no right gutter so the label
-   keeps the full width, and while revealed the buttons paint an opaque surface
-   matching the hovered row so the label underneath never shows through. */
+   keeps the full width, and while revealed the row button reserves that gutter
+   and the buttons stay transparent so the row's hover background shows through. */
 .sidebar .tree-node > .tree-node-row:hover > .tree-delete-button:not(:disabled),
 .sidebar .tree-node > .tree-node-row:focus-within > .tree-delete-button:not(:disabled),
 .sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-config-button + .tree-delete-button:not(:disabled),
