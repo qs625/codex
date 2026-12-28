@@ -1381,7 +1381,7 @@ async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes(
             .combined(),
         Some("first".to_string())
     );
-    assert_eq!(fs.read_count(&first.abs()), 1);
+    assert_eq!(fs.read_count(&first), 1);
 
     fs::write(&second, "second").unwrap();
     assert_eq!(
@@ -1392,7 +1392,7 @@ async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes(
             .combined(),
         Some("first\n\nsecond".to_string())
     );
-    assert_eq!(fs.read_count(&first.abs()), 2);
+    assert_eq!(fs.read_count(&first), 2);
 
     config.project_doc_max_bytes = 5;
     assert_eq!(
@@ -1403,7 +1403,7 @@ async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes(
             .combined(),
         Some("first".to_string())
     );
-    assert_eq!(fs.read_count(&first.abs()), 3);
+    assert_eq!(fs.read_count(&first), 3);
 
     let fallback = tmp.path().join("PROJECT.md");
     fs::write(&fallback, "fallback").unwrap();
@@ -1417,7 +1417,7 @@ async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes(
             .combined(),
         Some("fallback\n\nfirst\n\nsecond".to_string())
     );
-    assert_eq!(fs.read_count(&first.abs()), 4);
+    assert_eq!(fs.read_count(&first), 4);
 
     fs::remove_file(&second).unwrap();
     assert_eq!(
@@ -1428,7 +1428,7 @@ async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes(
             .combined(),
         Some("fallback\n\nfirst".to_string())
     );
-    assert_eq!(fs.read_count(&first.abs()), 5);
+    assert_eq!(fs.read_count(&first), 5);
 }
 
 #[tokio::test]
