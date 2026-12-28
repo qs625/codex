@@ -3236,3 +3236,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T69-140（a8199955，owner_dev_5，dev-5，fix/t69-140-client-update @ sia/main）：clientUpdateFeed P2-3/2-6 + P3-1/2/5。
 - 在途：T69-137（owner_dev_3，renderer P2）、T69-138（owner_dev_4，Rust P2）、T69-139（owner_dev_2）、T69-140（owner_dev_5）。
 - 待办：T69-136 P3-3（classifier unreachable 重构）/ P3-5（already-archived typed error）/ P3-9（role-base helper）另开（避免与 T69-138 冲突，等其合并后派）。
+
+## 2026-12-28 13:05 T69-137 合并 main 96f24470b6；main CI 447 手动触发
+
+- T69-137（owner_dev_3，56daa13fa1，21 文件 +160/-717，分支 CI 1278530850306 succeeded 899s 8/8）→ PM review（configWorkspaceSections 删除 + configNavGroups 测试派生；FIELD_DEFINITIONS 静态表 + labelKey；pageTitle/pageHeadingIdFor 复用；350+ 行旧 analysis 死 CSS 删 + theme.test dead-selector 清单 31 类；RightPanel todoItems + App buildCurrentThreadTodoItems + lib/thread.ts 删除；ThreadAnalysisPanel expandedSection + useCallback + monitors.totalCount/eventCount；5 i18n key 删；Compact navCompact；INTER_AGENT_COLLAPSED_MAX_CHARS；InterAgentOrderedContent 死 props；ConfigWorkspace.css 重复声明）→ merge --no-ff → sia/main 96f24470b6 → push。
+- main push 后 morpheus ci 未自动触发（等 2 分钟 runs list 仍只有 445/446）→ 手动 `codebase pipeline run` 触发 main CI 447（1278591713794 @96f24470b6）。
+- 在途：T69-138（owner_dev_4，fix/t69-138-rust-p2，未见提交）、T69-139（owner_dev_2，fix/t69-139-acp-p1，未见提交）、T69-140（owner_dev_5，f797fc610e + c7e0c70c4f，分支 CI 待查）。
