@@ -3485,3 +3485,7 @@ Earlier records are archived verbatim and do not override the active queue:
 
 - owner_dev_2：选定最小方案 = Turn.items: Vec<ThreadItem> 改为 COW 共享包装（内部 Arc<Vec<ThreadItem>> + Deref/DerefMut + 手写 serde 输出数组），wire schema/TS 不变（ThreadExport 用 schemars(with)/ts(as) 保持 items: Array<ThreadItem>）；thread.turns = turns.as_ref().clone() 只克隆 49 个 Turn 小字段 + Arc bump（预计 14ms → ~0.05ms）；MCP image 裁剪/effective init context 恢复/active command exit reconcile 均先只读预检、只对受影响 turn 做 Arc::make_mut。预计 30-45 分钟出 commit + CI。
 - 07:10 前 dev-2 无改动是 owner 在做只读调研/方案比对，非被打断。
+## 2026-12-29 08:05 T69-177 进度：owner_dev_2 完成调用点审计，开始落代码
+
+- owner_dev_2：确认 schemars/ts-rs 字段级 with/as 可保持 wire schema items: Array<ThreadItem>；统计 Turn 字面量约 70 处、赋值约 20 处、&mut turn.items 约 10 处（mcp_image_payload / reconcile_exit / restore_init_context 三处需先只读预检再 make_mut）。因不能本地 cargo 编译，先一次性审计全部调用点再改；预计 20-30 分钟提交并触发 CI。
+- 提醒：owner 若范围过大可先做最小子集先让 CI 跑起来。
