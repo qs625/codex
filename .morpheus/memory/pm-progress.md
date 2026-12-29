@@ -3500,3 +3500,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-177 追加 af9732ca8a（让 clone 成本基准 eprintln 出现在 CI 日志；分支 CI 1279134987778 succeeded 407s，875 passed）→ merge --no-ff → sia/main 83518f2907；触发 Capsule 131（run 1279117329666 @83518f2907）。
 - main CI 476（1279135698690 @d38f9a2464）succeeded 626s 8/8。
 - 下一步：Capsule 131 成功后下载/解包/select-candidate/request_runtime_restart，再看 lap 里 view_proj_turns_copy_ms 是否降到亚毫秒。
+## 2026-12-29 09:14–09:27 Capsule 131（324b2a84，main 83518f2907）CI 构建成功（554s）并激活
+
+- Capsule 131（run 1279117329666 @83518f2907）：09:14 触发，09:25 succeeded 554s（21 steps）。
+- 下载 /tmp/capsule131/3831262085/morpheus-capsule-83518f290-arm64.tar.gz → 解两层 → capsule-1798507364806-facf5e4b08c1e82d（releaseId sha256:324b2a8430357465bc1d1f11eb7aff7358c5b501d6f43f8bc4ab0b04195251ba，sourceCommit 83518f29075611bd5599f87e0e639981a7447789，288 entries）→ cp incoming → select-candidate rev 553579 → request_runtime_restart → 重启后 rev 553581，current/directChild(pid 9652) 均 324b2a84，incoming 清空，diag None。
+- Capsule 131 含：T69-177 Turn.items COW（clone 326µs→5.5µs 基准，线上 view_proj_turns_copy_ms 预期亚毫秒）、T69-172 restart-history 增量、T69-175 run-config tail scan 跳过、T69-176 指令缓存、T69-170/171/155/164/166/167。
+- 下一步：等用户/采样看新 lap 里 view_proj_turns_copy_ms / persisted_history / load_snapshot / instr 是否按预期下降。
