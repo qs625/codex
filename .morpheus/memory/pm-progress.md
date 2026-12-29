@@ -3700,3 +3700,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-203 追加 commit 1de1dbf6ad：InstructionCache 按 cache_namespace 分桶（每桶 64 逐出最旧）+ 跨 namespace 隔离测试；CI 1279834552322 首轮 7/8 绿，App-server account tests 8 个测试 sqlite pool timed out（非相关）→ owner_dev_7 retry 失败 job，running。
 - T69-198（dev-8）：重启后 dev-8 工作区干净（无改动），已重新 followup 完整 brief 继续。
 - 用户 22:01 Lark「什么进度了」→ lark_add_reaction OnIt + lark_reply_message 进度总结（已合并 T69-189/190/200/188/199/197/201/202/192 + 四审计；在途 T69-203/198；main CI 493；Capsule 133 生效；两个待定方向）。
+## 2026-12-29 22:10 T69-203 合并 main cd9d9ca4b9；main CI 494 触发
+
+- T69-203（owner_dev_7，1de1dbf6ad，2 文件 +257/-12）：InstructionCache 外层按 cache_namespace 分桶、每桶容量 64、桶内按 generation 逐出最旧（HasCacheNamespace trait），替代两处 BTreeMap+clear；+ assembly/discovery 跨 namespace 隔离测试与容量逐出测试。CI 1279834552322 succeeded 1526s 8/8（首轮 App-server account tests 8 个测试 sqlite pool timed out 重试通过）→ merge --no-ff main cd9d9ca4b9。
+- main CI 493 cancel；main CI 494（1279734990338 @cd9d9ca4b9）running。
+- 在途：T69-198（dev-8）。
