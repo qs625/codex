@@ -3511,3 +3511,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 09:26:23 telebot 冷读（Capsule 131，projected_resume_applied=false，冷恢复）：handler 580.4，auto_resume 547.4（resume_full_store_read 136.8 + resume_full_restore 350.0 其中 spawn_thread 约 32/冷启动较大），view 31.0（turns lookup 23.7 + turns_copy 0.008ms ← 之前 2.66ms），persisted_history 0.00004。
 - COW 生效：turns copy 从 2.66ms 降到 0.008ms（约 300x）；基准测试 deep_copy 326µs → shared_clone 5.5µs（59x）。
 - 剩余大头：冷恢复 resume_full_store_read 137ms + resume_full_restore 350ms（冷 spawn），以及 live 路径 turns lookup（miss 时 23.7ms）。
+## 2026-12-29 09:28–09:32 派 T69-178（冷恢复 spawn 成本：auth_mcp 209ms / session_setup 77ms / serial_tail 89ms）
+
+- 09:26:23 telebot 冷读（Capsule 131）session_spawn_phases：total 347.0 = session_new 297.6（auth_mcp 208.8 / compute_auth_statuses 208.8、serial_tail 88.7、session_setup 76.6、setup_display_history 9.8、setup_hooks 7.7、setup_stored_head 6.8）+ user_instructions 46.2（T69-176 缓存后仍 46ms，需查）+ skills_prewarm 0.2；resume_full_store_read 136.8。
+- 派 T69-178（owner_dev_8，任务 e545db9d-ad08-42eb-bee1-880197860afc，只读）：auth_mcp/compute_auth_statuses、session_setup/serial_tail、user_instructions 与缓存关系、resume_full_store_read 组成，产出 /tmp/t69-178-report.md。
+- 任务面板清理：T69-176 置 done；剩余非 done = T69-134(todo 旧审计)、T69-32(doing 决策)、T66-138/T66-67(决策 todo)、goal(doing)。
