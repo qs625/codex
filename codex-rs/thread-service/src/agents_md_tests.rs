@@ -1516,7 +1516,7 @@ async fn instruction_discovery_cache_reuses_missing_probes_and_refreshes_file_me
     let metadata_count = fs.metadata_count(&first);
     let canonicalize_count = fs.canonicalize_count(&first);
     let missing_override = tmp.path().join(LOCAL_AGENTS_MD_FILENAME);
-    let missing_override_metadata_count = fs.metadata_count(&missing_override);
+    let missing_override_metadata_count = fs.metadata_count(&missing_override.abs());
 
     assert_eq!(
         manager
@@ -1529,7 +1529,7 @@ async fn instruction_discovery_cache_reuses_missing_probes_and_refreshes_file_me
     assert_eq!(fs.metadata_count(&first), metadata_count + 1);
     assert_eq!(fs.canonicalize_count(&first), canonicalize_count);
     assert_eq!(
-        fs.metadata_count(&missing_override),
+        fs.metadata_count(&missing_override.abs()),
         missing_override_metadata_count
     );
 
