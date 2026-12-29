@@ -113,20 +113,62 @@ pub async fn present_role_file_path(
 /// is empty and therefore still falls back to durable metadata when read.
 pub async fn ensure_role_file_exists(rollout_path: &Path) -> std::io::Result<PathBuf> {
     let path = role_file_path_for_rollout(rollout_path);
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    match tokio::fs::OpenOptions::new()
+    // Fast path: the container directory and `role.md` already exist for every
+    // resumed thread, so one `create_new` open is enough. Creating the parent
+    // unconditionally first would add a directory-stat walk (and possibly an
+    // mkdir attempt) to every cold resume for a file that is already there.
+    let first = tokio::fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(&path)
-        .await
-    {
+        .await;
+    match first {
         Ok(_) => {}
         Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            // The thread container has not been materialized yet (or the rollout
+            // path is an external directory): create the parent and retry once.
+            if let Some(parent) = path.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+            match tokio::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&path)
+                .await
+            {
+                Ok(_) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(err) => return Err(err),
+            }
+        }
         Err(err) => return Err(err),
     }
     Ok(path)
+}
+
+/// Ensure the thread's `role.md` exists and return its parsed contents in one
+/// step.
+///
+/// A resumed thread's role file is already in place and unchanged, so the
+/// common case is a single read: no parent-directory creation and no separate
+/// `create_new` open. Only a confirmed miss creates the placeholder that
+/// exact-file sandbox grants bind to, exactly like [`ensure_role_file_exists`].
+pub async fn ensure_and_read_role_file(
+    rollout_path: &Path,
+) -> std::io::Result<(PathBuf, Option<RoleFile>)> {
+    let path = role_file_path_for_rollout(rollout_path);
+    match tokio::fs::read_to_string(&path).await {
+        Ok(contents) => {
+            let role = parse_role_file(&contents);
+            Ok((path, role.has_content().then_some(role)))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            ensure_role_file_exists(rollout_path).await?;
+            Ok((path, None))
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Copy a source thread's `role.md` into a forked thread's rollout container.
@@ -386,6 +428,84 @@ mod tests {
             .join("compact-000000.jsonl");
 
         assert_eq!(present_role_file_path(&rollout, None).await, None);
+    }
+
+    #[tokio::test]
+    async fn ensure_role_file_exists_preserves_an_existing_role_file() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let rollout = temp
+            .path()
+            .join("rollout-existing")
+            .join("compact-000000.jsonl");
+        write_role_file(&rollout, Some("Existing role."), "Keep these instructions.")
+            .await
+            .expect("write role");
+        let before = std::fs::read_to_string(role_file_path_for_rollout(&rollout))
+            .expect("read existing role");
+
+        let path = ensure_role_file_exists(&rollout)
+            .await
+            .expect("ensure an existing role file");
+
+        assert_eq!(path, role_file_path_for_rollout(&rollout));
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read role after ensure"),
+            before,
+            "the fast path must not truncate or rewrite an existing role file"
+        );
+    }
+
+    #[tokio::test]
+    async fn ensure_and_read_role_file_reads_an_existing_role_without_rewriting_it() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let rollout = temp
+            .path()
+            .join("rollout-role")
+            .join("compact-000000.jsonl");
+        write_role_file(&rollout, Some("Existing role."), "Existing instructions.")
+            .await
+            .expect("write role");
+        let before = std::fs::read_to_string(role_file_path_for_rollout(&rollout))
+            .expect("read existing role");
+
+        let (path, role) = ensure_and_read_role_file(&rollout)
+            .await
+            .expect("ensure and read existing role");
+
+        assert_eq!(path, role_file_path_for_rollout(&rollout));
+        let role = role.expect("existing role must be parsed");
+        assert_eq!(role.description.as_deref(), Some("Existing role."));
+        assert_eq!(
+            role.instructions.as_deref(),
+            Some("Existing instructions.")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read role after ensure"),
+            before,
+            "the read-first path must leave the existing role file byte-identical"
+        );
+    }
+
+    #[tokio::test]
+    async fn ensure_and_read_role_file_creates_an_empty_placeholder_when_missing() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let rollout = temp
+            .path()
+            .join("rollout-new")
+            .join("compact-000000.jsonl");
+
+        let (path, role) = ensure_and_read_role_file(&rollout)
+            .await
+            .expect("ensure and read missing role");
+
+        assert_eq!(path, role_file_path_for_rollout(&rollout));
+        assert_eq!(role, None, "a fresh placeholder has no usable role");
+        assert!(
+            std::fs::read_to_string(&path)
+                .expect("read placeholder")
+                .is_empty(),
+            "the placeholder must stay empty so durable metadata is used"
+        );
     }
 
     #[tokio::test]
