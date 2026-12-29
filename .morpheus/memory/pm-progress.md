@@ -3557,3 +3557,9 @@ Earlier records are archived verbatim and do not override the active queue:
 
 - T69-184（owner_dev_3，158c03a231 + 1c97f1b9b1，12 文件 +645/-63）：usePanelResizeController rAF coalescer + innerWidth 未变不 setState + clamp 等值 guard；ConversationVirtualList createConversationResizeSettle（2 帧无宽度变化 flush deferred 测量，删 flushSync，隐藏恢复豁免，syncViewport skipWhenHeightUnchanged）；Panels paneHeight rAF + 等值 guard；applicationWindow.cjs syncBrowserViews lastAppliedBounds + childOrderMatches + content size 早退 + setTimeout 合并；P1 ComposerUsageFooter/RunConfigPicker/AppAnnotation rAF、ConfigWorkspace/ProjectTaskBoardPanel 等值 guard。分支 CI 1279380971522 @1c97f1b9b1 8/8 绿（Frontend 3634/0 fail）。merge → main 29ebc0ac01，main CI 482（1279229196034）running。
 - T69-185（owner_dev_8，0df149647e，feat/t69-185-visible-update-entry）：ClientUpdateAction.tsx（启动静默检查 + 30min interval + focus/visibility 5min 节流 + in-flight 去重；available → 「有新版本 vX → 更新」按钮，点击 install → 重启；无更新返回 null）+ AppPreferences 同行右侧 + AppPreferences.css + i18n 3 key×2 + package.json/Info.plist 1.0.1 + ClientUpdateAction.test.tsx 5 测试。分支 CI 1279211180034 running。待绿后 merge → 触发 morpheus client release 重新上传 latest-mac.yml（1.0.1）。
+## 2026-12-29 14:00–14:10 T69-185 合并（main 2b2d1b5dbe）；main CI 483 失败 1 个既有 flaky（T69-186）
+
+- T69-185（owner_dev_8，0df149647e，7 文件 +645/-4）分支 CI 1279211180034 succeeded 557s 8/8 → merge --no-ff → sia/main 2b2d1b5dbe，cancel 482，触发 main CI 483（1279195094530）。
+- 483：Thread service lib tests failed 1/1100：session::tests::role_file_survives_compact_and_resume_metadata（context_and_history.rs:1241）。原因：tempdir 路径 /tmp/.tmpV4rguL 含 "rg"，测试对 "## Maintaining This Role" 之后整段做 !contains("rg") 误判（T69-117 引入的既有 flaky，与本批无关）。
+- 派 T69-186（owner_dev_3，a533bf1d，fix/t69-186-role-file-test-flake）：断言前剥离 Role file 路径行，只对 guidance 段做 !contains；排查同 crate 同类模式。
+- 下一步：186 合并 → main CI 绿 → 触发 morpheus client release（1.0.1 feed）→ 构建 Capsule 133（含 T69-184/185/186）并激活。
