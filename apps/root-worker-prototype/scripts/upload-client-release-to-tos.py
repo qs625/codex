@@ -14,7 +14,11 @@ Given a packaged ZIP this script:
   1. computes its size and sha512 (base64, the format `latest-mac.yml` uses),
   2. renders `latest-mac.yml` (version / files[] / path / sha512 / releaseDate),
   3. PUTs the ZIP to `client-release/<zip name>`,
-  4. PUTs the manifest to `client-release/latest-mac.yml` (unless `--no-latest`).
+  4. when `--dmg` is given, PUTs the DMG to `client-release/<dmg name>` and to
+     `client-release/Root-Worker-Prototype-latest-arm64.dmg`, and records
+     dmgPath / dmgSha512 / dmgSize in `latest-mac.yml`,
+  5. when `--install-script` is given, PUTs it to `client-release/install.sh`,
+  6. PUTs the manifest to `client-release/latest-mac.yml` (unless `--no-latest`).
 
 Objects are written with path-style S3 SigV4, matching
 `morpheus-control/scripts/mirror_app_server_to_tos.py` and
@@ -62,7 +66,12 @@ DEFAULT_DOWNLOAD_BASE_URL = (
 )
 LATEST_FILE = "latest-mac.yml"
 ZIP_CONTENT_TYPE = "application/zip"
+DMG_CONTENT_TYPE = "application/octet-stream"
+INSTALL_SCRIPT_CONTENT_TYPE = "text/x-shellscript; charset=utf-8"
 MANIFEST_CONTENT_TYPE = "text/yaml; charset=utf-8"
+# Stable object names consumed by the one-line first-install script.
+LATEST_DMG_NAME = "Root-Worker-Prototype-latest-arm64.dmg"
+INSTALL_SCRIPT_NAME = "install.sh"
 
 REGION_ENDPOINTS = {
     "china-east": ("https://tos-s3-cn-east.byted.org", "cn-east"),
@@ -239,6 +248,9 @@ def build_latest_mac_yml(
     sha512: str,
     size: int,
     download_base_url: str,
+    dmg_path: str | None = None,
+    dmg_sha512: str | None = None,
+    dmg_size: int | None = None,
     release_date: str | None = None,
 ) -> str:
     """Render a `latest-mac.yml` accepted by `clientUpdateFeed.parseLatestMacYml`."""
@@ -251,6 +263,17 @@ def build_latest_mac_yml(
         die(f"zip size must be a positive integer, received {size!r}")
     if not re.match(r"^[A-Za-z0-9+/]{86}==$", sha512):
         die("sha512 must be a base64 digest of 64 bytes")
+    dmg_lines = ""
+    if dmg_path is not None:
+        if not dmg_sha512 or not re.match(r"^[A-Za-z0-9+/]{86}==$", dmg_sha512):
+            die("dmg sha512 must be a base64 digest of 64 bytes")
+        if not isinstance(dmg_size, int) or dmg_size <= 0:
+            die(f"dmg size must be a positive integer, received {dmg_size!r}")
+        dmg_lines = (
+            f"dmgPath: {validate_release_name(dmg_path)}\n"
+            f"dmgSha512: {dmg_sha512}\n"
+            f"dmgSize: {dmg_size}\n"
+        )
     release_date = release_date or iso_now()
     return (
         f"version: {normalized_version}\n"
@@ -260,6 +283,7 @@ def build_latest_mac_yml(
         f"    size: {size}\n"
         f"path: {normalized_name}\n"
         f"sha512: {sha512}\n"
+        f"{dmg_lines}"
         f"releaseDate: '{release_date}'\n"
     )
 
@@ -273,26 +297,66 @@ def plan_uploads(
     zip_size: int,
     zip_sha512: str,
     manifest_sha512: str,
+    dmg_name: str | None = None,
+    dmg_size: int = 0,
+    dmg_sha512: str = "",
+    install_script_size: int | None = None,
+    install_script_sha512: str | None = None,
 ) -> list[dict[str, object]]:
     prefix = prefix.strip("/")
-    zip_key = f"{prefix}/{zip_name}" if prefix else zip_name
-    manifest_key = f"{prefix}/{LATEST_FILE}" if prefix else LATEST_FILE
-    return [
+
+    def key_for(name: str) -> str:
+        return f"{prefix}/{name}" if prefix else name
+
+    uploads: list[dict[str, object]] = [
         {
             "kind": "zip",
             "bucket": bucket,
-            "key": zip_key,
+            "key": key_for(zip_name),
             "bytes": zip_size,
             "sha512": zip_sha512,
-        },
+        }
+    ]
+    if dmg_name is not None:
+        uploads.append(
+            {
+                "kind": "dmg",
+                "bucket": bucket,
+                "key": key_for(dmg_name),
+                "bytes": dmg_size,
+                "sha512": dmg_sha512,
+            }
+        )
+        if dmg_name != LATEST_DMG_NAME:
+            uploads.append(
+                {
+                    "kind": "dmg-latest",
+                    "bucket": bucket,
+                    "key": key_for(LATEST_DMG_NAME),
+                    "bytes": dmg_size,
+                    "sha512": dmg_sha512,
+                }
+            )
+    if install_script_size is not None:
+        uploads.append(
+            {
+                "kind": "install-script",
+                "bucket": bucket,
+                "key": key_for(INSTALL_SCRIPT_NAME),
+                "bytes": install_script_size,
+                "sha512": install_script_sha512 or "",
+            }
+        )
+    uploads.append(
         {
             "kind": "manifest",
             "bucket": bucket,
-            "key": manifest_key,
+            "key": key_for(LATEST_FILE),
             "bytes": len(manifest_body),
             "sha512": manifest_sha512,
-        },
-    ]
+        }
+    )
+    return uploads
 
 
 def main() -> int:
@@ -306,6 +370,16 @@ def main() -> int:
     parser.add_argument(
         "--zip-name",
         help="object/file name inside client-release/ (default: the ZIP basename)",
+    )
+    parser.add_argument(
+        "--dmg",
+        type=Path,
+        help="optional macOS DMG to publish as the latest first-install image",
+    )
+    parser.add_argument(
+        "--install-script",
+        type=Path,
+        help="optional first-install script published as client-release/install.sh",
     )
     parser.add_argument(
         "--bucket",
@@ -376,6 +450,30 @@ def main() -> int:
     if not zip_name.lower().endswith(".zip"):
         die(f"release file name {zip_name!r} must end with .zip")
 
+    dmg_path: Path | None = args.dmg
+    dmg_name: str | None = None
+    dmg_size = 0
+    dmg_sha512 = ""
+    if dmg_path is not None:
+        if not dmg_path.is_file():
+            die(f"dmg not found: {dmg_path}")
+        dmg_size = dmg_path.stat().st_size
+        if dmg_size <= 0:
+            die(f"dmg is empty: {dmg_path}")
+        dmg_name = validate_release_name(dmg_path.name)
+        if not dmg_name.lower().endswith(".dmg"):
+            die(f"dmg file name {dmg_name!r} must end with .dmg")
+
+    install_script_path: Path | None = args.install_script
+    install_script_size: int | None = None
+    install_script_sha512: str | None = None
+    if install_script_path is not None:
+        if not install_script_path.is_file():
+            die(f"install script not found: {install_script_path}")
+        install_script_size = install_script_path.stat().st_size
+        if install_script_size <= 0:
+            die(f"install script is empty: {install_script_path}")
+
     normalized_region = args.region.strip().lower().replace("_", "-")
     if args.endpoint:
         endpoint = args.endpoint.rstrip("/")
@@ -394,12 +492,19 @@ def main() -> int:
         )
 
     zip_sha512 = sha512_base64(zip_path)
+    if dmg_path is not None:
+        dmg_sha512 = sha512_base64(dmg_path)
+    if install_script_path is not None:
+        install_script_sha512 = hashlib.sha512(install_script_path.read_bytes()).hexdigest()
     manifest = build_latest_mac_yml(
         version=version,
         zip_name=zip_name,
         sha512=zip_sha512,
         size=zip_size,
         download_base_url=args.download_base_url,
+        dmg_path=LATEST_DMG_NAME if dmg_path is not None else None,
+        dmg_sha512=dmg_sha512 if dmg_path is not None else None,
+        dmg_size=dmg_size if dmg_path is not None else None,
     )
     manifest_body = manifest.encode("utf-8")
     manifest_sha512 = hashlib.sha512(manifest_body).hexdigest()
@@ -418,6 +523,11 @@ def main() -> int:
         zip_size=zip_size,
         zip_sha512=zip_sha512,
         manifest_sha512=manifest_sha512,
+        dmg_name=dmg_name,
+        dmg_size=dmg_size,
+        dmg_sha512=dmg_sha512,
+        install_script_size=install_script_size,
+        install_script_sha512=install_script_sha512,
     )
     if args.no_latest:
         uploads = [upload for upload in uploads if upload["kind"] != "manifest"]
@@ -427,25 +537,31 @@ def main() -> int:
         f"zip {zip_path} ({zip_size} bytes, sha512={zip_sha512}) "
         f"-> s3://{args.bucket}/{zip_key}"
     )
-    put_object(
-        endpoint=endpoint,
-        region=region,
-        bucket=args.bucket,
-        key=zip_key,
-        body=zip_path.read_bytes(),
-        content_type=ZIP_CONTENT_TYPE,
-        access_key=args.access_key or "",
-        secret_key=args.secret_key or "",
-        dry_run=args.dry_run,
-    )
-    for upload in uploads[1:]:
+    for upload in uploads:
+        kind = upload["kind"]
+        if kind == "zip":
+            body = zip_path.read_bytes()
+            content_type = ZIP_CONTENT_TYPE
+        elif kind in ("dmg", "dmg-latest"):
+            assert dmg_path is not None
+            body = dmg_path.read_bytes()
+            content_type = DMG_CONTENT_TYPE
+        elif kind == "install-script":
+            assert install_script_path is not None
+            body = install_script_path.read_bytes()
+            content_type = INSTALL_SCRIPT_CONTENT_TYPE
+        elif kind == "manifest":
+            body = manifest_body
+            content_type = MANIFEST_CONTENT_TYPE
+        else:
+            die(f"unknown upload kind {kind!r}")
         put_object(
             endpoint=endpoint,
             region=region,
             bucket=args.bucket,
             key=upload["key"],
-            body=manifest_body,
-            content_type=MANIFEST_CONTENT_TYPE,
+            body=body,
+            content_type=content_type,
             access_key=args.access_key or "",
             secret_key=args.secret_key or "",
             dry_run=args.dry_run,
