@@ -5,14 +5,24 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { localeStore } from "../i18n";
 import { assertCssDeclarations, readCss } from "../test/cssSource";
 import { jsxElements, parseSourceFile } from "../test/tsxSource";
-import type { ClientUpdateCheckState } from "../lib/clientUpdate";
+import {
+  clientUpdateErrorMessage,
+  type ClientUpdateCheckState,
+  type ClientUpdateInstallState,
+} from "../lib/clientUpdate";
+import type { ClientUpdateActionState } from "./ClientUpdateAction";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 const {
   CLIENT_UPDATE_CHECK_INTERVAL_MS,
   CLIENT_UPDATE_FOCUS_MIN_INTERVAL_MS,
   ClientUpdateAction,
+  ClientUpdateActionContent,
+  INITIAL_CLIENT_UPDATE_ACTION_STATE,
   clientUpdateActionView,
+  reduceClientUpdateActionState,
+  runClientUpdateActionInstall,
+  runClientUpdateActionRestart,
   startClientUpdateCheckScheduler,
 } = await import("./ClientUpdateAction");
 
@@ -37,21 +47,21 @@ test("ClientUpdateAction view is hidden unless an update is available", () => {
     };
     assert.deepEqual(
       clientUpdateActionView({ ...base, checkState: { kind: "upToDate" } }),
-      { mode: "hidden", label: "", actionLabel: "", disabled: true },
+      { mode: "hidden", label: "", actionLabel: "", disabled: true, error: null },
     );
     assert.deepEqual(
       clientUpdateActionView({
         ...base,
         checkState: { kind: "unavailable", reason: "disabled" },
       }),
-      { mode: "hidden", label: "", actionLabel: "", disabled: true },
+      { mode: "hidden", label: "", actionLabel: "", disabled: true, error: null },
     );
     assert.deepEqual(
       clientUpdateActionView({
         ...base,
         checkState: { kind: "error", message: "Could not check for updates" },
       }),
-      { mode: "hidden", label: "", actionLabel: "", disabled: true },
+      { mode: "hidden", label: "", actionLabel: "", disabled: true, error: null },
     );
     assert.deepEqual(
       clientUpdateActionView({ ...base, checkState: available("1.0.1") }),
@@ -60,6 +70,7 @@ test("ClientUpdateAction view is hidden unless an update is available", () => {
         label: "Update available: v1.0.1",
         actionLabel: "Update",
         disabled: false,
+        error: null,
       },
     );
     assert.deepEqual(
@@ -73,6 +84,7 @@ test("ClientUpdateAction view is hidden unless an update is available", () => {
         label: "Downloading…",
         actionLabel: "Downloading…",
         disabled: true,
+        error: null,
       },
     );
     assert.deepEqual(
@@ -85,7 +97,7 @@ test("ClientUpdateAction view is hidden unless an update is available", () => {
           restartSuggested: true,
         },
       }),
-      { mode: "restart", label: "Restart", actionLabel: "Restart", disabled: false },
+      { mode: "restart", label: "Restart", actionLabel: "Restart", disabled: false, error: null },
     );
     assert.deepEqual(
       clientUpdateActionView({
@@ -103,8 +115,24 @@ test("ClientUpdateAction view is hidden unless an update is available", () => {
         label: "Restarting…",
         actionLabel: "Restarting…",
         disabled: true,
+        error: null,
       },
     );
+    const installError = clientUpdateActionView({
+      ...base,
+      checkState: available("1.0.1"),
+      installState: {
+        kind: "error",
+        message: clientUpdateErrorMessage("download_failed", "install"),
+      },
+    });
+    assert.deepEqual(installError, {
+      mode: "install",
+      label: "Update available: v1.0.1",
+      actionLabel: "Retry",
+      disabled: false,
+      error: "Download failed",
+    });
     assert.equal(
       clientUpdateActionView({ ...base, checkState: available(), webRuntime: true }).mode,
       "hidden",
@@ -131,6 +159,18 @@ test("ClientUpdateAction localizes the available and restart labels", () => {
     });
     assert.equal(view.label, "有新版本 v1.0.1");
     assert.equal(view.actionLabel, "更新");
+    const errorView = clientUpdateActionView({
+      checkState: available("1.0.1"),
+      installState: {
+        kind: "error",
+        message: clientUpdateErrorMessage("download_failed", "install"),
+      },
+      installing: false,
+      restarting: false,
+      webRuntime: false,
+    });
+    assert.equal(errorView.actionLabel, "重试");
+    assert.equal(errorView.error, "下载失败");
     assert.equal(
       clientUpdateActionView({
         checkState: available("1.0.1"),
@@ -152,10 +192,12 @@ test("ClientUpdateAction renders no action until an update is available", () => 
   const source = parseSourceFile(new URL("./ClientUpdateAction.tsx", import.meta.url));
   assert.equal(jsxElements(source, "Button").length, 1);
   assert.match(source.getText(), /view\.mode === "hidden"[\s\S]*return null/);
-  assert.match(source.getText(), /requestClientUpdateInstall\(checkState\)/);
-  assert.match(source.getText(), /requestClientUpdateRelaunch\(\)/);
+  assert.match(source.getText(), /runClientUpdateActionInstall/);
+  assert.match(source.getText(), /runClientUpdateActionRestart/);
   assert.match(source.getText(), /startClientUpdateCheckScheduler\(/);
   assert.match(source.getText(), /clientUpdateView\(/);
+  assert.match(source.getText(), /app-update-action-error/);
+  assert.match(source.getText(), /role="alert"/);
   const preferences = parseSourceFile(new URL("./AppPreferences.tsx", import.meta.url));
   const updateAction = jsxElements(preferences, "ClientUpdateAction")[0];
   const settingsButton = jsxElements(preferences, "button")[0];
@@ -177,6 +219,8 @@ test("ClientUpdateAction renders no action until an update is available", () => 
   });
   assertCssDeclarations(css, ".app-update-action", {
     flex: "0 1 auto",
+    "align-items": "center",
+    gap: "6px",
     "min-width": "0",
     "padding-right": "10px",
   });
@@ -184,6 +228,218 @@ test("ClientUpdateAction renders no action until an update is available", () => 
     "text-overflow": "ellipsis",
     "white-space": "nowrap",
   });
+  assertCssDeclarations(css, ".app-update-action-error", {
+    "max-width": "120px",
+    overflow: "hidden",
+    "text-overflow": "ellipsis",
+    "white-space": "nowrap",
+    color: "var(--status-danger)",
+    "font-size": "var(--text-xs)",
+  });
+});
+
+test("ClientUpdateActionContent shows install errors beside a retryable button", () => {
+  const previous = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const errorView = clientUpdateActionView({
+      checkState: available("1.0.1"),
+      installState: {
+        kind: "error",
+        message: clientUpdateErrorMessage("download_failed", "install"),
+      },
+      installing: false,
+      restarting: false,
+      webRuntime: false,
+    });
+    const markup = renderToStaticMarkup(
+      <ClientUpdateActionContent
+        view={errorView}
+        onInstall={() => {}}
+        onRestart={() => {}}
+      />,
+    );
+    assert.match(markup, /class="app-update-action-error"/);
+    assert.match(markup, /role="alert"/);
+    assert.match(markup, /title="Download failed"/);
+    assert.match(markup, />Download failed</);
+    assert.match(markup, /Update available: v1\.0\.1/);
+    assert.match(markup, />Retry</);
+    assert.doesNotMatch(markup, /disabled/);
+
+    const cleanView = clientUpdateActionView({
+      checkState: available("1.0.1"),
+      installState: null,
+      installing: false,
+      restarting: false,
+      webRuntime: false,
+    });
+    const cleanMarkup = renderToStaticMarkup(
+      <ClientUpdateActionContent
+        view={cleanView}
+        onInstall={() => {}}
+        onRestart={() => {}}
+      />,
+    );
+    assert.doesNotMatch(cleanMarkup, /app-update-action-error/);
+    assert.match(cleanMarkup, />Update</);
+  } finally {
+    localeStore.setPreference(previous);
+  }
+});
+
+test("ClientUpdateAction install errors surface and retry clears them before calling again", async () => {
+  const previous = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    let state = reduceClientUpdateActionState(INITIAL_CLIENT_UPDATE_ACTION_STATE, {
+      type: "check",
+      state: available("1.0.1"),
+    });
+    const actions: string[] = [];
+    const dispatch = (action: Parameters<typeof reduceClientUpdateActionState>[1]) => {
+      actions.push(action.type);
+      state = reduceClientUpdateActionState(state, action);
+    };
+    const installCalls: unknown[] = [];
+
+    await runClientUpdateActionInstall({
+      state,
+      dispatch,
+      install: async (update) => {
+        installCalls.push(update);
+        return {
+          kind: "error",
+          message: clientUpdateErrorMessage("download_failed", "install"),
+        };
+      },
+    });
+    assert.deepEqual(installCalls, [available("1.0.1")]);
+    assert.equal(state.installState?.kind, "error");
+    const failedView = clientUpdateActionView({
+      checkState: state.checkState,
+      installState: state.installState,
+      installing: state.installing,
+      restarting: state.restarting,
+      webRuntime: false,
+    });
+    assert.equal(failedView.error, "Download failed");
+    assert.equal(failedView.actionLabel, "Retry");
+
+    let resolveRetry: ((value: ClientUpdateInstallState) => void) | undefined;
+    const retryResult = new Promise<ClientUpdateInstallState>((resolve) => {
+      resolveRetry = resolve;
+    });
+    const retry = runClientUpdateActionInstall({
+      state,
+      dispatch,
+      install: async (update) => {
+        installCalls.push(update as ClientUpdateCheckState);
+        return retryResult;
+      },
+    });
+    assert.equal(state.installing, true);
+    assert.equal(state.installState, null);
+    const retryingView = clientUpdateActionView({
+      checkState: state.checkState,
+      installState: state.installState,
+      installing: state.installing,
+      restarting: state.restarting,
+      webRuntime: false,
+    });
+    assert.equal(retryingView.mode, "installing");
+    assert.equal(retryingView.error, null);
+
+    resolveRetry?.({
+      kind: "installed",
+      activationId: "capsule-1",
+      restartRequired: true,
+      restartSuggested: false,
+    });
+    await retry;
+    assert.equal(installCalls.length, 2);
+    const settledState: ClientUpdateActionState = state;
+    assert.equal(settledState.installState?.kind, "installed");
+    assert.equal(state.installing, false);
+    const restartView = clientUpdateActionView({
+      checkState: state.checkState,
+      installState: state.installState,
+      installing: state.installing,
+      restarting: state.restarting,
+      webRuntime: false,
+    });
+    assert.deepEqual(restartView, {
+      mode: "restart",
+      label: "Restart",
+      actionLabel: "Restart",
+      disabled: false,
+      error: null,
+    });
+    assert.ok(actions.includes("installStarted"));
+  } finally {
+    localeStore.setPreference(previous);
+  }
+});
+
+test("ClientUpdateAction restart flow still runs and resets after relaunch failure", async () => {
+  const previous = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    let state = reduceClientUpdateActionState(INITIAL_CLIENT_UPDATE_ACTION_STATE, {
+      type: "check",
+      state: available("1.0.1"),
+    });
+    state = reduceClientUpdateActionState(state, {
+      type: "installSettled",
+      state: {
+        kind: "installed",
+        activationId: "capsule-1",
+        restartRequired: true,
+        restartSuggested: false,
+      },
+    });
+    const actions: string[] = [];
+    const dispatch = (action: Parameters<typeof reduceClientUpdateActionState>[1]) => {
+      actions.push(action.type);
+      state = reduceClientUpdateActionState(state, action);
+    };
+    let relaunchCalls = 0;
+
+    await runClientUpdateActionRestart({
+      state,
+      dispatch,
+      relaunch: async () => {
+        relaunchCalls += 1;
+        return { ok: false, message: "Could not restart the application" };
+      },
+    });
+    assert.equal(relaunchCalls, 1);
+    assert.equal(state.restarting, false);
+    assert.deepEqual(actions, ["restartStarted", "restartFailed"]);
+    const failedRestartView = clientUpdateActionView({
+      checkState: state.checkState,
+      installState: state.installState,
+      installing: state.installing,
+      restarting: state.restarting,
+      webRuntime: false,
+    });
+    assert.equal(failedRestartView.mode, "restart");
+    assert.equal(failedRestartView.error, null);
+
+    await runClientUpdateActionRestart({
+      state,
+      dispatch,
+      relaunch: async () => {
+        relaunchCalls += 1;
+        return { ok: true, relaunching: true };
+      },
+    });
+    assert.equal(relaunchCalls, 2);
+    assert.equal(state.restarting, true);
+    assert.deepEqual(actions, ["restartStarted", "restartFailed", "restartStarted"]);
+  } finally {
+    localeStore.setPreference(previous);
+  }
 });
 
 test("ClientUpdateAction runs initial, interval, focus-throttled and deduplicated checks", async () => {

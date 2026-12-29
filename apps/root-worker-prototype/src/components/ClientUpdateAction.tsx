@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { configT } from "../i18n/catalogs/config";
 import { useI18n } from "../i18n/react";
 import {
@@ -20,7 +20,88 @@ export type ClientUpdateActionView = {
   label: string;
   actionLabel: string;
   disabled: boolean;
+  error: string | null;
 };
+
+export type ClientUpdateActionState = {
+  checkState: ClientUpdateCheckState | null;
+  installState: ClientUpdateInstallState | null;
+  installing: boolean;
+  restarting: boolean;
+};
+
+export const INITIAL_CLIENT_UPDATE_ACTION_STATE: ClientUpdateActionState = {
+  checkState: null,
+  installState: null,
+  installing: false,
+  restarting: false,
+};
+
+export type ClientUpdateActionAction =
+  | { type: "check"; state: ClientUpdateCheckState }
+  | { type: "installStarted" }
+  | { type: "installSettled"; state: ClientUpdateInstallState }
+  | { type: "restartStarted" }
+  | { type: "restartFailed" };
+
+export function reduceClientUpdateActionState(
+  state: ClientUpdateActionState,
+  action: ClientUpdateActionAction,
+): ClientUpdateActionState {
+  switch (action.type) {
+    case "check":
+      return { ...state, checkState: action.state };
+    case "installStarted":
+      return {
+        ...state,
+        installState: state.installState?.kind === "error" ? null : state.installState,
+        installing: true,
+      };
+    case "installSettled":
+      return { ...state, installState: action.state, installing: false };
+    case "restartStarted":
+      return { ...state, restarting: true };
+    case "restartFailed":
+      return { ...state, restarting: false };
+  }
+}
+
+export async function runClientUpdateActionInstall({
+  state,
+  dispatch,
+  install = requestClientUpdateInstall,
+}: {
+  state: ClientUpdateActionState;
+  dispatch: (action: ClientUpdateActionAction) => void;
+  install?: typeof requestClientUpdateInstall;
+}) {
+  const checkState = state.checkState;
+  if (state.installing || checkState?.kind !== "available") {
+    return;
+  }
+  dispatch({ type: "installStarted" });
+  const result = await install(checkState);
+  dispatch({ type: "installSettled", state: result });
+}
+
+export async function runClientUpdateActionRestart({
+  state,
+  dispatch,
+  relaunch = requestClientUpdateRelaunch,
+}: {
+  state: ClientUpdateActionState;
+  dispatch: (action: ClientUpdateActionAction) => void;
+  relaunch?: typeof requestClientUpdateRelaunch;
+}) {
+  if (state.restarting) {
+    return;
+  }
+  dispatch({ type: "restartStarted" });
+  const result = await relaunch();
+  if (!result.ok) {
+    dispatch({ type: "restartFailed" });
+  }
+}
 
 /// Pure presentation mapping for the compact update action. The action stays
 /// hidden until a desktop check reports an available or installed update.
@@ -38,7 +119,7 @@ export function clientUpdateActionView({
   webRuntime: boolean;
 }): ClientUpdateActionView {
   if (webRuntime) {
-    return { mode: "hidden", label: "", actionLabel: "", disabled: true };
+    return { mode: "hidden", label: "", actionLabel: "", disabled: true, error: null };
   }
   const base = clientUpdateView({
     checkState,
@@ -53,16 +134,18 @@ export function clientUpdateActionView({
           label: configT("updateRestarting"),
           actionLabel: configT("updateRestarting"),
           disabled: true,
+          error: null,
         }
       : {
           mode: "restart",
           label: configT("updateRestart"),
           actionLabel: configT("updateRestart"),
           disabled: false,
+          error: null,
         };
   }
   if (!base.showInstall) {
-    return { mode: "hidden", label: "", actionLabel: "", disabled: true };
+    return { mode: "hidden", label: "", actionLabel: "", disabled: true, error: null };
   }
   if (installing) {
     return {
@@ -70,8 +153,10 @@ export function clientUpdateActionView({
       label: configT(base.installLabel),
       actionLabel: configT(base.installLabel),
       disabled: true,
+      error: null,
     };
   }
+  const error = installState?.kind === "error" ? installState.message : null;
   return {
     mode: "install",
     label: configT("updateVersionAvailable", {
@@ -79,8 +164,9 @@ export function clientUpdateActionView({
         base.availableVersion ??
         (checkState?.kind === "available" ? checkState.version : ""),
     }),
-    actionLabel: configT("updateAction"),
+    actionLabel: configT(error ? "updateRetry" : "updateAction"),
     disabled: false,
+    error,
   };
 }
 
@@ -163,6 +249,45 @@ export function startClientUpdateCheckScheduler({
   };
 }
 
+export function ClientUpdateActionContent({
+  view,
+  onInstall,
+  onRestart,
+}: {
+  view: ClientUpdateActionView;
+  onInstall: () => void;
+  onRestart: () => void;
+}) {
+  if (view.mode === "hidden") {
+    return null;
+  }
+
+  return (
+    <div className="app-update-action">
+      <Button
+        variant="primary"
+        size="sm"
+        className="app-update-action-button"
+        disabled={view.disabled}
+        onClick={view.mode === "restart" || view.mode === "restarting" ? onRestart : onInstall}
+      >
+        <span className="app-update-action-label">{view.label}</span>
+        {view.mode === "install" ? (
+          <>
+            <span className="app-update-action-arrow" aria-hidden="true">→</span>
+            <span className="app-update-action-cta">{view.actionLabel}</span>
+          </>
+        ) : null}
+      </Button>
+      {view.error ? (
+        <span className="app-update-action-error" role="alert" title={view.error}>
+          {view.error}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /// Compact update entry next to the sidebar settings action. Desktop builds
 /// check silently on mount, every 30 minutes, and after focus/visibility
 /// returns when at least 5 minutes have passed since the last completed check.
@@ -170,10 +295,10 @@ export function startClientUpdateCheckScheduler({
 export function ClientUpdateAction() {
   useI18n("config");
   const webRuntime = isWebRuntime();
-  const [checkState, setCheckState] = useState<ClientUpdateCheckState | null>(null);
-  const [installState, setInstallState] = useState<ClientUpdateInstallState | null>(null);
-  const [installing, setInstalling] = useState(false);
-  const [restarting, setRestarting] = useState(false);
+  const [state, dispatch] = useReducer(
+    reduceClientUpdateActionState,
+    INITIAL_CLIENT_UPDATE_ACTION_STATE,
+  );
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -191,62 +316,26 @@ export function ClientUpdateAction() {
       check: requestClientUpdateCheck,
       onState: (next) => {
         if (mountedRef.current) {
-          setCheckState(next);
+          dispatch({ type: "check", state: next });
         }
       },
     });
     return () => scheduler.dispose();
   }, [webRuntime]);
 
-  async function install() {
-    if (installing || checkState?.kind !== "available") {
-      return;
-    }
-    setInstalling(true);
-    const result = await requestClientUpdateInstall(checkState);
-    setInstallState(result);
-    setInstalling(false);
-  }
-
-  async function restart() {
-    if (restarting) {
-      return;
-    }
-    setRestarting(true);
-    const result = await requestClientUpdateRelaunch();
-    if (!result.ok) {
-      setRestarting(false);
-    }
-  }
-
   const view = clientUpdateActionView({
-    checkState,
-    installState,
-    installing,
-    restarting,
+    checkState: state.checkState,
+    installState: state.installState,
+    installing: state.installing,
+    restarting: state.restarting,
     webRuntime,
   });
-  if (view.mode === "hidden") {
-    return null;
-  }
 
   return (
-    <div className="app-update-action">
-      <Button
-        variant="primary"
-        size="sm"
-        className="app-update-action-button"
-        disabled={view.disabled}
-        onClick={view.mode === "restart" || view.mode === "restarting" ? () => void restart() : () => void install()}
-      >
-        <span className="app-update-action-label">{view.label}</span>
-        {view.mode === "install" ? (
-          <>
-            <span className="app-update-action-arrow" aria-hidden="true">→</span>
-            <span className="app-update-action-cta">{view.actionLabel}</span>
-          </>
-        ) : null}
-      </Button>
-    </div>
+    <ClientUpdateActionContent
+      view={view}
+      onInstall={() => void runClientUpdateActionInstall({ state, dispatch })}
+      onRestart={() => void runClientUpdateActionRestart({ state, dispatch })}
+    />
   );
 }
