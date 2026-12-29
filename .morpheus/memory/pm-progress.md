@@ -3671,3 +3671,8 @@ Earlier records are archived verbatim and do not override the active queue:
 
 - T69-199（owner_dev_5，aefc369323，8 文件 +194/-97）：--dmg-object-name（pipeline 传 Root-Worker-Prototype-${version}-arm64.dmg，修 P1 阻断）+ upload 测试用真实带空格 DMG 名；clientUpdateFeed 签名校验单遍（verifySignedRuntimeBundle 返回 helperDvvOutput/outerDvvOutput，删 SIGNATURE_VERIFICATION_ERROR_PATTERNS）、selectZipArtifact 收敛、resolveConfiguredValue 注释、main.cjs IPC 收窄（clientUpdateCheck 无参、clientUpdateInstall 仅 zipUrl/sha512/size）+ electron.d.ts；+8 测试。CI 1279804144386 succeeded 1277s 8/8 → merge --no-ff main b893a28329 → main CI 491（1279776932610 @b893a28329）。
 - 在途：T69-197（dev-6，CI 1279678699778 卡 App-server account tests Cache rust target ~3200s）、T69-198（dev-8）、T69-201（dev-2）、T69-202（dev-4）。
+## 2026-12-29 20:35 main CI 491 Thread service flaky 再发（T69-192 未根治）→ 派 T69-203 逐出而非 clear
+
+- main CI 491（1279776932610 @b893a28329）Thread service lib tests failed 1/1100：agents_md::tests::instruction_assembly_cache_hits_until_file_changes @agents_md_tests.rs:1403 canonicalize_count 2 vs 1（T69-192 已给 RecordingInstructionFs 唯一 namespace 但仍失败）。根因：agents_md.rs 两个进程级缓存 INSTRUCTION_ASSEMBLY_CACHE / INSTRUCTION_DISCOVERY_CACHE 容量 64，满时 cache.clear() 清空全部（含当前测试）→ 测试进程大量唯一 namespace 超 64 触发；生产也会因新 workspace/config 清空全部热缓存。
+- 派 T69-203（owner_dev_7，9d698589-afd2-4bd3-bc59-02cb48369adc，fix/t69-203-instruction-cache-evict @b603ab0a14）：溢出改逐出最旧条目（pop_first 或 generation），补容量满测试。
+- 在途：T69-197（dev-6，CI 1279678699778 卡 App-server account tests Cache rust target ~4000s）、T69-198（dev-8）、T69-201（dev-2 分支 5784d5dfb6）、T69-202（dev-4 分支 36c04d01b4）、T69-203（dev-7）。main CI 491 待重跑。
