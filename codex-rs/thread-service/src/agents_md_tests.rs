@@ -1039,6 +1039,7 @@ struct RecordingInstructionFs {
     read_paths: Mutex<Vec<AbsolutePathBuf>>,
     metadata_paths: Mutex<Vec<AbsolutePathBuf>>,
     canonicalize_paths: Mutex<Vec<AbsolutePathBuf>>,
+    directory_read_paths: Mutex<Vec<AbsolutePathBuf>>,
     cache_namespace: Option<&'static str>,
     read_override: Option<Vec<u8>>,
 }
@@ -1052,6 +1053,7 @@ impl RecordingInstructionFs {
             read_paths: Mutex::new(Vec::new()),
             metadata_paths: Mutex::new(Vec::new()),
             canonicalize_paths: Mutex::new(Vec::new()),
+            directory_read_paths: Mutex::new(Vec::new()),
             cache_namespace,
             read_override: None,
         }
@@ -1063,6 +1065,7 @@ impl RecordingInstructionFs {
             read_paths: Mutex::new(Vec::new()),
             metadata_paths: Mutex::new(Vec::new()),
             canonicalize_paths: Mutex::new(Vec::new()),
+            directory_read_paths: Mutex::new(Vec::new()),
             cache_namespace: None,
             read_override: Some(contents.to_vec()),
         }
@@ -1090,6 +1093,15 @@ impl RecordingInstructionFs {
         self.canonicalize_paths
             .lock()
             .expect("canonicalize path mutex")
+            .iter()
+            .filter(|candidate| *candidate == path)
+            .count()
+    }
+
+    fn directory_read_count(&self, path: &AbsolutePathBuf) -> usize {
+        self.directory_read_paths
+            .lock()
+            .expect("directory read path mutex")
             .iter()
             .filter(|candidate| *candidate == path)
             .count()
@@ -1181,6 +1193,10 @@ impl ExecutorFileSystem for RecordingInstructionFs {
         path: &'a AbsolutePathBuf,
         sandbox: Option<&'a FileSystemSandboxContext>,
     ) -> FileSystemFuture<'a, Vec<ReadDirectoryEntry>> {
+        self.directory_read_paths
+            .lock()
+            .expect("directory read path mutex")
+            .push(path.clone());
         self.inner.read_directory(path, sandbox)
     }
 
@@ -1457,6 +1473,26 @@ async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes(
     );
     assert_eq!(fs.read_count(&first), 2);
 
+    let no_sleep = instructions_dir.join("15-no-sleep.md");
+    fs::write(&no_sleep, "third").unwrap();
+    assert_eq!(
+        AgentsMdManager::new(&config)
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("first\n\nthird\n\nsecond".to_string())
+    );
+    fs::remove_file(&no_sleep).unwrap();
+    assert_eq!(
+        AgentsMdManager::new(&config)
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("first\n\nsecond".to_string())
+    );
+
     config.project_doc_max_bytes = 5;
     assert_eq!(
         AgentsMdManager::new(&config)
@@ -1515,6 +1551,7 @@ async fn instruction_discovery_cache_reuses_missing_probes_and_refreshes_file_me
     );
     let metadata_count = fs.metadata_count(&first);
     let canonicalize_count = fs.canonicalize_count(&first);
+    let directory_read_count = fs.directory_read_count(&instructions_dir.abs());
     let missing_override = tmp.path().join(LOCAL_AGENTS_MD_FILENAME);
     let missing_override_metadata_count = fs.metadata_count(&missing_override.abs());
 
@@ -1528,6 +1565,10 @@ async fn instruction_discovery_cache_reuses_missing_probes_and_refreshes_file_me
     );
     assert_eq!(fs.metadata_count(&first), metadata_count + 1);
     assert_eq!(fs.canonicalize_count(&first), canonicalize_count);
+    assert_eq!(
+        fs.directory_read_count(&instructions_dir.abs()),
+        directory_read_count + 1
+    );
     assert_eq!(
         fs.metadata_count(&missing_override.abs()),
         missing_override_metadata_count
@@ -1560,6 +1601,26 @@ async fn instruction_discovery_cache_reuses_missing_probes_and_refreshes_file_me
         Some("edited\n\nsecond".to_string())
     );
 
+    let renamed = instructions_dir.join("20-renamed.md");
+    fs::rename(&second, &renamed).unwrap();
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("edited\n\nsecond".to_string())
+    );
+    fs::remove_file(&renamed).unwrap();
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("edited".to_string())
+    );
+
     config.project_doc_fallback_filenames = vec!["PROJECT.md".to_string()];
     let fallback = tmp.path().join("PROJECT.md");
     fs::write(&fallback, "fallback").unwrap();
@@ -1569,7 +1630,7 @@ async fn instruction_discovery_cache_reuses_missing_probes_and_refreshes_file_me
             .await
             .unwrap()
             .combined(),
-        Some("fallback\n\nedited\n\nsecond".to_string())
+        Some("fallback\n\nedited".to_string())
     );
 }
 

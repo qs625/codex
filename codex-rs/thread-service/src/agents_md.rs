@@ -16,6 +16,7 @@ use context_manager::UserInstructions;
 use features::Feature;
 use file_system::ExecutorFileSystem;
 use file_system::FileMetadata;
+use file_system::ReadDirectoryEntry;
 use utils_absolute_path::AbsolutePathBuf;
 #[cfg(test)]
 use exec_server_api::ExecEnvironment;
@@ -109,7 +110,10 @@ struct InstructionCandidate {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum InstructionWatch {
-    Directory(Option<FileMetadata>),
+    Directory {
+        metadata: Option<FileMetadata>,
+        entries: Option<BTreeSet<String>>,
+    },
     Metadata(Option<FileMetadata>),
     Exists(bool),
 }
@@ -496,7 +500,10 @@ impl<'a> AgentsMdManager<'a> {
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 discovery.watches.insert(
                     instructions_dir,
-                    InstructionWatch::Directory(None),
+                    InstructionWatch::Directory {
+                        metadata: None,
+                        entries: None,
+                    },
                 );
                 return Ok(discovery);
             }
@@ -514,9 +521,16 @@ impl<'a> AgentsMdManager<'a> {
         if !cacheable {
             discovery.mark_uncacheable();
         }
+        let entry_names = entries
+            .iter()
+            .map(|entry| entry.file_name.clone())
+            .collect::<BTreeSet<_>>();
         discovery.watches.insert(
             instructions_dir.clone(),
-            InstructionWatch::Directory(directory_metadata),
+            InstructionWatch::Directory {
+                metadata: directory_metadata,
+                entries: Some(entry_names),
+            },
         );
         for entry in entries {
             if entry.file_name.is_empty() || entry.file_name.starts_with('.') || !entry.is_file {
@@ -618,6 +632,23 @@ impl<'a> AgentsMdManager<'a> {
 
         let candidate_filenames = self.agents_md_candidate_filenames();
         for directory in search_dirs {
+            let (directory_entries, entries_cacheable) =
+                Self::path_directory_entries(fs, &directory).await;
+            if !entries_cacheable {
+                discovery.mark_uncacheable();
+            }
+            let (directory_metadata, metadata_cacheable) =
+                Self::path_metadata(fs, &directory).await;
+            if !metadata_cacheable {
+                discovery.mark_uncacheable();
+            }
+            discovery.watches.insert(
+                directory.clone(),
+                InstructionWatch::Directory {
+                    metadata: directory_metadata,
+                    entries: directory_entries,
+                },
+            );
             for filename in &candidate_filenames {
                 let candidate = directory.join(filename);
                 match fs.get_metadata_and_identity(&candidate, /*sandbox*/ None).await {
@@ -636,14 +667,6 @@ impl<'a> AgentsMdManager<'a> {
                     Err(err) => return Err(err),
                 }
             }
-            let (directory_metadata, cacheable) = Self::path_metadata(fs, &directory).await;
-            if !cacheable {
-                discovery.mark_uncacheable();
-            }
-            discovery.watches.insert(
-                directory,
-                InstructionWatch::Directory(directory_metadata),
-            );
         }
         Ok(discovery)
     }
@@ -691,6 +714,24 @@ impl<'a> AgentsMdManager<'a> {
         }
     }
 
+    async fn path_directory_entries(
+        fs: &dyn ExecutorFileSystem,
+        path: &AbsolutePathBuf,
+    ) -> (Option<BTreeSet<String>>, bool) {
+        match fs.read_directory(path, /*sandbox*/ None).await {
+            Ok(entries) => (Some(Self::directory_entry_names(entries)), true),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => (None, true),
+            Err(_) => (None, false),
+        }
+    }
+
+    fn directory_entry_names(entries: Vec<ReadDirectoryEntry>) -> BTreeSet<String> {
+        entries
+            .into_iter()
+            .map(|entry| entry.file_name)
+            .collect()
+    }
+
     async fn discovery_watches_are_current(
         &self,
         fs: &dyn ExecutorFileSystem,
@@ -698,13 +739,24 @@ impl<'a> AgentsMdManager<'a> {
     ) -> bool {
         for (path, expected) in &discovery.watches {
             match expected {
-                InstructionWatch::Directory(metadata) => {
+                InstructionWatch::Directory {
+                    metadata,
+                    entries,
+                } => {
                     let actual_metadata = match fs.get_metadata(path, /*sandbox*/ None).await {
                         Ok(metadata) => Some(metadata),
                         Err(err) if err.kind() == io::ErrorKind::NotFound => None,
                         Err(_) => return false,
                     };
                     if &actual_metadata != metadata {
+                        return false;
+                    }
+                    let actual_entries = match fs.read_directory(path, /*sandbox*/ None).await {
+                        Ok(entries) => Some(Self::directory_entry_names(entries)),
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+                        Err(_) => return false,
+                    };
+                    if &actual_entries != entries {
                         return false;
                     }
                 }
