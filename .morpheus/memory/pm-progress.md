@@ -3569,3 +3569,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 触发 main CI 484（1279375353602 @d66261141a）；触发 morpheus client release run 2（1279412459010 @d66261141a，1.0.1 打包 + 上传 TOS）。
 - 已回复用户进度（15:30）。
 - 下一步：484 绿 + client release 绿 → 验证 feed 1.0.1 → 构建 Capsule 133（含 T69-184/185/186）→ 激活。
+## 2026-12-29 16:07–16:30 本地构建 Capsule 133（1.0.1）→ 激活 → 上传 TOS 1.0.1 → bump 1.0.2 → 上传 1.0.2 → 客户端出现更新按钮
+
+- 用户 16:07「先本地构建吧」「本地构建也上传tos吧」→ cancel main CI 484（1279375353602）和 client release run 2（1279412459010）；canonical main f9e05d67e2 本地 CARGO_BUILD_JOBS=2 nice -n 10 pnpm --dir apps/root-worker-prototype package:mac:capsule（cargo release 13m20s + 打包）→ capsule-1798532490424-839e62f37c8fc1b8，releaseId sha256:07d4dc6fa831c0cae7b59c0a8bdb739f4912d3d923bb397b55c38dae9d8576e0，版本 1.0.1（含 T69-184/185/186）。select-candidate rev 553585 → request_runtime_restart → rev 553587，child 07d4dc6f pid 9781，incoming 清空，diag None。
+- package:mac（app+dmg）→ seed-capsule 1.0.1 → ditto zip Root-Worker-Runtime-1.0.1-arm64.zip（199509532B，sha512 hED4vA…）→ upload-client-release-to-tos.py（/tmp/tos-client-release-creds.json）→ feed 1.0.1；DMG 复制 ~/Desktop/Root Worker Prototype-1.0.1-arm64.dmg（sha256 7ebd27b4…）。
+- 发现：运行客户端 = 1.0.1 与 feed 1.0.1 相同 → 按钮隐藏（正确）。为验证端到端：bump 1.0.2（924ee24a48，package.json + Info.plist）→ 本地 package:mac → seed 1.0.2（releaseId 5e1cfff7）→ zip Root-Worker-Runtime-1.0.2-arm64.zip（199509514B，sha512 UYO6Rd…）→ 上传 TOS → feed 1.0.2（下载 200）。DMG ~/Desktop/Root Worker Prototype-1.0.2-arm64.dmg（sha256 8fe3e315…）。
+- 安装态验收（Capsule 133 / 1.0.1 运行中）：app.asar index 含 app-update-action/updateVersionAvailable/clientUpdateCheck；app-ui 触发 focus 后左侧设置行出现「有新版本 v1.0.2 → 更新」（.app-preferences 258×45 底部，设置按钮右侧）。待用户点击验证下载/校验/incoming/重启全链路（或让 PM 代点）。
+- 注意：main CI 484 / client release 2 被 cancel；main 上 924ee24a48（1.0.2 bump）未跑 CI；下次需在合并后再跑 main CI。
