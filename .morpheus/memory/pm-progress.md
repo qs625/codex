@@ -3523,3 +3523,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T69-180（owner_dev_4，201745b9-c903-4105-b591-f2cc827dcb2e，fix/t69-180-instruction-discovery-cache）：指令候选发现/stat 合并 + 缓存（T69-176 缓存前 46ms）。
 - 派 T69-181（owner_dev_3，05cba8ad-7979-4dda-b888-13933bf9ce70，fix/t69-181-session-setup-sublaps）：session_setup 52ms 未归因补子 lap + 可行优化。
 - Capsule 131（324b2a84）当前生效。
+## 2026-12-29 10:04 T69-181 合并（session_setup 子 lap + role.md read-first，main ba0032ab45）；main CI 477 running
+
+- T69-181（owner_dev_3，afa1bafb55，3 文件 +345/-58）：SessionInitTimings 新增 8 个 session_setup 子 lap（setup_rollout_path/setup_role_file/setup_telemetry/setup_shell/setup_session_state/setup_services/setup_presentation/setup_session_construct）并输出到 session_spawn_phases；role_file.rs 新增 ensure_and_read_role_file（已存在时单次 read，NotFound 才建占位），Forked 保持 ensure→copy→read。CI 1279215043586 @afa1bafb55 succeeded 8/8（Thread service lib 1098 passed）。
+- PM review 通过 → merge --no-ff → sia/main ba0032ab45（parent dc751ff1f4）→ push → main CI 477（run 1279242003202 @ba0032ab45）running。T69-181 done。
+- 在途：T69-179（owner_dev_5，compute_auth_statuses 缓存，dev-5 暂无改动）、T69-180（owner_dev_4，指令发现缓存，dev-4 dirty 2 文件）。
+- 下一步：477 绿 → 等 179/180 提交 → 合并后构建 Capsule 132，看新 lap 归因（auth_mcp / user_instructions / session_setup 子项）。
