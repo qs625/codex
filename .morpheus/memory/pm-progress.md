@@ -3744,3 +3744,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-198（owner_dev_7，0a5f5351bc，9 文件 +495/-313）：TurnProjectionCache 同时缓存 turns + active_command_items（cached live thread/read include_turns=false 不再扫空 turns）；cold/live read 去掉恒空 subscription 读取与投影（wire 字段保留 Some(Vec::new())，thread/resume 不动）；删 RestartHistoryCache::get_or_compute 与 populate_projected_display_turns_cached 测试专用平行实现；TurnItems::shares_storage #[doc(hidden)]；+thread_read.rs 80 行集成测试。CI 1279756385282 succeeded 8/8 → merge --no-ff main 2c94dc15a6。
 - main CI 498（1279836237826 @2c94dc15a6）running。
 - 任务面板 done：T69-188..206 全部；剩余非 done：T69-32(doing 决策)、T66-138/T66-67(决策 todo)、goal(doing)。
+## 2026-12-30 00:15 main CI 498 succeeded（492s）；触发 Capsule 135
+
+- main CI 498（1279836237826 @2c94dc15a6）succeeded 492s 8/8。main = b325f0a3aa（memory）。
+- 触发 morpheus capsule run 135（1279868856578 @b325f0a3aa）running（含 T69-198）。
+- 全部审计/清理 tranche（T69-188..206）已合并；剩余非 done：T69-32(doing 决策)、T66-138/T66-67(决策 todo)、goal(doing)。
