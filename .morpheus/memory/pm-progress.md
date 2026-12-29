@@ -3726,3 +3726,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-204（owner_dev_6，e776517ce5，1 文件 +107/-121 仅测试）：ACP×cloud 优先级（context null 与 {kind:acp} 都 acp）、cloud 下 request_user_input/request_runtime_restart 可见与调用行为（注释产品待确认）、toolsFor fallback 全量 + local instructions；两处 vm.runInNewContext 源码切片执行测试改为显式源码契约断言。CI 1279727742210 succeeded 8/8 → merge --no-ff main a174214733。
 - main CI 496 cancel；main CI 497（1279834919170 @a174214733）running。
 - 唯一在途：T69-198（dev-8，fix/t69-198-thread-read-active-command-parity，尚未 push）。
+## 2026-12-29 22:55 T69-198 改派给 owner_dev_7（dev-8 线程未执行，工作区一直干净）
+
+- T69-198 原派 owner_dev_8（dev-8），多次 followup 后 dev-8 工作区仍无改动（HEAD 跟随 main 文档提交），read_agent 只见重启提示 → 改派 owner_dev_7（dev-7，fix/t69-198-thread-read-active-command-parity @fe3d2e782f），已确认收到开工。dev-8 已通知停止。
+- main CI 497（1279834919170 @a174214733）running（仅 App-server account tests 剩）。
