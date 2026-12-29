@@ -3734,3 +3734,8 @@ Earlier records are archived verbatim and do not override the active queue:
 
 - main CI 497（1279834919170 @a174214733）succeeded 782s 8/8。main 含 T69-197/201/202/203/204/205/206（未含 T69-198）。
 - 下一步：T69-198（owner_dev_7 实现中）合并 → main CI 绿 → 触发 morpheus capsule 构建 Capsule 134 并激活验收（含 T69-189/190/197/201/202/203/205/206）。
+## 2026-12-29 23:25 Capsule 134（156fd502，main a59c6c0e0c）构建成功并激活
+
+- morpheus capsule run 134（1279826499074 @a59c6c0e0c）succeeded 1392s → 下载 /tmp/capsule134/3838314303/morpheus-capsule-a59c6c0e0-arm64.tar.gz（198323493B）→ 两层解包 capsule-1798557575119-906271a564ee9e5d（releaseId sha256:156fd502568c99e92d75bd838eacfc864fb003a5194a4bd783f39f526d3fdd2e）→ incoming → select-candidate rev 553591 → request_runtime_restart → 重启后 rev 553593，directChild pid 41354，incoming 清空，artifacts 156fd502 + e0fe2b1f。
+- Capsule 134 含 T69-189/190（更新修复）、T69-197（客户端 MCP 清理）、T69-201（resize 恢复）、T69-202（终端节流）、T69-203（指令缓存 per-namespace）、T69-205/206（P3 清理）。安装态：app-ui URL 指向 156fd502；payload 1.0.2；app.asar 含 clientUpdateStore/app-update-action-error（22 处）；当前 .app-update-action 不显示（运行 1.0.2 == feed 1.0.2）。
+- 在途：T69-198（owner_dev_7，fix/t69-198-thread-read-active-command-parity 尚未 push）。
