@@ -9,7 +9,7 @@
 #   - app-server-lib-tests      : `cargo test -p app-server --lib`
 #   - state-rollout-tests       : `cargo test -p state --lib` + `cargo test -p rollout --lib`
 #   - core-crate-tests          : `cargo test -p <crate> --lib` for protocol / app-server-protocol / thread-history / network-proxy / rollout-trace
-#   - service-crate-tests       : `cargo test -p <crate> --lib` for tool-service / command-service / config-service
+#   - service-crate-tests       : `cargo test -p <crate> --lib` for tool-service / command-service / config-service / mcp-service / rmcp-client
 #   - runtime-launcher-tests    : `cargo test -p runtime-launcher` (inside rust-check; small crate, reuses its target cache)
 #   - node-test                 : frontend typecheck / unit tests / renderer build
 # Add a new job when another lib target gains regression value. Target caches
@@ -731,7 +731,7 @@ jobs:
           # rust-check, then run offline. RUST_MIN_STACK raises the blocking
           # pool stack the same way the thread-service job does. Note: the
           # `config` directory's package name is `config-service`.
-          - 'cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && RUST_MIN_STACK=16777216 cargo test -p tool-service --lib --offline && RUST_MIN_STACK=16777216 cargo test -p command-service --lib --offline && RUST_MIN_STACK=16777216 cargo test -p config-service --lib --offline'
+          - 'cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && RUST_MIN_STACK=16777216 cargo test -p tool-service --lib --offline && RUST_MIN_STACK=16777216 cargo test -p command-service --lib --offline && RUST_MIN_STACK=16777216 cargo test -p config-service --lib --offline && RUST_MIN_STACK=16777216 cargo test -p rmcp-client --lib --offline && RUST_MIN_STACK=16777216 cargo test -p mcp-service --lib --offline'
 
   node-test:
     name: Frontend tests and build
