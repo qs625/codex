@@ -3641,3 +3641,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-195（owner_dev_6，dev-6，audit/t69-195-client-mcp）：客户端 morpheus_browser MCP server 及工具模块（browserMcpServer/browserMcpTools/interAgentTool/scheduleTool/projectTaskTool/artifactTool/userInputTool/runtimeRestartTool）→ /tmp/t69-195-report.md。
 - T69-196（owner_dev_8，dev-8，audit/t69-196-resume-dead）：Rust thread/read+resume+session spawn 热路径在 T69-172/177/179/180/181 后的死代码与冗余防御 → /tmp/t69-196-report.md。
 - 当前 main = 49ccc3c05a（memory）；main CI 489 succeeded 3730s；Capsule 133 e0fe2b1f 生效（pid 54563）。
+## 2026-12-29 19:45 T69-195 客户端 MCP 审计完成 → 派 T69-197 清理
+
+- T69-195（owner_dev_6，/tmp/t69-195-report.md）done：P1-1 browser validate 与 inputSchema 不一致（maxChars integer vs string、字符串上限 4096/16384 硬编码）；P2-1 toolsForThread/callTool 过滤重复；P2-2 instructionsFor 用长度差推断 cloud；P2-3 死导出 getThreadToken/acpVisibleToolNames；P2-4 重复 thread/store 防御；P2-5 错误码命名不一致（需协议确认）；P2-6 测试缺口（源码切片 VM 测试脆弱）。cloud 隐藏 browser/runtime_restart/user_input 属行为变更需产品确认。
+- 派 T69-197（owner_dev_6，e2b4820c-1280-42b9-a3b8-f022a47aea62，refactor/t69-197-client-mcp-cleanup @97f9bd6fa4）：P1-1 schema 单一来源校验、P2-1 统一策略、P2-2 显式 scope、P2-3 删死导出、P2-4 小 helper。不做 P2-5 错误码、不做 cloud 隐藏行为变更。
+- 在途：T69-193（dev-3）、T69-194（dev-2）、T69-196（dev-8）只读审计；T69-197 实现。
