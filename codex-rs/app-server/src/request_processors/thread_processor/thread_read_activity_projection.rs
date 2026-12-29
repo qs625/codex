@@ -4741,9 +4741,19 @@ mod restore_persisted_injected_context_turns_tests {
 
         // With no exit notification, reconciliation is a pure read: nothing is
         // copied at all.
-        let mut quiet = shared.clone();
+        let mut quiet = thread_with_turns(vec![
+            turn(
+                "turn-command",
+                vec![command_execution_item(
+                    "exec-running",
+                    CommandExecutionStatus::InProgress,
+                )],
+            ),
+            turn("turn-other", vec![agent_message_item("msg-1", "hello")]),
+        ]);
+        let quiet_shared = quiet.clone();
         reconcile_command_execution_exit_notifications(&mut quiet);
-        for (turn, original) in quiet.turns.iter().zip(shared.turns.iter()) {
+        for (turn, original) in quiet.turns.iter().zip(quiet_shared.turns.iter()) {
             assert!(
                 turn.items.shares_storage(&original.items),
                 "a no-op reconciliation must not copy any turn"
