@@ -3529,3 +3529,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - PM review 通过 → merge --no-ff → sia/main ba0032ab45（parent dc751ff1f4）→ push → main CI 477（run 1279242003202 @ba0032ab45）running。T69-181 done。
 - 在途：T69-179（owner_dev_5，compute_auth_statuses 缓存，dev-5 暂无改动）、T69-180（owner_dev_4，指令发现缓存，dev-4 dirty 2 文件）。
 - 下一步：477 绿 → 等 179/180 提交 → 合并后构建 Capsule 132，看新 lap 归因（auth_mcp / user_instructions / session_setup 子项）。
+## 2026-12-29 10:45–11:31 T69-180 / T69-179 合并，main ec245f2f4a，main CI 479 running
+
+- T69-180（owner_dev_4，0f888e8428，6 文件 +688/-73）：agents_md.rs 新增 instruction discovery cache（64 槽，key=cache_namespace+InstructionConfigKey，InstructionWatch 校验目录/文件/存在性，命中后刷新 candidate metadata）；file-system + exec-server 新增 get_metadata_and_identity（普通文件一次 symlink_metadata，symlink 才额外 metadata；canonicalize 合并；远程默认回退）；新增 discovery cache 复用/失效/canonical/sandbox 测试。CI 1279270736386 8/8 绿。merge → main 269588531d（CI 478）。
+- T69-179（owner_dev_5，eda295d49d + ae7bbf3835，4 文件）：compute_auth_statuses 走 10s TTL 进程级缓存 + per-key single-flight（oneshot+Shared，InflightGuard 清理；key 含 server/url/headers/env 哈希/store_mode/credentials generation；上限 64）；rmcp-client oauth 新增 OAUTH_CREDENTIALS_GENERATION（save/delete 成功 bump）；ci.yaml service-crate-tests 追加 rmcp-client + mcp-service lib tests（之前只在 rust-check type-check）。CI 1279273777922 8/8 绿（Service crate lib tests 307s）。merge → main ec245f2f4a，main CI 479（478 的 core-crate-tests 卡在 Cache rust target ~1900s，已 cancel）。
+- 下一步：479 绿 → 构建 Capsule 132（含 T69-179/180/181）→ 激活 → 看新 lap 归因（auth_mcp / user_instructions / session_setup 8 个子项）。
