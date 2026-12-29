@@ -753,8 +753,19 @@ test("browser panel native view lifecycle raises only on explicit show or tab ac
   );
   assert.match(
     attachFunction,
-    /isBrowserPanelTabAlreadyAttached\(\{[\s\S]*attachedTabId: panel\.attachedTabIdBySurfaceId\.get\(surfaceId\) \?\? null,[\s\S]*tabId: tab\.id,[\s\S]*\}\)[\s\S]*tab\.view\.setBounds\(bounds\);[\s\S]*return true;/,
+    /isBrowserPanelTabAlreadyAttached\(\{[\s\S]*attachedTabId: panel\.attachedTabIdBySurfaceId\.get\(surfaceId\) \?\? null,[\s\S]*tabId: tab\.id,[\s\S]*\}\)[\s\S]*compositionForWindow\(panel\.window\)\.syncBrowserViews\(\);[\s\S]*return true;/,
     "same-tab BrowserView refreshes must not remove and re-add the WebContentsView before navigation",
+  );
+  assert.doesNotMatch(
+    attachFunction.slice(
+      attachFunction.indexOf("isBrowserPanelTabAlreadyAttached"),
+      attachFunction.indexOf(
+        "return true;",
+        attachFunction.indexOf("isBrowserPanelTabAlreadyAttached"),
+      ) + "return true;".length,
+    ),
+    /tab\.view\.setBounds\(/,
+    "same-tab bounds refresh must go through syncBrowserViews' deduped setBoundsIfChanged",
   );
   assert.doesNotMatch(
     attachFunction.slice(

@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import { positionAnnotationEditor } from "../lib/annotationGeometry";
+import { createResizeFrameCoalescer } from "./usePanelResizeController";
 import {
   APP_ANNOTATION_OWNER_ATTRIBUTE,
   appAnnotationBatchComment,
@@ -375,14 +376,12 @@ export function useAppAnnotationController({
     };
     // Coalesce resize/scroll/mutation bursts into one refresh per animation
     // frame; each refresh re-measures every annotated element.
-    let frameId = 0;
-    const scheduleRefresh = () => {
-      if (frameId !== 0) return;
-      frameId = window.requestAnimationFrame(() => {
-        frameId = 0;
-        refresh();
-      });
-    };
+    const coalescer = createResizeFrameCoalescer({
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+      cancelFrame: (frameId) => window.cancelAnimationFrame(frameId),
+      apply: refresh,
+    });
+    const scheduleRefresh = coalescer.schedule;
     const resizeObserver = new ResizeObserver(scheduleRefresh);
     for (const record of records) {
       if (record.element?.isConnected) resizeObserver.observe(record.element);
@@ -412,7 +411,7 @@ export function useAppAnnotationController({
       mutationObserver.disconnect();
       window.removeEventListener("resize", scheduleRefresh);
       document.removeEventListener("scroll", scheduleRefresh, true);
-      if (frameId !== 0) window.cancelAnimationFrame(frameId);
+      coalescer.cancel();
     };
   }, [candidate, records, sessionIsVisible, retainedIdentity, retainedBindingVersionRef.current]);
 

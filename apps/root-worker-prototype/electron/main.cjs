@@ -5712,7 +5712,6 @@ function attachBrowserPanelTabView(
     })
   ) {
     browserPanelTrace("view:attach:already", tab, { raise, bounds, surfaceId });
-    tab.view.setBounds(bounds);
     compositionForWindow(panel.window).syncBrowserViews();
     return true;
   }

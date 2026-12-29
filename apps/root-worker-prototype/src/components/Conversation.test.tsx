@@ -44,9 +44,11 @@ import { AnnotationInputInspector } from "./AnnotationInputInspector";
 import {
   ConversationVirtualList,
   buildConversationRowClassName,
+  classifyConversationContainerResize,
   conversationCellInstanceKey,
   createConversationCellMeasurementBatcher,
   createConversationResizeSettle,
+  decideConversationCellMeasurement,
   defaultToolCellOpen,
   hasPendingPriorityScrollRequest,
   planConversationCellMeasurement,
@@ -3924,6 +3926,115 @@ test("restored conversation measurements flush before the queued frame only once
   assert.equal(frames.size, 1, "normal subsequent resizes remain frame-batched");
   frames.get(2)?.();
   assert.deepEqual(publications, [[36], [1200]]);
+});
+
+test("measureNow publishes immediately without waiting for the batcher frame", () => {
+  const frames = new Map<number, () => void>();
+  const publications: string[][] = [];
+  const elementA = { height: 36 } as unknown as HTMLElement;
+  const elementB = { height: 120 } as unknown as HTMLElement;
+  const batcher = createConversationCellMeasurementBatcher({
+    cancelFrame: (id) => { frames.delete(id); },
+    measure: (target) => (target as unknown as { height: number }).height,
+    onMeasurements: (measurements) => {
+      publications.push(measurements.map(({ cellId }) => cellId));
+    },
+    requestFrame: (callback) => {
+      frames.set(1, callback);
+      return 1;
+    },
+  });
+  batcher.request({ cellId: "a", element: elementA });
+  assert.equal(frames.size, 1);
+  batcher.measureNow([{ cellId: "b", element: elementB }]);
+  assert.deepEqual(publications, [["b"]]);
+  assert.equal(frames.size, 1, "an unrelated pending cell keeps its queued frame");
+  batcher.measureNow([{ cellId: "a", element: elementA }]);
+  assert.deepEqual(publications, [["b"], ["a"]]);
+  assert.equal(frames.size, 0, "draining the pending cell cancels its stale frame");
+});
+
+test("container resize classification only opens settle on a real visible width change", () => {
+  assert.deepEqual(
+    classifyConversationContainerResize({
+      wasHidden: false,
+      hidden: false,
+      previousWidth: 600,
+      nextWidth: 500,
+    }),
+    {
+      restoredFromHidden: false,
+      widthChanged: true,
+      beginResizeSettle: true,
+      skipWhenHeightUnchanged: true,
+    },
+  );
+  // Height-only change (e.g. composer growing): no settle, no viewport skip.
+  assert.deepEqual(
+    classifyConversationContainerResize({
+      wasHidden: false,
+      hidden: false,
+      previousWidth: 600,
+      nextWidth: 600,
+    }),
+    {
+      restoredFromHidden: false,
+      widthChanged: false,
+      beginResizeSettle: false,
+      skipWhenHeightUnchanged: false,
+    },
+  );
+  // Hidden tab becoming visible is a restore: width changed, but no settle
+  // window and the viewport must be synced.
+  assert.deepEqual(
+    classifyConversationContainerResize({
+      wasHidden: true,
+      hidden: false,
+      previousWidth: 0,
+      nextWidth: 600,
+    }),
+    {
+      restoredFromHidden: true,
+      widthChanged: true,
+      beginResizeSettle: false,
+      skipWhenHeightUnchanged: false,
+    },
+  );
+  // Still hidden: width change must not open a settle window.
+  assert.deepEqual(
+    classifyConversationContainerResize({
+      wasHidden: true,
+      hidden: true,
+      previousWidth: 600,
+      nextWidth: 0,
+    }),
+    {
+      restoredFromHidden: false,
+      widthChanged: true,
+      beginResizeSettle: false,
+      skipWhenHeightUnchanged: true,
+    },
+  );
+});
+
+test("per-cell resize decision defers during resize and flushes restore before paint", () => {
+  assert.equal(
+    decideConversationCellMeasurement({ wasHidden: false, hidden: false, resizeInFlight: true }),
+    "defer",
+  );
+  assert.equal(
+    decideConversationCellMeasurement({ wasHidden: true, hidden: false, resizeInFlight: true }),
+    "defer",
+    "restore inside an active window resize still waits for settle",
+  );
+  assert.equal(
+    decideConversationCellMeasurement({ wasHidden: true, hidden: false, resizeInFlight: false }),
+    "flushSync",
+  );
+  assert.equal(
+    decideConversationCellMeasurement({ wasHidden: false, hidden: false, resizeInFlight: false }),
+    "request",
+  );
 });
 
 test("conversation resize settle defers per-cell measurements into one post-resize batch", () => {

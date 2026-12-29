@@ -23,6 +23,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { AgentTreeNode } from "./AgentTree";
+import { createResizeFrameCoalescer } from "./usePanelResizeController";
 import {
   ApprovalRequestsPanel,
   ContextRow,
@@ -1745,24 +1746,23 @@ function ConversationPanelImpl({
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    let frameId = 0;
     const measure = () => {
-      frameId = 0;
       const next = panel.getBoundingClientRect().height;
       // A native resize fires many times per frame; only a real height change
       // should rewrite the composer CSS variables and re-render the panel.
       setPaneHeight((current) => (current === next ? current : next));
     };
-    const update = () => {
-      if (frameId !== 0) return;
-      frameId = window.requestAnimationFrame(measure);
-    };
+    const coalescer = createResizeFrameCoalescer({
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+      cancelFrame: (frameId) => window.cancelAnimationFrame(frameId),
+      apply: measure,
+    });
     measure();
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(coalescer.schedule);
     observer.observe(panel);
     return () => {
       observer.disconnect();
-      if (frameId !== 0) window.cancelAnimationFrame(frameId);
+      coalescer.cancel();
     };
   }, []);
   useLayoutEffect(() => {
