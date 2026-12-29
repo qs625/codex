@@ -246,6 +246,8 @@ pub(crate) fn populate_projected_display_turns_cached(
     // the response actually owns them. On a hit this avoids cloning a whole
     // history just to drop it.
     if include_turns {
+        // `Turn.items` is copy-on-write: this clone only bumps one `Arc` per
+        // turn instead of deep-copying every item.
         thread.turns = turns.as_ref().clone();
     } else {
         // No turns in the response: drop any pre-existing list without cloning
@@ -296,7 +298,7 @@ mod tests {
     fn turn(tag: &str) -> app_server_protocol::Turn {
         app_server_protocol::Turn {
             id: tag.to_string(),
-            items: Vec::new(),
+            items: Vec::new().into(),
             items_view: app_server_protocol::TurnItemsView::Full,
             status: app_server_protocol::TurnStatus::Completed,
             error: None,
@@ -566,4 +568,83 @@ mod tests {
     //   - `thread-service` `display_history::tests::revision_is_unique_across_rebuilt_displays`
     //   - `thread-service` `manager_tests::external_live_record_revision_is_unique_across_rebuilds`
     // The cache's own tests above cover the matching/miss mechanics it owns.
+
+    /// Measured cost of the cached-turn clone that `thread/read` performs on
+    /// every `include_turns=true` hit (`view_proj_turns_copy_ms`).
+    ///
+    /// Before `Turn.items` became copy-on-write this cloned every item (and its
+    /// strings/JSON payloads); now it only bumps one `Arc` per turn. Prints both
+    /// numbers so the before/after can be read from CI logs, and asserts the
+    /// new path is not slower than the old deep clone.
+    #[test]
+    fn cached_turn_clone_cost_drops_from_deep_copy_to_arc_bump() {
+        use app_server_protocol::ThreadItem;
+        use app_server_protocol::Turn;
+        use app_server_protocol::TurnItemsView;
+        use app_server_protocol::TurnStatus;
+
+        fn sample_turns(turns: usize, items_per_turn: usize) -> Vec<Turn> {
+            (0..turns)
+                .map(|turn| Turn {
+                    id: format!("turn-{turn}"),
+                    items: (0..items_per_turn)
+                        .map(|item| ThreadItem::AgentMessage {
+                            id: format!("item-{turn}-{item}"),
+                            text: "x".repeat(2_000),
+                            phase: None,
+                            memory_citation: None,
+                            created_at_ms: None,
+                        })
+                        .collect::<Vec<_>>()
+                        .into(),
+                    items_view: TurnItemsView::Full,
+                    status: TurnStatus::Completed,
+                    error: None,
+                    started_at: None,
+                    completed_at: None,
+                    duration_ms: None,
+                })
+                .collect()
+        }
+
+        // telebot-scale history: 49 turns / ~1000 items / ~2MB of text.
+        let turns = sample_turns(49, 20);
+        let deep_copy = || {
+            let copied: Vec<Turn> = turns
+                .iter()
+                .map(|turn| Turn {
+                    items: turn.items.as_slice().to_vec().into(),
+                    ..turn.clone()
+                })
+                .collect();
+            std::hint::black_box(copied.len())
+        };
+        let shared_clone = || {
+            let copied = turns.clone();
+            std::hint::black_box(copied.len())
+        };
+
+        let min_of = |f: &dyn Fn() -> usize| {
+            (0..5)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    f();
+                    started.elapsed()
+                })
+                .min()
+                .expect("at least one sample")
+        };
+        let deep = min_of(&deep_copy);
+        let shared = min_of(&shared_clone);
+        eprintln!(
+            "cached_turns_clone_cost: deep_copy={deep:?} shared_clone={shared:?} turns={} items={}",
+            turns.len(),
+            turns.iter().map(|turn| turn.items.len()).sum::<usize>()
+        );
+        assert!(
+            shared < deep,
+            "the copy-on-write clone ({shared:?}) must beat the old deep copy ({deep:?})"
+        );
+    }
+
 }

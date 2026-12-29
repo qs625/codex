@@ -278,7 +278,7 @@ fn turn_items_for_thread_returns_matching_turn_items() {
                     phase: None,
                     memory_citation: None,
                     created_at_ms: None,
-                }],
+                }].into(),
                 status: app_server_protocol::TurnStatus::Completed,
                 error: None,
                 started_at: None,
@@ -291,7 +291,7 @@ fn turn_items_for_thread_returns_matching_turn_items() {
                 items: vec![AppServerThreadItem::Plan {
                     id: "plan-1".to_string(),
                     text: "ship it".to_string(),
-                }],
+                }].into(),
                 status: app_server_protocol::TurnStatus::Completed,
                 error: None,
                 started_at: None,
@@ -325,7 +325,7 @@ fn should_backfill_turn_completed_items_skips_ephemeral_threads() {
             turn: app_server_protocol::Turn {
                 id: "turn-1".to_string(),
                 items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
+                items: Vec::new().into(),
                 status: app_server_protocol::TurnStatus::Completed,
                 error: None,
                 started_at: None,

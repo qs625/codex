@@ -833,7 +833,7 @@ mod tests {
             turn: app_server_protocol::Turn {
                 id: "turn".to_string(),
                 items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
+                items: Vec::new().into(),
                 status: app_server_protocol::TurnStatus::Completed,
                 error: None,
                 started_at: None,
@@ -1167,7 +1167,7 @@ mod tests {
                         turn: app_server_protocol::Turn {
                             id: "turn".to_string(),
                             items_view: app_server_protocol::TurnItemsView::Full,
-                            items: Vec::new(),
+                            items: Vec::new().into(),
                             status: app_server_protocol::TurnStatus::Completed,
                             error: None,
                             started_at: None,

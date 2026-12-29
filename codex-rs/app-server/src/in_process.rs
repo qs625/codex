@@ -905,7 +905,7 @@ mod tests {
     fn guaranteed_delivery_helpers_cover_lossless_server_notifications() {
         let turn = || Turn {
             id: "turn-1".to_string(),
-            items: Vec::new(),
+            items: Vec::new().into(),
             items_view: TurnItemsView::NotLoaded,
             status: TurnStatus::Completed,
             error: None,

@@ -2014,7 +2014,7 @@ mod thread_processor_behavior_tests {
                 }],
                 model_input_provenance: None,
                 created_at_ms: None,
-            }],
+            }].into(),
             items_view: TurnItemsView::Full,
             error: None,
             status: TurnStatus::InProgress,
@@ -2376,7 +2376,7 @@ mod thread_processor_behavior_tests {
     fn in_progress_turn(id: &str, items: Vec<ThreadItem>) -> Turn {
         Turn {
             id: id.to_string(),
-            items,
+            items: items.into(),
             items_view: TurnItemsView::Full,
             error: None,
             status: TurnStatus::InProgress,
@@ -2389,7 +2389,7 @@ mod thread_processor_behavior_tests {
     fn completed_turn(id: &str, items: Vec<ThreadItem>) -> Turn {
         Turn {
             id: id.to_string(),
-            items,
+            items: items.into(),
             items_view: TurnItemsView::Full,
             error: None,
             status: TurnStatus::Completed,
@@ -2729,7 +2729,7 @@ mod thread_processor_behavior_tests {
                 "pnpm test",
                 CommandExecutionStatus::InProgress,
                 Some("pid-1"),
-            )],
+            )].into(),
             items_view: TurnItemsView::Full,
             error: None,
             status: TurnStatus::Completed,
@@ -3021,7 +3021,7 @@ mod thread_processor_behavior_tests {
                 id: "item-2".to_string(),
                 summary: None,
                 created_at_ms: None,
-            }],
+            }].into(),
             items_view: TurnItemsView::Full,
             error: None,
             status: TurnStatus::InProgress,
@@ -3096,7 +3096,7 @@ mod thread_processor_behavior_tests {
                     memory_citation: None,
                     created_at_ms: None,
                 },
-            ],
+            ].into(),
             items_view: TurnItemsView::Full,
             error: None,
             status: TurnStatus::InProgress,

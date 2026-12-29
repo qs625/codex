@@ -34,7 +34,7 @@ fn failed_turn_does_not_overwrite_output_last_message_file() {
             turn: app_server_protocol::Turn {
                 id: "turn-1".to_string(),
                 items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
+                items: Vec::new().into(),
                 status: TurnStatus::Failed,
                 error: Some(app_server_protocol::TurnError {
                     message: "turn failed".to_string(),

@@ -150,7 +150,7 @@ pub(super) fn merge_turn_history_with_active_turn(turns: &mut Vec<Turn>, active_
             // marker/summary authoritative instead of appending a hydration tail.
             return;
         }
-        persisted_turn.items = retain_compaction_display_pairs(&persisted_turn.items);
+        persisted_turn.items = retain_compaction_display_pairs(&persisted_turn.items).into();
     }
 
     for active_item in active_turn.items {
@@ -304,7 +304,7 @@ mod tests {
     fn turn_with_status(status: TurnStatus) -> Turn {
         Turn {
             id: "turn-1".to_string(),
-            items: Vec::new(),
+            items: Vec::new().into(),
             items_view: TurnItemsView::Full,
             error: None,
             status,

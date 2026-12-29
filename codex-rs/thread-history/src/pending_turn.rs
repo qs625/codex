@@ -152,7 +152,7 @@ impl From<PendingTurn> for Turn {
     fn from(value: PendingTurn) -> Self {
         Self {
             id: value.id,
-            items: value.items,
+            items: value.items.into(),
             items_view: TurnItemsView::Full,
             error: value.error,
             status: value.status,
@@ -242,7 +242,7 @@ impl From<&PendingTurn> for Turn {
     fn from(value: &PendingTurn) -> Self {
         Self {
             id: value.id.clone(),
-            items: value.items.clone(),
+            items: value.items.clone().into(),
             items_view: TurnItemsView::Full,
             error: value.error.clone(),
             status: value.status.clone(),

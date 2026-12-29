@@ -1162,7 +1162,7 @@ async fn maybe_backfill_turn_completed_items(
     match response {
         Ok(response) => {
             if let Some(items) = turn_items_for_thread(&response.thread, &payload.turn.id) {
-                payload.turn.items = items;
+                payload.turn.items = items.into();
             }
         }
         Err(err) => {
@@ -1192,7 +1192,7 @@ fn turn_items_for_thread(
         .turns
         .iter()
         .find(|turn| turn.id == turn_id)
-        .map(|turn| turn.items.clone())
+        .map(|turn| turn.items.as_slice().to_vec())
 }
 
 pub(crate) fn final_message_from_turn_items(items: &[AppServerThreadItem]) -> Option<String> {

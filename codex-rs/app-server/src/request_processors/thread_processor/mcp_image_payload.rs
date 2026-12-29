@@ -60,6 +60,13 @@ fn is_base64_image_part(part: &Value) -> bool {
 pub(super) fn bound_mcp_image_payloads(thread: &mut Thread) -> usize {
     let mut bounded = 0;
     for turn in &mut thread.turns {
+        // Read-only probe first: `turn.items` is copy-on-write, so taking a
+        // mutable reference would clone the whole turn's item vector even when
+        // this turn carries no image. Turns without an MCP image keep sharing
+        // the cached projection.
+        if !turn_has_base64_image_part(turn) {
+            continue;
+        }
         for item in &mut turn.items {
             let ThreadItem::McpToolCall {
                 result: Some(result),
@@ -90,6 +97,19 @@ pub(super) fn bound_mcp_image_payloads(thread: &mut Thread) -> usize {
     bounded
 }
 
+fn turn_has_base64_image_part(turn: &app_server_protocol::Turn) -> bool {
+    turn.items.iter().any(|item| {
+        let ThreadItem::McpToolCall {
+            result: Some(result),
+            ..
+        } = item
+        else {
+            return false;
+        };
+        result.content.iter().any(is_base64_image_part)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,7 +124,7 @@ mod tests {
     fn turn_with(items: Vec<ThreadItem>) -> Turn {
         Turn {
             id: "turn-1".to_string(),
-            items,
+            items: items.into(),
             items_view: TurnItemsView::Full,
             status: TurnStatus::Completed,
             error: None,
@@ -354,6 +374,41 @@ mod tests {
         let once = serde_json::to_vec(&thread).expect("serialize once");
         assert_eq!(bound_mcp_image_payloads(&mut thread), 0);
         assert_eq!(serde_json::to_vec(&thread).expect("serialize twice"), once);
+    }
+
+    /// `Turn.items` is copy-on-write: bounding an image must copy only the turn
+    /// that actually carries one. Turns without an MCP image keep sharing the
+    /// cached item buffer, so the response copy stays cheap on large threads.
+    #[test]
+    fn bounding_only_copies_turns_that_carry_an_image() {
+        let mut thread = thread_with(vec![
+            turn_with(vec![mcp_call(McpToolCallResult {
+                content: vec![json!({ "type": "text", "text": "no image" })],
+                structured_content: None,
+                meta: None,
+            })]),
+            turn_with(vec![mcp_call(McpToolCallResult {
+                content: vec![json!({ "type": "image", "data": "AAAA".repeat(10) })],
+                structured_content: None,
+                meta: None,
+            })]),
+        ]);
+        let shared = thread.clone();
+
+        assert_eq!(bound_mcp_image_payloads(&mut thread), 1);
+
+        assert!(
+            thread.turns[0].items.shares_storage(&shared.turns[0].items),
+            "a turn without an MCP image must not be copied"
+        );
+        assert!(
+            !thread.turns[1].items.shares_storage(&shared.turns[1].items),
+            "the bounded turn must own a private item buffer"
+        );
+        assert!(
+            first_image_data(&shared).is_some_and(|data| data == "AAAA".repeat(10)),
+            "the original snapshot must keep the unbounded base64 data"
+        );
     }
 
     /// `include_turns=false` responses have no turns, so the call is a no-op and

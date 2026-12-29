@@ -172,7 +172,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                     let state = thread_state.lock().await;
                     let mut turn = state.active_turn_snapshot().unwrap_or_else(|| Turn {
                         id: payload.turn_id.clone(),
-                        items: Vec::new(),
+                        items: Vec::new().into(),
                         items_view: TurnItemsView::NotLoaded,
                         error: None,
                         status: TurnStatus::InProgress,
