@@ -772,7 +772,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     const handleScroll = () => {
       sawScrollEventRef.current = true;
       cancelAnimationFrame(frameId);
-      frameId = window.requestAnimationFrame(syncViewport);
+      frameId = window.requestAnimationFrame(() => syncViewport());
     };
     const markUserScrollIntent = () => {
       userScrollIntentRef.current = true;
