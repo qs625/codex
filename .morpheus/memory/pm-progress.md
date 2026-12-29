@@ -3663,3 +3663,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T69-201（owner_dev_2，6158d008-02c1-4574-8ae0-1bc2b69ebac5，fix/t69-201-resize-followup @a3a4bfb7a1）：P1-1 restore 同步测量恢复、P1-2 删 main.cjs 重复 setBounds、P2-1 settle 直接测量、P2-2 判定抽纯函数、P3 coalescer 复用（可选）。
 - 派 T69-202（owner_dev_4，abc89e91-535b-45f7-9d9c-1ee68c9f94d3，fix/t69-202-terminal-resize-throttle @a3a4bfb7a1）：TerminalPanel/TerminalOutputView ResizeObserver rAF 合并 + 等值 guard。
 - 在途：T69-197（dev-6，CI 1279678699778 running）、T69-198（dev-8）、T69-199（dev-5）、T69-200（dev-3）、T69-201（dev-2）、T69-202（dev-4）。
+## 2026-12-29 20:15 T69-200 合并 main 5919e52566；main CI 490 触发
+
+- T69-200（owner_dev_3，d445ec5695，8 文件 +598/-266）：新增 src/lib/clientUpdateStore.ts（module 单例 createClientUpdateStore + useSyncExternalStore；check/install/restart 统一状态机 + checking/restartError；retainScheduler 引用计数单调度器；performCheck 去重）；ClientUpdateAction/ClientUpdateSection 共用 useClientUpdateState；clientUpdateView showRestart = restartRequired||restartSuggested；侧栏 restart 失败显示 restartError 可重试；测试 clientUpdateStore.test.ts +136。CI 1279796656898 succeeded 678s 8/8 → merge --no-ff main 5919e52566 → main CI 490（1279720998146 @5919e52566）。
+- 在途：T69-197（dev-6，CI 1279678699778 卡 App-server account tests Cache rust target ~2900s）、T69-198（dev-8）、T69-199（dev-5，分支 aefc369323 CI 1279804144386 running）、T69-201（dev-2）、T69-202（dev-4）。
