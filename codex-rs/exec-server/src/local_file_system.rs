@@ -141,6 +141,17 @@ impl ExecutorFileSystem for LocalFileSystem {
         })
     }
 
+    fn get_metadata_and_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, (FileMetadata, AbsolutePathBuf)> {
+        Box::pin(async move {
+            let (file_system, sandbox) = self.file_system_for(sandbox)?;
+            file_system.get_metadata_and_identity(path, sandbox).await
+        })
+    }
+
     fn read_directory<'a>(
         &'a self,
         path: &'a AbsolutePathBuf,
@@ -241,6 +252,19 @@ impl ExecutorFileSystem for UnsandboxedFileSystem {
         Box::pin(async move {
             reject_platform_sandbox_context(sandbox)?;
             self.file_system.get_metadata(path, /*sandbox*/ None).await
+        })
+    }
+
+    fn get_metadata_and_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, (FileMetadata, AbsolutePathBuf)> {
+        Box::pin(async move {
+            reject_platform_sandbox_context(sandbox)?;
+            self.file_system
+                .get_metadata_and_identity(path, /*sandbox*/ None)
+                .await
         })
     }
 
@@ -354,9 +378,42 @@ impl ExecutorFileSystem for DirectFileSystem {
     ) -> FileSystemFuture<'a, FileMetadata> {
         Box::pin(async move {
             reject_sandbox_context(sandbox)?;
-            let metadata = tokio::fs::metadata(path.as_path()).await?;
             let symlink_metadata = tokio::fs::symlink_metadata(path.as_path()).await?;
+            let metadata = if symlink_metadata.file_type().is_symlink() {
+                tokio::fs::metadata(path.as_path()).await?
+            } else {
+                symlink_metadata.clone()
+            };
             Ok(file_metadata_from_std(&metadata, &symlink_metadata))
+        })
+    }
+
+    fn get_metadata_and_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, (FileMetadata, AbsolutePathBuf)> {
+        Box::pin(async move {
+            reject_sandbox_context(sandbox)?;
+            let path = path.clone().into_path_buf();
+            tokio::task::spawn_blocking(move || {
+                let symlink_metadata = std::fs::symlink_metadata(path.as_path())?;
+                let metadata = if symlink_metadata.file_type().is_symlink() {
+                    std::fs::metadata(path.as_path())?
+                } else {
+                    symlink_metadata.clone()
+                };
+                let identity = std::fs::canonicalize(path.as_path())
+                    .ok()
+                    .and_then(|canonical| AbsolutePathBuf::try_from(canonical).ok())
+                    .unwrap_or_else(|| {
+                        AbsolutePathBuf::try_from(path.as_path())
+                            .expect("DirectFileSystem path is absolute")
+                    });
+                Ok((file_metadata_from_std(&metadata, &symlink_metadata), identity))
+            })
+            .await
+            .map_err(io::Error::other)?
         })
     }
 

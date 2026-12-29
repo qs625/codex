@@ -54,12 +54,19 @@ struct InstructionFileAssembly {
 }
 
 const INSTRUCTION_ASSEMBLY_CACHE_CAPACITY: usize = 64;
+const INSTRUCTION_DISCOVERY_CACHE_CAPACITY: usize = 64;
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 struct InstructionCacheKey {
     cache_namespace: &'static str,
     config: InstructionConfigKey,
     files: Vec<InstructionFileIdentity>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+struct InstructionDiscoveryCacheKey {
+    cache_namespace: &'static str,
+    config: InstructionConfigKey,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -91,14 +98,67 @@ struct InstructionFileIdentity {
     is_symlink: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct InstructionCandidate {
     path: AbsolutePathBuf,
     canonical_path: AbsolutePathBuf,
+    metadata: Option<FileMetadata>,
+    reject_symlink: bool,
+    was_symlink: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum InstructionWatch {
+    Directory(Option<FileMetadata>),
+    Metadata(Option<FileMetadata>),
+    Exists(bool),
+}
+
+#[derive(Clone, Debug)]
+struct InstructionDiscovery {
+    candidates: Vec<InstructionCandidate>,
+    watches: std::collections::BTreeMap<AbsolutePathBuf, InstructionWatch>,
+    cacheable: bool,
+}
+
+impl Default for InstructionDiscovery {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InstructionDiscovery {
+    fn new() -> Self {
+        Self {
+            candidates: Vec::new(),
+            watches: std::collections::BTreeMap::new(),
+            cacheable: true,
+        }
+    }
+
+    fn extend(&mut self, other: Self) {
+        self.candidates.extend(other.candidates);
+        self.watches.extend(other.watches);
+        self.cacheable &= other.cacheable;
+    }
+
+    fn mark_uncacheable(&mut self) {
+        self.cacheable = false;
+    }
+
+    fn into_cache_entry(mut self) -> Self {
+        for candidate in &mut self.candidates {
+            candidate.metadata = None;
+        }
+        self
+    }
 }
 
 static INSTRUCTION_ASSEMBLY_CACHE: LazyLock<
     Mutex<std::collections::BTreeMap<InstructionCacheKey, InstructionFileAssembly>>,
+> = LazyLock::new(|| Mutex::new(std::collections::BTreeMap::new()));
+static INSTRUCTION_DISCOVERY_CACHE: LazyLock<
+    Mutex<std::collections::BTreeMap<InstructionDiscoveryCacheKey, InstructionDiscovery>>,
 > = LazyLock::new(|| Mutex::new(std::collections::BTreeMap::new()));
 
 /// One assembly with a compatibility projection and a file-granular diff baseline.
@@ -267,9 +327,32 @@ impl<'a> AgentsMdManager<'a> {
     async fn instruction_candidates(
         &self,
         fs: &dyn ExecutorFileSystem,
-    ) -> io::Result<Vec<InstructionCandidate>> {
-        let mut candidates = self.agents_md_sources(fs).await?;
-        candidates.extend(
+    ) -> io::Result<InstructionDiscovery> {
+        let config = self.instruction_config_key();
+        let cache_namespace = fs.cache_namespace();
+        if let Some(cache_namespace) = cache_namespace {
+            let key = InstructionDiscoveryCacheKey {
+                cache_namespace,
+                config: config.clone(),
+            };
+            let cached = INSTRUCTION_DISCOVERY_CACHE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&key)
+                .filter(|discovery| discovery.cacheable)
+                .cloned();
+            if let Some(discovery) = cached {
+                if self.discovery_watches_are_current(fs, &discovery).await {
+                    if let Some(discovery) = Self::refresh_discovery_metadata(fs, discovery).await
+                    {
+                        return Ok(discovery);
+                    }
+                }
+            }
+        }
+
+        let mut discovery = self.agents_md_sources(fs).await?;
+        discovery.extend(
             Self::instruction_dir_sources(
                 fs,
                 self.config
@@ -278,32 +361,32 @@ impl<'a> AgentsMdManager<'a> {
             )
             .await?,
         );
-        candidates.extend(self.project_instruction_sources(fs).await?);
-        candidates.extend(self.config.instruction_files.iter().cloned());
-        candidates.extend(self.disabled_project_instruction_sources());
+        discovery.extend(self.project_instruction_sources(fs).await?);
+        discovery.extend(self.configured_instruction_sources(fs).await?);
+        discovery.extend(self.disabled_project_instruction_sources());
+        discovery = Self::deduplicate_discovery(discovery);
 
-        let mut sources = Vec::new();
-        let mut seen = BTreeSet::new();
-        for path in candidates {
-            let canonical_path = fs
-                .canonicalize_identity(&path, /*sandbox*/ None)
-                .await
-                .unwrap_or_else(|_| path.clone());
-            if seen.insert(canonical_path.clone()) {
-                sources.push(InstructionCandidate {
-                    path,
-                    canonical_path,
-                });
+        if let (Some(cache_namespace), true) = (cache_namespace, discovery.cacheable) {
+            let key = InstructionDiscoveryCacheKey {
+                cache_namespace,
+                config,
+            };
+            let mut cache = INSTRUCTION_DISCOVERY_CACHE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if cache.len() >= INSTRUCTION_DISCOVERY_CACHE_CAPACITY {
+                cache.clear();
             }
+            cache.insert(key, discovery.clone().into_cache_entry());
         }
-        Ok(sources)
+        Ok(discovery)
     }
 
     async fn project_instruction_sources(
         &self,
         fs: &dyn ExecutorFileSystem,
-    ) -> io::Result<Vec<AbsolutePathBuf>> {
-        let mut sources = Vec::new();
+    ) -> io::Result<InstructionDiscovery> {
+        let mut discovery = InstructionDiscovery::default();
         for layer in self.config.config_layer_stack.get_layers(
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
             /*include_disabled*/ false,
@@ -312,7 +395,7 @@ impl<'a> AgentsMdManager<'a> {
             else {
                 continue;
             };
-            sources.extend(
+            discovery.extend(
                 Self::instruction_dir_sources(
                     fs,
                     dot_codex_folder.join(PROJECT_INSTRUCTIONS_DIR_NAME),
@@ -320,11 +403,11 @@ impl<'a> AgentsMdManager<'a> {
                 .await?,
             );
         }
-        Ok(sources)
+        Ok(discovery)
     }
 
-    fn disabled_project_instruction_sources(&self) -> Vec<AbsolutePathBuf> {
-        let mut sources = Vec::new();
+    fn disabled_project_instruction_sources(&self) -> InstructionDiscovery {
+        let mut discovery = InstructionDiscovery::default();
         for layer in self.config.config_layer_stack.get_layers(
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
             /*include_disabled*/ true,
@@ -336,6 +419,7 @@ impl<'a> AgentsMdManager<'a> {
             if layer.disabled_reason.is_none() {
                 continue;
             }
+            discovery.mark_uncacheable();
 
             let Some(project_root) = dot_codex_folder.parent() else {
                 continue;
@@ -359,10 +443,16 @@ impl<'a> AgentsMdManager<'a> {
                 let Ok(canonical_path) = AbsolutePathBuf::try_from(canonical_path) else {
                     continue;
                 };
-                sources.push(canonical_path);
+                discovery.candidates.push(InstructionCandidate {
+                    path: canonical_path.clone(),
+                    canonical_path,
+                    metadata: None,
+                    reject_symlink: false,
+                    was_symlink: false,
+                });
             }
         }
-        sources
+        discovery
     }
 
     /// User-only disk discovery; does not resolve cwd or repository candidates.
@@ -371,11 +461,20 @@ impl<'a> AgentsMdManager<'a> {
         home: &AbsolutePathBuf,
         configured: &[AbsolutePathBuf],
     ) -> io::Result<Vec<AbsolutePathBuf>> {
-        let mut sources = Self::instruction_dir_sources(fs, home.join(MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME)).await?;
+        let discovery =
+            Self::instruction_dir_sources(fs, home.join(MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME))
+                .await?;
+        let mut sources = discovery
+            .candidates
+            .into_iter()
+            .map(|candidate| candidate.path)
+            .collect::<Vec<_>>();
         for path in configured {
             match fs.get_metadata(path, None).await {
                 Ok(metadata) if metadata.is_file => {
-                    if !sources.contains(path) { sources.push(path.clone()); }
+                    if !sources.contains(path) {
+                        sources.push(path.clone());
+                    }
                 }
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -388,29 +487,45 @@ impl<'a> AgentsMdManager<'a> {
     async fn instruction_dir_sources(
         fs: &dyn ExecutorFileSystem,
         instructions_dir: AbsolutePathBuf,
-    ) -> io::Result<Vec<AbsolutePathBuf>> {
+    ) -> io::Result<InstructionDiscovery> {
+        let mut discovery = InstructionDiscovery::new();
         let entries = match fs.read_directory(&instructions_dir, /*sandbox*/ None).await {
             Ok(entries) => entries,
             // This directory is optional: an install that never created it is
             // the normal case, so a missing directory is not a failure.
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                discovery.watches.insert(
+                    instructions_dir,
+                    InstructionWatch::Directory(None),
+                );
+                return Ok(discovery);
+            }
             Err(err) => {
                 tracing::warn!(
                     path = %instructions_dir.display(),
                     error = %err,
                     "failed to enumerate optional instruction directory; skipping"
                 );
-                return Ok(Vec::new());
+                discovery.mark_uncacheable();
+                return Ok(discovery);
             }
         };
-        let mut files = Vec::new();
+        let (directory_metadata, cacheable) = Self::path_metadata(fs, &instructions_dir).await;
+        if !cacheable {
+            discovery.mark_uncacheable();
+        }
+        discovery.watches.insert(
+            instructions_dir.clone(),
+            InstructionWatch::Directory(directory_metadata),
+        );
         for entry in entries {
             if entry.file_name.is_empty() || entry.file_name.starts_with('.') || !entry.is_file {
                 continue;
             }
             let path = instructions_dir.join(&entry.file_name);
-            let metadata = match fs.get_metadata(&path, /*sandbox*/ None).await {
-                Ok(metadata) => metadata,
+            let (metadata, canonical_path) =
+                match fs.get_metadata_and_identity(&path, /*sandbox*/ None).await {
+                Ok((metadata, canonical_path)) => (metadata, canonical_path),
                 Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
                 Err(err) => {
                     tracing::warn!(
@@ -424,42 +539,58 @@ impl<'a> AgentsMdManager<'a> {
             if !metadata.is_file || metadata.is_symlink {
                 continue;
             }
-            files.push(path);
+            discovery.candidates.push(InstructionCandidate {
+                path,
+                canonical_path,
+                metadata: Some(metadata),
+                reject_symlink: true,
+                was_symlink: false,
+            });
         }
-        files.sort();
-        Ok(files)
+        discovery.candidates.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(discovery)
     }
 
     async fn agents_md_sources(
         &self,
         fs: &dyn ExecutorFileSystem,
-    ) -> io::Result<Vec<AbsolutePathBuf>> {
+    ) -> io::Result<InstructionDiscovery> {
         if self.config.project_doc_max_bytes == 0 {
-            return Ok(Vec::new());
+            return Ok(InstructionDiscovery::default());
         }
 
         let cwd = self.config.cwd.clone();
         let project_root_markers = self.project_root_markers();
 
         let mut project_root = None;
+        let mut discovery = InstructionDiscovery::new();
         if !project_root_markers.is_empty() {
             'ancestors: for ancestor in cwd.ancestors() {
                 for marker in &project_root_markers {
+                    let marker_path = ancestor.join(marker);
                     match fs
-                        .get_metadata(&ancestor.join(marker), /*sandbox*/ None)
+                        .get_metadata(&marker_path, /*sandbox*/ None)
                         .await
                     {
                         Ok(_) => {
+                            discovery
+                                .watches
+                                .insert(marker_path, InstructionWatch::Exists(true));
                             project_root = Some(ancestor.clone());
                             break 'ancestors;
                         }
-                        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                            discovery
+                                .watches
+                                .insert(marker_path, InstructionWatch::Exists(false));
+                        }
                         Err(err) => {
                             tracing::warn!(
                                 path = %ancestor.join(marker).display(),
                                 error = %err,
                                 "failed to inspect project root marker; continuing discovery"
                             );
+                            discovery.mark_uncacheable();
                         }
                     }
                 }
@@ -486,22 +617,165 @@ impl<'a> AgentsMdManager<'a> {
         };
 
         let candidate_filenames = self.agents_md_candidate_filenames();
-        let mut sources = Vec::new();
         for directory in search_dirs {
             for filename in &candidate_filenames {
                 let candidate = directory.join(filename);
-                match fs.get_metadata(&candidate, /*sandbox*/ None).await {
-                    Ok(metadata) if metadata.is_file => {
-                        sources.push(candidate);
+                match fs.get_metadata_and_identity(&candidate, /*sandbox*/ None).await {
+                    Ok((metadata, canonical_path)) if metadata.is_file => {
+                        discovery.candidates.push(InstructionCandidate {
+                            path: candidate,
+                            canonical_path,
+                            metadata: Some(metadata),
+                            reject_symlink: false,
+                            was_symlink: metadata.is_symlink,
+                        });
                         break;
                     }
-                    Ok(_) => {}
+                    Ok((_, _)) => {}
                     Err(err) if err.kind() == io::ErrorKind::NotFound => {}
                     Err(err) => return Err(err),
                 }
             }
+            let (directory_metadata, cacheable) = Self::path_metadata(fs, &directory).await;
+            if !cacheable {
+                discovery.mark_uncacheable();
+            }
+            discovery.watches.insert(
+                directory,
+                InstructionWatch::Directory(directory_metadata),
+            );
         }
-        Ok(sources)
+        Ok(discovery)
+    }
+
+    async fn configured_instruction_sources(
+        &self,
+        fs: &dyn ExecutorFileSystem,
+    ) -> io::Result<InstructionDiscovery> {
+        let mut discovery = InstructionDiscovery::new();
+        for path in &self.config.instruction_files {
+            match fs.get_metadata_and_identity(path, /*sandbox*/ None).await {
+                Ok((metadata, canonical_path)) if metadata.is_file => {
+                    discovery.candidates.push(InstructionCandidate {
+                        path: path.clone(),
+                        canonical_path,
+                        metadata: Some(metadata),
+                        reject_symlink: false,
+                        was_symlink: metadata.is_symlink,
+                    });
+                }
+                Ok((metadata, _)) => {
+                    discovery
+                        .watches
+                        .insert(path.clone(), InstructionWatch::Metadata(Some(metadata)));
+                }
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                    discovery
+                        .watches
+                        .insert(path.clone(), InstructionWatch::Metadata(None));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(discovery)
+    }
+
+    async fn path_metadata(
+        fs: &dyn ExecutorFileSystem,
+        path: &AbsolutePathBuf,
+    ) -> (Option<FileMetadata>, bool) {
+        match fs.get_metadata(path, /*sandbox*/ None).await {
+            Ok(metadata) => (Some(metadata), true),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => (None, true),
+            Err(_) => (None, false),
+        }
+    }
+
+    async fn discovery_watches_are_current(
+        &self,
+        fs: &dyn ExecutorFileSystem,
+        discovery: &InstructionDiscovery,
+    ) -> bool {
+        for (path, expected) in &discovery.watches {
+            match expected {
+                InstructionWatch::Directory(metadata) => {
+                    let actual_metadata = match fs.get_metadata(path, /*sandbox*/ None).await {
+                        Ok(metadata) => Some(metadata),
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+                        Err(_) => return false,
+                    };
+                    if &actual_metadata != metadata {
+                        return false;
+                    }
+                }
+                InstructionWatch::Metadata(expected_metadata) => {
+                    let actual = match fs.get_metadata(path, /*sandbox*/ None).await {
+                        Ok(metadata) => Some(metadata),
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+                        Err(_) => return false,
+                    };
+                    if &actual != expected_metadata {
+                        return false;
+                    }
+                }
+                InstructionWatch::Exists(expected_exists) => {
+                    let actual_exists = match fs.get_metadata(path, /*sandbox*/ None).await {
+                        Ok(_) => true,
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => false,
+                        Err(_) => return false,
+                    };
+                    if actual_exists != *expected_exists {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    async fn refresh_discovery_metadata(
+        fs: &dyn ExecutorFileSystem,
+        mut discovery: InstructionDiscovery,
+    ) -> Option<InstructionDiscovery> {
+        for candidate in &mut discovery.candidates {
+            let metadata = match fs.get_metadata(&candidate.path, /*sandbox*/ None).await {
+                Ok(metadata) => metadata,
+                Err(_) => return None,
+            };
+            if !metadata.is_file || (candidate.reject_symlink && metadata.is_symlink) {
+                return None;
+            }
+            if candidate.was_symlink || metadata.is_symlink {
+                let (refreshed_metadata, canonical_path) = match fs
+                    .get_metadata_and_identity(&candidate.path, /*sandbox*/ None)
+                    .await
+                {
+                    Ok(result) => result,
+                    Err(_) => return None,
+                };
+                candidate.was_symlink = refreshed_metadata.is_symlink;
+                candidate.metadata = Some(refreshed_metadata);
+                candidate.canonical_path = canonical_path;
+                continue;
+            }
+            candidate.metadata = Some(metadata);
+        }
+        if discovery
+            .candidates
+            .iter()
+            .any(|candidate| candidate.metadata.is_none())
+        {
+            return None;
+        }
+        Some(discovery)
+    }
+
+    fn deduplicate_discovery(mut discovery: InstructionDiscovery) -> InstructionDiscovery {
+        let mut seen = BTreeSet::new();
+        discovery
+            .candidates
+            .retain(|candidate| seen.insert(candidate.canonical_path.clone()));
+        discovery
     }
 
     fn agents_md_candidate_filenames(&self) -> Vec<&str> {
@@ -532,7 +806,8 @@ impl<'a> AgentsMdManager<'a> {
                 .assemble_instruction_files_from_candidates(fs, &instruction_files, max_total)
                 .await;
         };
-        let Some(file_identities) = Self::instruction_file_identities(fs, &instruction_files).await
+        let Some(file_identities) =
+            Self::instruction_file_identities(fs, &instruction_files).await
         else {
             return self
                 .assemble_instruction_files_from_candidates(fs, &instruction_files, max_total)
@@ -615,15 +890,19 @@ impl<'a> AgentsMdManager<'a> {
 
     async fn instruction_file_identities(
         fs: &dyn ExecutorFileSystem,
-        instruction_files: &[InstructionCandidate],
+        discovery: &InstructionDiscovery,
     ) -> Option<Vec<InstructionFileIdentity>> {
-        let mut identities = Vec::with_capacity(instruction_files.len());
-        for candidate in instruction_files {
-            let metadata = match fs.get_metadata(&candidate.path, /*sandbox*/ None).await {
-                Ok(metadata) if metadata.is_file => metadata,
-                Ok(_) => continue,
-                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
-                Err(_) => return None,
+        let mut identities = Vec::with_capacity(discovery.candidates.len());
+        for candidate in &discovery.candidates {
+            let metadata = if let Some(metadata) = &candidate.metadata {
+                metadata.clone()
+            } else {
+                match fs.get_metadata(&candidate.path, /*sandbox*/ None).await {
+                    Ok(metadata) if metadata.is_file => metadata,
+                    Ok(_) => continue,
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                    Err(_) => return None,
+                }
             };
             identities.push(Self::file_identity(
                 &candidate.path,
@@ -653,7 +932,7 @@ impl<'a> AgentsMdManager<'a> {
     async fn assemble_instruction_files_from_candidates(
         &self,
         fs: &dyn ExecutorFileSystem,
-        instruction_files: &[InstructionCandidate],
+        discovery: &InstructionDiscovery,
         max_total: usize,
     ) -> io::Result<InstructionFileAssembly> {
         let mut remaining: u64 = max_total as u64;
@@ -661,17 +940,23 @@ impl<'a> AgentsMdManager<'a> {
         let mut loaded_sources = Vec::new();
         let mut source_parts = Vec::new();
 
-        for candidate in instruction_files {
+        for candidate in &discovery.candidates {
             let path = &candidate.path;
             if remaining == 0 {
                 break;
             }
 
-            match fs.get_metadata(path, /*sandbox*/ None).await {
-                Ok(metadata) if !metadata.is_file => continue,
-                Ok(_) => {}
-                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
-                Err(err) => return Err(err),
+            if let Some(metadata) = &candidate.metadata {
+                if !metadata.is_file {
+                    continue;
+                }
+            } else {
+                match fs.get_metadata(path, /*sandbox*/ None).await {
+                    Ok(metadata) if !metadata.is_file => continue,
+                    Ok(_) => {}
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                    Err(err) => return Err(err),
+                }
             }
 
             let data = match fs.read_file(path, /*sandbox*/ None).await {

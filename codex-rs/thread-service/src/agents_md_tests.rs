@@ -1037,6 +1037,8 @@ impl ExecutorFileSystem for OptionalDirFailingFs {
 struct RecordingInstructionFs {
     inner: Arc<dyn ExecutorFileSystem>,
     read_paths: Mutex<Vec<AbsolutePathBuf>>,
+    metadata_paths: Mutex<Vec<AbsolutePathBuf>>,
+    canonicalize_paths: Mutex<Vec<AbsolutePathBuf>>,
     cache_namespace: Option<&'static str>,
     read_override: Option<Vec<u8>>,
 }
@@ -1048,6 +1050,8 @@ impl RecordingInstructionFs {
         Self {
             inner,
             read_paths: Mutex::new(Vec::new()),
+            metadata_paths: Mutex::new(Vec::new()),
+            canonicalize_paths: Mutex::new(Vec::new()),
             cache_namespace,
             read_override: None,
         }
@@ -1057,6 +1061,8 @@ impl RecordingInstructionFs {
         Self {
             inner: LOCAL_FS.clone(),
             read_paths: Mutex::new(Vec::new()),
+            metadata_paths: Mutex::new(Vec::new()),
+            canonicalize_paths: Mutex::new(Vec::new()),
             cache_namespace: None,
             read_override: Some(contents.to_vec()),
         }
@@ -1070,6 +1076,25 @@ impl RecordingInstructionFs {
             .filter(|candidate| *candidate == path)
             .count()
     }
+
+    fn metadata_count(&self, path: &AbsolutePathBuf) -> usize {
+        self.metadata_paths
+            .lock()
+            .expect("metadata path mutex")
+            .iter()
+            .filter(|candidate| *candidate == path)
+            .count()
+    }
+
+    fn canonicalize_count(&self, path: &AbsolutePathBuf) -> usize {
+        self.canonicalize_paths
+            .lock()
+            .expect("canonicalize path mutex")
+            .iter()
+            .filter(|candidate| *candidate == path)
+            .count()
+    }
+
 }
 
 impl ExecutorFileSystem for RecordingInstructionFs {
@@ -1082,6 +1107,10 @@ impl ExecutorFileSystem for RecordingInstructionFs {
         path: &'a AbsolutePathBuf,
         sandbox: Option<&'a FileSystemSandboxContext>,
     ) -> FileSystemFuture<'a, AbsolutePathBuf> {
+        self.canonicalize_paths
+            .lock()
+            .expect("canonicalize path mutex")
+            .push(path.clone());
         self.inner.canonicalize_identity(path, sandbox)
     }
 
@@ -1124,7 +1153,27 @@ impl ExecutorFileSystem for RecordingInstructionFs {
         path: &'a AbsolutePathBuf,
         sandbox: Option<&'a FileSystemSandboxContext>,
     ) -> FileSystemFuture<'a, FileMetadata> {
+        self.metadata_paths
+            .lock()
+            .expect("metadata path mutex")
+            .push(path.clone());
         self.inner.get_metadata(path, sandbox)
+    }
+
+    fn get_metadata_and_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, (FileMetadata, AbsolutePathBuf)> {
+        self.metadata_paths
+            .lock()
+            .expect("metadata path mutex")
+            .push(path.clone());
+        self.canonicalize_paths
+            .lock()
+            .expect("canonicalize path mutex")
+            .push(path.clone());
+        self.inner.get_metadata_and_identity(path, sandbox)
     }
 
     fn read_directory<'a>(
@@ -1283,6 +1332,8 @@ async fn instruction_assembly_cache_hits_until_file_changes() {
         Some("first".to_string())
     );
     assert_eq!(fs.read_count(&instruction_path.abs()), 1);
+    let first_metadata_count = fs.metadata_count(&instruction_path.abs());
+    let first_canonicalize_count = fs.canonicalize_count(&instruction_path.abs());
 
     assert_eq!(
         manager
@@ -1293,6 +1344,14 @@ async fn instruction_assembly_cache_hits_until_file_changes() {
         Some("first".to_string())
     );
     assert_eq!(fs.read_count(&instruction_path.abs()), 1);
+    assert_eq!(
+        fs.metadata_count(&instruction_path.abs()),
+        first_metadata_count + 1
+    );
+    assert_eq!(
+        fs.canonicalize_count(&instruction_path.abs()),
+        first_canonicalize_count
+    );
 
     fs::write(&instruction_path, "other").unwrap();
     let file = fs::OpenOptions::new()
@@ -1313,6 +1372,10 @@ async fn instruction_assembly_cache_hits_until_file_changes() {
         Some("other".to_string())
     );
     assert_eq!(fs.read_count(&instruction_path.abs()), 2);
+    assert_eq!(
+        fs.canonicalize_count(&instruction_path.abs()),
+        first_canonicalize_count
+    );
 }
 
 #[tokio::test]
@@ -1429,6 +1492,113 @@ async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes(
         Some("fallback\n\nfirst".to_string())
     );
     assert_eq!(fs.read_count(&first), 5);
+}
+
+#[tokio::test]
+async fn instruction_discovery_cache_reuses_missing_probes_and_refreshes_file_metadata() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut config = make_config(&tmp, 4096, None).await;
+    let instructions_dir = config.codex_home.join(MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME);
+    fs::create_dir_all(&instructions_dir).unwrap();
+    let first = instructions_dir.join("10-first.md");
+    fs::write(&first, "first").unwrap();
+    let fs = RecordingInstructionFs::new();
+    let manager = AgentsMdManager::new(&config);
+
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("first".to_string())
+    );
+    let metadata_count = fs.metadata_count(&first);
+    let canonicalize_count = fs.canonicalize_count(&first);
+    let missing_override = tmp.path().join(LOCAL_AGENTS_MD_FILENAME);
+    let missing_override_metadata_count = fs.metadata_count(&missing_override);
+
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("first".to_string())
+    );
+    assert_eq!(fs.metadata_count(&first), metadata_count + 1);
+    assert_eq!(fs.canonicalize_count(&first), canonicalize_count);
+    assert_eq!(
+        fs.metadata_count(&missing_override),
+        missing_override_metadata_count
+    );
+
+    fs::write(&first, "edited").unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&first).unwrap();
+    file.set_times(
+        fs::FileTimes::new()
+            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(1)),
+    )
+    .unwrap();
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("edited".to_string())
+    );
+
+    let second = instructions_dir.join("20-second.md");
+    fs::write(&second, "second").unwrap();
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("edited\n\nsecond".to_string())
+    );
+
+    config.project_doc_fallback_filenames = vec!["PROJECT.md".to_string()];
+    let fallback = tmp.path().join("PROJECT.md");
+    fs::write(&fallback, "fallback").unwrap();
+    assert_eq!(
+        AgentsMdManager::new(&config)
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("fallback\n\nedited\n\nsecond".to_string())
+    );
+}
+
+#[tokio::test]
+async fn instruction_discovery_cache_invalidates_when_missing_configured_file_appears() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let missing = tmp.path().join("configured.md");
+    let config =
+        make_config_with_instruction_files(&tmp, 4096, None, vec![missing.abs()]).await;
+    let manager = AgentsMdManager::new(&config);
+    let fs = RecordingInstructionFs::new();
+
+    assert!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined()
+            .is_none()
+    );
+    fs::write(&missing, "now present").unwrap();
+    assert_eq!(
+        manager
+            .try_user_instruction_assembly_with_fs(&fs)
+            .await
+            .unwrap()
+            .combined(),
+        Some("now present".to_string())
+    );
 }
 
 #[tokio::test]

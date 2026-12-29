@@ -58,6 +58,20 @@ fn is_zero_u64(value: &u64) -> bool {
     *value == 0
 }
 
+fn local_metadata_pair(path: &Path) -> io::Result<(std::fs::Metadata, std::fs::Metadata)> {
+    let symlink_metadata = std::fs::symlink_metadata(path)?;
+    let metadata = if symlink_metadata.file_type().is_symlink() {
+        std::fs::metadata(path)?
+    } else {
+        symlink_metadata.clone()
+    };
+    Ok((metadata, symlink_metadata))
+}
+
+fn local_canonical_identity(path: &Path) -> io::Result<AbsolutePathBuf> {
+    AbsolutePathBuf::try_from(std::fs::canonicalize(path)?)
+}
+
 pub fn file_metadata_from_std(
     metadata: &std::fs::Metadata,
     symlink_metadata: &std::fs::Metadata,
@@ -234,6 +248,24 @@ pub trait ExecutorFileSystem: Send + Sync {
         sandbox: Option<&'a FileSystemSandboxContext>,
     ) -> FileSystemFuture<'a, FileMetadata>;
 
+    /// Returns metadata and the canonical identity in one filesystem round-trip
+    /// when the implementation can do both without re-entering the async
+    /// filesystem layer.
+    fn get_metadata_and_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, (FileMetadata, AbsolutePathBuf)> {
+        Box::pin(async move {
+            let metadata = self.get_metadata(path, sandbox).await?;
+            let identity = self
+                .canonicalize_identity(path, sandbox)
+                .await
+                .unwrap_or_else(|_| path.clone());
+            Ok((metadata, identity))
+        })
+    }
+
     fn read_directory<'a>(
         &'a self,
         path: &'a AbsolutePathBuf,
@@ -274,10 +306,7 @@ impl ExecutorFileSystem for LocalFileSystem {
         Box::pin(async move {
             reject_sandbox_context(sandbox)?;
             let path = path.clone();
-            run_blocking_read(move || {
-                AbsolutePathBuf::try_from(std::fs::canonicalize(path.as_path())?)
-            })
-            .await
+            run_blocking_read(move || local_canonical_identity(path.as_path())).await
         })
     }
 
@@ -331,9 +360,26 @@ impl ExecutorFileSystem for LocalFileSystem {
             reject_sandbox_context(sandbox)?;
             let path = path.clone();
             run_blocking_read(move || {
-                let metadata = std::fs::metadata(path.as_path())?;
-                let symlink_metadata = std::fs::symlink_metadata(path.as_path())?;
+                let (metadata, symlink_metadata) = local_metadata_pair(path.as_path())?;
                 Ok(file_metadata_from_std(&metadata, &symlink_metadata))
+            })
+            .await
+        })
+    }
+
+    fn get_metadata_and_identity<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, (FileMetadata, AbsolutePathBuf)> {
+        Box::pin(async move {
+            reject_sandbox_context(sandbox)?;
+            let path = path.clone();
+            run_blocking_read(move || {
+                let (metadata, symlink_metadata) = local_metadata_pair(path.as_path())?;
+                let identity =
+                    local_canonical_identity(path.as_path()).unwrap_or_else(|_| path.clone());
+                Ok((file_metadata_from_std(&metadata, &symlink_metadata), identity))
             })
             .await
         })
