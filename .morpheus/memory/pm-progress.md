@@ -3620,3 +3620,12 @@ Earlier records are archived verbatim and do not override the active queue:
 - 触发 morpheus capsule run 133（1279667340290 @0da7474f0f）running（含 T69-189/190）；待成功后下载→解包→select-candidate→request_runtime_restart→安装态验证。
 - 分支 fix/t69-188-client-release-dmg（owner_dev_5，2aefd67b16）CI 1279507966210 进行中（Thread service lib tests 首步 actions/checkout failed exit 99 runner 问题，job 失败；Rust check 还在跑）。
 - 已 reply 用户：修复合并、Capsule 构建中、T69-188/192 在途。
+## 2026-12-29 18:30–18:45 T69-192/188 合并 main e1c5d0fbed；Capsule 133（e0fe2b1f）激活生效
+
+- T69-192（owner_dev_4，b9b4a9c9b7，1 文件 +13/-1 仅测试）：RecordingInstructionFs 用 AtomicUsize 唯一 cache_namespace，避免并发测试共用 LOCAL_FS namespace 互相 clear 缓存 → canonicalize_count 稳定。CI 1279712065538 succeeded 8/8 → merge --no-ff main ce38d8ca90。main CI 487（1279666449922）cancel，488（1279685789186）cancel。
+- T69-188（owner_dev_5，2aefd67b16，4 文件 +262/-24）：upload-client-release-to-tos.py --dmg（PUT versioned + latest、manifest dmgPath/dmgSha512/dmgSize）/ --install-script（PUT install.sh）；client-release.yaml 传参；install-mac.sh 校验 CFBundleShortVersionString==VERSION；测试 +117。CI 1279666146306 succeeded 1064s 8/8（首轮 run 1279507966210 checkout git fetch EOF 基础设施失败）→ merge --no-ff main e1c5d0fbed。
+- main CI 489（1279704079106 @e1c5d0fbed）running。
+- morpheus capsule run 133（1279667340290 @0da7474f0f）succeeded 786s → 下载 /tmp/capsule133/3836077057/morpheus-capsule-0da7474f0-arm64.tar.gz（198396357B）→ 两层解包 capsule-1798540578199-a08a889fe39279d5（releaseId sha256:e0fe2b1f89b20e77210a958862f3553b4c4685ed60fbf778b761edc01427da54）→ incoming → select-candidate rev 553588 → request_runtime_restart → 重启后 rev 553590，directChild pid 54563，incoming 清空，artifacts 有 e0fe2b1f（07d4dc6f 被清理）。
+- 安装态核对：app-ui URL 指向 e0fe2b1f；payload Info.plist 1.0.2；app.asar 含 app-update-action-error（8 处）；当前 .app-update-action 未显示（运行版本 1.0.2 == feed 1.0.2）。待用户再点更新或等下次 feed 1.0.3 验证按钮。
+- T69-191（owner_dev_7 只读）done：普通数据面直连无硬编码 AgentPlan traffic header；X-Agent-Plan-Key 仅 forwarding/legacy MCP 路径；X-Traffic-Tag 属 web search；byted-arkcli 无 profile。已 reply 用户两条路（问网关 owner / 普通 ARK API Key）。
+- 任务面板 done：T69-188/189/190/191/192。剩余非 done：T69-32(doing)、T66-138/T66-67(决策 todo)、goal(doing)。
