@@ -3754,3 +3754,4 @@ Earlier records are archived verbatim and do not override the active queue:
 - morpheus capsule run 135（1279868856578 @b325f0a3aa）succeeded → 下载 /tmp/capsule135 → 两层解包 capsule-1798562806519-79b76ab47188ec92（releaseId sha256:fbe0ca393d653ba112b967b2b7a783b0d767ad211ca25727f4ee52fa583e084d）→ incoming → select-candidate rev 553594 → request_runtime_restart → 重启后 rev 553596，directChild pid 68368（startIdentity 1798564394474057，启动 01:13:14），incoming 清空，artifacts fbe0ca39 + 156fd502。
 - Capsule 135 含 T69-198（thread/read active-command parity）及 T69-189/190/197/201/202/203/205/206；版本 1.0.2；更新按钮当前隐藏因 1.0.2 == feed。
 - 剩余非 done：T69-32(doing 决策)、T66-138/T66-67(决策 todo)、goal(doing)。待用户决策：Agent Plan 直连路线、云 agent 用客户端 MCP 切片。
+- 01:20 同步 TOS `client-release/install.sh` 到最新 install-mac.sh（含 T69-205 staging 复验/legacy env/拒 ./..）：PUT 6403B sha256 aaceec6f84d2113fffb837b271120b6899ac0bd6a9f8a269781d1504d5663d39；经 control proxy 下载回读一致（此前 TOS 上是 T69-188 版 edccacb8）。
