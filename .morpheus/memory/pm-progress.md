@@ -3596,3 +3596,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - 隔离目录复测：MORPHEUS_INSTALL_DIR=/tmp/test-install-dir2 MORPHEUS_INSTALL_NO_OPEN=1 sh install-mac.sh → 1.0.2 安装成功。重新上传 TOS client-release/install.sh（5447B，sha256 edccacb8…），代理下载确认含 latest 默认名。
 - 触发 main CI 485（run 1279507923458 @3e80468144，17:31 触发）；前序 main 提交 924ee24a48 / acb97d4cc6 / c9cb100580 尚未单独跑过 main CI。
 - 用户 17:27 问「为啥没显示tool 啥的」→ 已 reply：连续工具调用被折叠进「N 个活动」块（默认折叠，进行中也不自动展开），并反问是否要「进行中自动展开」。
+## 2026-12-29 17:35–17:50 用户点更新无反应 → 根因 TMPDIR chmod EPERM；派 T69-189/T69-190；派 T69-188 client-release DMG 上传
+
+- 用户 17:36「为啥点更新还是没反应」→ PM 用 app-ui evaluate 点 .app-update-action-button：按钮短暂变「正在下载…」后回到「有新版本 v1.0.2→更新」，incoming 为空、control.json 未变。PM 用 node 脚本直连真实 feed 复现：createClientUpdateService({currentVersion:'1.0.1'}) → check ok available 1.0.2 → download ok → install ok:false code=signature_verification_failed message=EPERM: operation not permitted, chmod '/var/folders/.../T'。根因：clientUpdateFeed.cjs unpackAndVerifySignature 对 os.tmpdir()（macOS sunlnk 受限）chmodSync(baseDir, 0o755) → EPERM，被外层 catch 误标成 signature_verification_failed；renderer 静默 → 看起来没反应。传 workDir=/tmp/xxx 时全链路（下载/校验/解包/签名/select-candidate）通过。
+- 派 T69-189（owner_dev_6，dev-6，fix/t69-189-client-update-tmpdir）：去掉对 baseDir 的 chmod（仅保留 unpackRoot chmod），非签名异常不标 signature_verification_failed，补 fsOps 注入 EPERM 的回归测试。
+- 派 T69-190（owner_dev_8，dev-8，fix/t69-190-client-update-error-ui）：ClientUpdateAction install error 时显示 clientUpdateErrorMessage 文案 + 可重试（重试清错），补测试。
+- 派 T69-188（owner_dev_5，dev-5，fix/t69-188-client-release-dmg）：upload-client-release-to-tos.py 加 --dmg/--install-script（DMG PUT versioned + latest、manifest 写 dmgPath/dmgSha512/dmgSize、install.sh 上传），client-release.yaml 传参，install-mac.sh 校验 App 版本与 manifest version 一致，补测试。
+- main CI 485（1279507923458 @3e80468144）17:31 触发，17:40 时 7 job running / Frontend succeeded。
+- 已回复用户根因（17:45）。
