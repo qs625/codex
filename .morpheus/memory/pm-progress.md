@@ -3495,3 +3495,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - CI：首轮 1279100761090 failed 1/874（新测试 fixture 复用带 exit notification 的线程）→ 631b84b306 修 → 1279101871618 succeeded 664s；082317d13a 加基准 → 1279036728834 succeeded 470s 8/8。
 - merge --no-ff → sia/main d38f9a2464，已 push；main CI 476（1279135698690 @d38f9a2464）running。T69-177 done。
 - 下一步：main CI 476 绿 → 构建 Capsule 131（含 T69-177 + T69-172/175/176）并激活；看新 lap 里 view_proj_turns_copy_ms 是否降到 ~0。
+## 2026-12-29 09:10–09:15 main CI 476 绿（626s）；补合 af9732ca8a（基准测试日志）→ main 83518f2907；触发 Capsule 131
+
+- T69-177 追加 af9732ca8a（让 clone 成本基准 eprintln 出现在 CI 日志；分支 CI 1279134987778 succeeded 407s，875 passed）→ merge --no-ff → sia/main 83518f2907；触发 Capsule 131（run 1279117329666 @83518f2907）。
+- main CI 476（1279135698690 @d38f9a2464）succeeded 626s 8/8。
+- 下一步：Capsule 131 成功后下载/解包/select-candidate/request_runtime_restart，再看 lap 里 view_proj_turns_copy_ms 是否降到亚毫秒。
