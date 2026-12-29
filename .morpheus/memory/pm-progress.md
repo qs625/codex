@@ -3546,3 +3546,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T69-184（owner_dev_3，1b0edfaf，fix/t69-184-resize-jank）：P0/P1 节流修复（rAF 合并、等值 guard、resize-settle、syncBrowserViews 合并早退）。
 - 用户 13:11「然后客户端还是没看到更新button啊」：PM 实查 Capsule 131 app-ui → 设置→应用→外观与语言 底部确有「更新 当前版本 1.0.0 / 检查更新」，点检查返回「已是最新版本」（feed 也是 1.0.0）。原因：入口太深 + feed 版本没 bump。已回复用户并派 T69-185（owner_dev_8，49359b7c，feat/t69-185-visible-update-entry）：启动静默检查 + available 时显眼按钮（点击 install→重启）+ 应用页区块保留 + 版本 bump 1.0.1；合并后 PM 触发 morpheus client release 重传 feed。
 - Capsule 132（run 1279444570882 @8b4e347010）13:10 触发，构建中；含 T69-179/180/181/182。
+## 2026-12-29 13:47–13:50 Capsule 132（ddf6d772，main 8b4e347010）构建成功并激活
+
+- morpheus capsule run 132（1279444570882 @8b4e347010）13:46 succeeded 2168s（Build Runtime Capsule ~600s）。
+- 下载 /tmp/capsule132/3832852609 → 两层解包 capsule-1798523167718-c6e1ed3fece867e6（releaseId sha256:ddf6d77267cb2ad985cb54b02800514304d6cb44dbb0419b27a7939cb85de53c）→ incoming → select-candidate rev 553582 → request_runtime_restart → 重启后 rev 553584，current/selected/directChild(pid 74775) 均 ddf6d772，incoming 清空，diag None。
+- Capsule 132 含 T69-179（auth 缓存）、T69-180+182（指令发现缓存 + 目录 entries 校验）、T69-181（session_setup 子 lap + role.md read-first）。
+- 下一步：采样新 lap（auth_mcp / user_instructions / session_setup 8 子项）确认收益；T69-184（resize 节流）分支 CI run 1279380971522 @1c97f1b9b1 运行中（已 cancel 重复的 run1/2）；T69-185（更新按钮 + 1.0.1）dev-8 实现中。
+- 用户补充偏好：更新检查应定时（启动 + 周期 + 重获焦点），有可用更新才显示；按钮位置 = 左侧 panel 底部「设置」按钮右侧（annotation 确认）。
