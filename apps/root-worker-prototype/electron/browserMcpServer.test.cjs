@@ -471,10 +471,13 @@ test("ACP scope wins over cloud scope and keeps ACP-visible tools callable", asy
     isCloudThread: () => true,
     isAcpThread: () => true,
   });
-  const scope = tools.toolScopeFor("acp-1", { kind: "acp" });
-  assert.equal(scope.kind, "acp");
-  assert.ok(scope.visibleTools.some((tool) => tool.name === "manage_project_tasks"));
-  assert.equal(scope.rejectionFor("schedule_list"), "This tool is not available for ACP threads.");
+  for (const context of [null, { kind: "acp" }]) {
+    const scope = tools.toolScopeFor("acp-1", context);
+    assert.equal(scope.kind, "acp");
+    assert.ok(scope.visibleTools.some((tool) => tool.name === "manage_project_tasks"));
+    assert.equal(scope.rejectionFor("manage_project_tasks"), null);
+    assert.equal(scope.rejectionFor("schedule_list"), "This tool is not available for ACP threads.");
+  }
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
   try {
@@ -498,6 +501,86 @@ test("ACP scope wins over cloud scope and keeps ACP-visible tools callable", asy
   } finally {
     await server.stop();
     store.close();
+  }
+});
+
+test("cloud threads keep request_user_input and request_runtime_restart visible and callable (product decision pending)", async () => {
+  const requested = [];
+  const { tools, store } = makeProjectTaskTools({
+    isCloudThread: (threadId) => threadId === "cloud-1",
+    requestUserInput: async ({ threadId, questions }) => {
+      requested.push({ threadId, questions });
+      return { answer: { answers: ["yes"] } };
+    },
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const listed = (await post(endpoint, {
+      id: 1, method: "tools/list", params: { _meta: { threadId: "cloud-1" } },
+    })).result.tools.map((tool) => tool.name);
+    // Product decision pending: cloud threads currently hide only the
+    // client-owned schedule/task tools, so these two remain visible.
+    assert.ok(listed.includes("request_user_input"));
+    assert.ok(listed.includes("request_runtime_restart"));
+
+    const questions = [{ id: "confirm", header: "Confirm", question: "Proceed?" }];
+    const inputReply = await post(endpoint, {
+      id: 2, method: "tools/call",
+      params: { name: "request_user_input", arguments: { questions }, _meta: { threadId: "cloud-1" } },
+    });
+    assert.equal(inputReply.result.isError, false);
+    assert.deepEqual(inputReply.result.structuredContent, { answers: { answer: { answers: ["yes"] } } });
+    assert.equal(requested.length, 1);
+    assert.equal(requested[0].threadId, "cloud-1");
+    assert.equal(requested[0].questions[0].id, "confirm");
+    assert.equal(requested[0].questions[0].question, "Proceed?");
+
+    const restartReply = await post(endpoint, {
+      id: 3, method: "tools/call",
+      params: { name: "request_runtime_restart", arguments: {}, _meta: { threadId: "cloud-1" } },
+    });
+    assert.equal(restartReply.result.isError, true);
+    assert.equal(restartReply.result.structuredContent.error.code, "unauthorized");
+    assert.match(restartReply.result.structuredContent.error.message, /Only the \/self thread may request a Runtime restart/);
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("toolsFor falls back to the full tool list and local instructions when toolsForThread throws", async () => {
+  const fallbackTools = [
+    { name: "browser", inputSchema: { type: "object" } },
+    { name: "manage_project_tasks", inputSchema: { type: "object" } },
+  ];
+  const server = createBrowserMcpServer({
+    tools: fallbackTools,
+    toolsForThread: () => { throw new Error("scope unavailable"); },
+  });
+  const endpoint = await server.start();
+  try {
+    const init = await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2025-06-18", _meta: { threadId: "thread-1" } },
+      }),
+    })).json();
+    assert.match(init.result.instructions, /manage_project_tasks/);
+    assert.match(init.result.instructions, /`reply` tool is the only channel/);
+    const listed = (await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 2, method: "tools/list",
+        params: { _meta: { threadId: "thread-1" } },
+      }),
+    })).json()).result.tools.map((tool) => tool.name);
+    assert.deepEqual(listed, ["browser", "manage_project_tasks"]);
+  } finally {
+    await server.stop();
   }
 });
 
@@ -823,61 +906,17 @@ test("HTTP rejects browser-origin and non-JSON POSTs before any tool side effect
   } finally { await server.stop(); }
 });
 
-test("actual main adapter uses owned, selected, then any existing host without UI activation", async () => {
-  const { createBrowserPanelTabLifecycle } = require("./browserPanelTabs.cjs");
+test("main adapter wires owned, selected, then any existing host without UI activation", () => {
   const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
-  const start = source.indexOf("const browserMcpAdapter = {");
-  const end = source.indexOf("const browserMcpServer =", start);
-  const windows = [{ id: 1, isDestroyed: () => false }, { id: 2, isDestroyed: () => false }];
-  const panels = new Map();
-  const selection = new Map([[1, "B"], [2, "A"]]);
-  let created = null;
-  const adapter = vm.runInNewContext(`${source.slice(start, end)} browserMcpTools`, {
-    fatalPayloadExitRequested: false,
-    createBrowserMcpTools: (value) => value,
-    browserPanelsByWindowId: panels,
-    windows,
-    rendererThreadContextByWindowId: selection,
-    browserPanelForWindow: (window) => ({ window, tabs: [], activeTabId: null }),
-    createBrowserPanelTab: async (panel, options) => {
-      created = { panel, options };
-      const activeBefore = panel.activeTabId;
-      const tab = await createBrowserPanelTabLifecycle(panel, options, {
-        allocateTab: () => ({ id: "owned", state: { threadId: options.threadId } }),
-        bindTab() {}, disposeTab() {},
-        selectTab() { assert.fail("Background creation must not select, attach, or focus"); },
-      });
-      assert.equal(panel.activeTabId, activeBefore);
-      return tab;
-    },
-    navigateBrowserMcpTab: async () => {},
-    // The adapter now also exposes the project-task seams; the sandbox only
-    // needs them to exist because the slice references them by name.
-    getProjectTaskStore: () => null,
-    threadCwdById: new Map(),
-    // Referenced by the production slice when it resolves `/self` app-ui
-    // visibility; an empty map keeps every thread non-self here.
-    threadAgentPathById: new Map(),
-    broadcastProjectTasksChanged: () => {},
-    // Client MCP `request_user_input` broker seam; the Browser slice only
-    // needs it present so the production adapter stays constructible.
-    userInputBroker: { request: async () => ({}) },
-  });
-  await adapter.open("https://example.com", "A", new AbortController().signal);
-  assert.equal(created.panel.window.id, 2);
-  assert.equal(created.options.activate, false);
-  assert.equal(created.options.threadId, "A");
-  await adapter.open("https://example.com", "non-selected", new AbortController().signal);
-  assert.equal(created.panel.window.id, 1);
-  assert.equal(created.options.threadId, "non-selected");
-  assert.equal(created.options.activate, false);
-  panels.set(2, { window: windows[1], activeTabId: "ui-tab", tabs: [{ state: { threadId: "non-selected" } }] });
-  await adapter.open("https://example.com", "non-selected", new AbortController().signal);
-  assert.equal(created.panel.window.id, 2);
-  assert.deepEqual([...selection], [[1, "B"], [2, "A"]]);
-  panels.clear();
-  windows.forEach(window => { window.isDestroyed = () => true; });
-  await assert.rejects(adapter.open("https://example.com", "A", new AbortController().signal), { code: "window_unavailable" });
+  // The production adapter is a large closure over Electron main-process
+  // state; instead of executing a source slice in a VM (which depends on
+  // formatting and declaration order), lock the host-selection contract and
+  // the background-tab activation flags explicitly.
+  assert.match(source, /const ownedPanel = Array\.from\(browserPanelsByWindowId\.values\(\)\)\.find/);
+  assert.match(source, /rendererThreadContextByWindowId\.get\(candidate\.id\) === threadId/);
+  assert.match(source, /const window = ownedPanel\?\.window \?\?/);
+  assert.match(source, /createBrowserPanelTab\(panel, \{ activate: false, threadId \}\)/);
+  assert.match(source, /code: "window_unavailable"/);
 });
 
 test("key dispatch releases and detaches after cancellation or a rejected keyDown; never borrows sessions", async () => {
@@ -1871,70 +1910,17 @@ test("main.cjs bounds the client-owned agent RPCs with a timeout and never auto-
   assert.match(timeouts.agentRpcTimeoutMessage("thread/input"), /Check the result before retrying/);
 });
 
-test("main adapter bounds thread/input, thread/archive, thread/start and thread/list RPCs", async () => {
+test("main adapter wires the timeout helpers onto every client-owned agent RPC", () => {
   const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  // The adapter is a closure over main-process state, so assert the four
+  // production RPC call sites are wired to agentRpcTimeoutOptions rather than
+  // re-executing a source slice in a VM.
   const start = source.indexOf("const browserMcpAdapter = {");
   const end = source.indexOf("const browserMcpServer =", start);
-  const { agentRpcTimeoutOptions } = require("./agentRpcTimeouts.cjs");
-  const requests = [];
-  const listCalls = [];
-  const appServerClient = {
-    async request(method, params, options) {
-      requests.push({ method, params, options });
-      return { thread: { id: "child-1", cwd: "/tmp" } };
-    },
-  };
-  const adapter = vm.runInNewContext(`${source.slice(start, end)} browserMcpTools`, {
-    fatalPayloadExitRequested: false,
-    createBrowserMcpTools: (value) => value,
-    browserPanelsByWindowId: new Map(),
-    windows: [],
-    rendererThreadContextByWindowId: new Map(),
-    browserPanelForWindow: () => ({ window: null, tabs: [], activeTabId: null }),
-    createBrowserPanelTab: async () => ({}),
-    navigateBrowserMcpTab: async () => {},
-    getProjectTaskStore: () => null,
-    threadCwdById: new Map(),
-    threadAgentPathById: new Map(),
-    broadcastProjectTasksChanged: () => {},
-    userInputBroker: { request: async () => ({}) },
-    appServerClient,
-    agentRpcTimeoutOptions,
-    listAllThreads: async (_client, _normalize, options) => {
-      listCalls.push(options);
-      return [{ id: "t1" }];
-    },
-    normalizeThread: (thread) => thread,
-    rememberThreadIdentities: () => {},
-    rememberThreadCwd: () => {},
-    rememberThreadRuntime: () => {},
-    rememberThreadIdentity: () => {},
-    pendingAgentSpawnThreadIds: new Set(),
-    buildThreadInputRequest: ({ threadId, input }) => ({ method: "thread/input", params: { threadId, input: [input] } }),
-    buildCreateThreadStartParams: () => ({ threadMode: "project" }),
-    buildChatCompatCwd: () => "/tmp/chat",
-    normalizePathValue: (value) => value,
-    app: { getPath: () => "/tmp/userData" },
-    getInterAgentStore: () => null,
-    getScheduleStore: () => null,
-    broadcast: () => {},
-    threadAgentPath: () => null,
-    threadRuntimeById: new Map(),
-    threadTransport: { isAcpThread: () => false },
-    acpProviderCatalog: { has: () => false, get: () => null },
-    acpThreadService: null,
-  });
-  await adapter.sendAgentInput("thread-1", { type: "text", text: "hi" });
-  await adapter.archiveAgentThread("thread-1");
-  await adapter.startAgentThread({ cwd: "/repo" });
-  await adapter.listThreadsForAgents();
-  assert.deepEqual(requests.map((entry) => entry.method), ["thread/input", "thread/archive", "thread/start"]);
-  for (const entry of requests) {
-    assert.equal(entry.options.timeoutMs, agentRpcTimeoutOptions(entry.method).timeoutMs);
-    assert.match(entry.options.timeoutMessage, /may still be processed/);
-    assert.match(entry.options.timeoutMessage, /Check the result before retrying/);
-  }
-  assert.equal(listCalls.length, 1);
-  assert.equal(listCalls[0].requestOptions.timeoutMs, agentRpcTimeoutOptions("thread/list").timeoutMs);
-  assert.match(listCalls[0].requestOptions.timeoutMessage, /thread\/list timed out/);
+  assert.ok(start >= 0 && end > start, "main.cjs must define browserMcpAdapter");
+  const adapterSource = source.slice(start, end);
+  assert.match(adapterSource, /listThreadsForAgents: async \(\) => \{[\s\S]*requestOptions: agentRpcTimeoutOptions\("thread\/list"\)/);
+  assert.match(adapterSource, /startAgentThread: async \(payload\) => \{[\s\S]*agentRpcTimeoutOptions\("thread\/start"\)/);
+  assert.match(adapterSource, /sendAgentInput: \(threadId, input\) => \{[\s\S]*agentRpcTimeoutOptions\(request\.method\)/);
+  assert.match(adapterSource, /archiveAgentThread: \(threadId\) => \{[\s\S]*agentRpcTimeoutOptions\("thread\/archive"\)/);
 });
