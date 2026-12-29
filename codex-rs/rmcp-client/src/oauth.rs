@@ -38,6 +38,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -52,6 +54,20 @@ use utils_absolute_path::find_codex_home;
 
 const KEYRING_SERVICE: &str = "Codex MCP Credentials";
 const REFRESH_SKEW_MILLIS: u64 = 30_000;
+
+/// Process-wide counter bumped whenever MCP OAuth credentials are saved or
+/// deleted. Auth-status caches include this generation in their key so a
+/// login/logout (or token refresh) is visible immediately instead of waiting
+/// for their TTL to elapse.
+static OAUTH_CREDENTIALS_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+pub fn oauth_credentials_generation() -> u64 {
+    OAUTH_CREDENTIALS_GENERATION.load(Ordering::SeqCst)
+}
+
+fn bump_oauth_credentials_generation() {
+    OAUTH_CREDENTIALS_GENERATION.fetch_add(1, Ordering::SeqCst);
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StoredOAuthTokens {
@@ -158,7 +174,7 @@ pub fn save_oauth_tokens(
     store_mode: OAuthCredentialsStoreMode,
 ) -> Result<()> {
     let keyring_store = DefaultKeyringStore;
-    match store_mode {
+    let result = match store_mode {
         OAuthCredentialsStoreMode::Auto => save_oauth_tokens_with_keyring_with_fallback_to_file(
             &keyring_store,
             server_name,
@@ -168,7 +184,11 @@ pub fn save_oauth_tokens(
         OAuthCredentialsStoreMode::Keyring => {
             save_oauth_tokens_with_keyring(&keyring_store, server_name, tokens)
         }
+    };
+    if result.is_ok() {
+        bump_oauth_credentials_generation();
     }
+    result
 }
 
 fn save_oauth_tokens_with_keyring<K: KeyringStore>(
@@ -219,7 +239,12 @@ pub fn delete_oauth_tokens(
     store_mode: OAuthCredentialsStoreMode,
 ) -> Result<bool> {
     let keyring_store = DefaultKeyringStore;
-    delete_oauth_tokens_from_keyring_and_file(&keyring_store, store_mode, server_name, url)
+    let result =
+        delete_oauth_tokens_from_keyring_and_file(&keyring_store, store_mode, server_name, url);
+    if result.is_ok() {
+        bump_oauth_credentials_generation();
+    }
+    result
 }
 
 fn delete_oauth_tokens_from_keyring_and_file<K: KeyringStore>(
