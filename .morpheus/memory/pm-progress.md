@@ -3676,3 +3676,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 491（1279776932610 @b893a28329）Thread service lib tests failed 1/1100：agents_md::tests::instruction_assembly_cache_hits_until_file_changes @agents_md_tests.rs:1403 canonicalize_count 2 vs 1（T69-192 已给 RecordingInstructionFs 唯一 namespace 但仍失败）。根因：agents_md.rs 两个进程级缓存 INSTRUCTION_ASSEMBLY_CACHE / INSTRUCTION_DISCOVERY_CACHE 容量 64，满时 cache.clear() 清空全部（含当前测试）→ 测试进程大量唯一 namespace 超 64 触发；生产也会因新 workspace/config 清空全部热缓存。
 - 派 T69-203（owner_dev_7，9d698589-afd2-4bd3-bc59-02cb48369adc，fix/t69-203-instruction-cache-evict @b603ab0a14）：溢出改逐出最旧条目（pop_first 或 generation），补容量满测试。
 - 在途：T69-197（dev-6，CI 1279678699778 卡 App-server account tests Cache rust target ~4000s）、T69-198（dev-8）、T69-201（dev-2 分支 5784d5dfb6）、T69-202（dev-4 分支 36c04d01b4）、T69-203（dev-7）。main CI 491 待重跑。
+## 2026-12-29 20:45 T69-202 合并 main 6e1b29d4e4
+
+- T69-202（owner_dev_4，36c04d01b4，6 文件 +240/-3）：新增 src/lib/resizeObserverFrame.ts（createResizeFrameScheduler rAF 合并 + clientWidth/clientHeight 等值 guard + cancel）；TerminalPanel sendSize/sendPreferredSize、TerminalOutputView fit 三处 ResizeObserver 接入；测试 +106。CI 1279709187586 succeeded 8/8 → merge --no-ff main 6e1b29d4e4。
+- T69-197（dev-6）CI 1279678699778 App-server account tests Cache rust target 卡 ~5100s；main CI 491 Thread service failed（T69-203 修）。
