@@ -3749,3 +3749,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 498（1279836237826 @2c94dc15a6）succeeded 492s 8/8。main = b325f0a3aa（memory）。
 - 触发 morpheus capsule run 135（1279868856578 @b325f0a3aa）running（含 T69-198）。
 - 全部审计/清理 tranche（T69-188..206）已合并；剩余非 done：T69-32(doing 决策)、T66-138/T66-67(决策 todo)、goal(doing)。
+## 2026-12-30 01:15 Capsule 135（fbe0ca39，main b325f0a3aa）构建成功并激活
+
+- morpheus capsule run 135（1279868856578 @b325f0a3aa）succeeded → 下载 /tmp/capsule135 → 两层解包 capsule-1798562806519-79b76ab47188ec92（releaseId sha256:fbe0ca393d653ba112b967b2b7a783b0d767ad211ca25727f4ee52fa583e084d）→ incoming → select-candidate rev 553594 → request_runtime_restart → 重启后 rev 553596，directChild pid 68368（startIdentity 1798564394474057，启动 01:13:14），incoming 清空，artifacts fbe0ca39 + 156fd502。
+- Capsule 135 含 T69-198（thread/read active-command parity）及 T69-189/190/197/201/202/203/205/206；版本 1.0.2；更新按钮当前隐藏因 1.0.2 == feed。
+- 剩余非 done：T69-32(doing 决策)、T66-138/T66-67(决策 todo)、goal(doing)。待用户决策：Agent Plan 直连路线、云 agent 用客户端 MCP 切片。
