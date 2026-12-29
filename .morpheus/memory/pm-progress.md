@@ -3581,3 +3581,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户点更新按钮无反应：PM 用 clientUpdateFeed.cjs 本地复现 install → ok:false code=adhoc_signature（本地 package:mac 未设 MORPHEUS_CODESIGN_IDENTITY，seed payload adhoc）。用 MORPHEUS_CODESIGN_IDENTITY='Codex Dev Local Signer' 重新 package:mac → seed capsule releaseId 188eb71a（Authority=Codex Dev Local Signer）→ 重新 zip + 上传 TOS → feed 1.0.2 sha512 VT/6dEP… size 199513801。本地验证 check→available、download→sha512/size OK、install→解包/签名校验通过（仅测试 stateRoot 的 select-candidate 预期失败）。
 - 用户 16:47「像我之前发你那个 orca 一样一条命令直接安装」→ 派 T69-187（owner_dev_5，1145d4db，fix/t69-187-update-cli）：MorpheusLauncher install-update 子命令（feed→download→校验→解包→authority→incoming→select-candidate，复用 capsule.rs 逻辑）。
 - 另：UI 按钮安装失败时没有显示错误（只静默回退），可后续加错误提示（未派）。
+## 2026-12-29 16:47–16:55 用户澄清「一条命令」= 首次安装脚本；新增 install-mac.sh 并上传 TOS
+
+- 用户 16:47 澄清不是更新 CLI，是首次安装：像 orca 一样「下载包 + xattr 等」。停掉 T69-187 的 CLI 方向（改为首次安装脚本）。
+- 上传 1.0.2 DMG 到 TOS client-release/Root-Worker-Prototype-1.0.2-arm64.dmg（221889125B，sha256 8c4d7690…），控制面代理下载 200。
+- 新增 apps/root-worker-prototype/scripts/install-mac.sh（sh）：拉 latest-mac.yml → 取 version（可选 dmgPath/dmgSha512）→ 下载 DMG → hdiutil attach → codesign --verify --deep --strict + 拒 adhoc + Authority=Codex Dev Local Signer → ditto 到 /Applications 原子替换 → xattr -dr com.apple.quarantine → detach → open。支持 env MORPHEUS_INSTALL_DIR / MORPHEUS_INSTALL_NO_OPEN / MORPHEUS_CLIENT_RELEASE_BASE / MORPHEUS_CLIENT_UPDATE_AUTHORITY。
+- 隔离目录测试：MORPHEUS_INSTALL_DIR=/tmp/test-install-dir MORPHEUS_INSTALL_NO_OPEN=1 sh install-mac.sh → 1.0.2 安装成功。
+- 脚本上传 TOS client-release/install.sh（3725B），一行命令：curl -fsSL https://sia-workflow.byted.org/morpheus/api/client-release/download/install.sh | sh
+- 源码提交 main acb97d4cc6。已回复用户。
