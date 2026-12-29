@@ -3516,3 +3516,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 09:26:23 telebot 冷读（Capsule 131）session_spawn_phases：total 347.0 = session_new 297.6（auth_mcp 208.8 / compute_auth_statuses 208.8、serial_tail 88.7、session_setup 76.6、setup_display_history 9.8、setup_hooks 7.7、setup_stored_head 6.8）+ user_instructions 46.2（T69-176 缓存后仍 46ms，需查）+ skills_prewarm 0.2；resume_full_store_read 136.8。
 - 派 T69-178（owner_dev_8，任务 e545db9d-ad08-42eb-bee1-880197860afc，只读）：auth_mcp/compute_auth_statuses、session_setup/serial_tail、user_instructions 与缓存关系、resume_full_store_read 组成，产出 /tmp/t69-178-report.md。
 - 任务面板清理：T69-176 置 done；剩余非 done = T69-134(todo 旧审计)、T69-32(doing 决策)、T66-138/T66-67(决策 todo)、goal(doing)。
+## 2026-12-29 09:35–09:45 T69-178 只读完成；派 T69-179/180/181 三个冷恢复优化
+
+- T69-178（owner_dev_8，/tmp/t69-178-report.md）：auth_mcp 208.8ms 全在 compute_auth_statuses（每个 HTTP MCP server 读 keyring/credentials.json，无 token 时 OAuth discovery 最多 3 次 GET/5s 超时；历史 1.7–94.5ms 波动大）；serial_tail 88.7 = session_setup 76.6 + record_initial_history 11.9；session_setup 命名子项 ~24.4ms，约 52ms 未归因；user_instructions 46.2ms 是 T69-176 缓存 lookup 之前的候选发现+canonicalize+stat；resume_full_store_read 136.8ms 是冷读 load_rollout_snapshot 全段解析。任务 done。
+- 派 T69-179（owner_dev_5，a2d7ae51-de94-4c51-b81c-5e3945124107，fix/t69-179-auth-status-cache）：compute_auth_statuses 短 TTL 缓存 + single-flight，login/logout/config 失效；不改 NotLoggedIn 语义。
+- 派 T69-180（owner_dev_4，201745b9-c903-4105-b591-f2cc827dcb2e，fix/t69-180-instruction-discovery-cache）：指令候选发现/stat 合并 + 缓存（T69-176 缓存前 46ms）。
+- 派 T69-181（owner_dev_3，05cba8ad-7979-4dda-b888-13933bf9ce70，fix/t69-181-session-setup-sublaps）：session_setup 52ms 未归因补子 lap + 可行优化。
+- Capsule 131（324b2a84）当前生效。
