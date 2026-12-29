@@ -2051,29 +2051,22 @@ impl Session {
         let call_started = Instant::now();
         let (role_file_path, role_file) = match self.current_rollout_path().await {
             Ok(Some(rollout_path)) => {
-                let path = crate::role_file::role_file_path_for_rollout(&rollout_path);
-                let (role, read_err) = match crate::role_file::read_role_file(&rollout_path).await {
-                    Ok(role) => (role, None),
-                    Err(err) => {
-                        tracing::warn!(
-                            thread_id = %self.conversation_id,
-                            path = %path.display(),
-                            error = %err,
-                            "failed to read thread role file during resume; falling back to durable metadata"
-                        );
-                        (None, Some(err))
-                    }
-                };
+                let (role_file_path, role, read_err) =
+                    crate::role_file::probe_role_file(&rollout_path).await;
+                if let Some(err) = read_err.as_ref() {
+                    let path = crate::role_file::role_file_path_for_rollout(&rollout_path);
+                    tracing::warn!(
+                        thread_id = %self.conversation_id,
+                        path = %path.display(),
+                        error = %err,
+                        "failed to read thread role file during resume; falling back to durable metadata"
+                    );
+                }
                 // Keep the role-file write capability for any thread that has a
                 // role file on disk, even when its content is empty (legacy
                 // durable role) or unreadable. Role presence below stays
                 // derived from role content / durable metadata so an empty
                 // placeholder never makes a role-less resume look roleful.
-                let role_file_path = crate::role_file::present_role_file_path(
-                    &rollout_path,
-                    read_err.as_ref(),
-                )
-                .await;
                 (role_file_path, role)
             }
             Ok(None) => (None, None),

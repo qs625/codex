@@ -214,33 +214,18 @@ pub trait ThreadStore: Any + Send + Sync {
         })
     }
 
-    /// Whether the most recent durable turn ended in a runtime restart abort.
-    /// Stores without verified local provenance decline eligibility.
-    fn latest_turn_was_interrupted(
-        &self,
-        _thread_id: ThreadId,
-    ) -> ThreadStoreFuture<'_, bool> {
-        Box::pin(async { false })
-    }
-
     /// Whether the most recent durable turn ended in a runtime restart abort,
     /// additionally reporting whether the answer came from a process-local
-    /// result cache. Stores that do not cache return `cache_hit = false`.
-    ///
-    /// The default forwards to
-    /// [`ThreadStore::latest_turn_was_interrupted`] so
-    /// implementors that never cache need not override it; the verdict is
-    /// identical by construction.
+    /// result cache. Stores without verified local provenance decline
+    /// eligibility by returning `interrupted = false`; stores that do not cache
+    /// return `cache_hit = false`.
     fn interrupted_turn_probe(
         &self,
-        thread_id: ThreadId,
+        _thread_id: ThreadId,
     ) -> ThreadStoreFuture<'_, InterruptedTurnProbe> {
-        Box::pin(async move {
-            let interrupted = self
-                .latest_turn_was_interrupted(thread_id)
-                .await;
+        Box::pin(async {
             InterruptedTurnProbe {
-                interrupted,
+                interrupted: false,
                 cache_hit: false,
             }
         })

@@ -2158,12 +2158,10 @@ impl Session {
         };
         let (role_file_path, role_file) = match self.current_rollout_path().await {
             Ok(Some(rollout_path)) => {
-                let path = crate::role_file::role_file_path_for_rollout(&rollout_path);
-                let (role, read_err) = match crate::role_file::read_role_file(&rollout_path).await {
-                    Ok(role) => (role, None),
-                    Err(err) => (None, Some(err)),
-                };
+                let (role_file_path, role, read_err) =
+                    crate::role_file::probe_role_file(&rollout_path).await;
                 if let Some(err) = read_err.as_ref() {
+                    let path = crate::role_file::role_file_path_for_rollout(&rollout_path);
                     tracing::warn!(
                         thread_id = %self.conversation_id,
                         path = %path.display(),
@@ -2176,12 +2174,7 @@ impl Session {
                 // (legacy durable role) or an unreadable file must keep its
                 // write access across compaction. Only a rollout with no role
                 // file at all drops the path.
-                let path = crate::role_file::present_role_file_path(
-                    &rollout_path,
-                    read_err.as_ref(),
-                )
-                .await;
-                (path, role)
+                (role_file_path, role)
             }
             Ok(None) => (None, None),
             Err(err) => {

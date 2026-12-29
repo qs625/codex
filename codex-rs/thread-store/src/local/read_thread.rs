@@ -576,18 +576,9 @@ fn resolve_requested_rollout_path(
     })
 }
 
-pub(super) async fn latest_turn_interrupted(
-    store: &LocalThreadStore,
-    thread_id: protocol::ThreadId,
-) -> bool {
-    interrupted_turn_probe(store, thread_id)
-        .await
-        .interrupted
-}
-
-/// Like [`latest_turn_interrupted`], but also reports whether the verdict
-/// was served from the process-local result cache. The verdict itself is
-/// identical either way; `cache_hit` only feeds observability.
+/// Reports whether the most recent durable turn ended in a runtime restart
+/// abort, plus whether the verdict was served from the process-local result
+/// cache. `cache_hit` only feeds observability.
 pub(super) async fn interrupted_turn_probe(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
@@ -1085,10 +1076,9 @@ mod tests {
                 "hit must return the identical verdict"
             );
             assert!(second.cache_hit, "second probe must hit the cache");
-            assert_eq!(
-                super::latest_turn_interrupted(&store, thread_id).await,
-                interrupted
-            );
+            let third = super::interrupted_turn_probe(&store, thread_id).await;
+            assert_eq!(third.interrupted, interrupted);
+            assert!(third.cache_hit, "repeated probes must keep using the cache");
         }
     }
 
@@ -1138,14 +1128,22 @@ mod tests {
             "payload": {"type": "turn_aborted", "turn_id": "old", "reason": "interrupted"}
         });
         std::fs::write(&base, format!("{metadata}\n{abort}\n")).unwrap();
-        assert!(super::latest_turn_interrupted(&store, thread_id).await);
+        assert!(
+            super::interrupted_turn_probe(&store, thread_id)
+                .await
+                .interrupted
+        );
         let manifest = serde_json::json!({
             "version": 1, "thread_id": thread_id, "head": "missing.jsonl",
             "segments": [name, "missing.jsonl"], "updated_at": "2025-01-03T12:02:00Z"
         });
         std::fs::write(rollout::segment_manifest_path_for_rollout(&base), manifest.to_string())
             .unwrap();
-        assert!(!super::latest_turn_interrupted(&store, thread_id).await);
+        assert!(
+            !super::interrupted_turn_probe(&store, thread_id)
+                .await
+                .interrupted
+        );
     }
 
     #[tokio::test]
