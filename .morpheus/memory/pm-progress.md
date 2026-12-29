@@ -3686,3 +3686,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 491 cancel；main CI 492（1279770452738 @beeb3531be）running。
 - T69-203（owner_dev_7，ddeeaec539）分支 CI 1279786426882 Frontend tests and build failed：node-test-step_6 `corepack enable` 下载 pnpm-10.33.0.tgz registry.npmjs.org 连接超时（基础设施，非代码）；等其余 job 完成后 retry 失败 job。
 - 在途：T69-198（dev-8 实现）、T69-201（dev-2 分支 5784d5dfb6）、T69-203（dev-7 分支 ddeeaec539）。
+## 2026-12-29 21:10 T69-203 逐出最旧不足（进程级 64 仍可能逐出目标测试条目）→ 要求 per-namespace 容量隔离
+
+- main CI 492（1279770452738 @beeb3531be）Thread service lib tests failed 1/1100 同一测试 instruction_assembly_cache_hits_until_file_changes @agents_md_tests.rs:1403（canonicalize_count 2 vs 1）→ 说明 T69-192 唯一 namespace + T69-203 逐出最旧仍不够。
+- owner_dev_7 复核：RecordingInstructionFs 7 处唯一 namespace，但 INSTRUCTION_ASSEMBLY/DISCOVERY_CACHE 进程级共享容量 64；session tests 274 处 make_session_and_context* 等共享 local namespace 可远超 64 → 目标测试条目仍可能被逐出。
+- 要求 T69-203 追加 commit：InstructionCache 外层按 cache_namespace 分桶（每桶容量 64，桶内逐出最旧），补不同 namespace 独立容量测试。
+- T69-203 分支 CI 1279786426882：Rust 各 job 绿（Thread service 含新测试通过），Frontend node-test-step_6 pnpm install corepack 网络超时失败（基础设施），State and rollout 卡 Cache rust target。
+- 在途：T69-198（dev-8）、T69-201（dev-2 分支 5784d5dfb6 CI 1279813803266 Thread service lib tests running ~3400s）、T69-203（dev-7）。main CI 492 failed 待 T69-203 合并后重跑。
