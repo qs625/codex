@@ -66,3 +66,14 @@ test("explicit auto-scroll applies only to the inspector variant", () => {
   assert.equal(shouldScrollTerminalOutput("inspector", false), false);
   assert.equal(shouldScrollTerminalOutput("inspector", true), true);
 });
+
+test("TerminalOutputView coalesces resize observer callbacks through the frame scheduler", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(
+    new URL("./TerminalOutputView.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /createResizeFrameScheduler\(/);
+  assert.match(source, /new ResizeObserver\(resizeFrameScheduler\.schedule\)/);
+  assert.match(source, /resizeFrameScheduler\?\.cancel\(\)/);
+});

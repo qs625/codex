@@ -184,6 +184,35 @@ test("TerminalPanel publishes fitted size as thread preferred terminal size", ()
   );
 });
 
+test("TerminalPanel sends terminal resize only when fitted rows or cols change", () => {
+  const source = terminalPanelSource();
+  const sendSizeIndex = sourceIndex(source, "sendSize = () => {");
+  sourceIndex(
+    source,
+    "previous?.rows !== next.rows || previous.cols !== next.cols",
+    sendSizeIndex,
+  );
+  sourceIndex(source, ".resizeTerminal({", sendSizeIndex);
+  sourceIndex(source, "publishPreferredTerminalSize(next);", sendSizeIndex);
+});
+
+test("TerminalPanel coalesces resize observer callbacks and ignores unchanged dimensions", () => {
+  const source = terminalPanelSource();
+  const schedulerCalls = namedCalls(terminalFile, "createResizeFrameScheduler");
+  assert.ok(schedulerCalls.length >= 2, "active and idle resize observers share the rAF scheduler");
+  assert.ok(
+    schedulerCalls.some((call) => compactText(call).includes("onResize:sendSize")),
+    "active terminal resize callback is scheduled",
+  );
+  assert.ok(
+    schedulerCalls.some((call) => compactText(call).includes("onResize:sendPreferredSize")),
+    "idle preferred-size resize callback is scheduled",
+  );
+  assert.match(source, /new ResizeObserver\(resizeFrameScheduler\.schedule\)/g);
+  sourceIndex(source, "resizeFrameScheduler?.cancel();");
+  sourceIndex(source, "resizeFrameScheduler.cancel();");
+});
+
 test("TerminalPanel converts LF-only output only for read-only command views", () => {
   const source = terminalPanelSource();
   const helperIndex = sourceIndex(source, "function shouldConvertTerminalEol");
