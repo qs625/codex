@@ -632,23 +632,6 @@ impl<'a> AgentsMdManager<'a> {
 
         let candidate_filenames = self.agents_md_candidate_filenames();
         for directory in search_dirs {
-            let (directory_entries, entries_cacheable) =
-                Self::path_directory_entries(fs, &directory).await;
-            if !entries_cacheable {
-                discovery.mark_uncacheable();
-            }
-            let (directory_metadata, metadata_cacheable) =
-                Self::path_metadata(fs, &directory).await;
-            if !metadata_cacheable {
-                discovery.mark_uncacheable();
-            }
-            discovery.watches.insert(
-                directory.clone(),
-                InstructionWatch::Directory {
-                    metadata: directory_metadata,
-                    entries: directory_entries,
-                },
-            );
             for filename in &candidate_filenames {
                 let candidate = directory.join(filename);
                 match fs.get_metadata_and_identity(&candidate, /*sandbox*/ None).await {
@@ -667,6 +650,23 @@ impl<'a> AgentsMdManager<'a> {
                     Err(err) => return Err(err),
                 }
             }
+            let (directory_entries, entries_cacheable) =
+                Self::path_directory_entries(fs, &directory).await;
+            if !entries_cacheable {
+                discovery.mark_uncacheable();
+            }
+            let (directory_metadata, metadata_cacheable) =
+                Self::path_metadata(fs, &directory).await;
+            if !metadata_cacheable {
+                discovery.mark_uncacheable();
+            }
+            discovery.watches.insert(
+                directory,
+                InstructionWatch::Directory {
+                    metadata: directory_metadata,
+                    entries: directory_entries,
+                },
+            );
         }
         Ok(discovery)
     }
