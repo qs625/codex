@@ -89,22 +89,31 @@ pub async fn read_role_file(rollout_path: &Path) -> std::io::Result<Option<RoleF
     Ok(role.has_content().then_some(role))
 }
 
-/// Resolve the thread's role-file path when the file exists, including when it
-/// cannot be read. A confirmed missing path is dropped; an indeterminate probe
-/// keeps the path when reading the file also failed, so an unreadable `role.md`
-/// retains its exact-file write capability.
-pub async fn present_role_file_path(
+/// Read the thread's role file while preserving its exact-file write capability
+/// when the file exists.
+///
+/// A successful read returns the path and parsed role. A `NotFound` read is a
+/// confirmed miss and drops the path without another metadata probe. Any other
+/// read error keeps the path when the file still exists (or when existence is
+/// indeterminate), so an unreadable `role.md` retains its exact-file write
+/// capability; a confirmed missing path after a non-`NotFound` error is dropped.
+pub async fn probe_role_file(
     rollout_path: &Path,
-    read_err: Option<&std::io::Error>,
-) -> Option<PathBuf> {
+) -> (Option<PathBuf>, Option<RoleFile>, Option<std::io::Error>) {
     let path = role_file_path_for_rollout(rollout_path);
-    if tokio::fs::try_exists(&path)
-        .await
-        .unwrap_or(read_err.is_some())
-    {
-        Some(path)
-    } else {
-        None
+    match tokio::fs::read_to_string(&path).await {
+        Ok(contents) => {
+            let role = parse_role_file(&contents);
+            (Some(path), role.has_content().then_some(role), None)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, None, None),
+        Err(err) => {
+            let path = tokio::fs::try_exists(&path)
+                .await
+                .unwrap_or(true)
+                .then_some(path);
+            (path, None, Some(err))
+        }
     }
 }
 
@@ -420,14 +429,55 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn present_role_file_path_drops_confirmed_missing_file() {
+    async fn probe_role_file_drops_confirmed_missing_file() {
         let temp = tempfile::tempdir().expect("tempdir");
         let rollout = temp
             .path()
             .join("rollout-missing")
             .join("compact-000000.jsonl");
 
-        assert_eq!(present_role_file_path(&rollout, None).await, None);
+        let (path, role, read_err) = probe_role_file(&rollout).await;
+        assert_eq!(path, None);
+        assert_eq!(role, None);
+        assert!(read_err.is_none());
+    }
+
+    #[tokio::test]
+    async fn probe_role_file_reads_existing_role_and_keeps_path() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let rollout = temp
+            .path()
+            .join("rollout-existing")
+            .join("compact-000000.jsonl");
+        write_role_file(&rollout, Some("Existing role."), "Existing instructions.")
+            .await
+            .expect("write role");
+
+        let (path, role, read_err) = probe_role_file(&rollout).await;
+
+        assert_eq!(path, Some(role_file_path_for_rollout(&rollout)));
+        let role = role.expect("existing role must be parsed");
+        assert_eq!(role.description.as_deref(), Some("Existing role."));
+        assert_eq!(role.instructions.as_deref(), Some("Existing instructions."));
+        assert!(read_err.is_none());
+    }
+
+    #[tokio::test]
+    async fn probe_role_file_keeps_empty_existing_placeholder_path() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let rollout = temp
+            .path()
+            .join("rollout-empty")
+            .join("compact-000000.jsonl");
+        write_role_file(&rollout, None, "")
+            .await
+            .expect("write empty placeholder");
+
+        let (path, role, read_err) = probe_role_file(&rollout).await;
+
+        assert_eq!(path, Some(role_file_path_for_rollout(&rollout)));
+        assert_eq!(role, None);
+        assert!(read_err.is_none());
     }
 
     #[tokio::test]
@@ -509,41 +559,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn present_role_file_path_keeps_unreadable_existing_file() {
+    async fn probe_role_file_keeps_unreadable_existing_file() {
         let temp = tempfile::tempdir().expect("tempdir");
         let rollout = temp
             .path()
             .join("rollout-unreadable")
             .join("compact-000000.jsonl");
-        ensure_role_file_exists(&rollout)
-            .await
-            .expect("create role placeholder");
-        let read_err = std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "simulated read failure",
-        );
+        let role_path = role_file_path_for_rollout(&rollout);
+        std::fs::create_dir_all(&role_path).expect("create unreadable role directory");
 
-        assert_eq!(
-            present_role_file_path(&rollout, Some(&read_err)).await,
-            Some(role_file_path_for_rollout(&rollout))
-        );
-    }
-
-    #[tokio::test]
-    async fn present_role_file_path_drops_confirmed_missing_file_after_read_error() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let rollout = temp
-            .path()
-            .join("rollout-unreadable")
-            .join("compact-000000.jsonl");
-        let read_err = std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "simulated read failure",
-        );
-
-        // The role file does not exist, so the probe is determinate and drops
-        // the path even though the simulated read failed.
-        assert_eq!(present_role_file_path(&rollout, Some(&read_err)).await, None);
+        let (path, role, read_err) = probe_role_file(&rollout).await;
+        assert_eq!(path, Some(role_path));
+        assert_eq!(role, None);
+        assert!(read_err.is_some());
     }
 
     #[test]

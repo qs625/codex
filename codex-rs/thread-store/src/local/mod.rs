@@ -559,13 +559,6 @@ impl ThreadStore for LocalThreadStore {
         })
     }
 
-    fn latest_turn_was_interrupted(
-        &self,
-        thread_id: ThreadId,
-    ) -> ThreadStoreFuture<'_, bool> {
-        Box::pin(read_thread::latest_turn_interrupted(self, thread_id))
-    }
-
     fn interrupted_turn_probe(
         &self,
         thread_id: ThreadId,
