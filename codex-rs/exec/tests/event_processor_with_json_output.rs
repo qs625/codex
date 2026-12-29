@@ -112,7 +112,7 @@ fn turn_started_emits_turn_started_event() {
             turn: Turn {
                 id: "turn-1".to_string(),
                 items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
+                items: Vec::new().into(),
                 status: TurnStatus::InProgress,
                 error: None,
                 started_at: None,
@@ -899,7 +899,7 @@ fn file_change_retraction_closes_started_jsonl_lifecycle() {
             turn: Turn {
                 id: "turn-1".to_string(),
                 items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
+                items: Vec::new().into(),
                 status: TurnStatus::Completed,
                 error: None,
                 started_at: None,
@@ -1124,7 +1124,7 @@ fn token_usage_update_is_emitted_on_turn_completion() {
             turn: Turn {
                 id: "turn-1".to_string(),
                 items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
+                items: Vec::new().into(),
                 status: TurnStatus::Completed,
                 error: None,
                 started_at: None,
@@ -1165,7 +1165,7 @@ fn turn_completion_recovers_final_message_from_turn_items() {
                     phase: None,
                     memory_citation: None,
                     created_at_ms: None,
-                }],
+                }].into(),
                 status: TurnStatus::Completed,
                 error: None,
                 started_at: None,
@@ -1248,7 +1248,7 @@ fn turn_completion_reconciles_started_items_from_turn_items() {
                     exit_code: Some(0),
                     duration_ms: Some(3),
                     created_at_ms: None,
-                }],
+                }].into(),
                 status: TurnStatus::Completed,
                 error: None,
                 started_at: None,
@@ -1312,7 +1312,7 @@ fn turn_completion_overwrites_stale_final_message_from_turn_items() {
                     phase: None,
                     memory_citation: None,
                     created_at_ms: None,
-                }],
+                }].into(),
                 status: TurnStatus::Completed,
                 error: None,
                 started_at: None,
@@ -1358,7 +1358,7 @@ fn turn_completion_preserves_streamed_final_message_when_turn_items_are_empty() 
             turn: Turn {
                 id: "turn-1".to_string(),
                 items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
+                items: Vec::new().into(),
                 status: TurnStatus::Completed,
                 error: None,
                 started_at: None,
@@ -1408,7 +1408,7 @@ fn failed_turn_clears_stale_final_message() {
             turn: Turn {
                 id: "turn-1".to_string(),
                 items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
+                items: Vec::new().into(),
                 status: TurnStatus::Failed,
                 error: Some(TurnError {
                     message: "turn failed".to_string(),
@@ -1439,7 +1439,7 @@ fn turn_completion_falls_back_to_final_plan_text() {
                 items: vec![ThreadItem::Plan {
                     id: "plan-1".to_string(),
                     text: "ship the typed adapter".to_string(),
-                }],
+                }].into(),
                 status: TurnStatus::Completed,
                 error: None,
                 started_at: None,
@@ -1491,7 +1491,7 @@ fn turn_failure_prefers_structured_error_message() {
             turn: Turn {
                 id: "turn-1".to_string(),
                 items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
+                items: Vec::new().into(),
                 status: TurnStatus::Failed,
                 error: None,
                 started_at: None,

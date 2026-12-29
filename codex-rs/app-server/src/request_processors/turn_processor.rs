@@ -858,7 +858,7 @@ impl TurnRequestProcessor {
     fn build_in_progress_turn(turn_id: String) -> Turn {
         Turn {
             id: turn_id,
-            items: vec![],
+            items: vec![].into(),
             items_view: TurnItemsView::NotLoaded,
             error: None,
             status: TurnStatus::InProgress,

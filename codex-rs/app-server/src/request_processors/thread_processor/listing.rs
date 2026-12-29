@@ -2377,6 +2377,8 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     // scans `thread.turns` for in-progress commands.
     if let Some(turns) = pending_copy {
         let copy_started = trace.then(std::time::Instant::now);
+        // `Turn.items` is copy-on-write, so this clone only bumps one `Arc` per
+        // turn instead of deep-copying every item.
         thread.turns = turns.as_ref().clone();
         turns_copy_elapsed = copy_started.map(|started| started.elapsed());
     }
@@ -4089,7 +4091,7 @@ mod tests {
                     text: "canonical typed tools".to_string(),
                     structured: None,
                 }],
-            }],
+            }].into(),
             items_view: TurnItemsView::Full,
             status: TurnStatus::Completed,
             error: None,
@@ -4116,7 +4118,7 @@ mod tests {
             items: vec![ThreadItem::Plan {
                 id: switched_effective.id.clone(),
                 text: "same id, different item kind".to_string(),
-            }],
+            }].into(),
             items_view: TurnItemsView::Full,
             status: TurnStatus::Completed,
             error: None,
@@ -4237,6 +4239,126 @@ mod tests {
         assert_eq!(
             cached_thread.active_subscription_items, cold_thread.active_subscription_items,
             "cached active subscription items must match the cold projection"
+        );
+    }
+
+    /// A cache hit must not deep-copy each turn's item list. `Turn.items` is
+    /// copy-on-write, so the response's turns and the cached projection must
+    /// point at the same backing buffers until a later step actually mutates
+    /// one of them. This is the regression guard for `view_proj_turns_copy_ms`:
+    /// if someone turns `TurnItems` back into a plain `Vec`, this test fails.
+    #[test]
+    fn cached_projection_shares_turn_item_storage_across_reads() {
+        let thread_id = ThreadId::new();
+        let items: Vec<std::sync::Arc<RolloutItem>> = vec![
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnStarted(
+                protocol::protocol::TurnStartedEvent {
+                    turn_id: "turn-1".to_string(),
+                    started_at: Some(1_700_000_000),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            ))),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::ItemCompleted(
+                protocol::protocol::ItemCompletedEvent {
+                    thread_id,
+                    turn_id: "turn-1".to_string(),
+                    item: protocol::items::TurnItem::AgentMessage(
+                        protocol::items::AgentMessageItem {
+                            id: "msg-1".to_string(),
+                            content: vec![protocol::items::AgentMessageContent::Text {
+                                text: "first answer".to_string(),
+                            }],
+                            phase: None,
+                            memory_citation: None,
+                        },
+                    ),
+                    completed_at_ms: 1_700_000_001,
+                },
+            ))),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnComplete(
+                protocol::protocol::TurnCompleteEvent {
+                    turn_id: "turn-1".to_string(),
+                    last_agent_message: None,
+                    completed_at: Some(1_700_000_001),
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                },
+            ))),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnStarted(
+                protocol::protocol::TurnStartedEvent {
+                    turn_id: "turn-2".to_string(),
+                    started_at: Some(1_700_000_002),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            ))),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::ItemCompleted(
+                protocol::protocol::ItemCompletedEvent {
+                    thread_id,
+                    turn_id: "turn-2".to_string(),
+                    item: protocol::items::TurnItem::AgentMessage(
+                        protocol::items::AgentMessageItem {
+                            id: "msg-2".to_string(),
+                            content: vec![protocol::items::AgentMessageContent::Text {
+                                text: "second answer".to_string(),
+                            }],
+                            phase: None,
+                            memory_citation: None,
+                        },
+                    ),
+                    completed_at_ms: 1_700_000_003,
+                },
+            ))),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnComplete(
+                protocol::protocol::TurnCompleteEvent {
+                    turn_id: "turn-2".to_string(),
+                    last_agent_message: None,
+                    completed_at: Some(1_700_000_003),
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                },
+            ))),
+        ];
+        let live_snapshot = live_snapshot_for_projection(thread_id);
+        let read = |revision: u64| {
+            project_thread_from_runtime_snapshots_at_revision(
+                thread_id,
+                &live_snapshot,
+                thread_service_api::LiveThreadDisplaySnapshot {
+                    items: items.clone(),
+                    items_revision: revision,
+                    ..Default::default()
+                },
+                /*include_turns*/ true,
+                Some(revision),
+                /*timings*/ None,
+            )
+        };
+
+        let first = read(101);
+        let second = read(101);
+        assert!(!first.turns.is_empty(), "fixture must project turns");
+        assert_eq!(first.turns.len(), second.turns.len());
+        for (first_turn, second_turn) in first.turns.iter().zip(second.turns.iter()) {
+            assert!(
+                first_turn.items.shares_storage(&second_turn.items),
+                "a cache hit must share turn item storage instead of deep-copying"
+            );
+        }
+
+        // Mutating one response must not leak into the other or the cache.
+        let mut first = first;
+        let before = first.turns[0].items.clone();
+        first.turns[0].items.push(ThreadItem::Plan {
+            id: "injected".to_string(),
+            text: "injected".to_string(),
+        });
+        assert_ne!(first.turns[0].items, before);
+        let third = read(101);
+        assert_eq!(
+            third.turns[0].items, before,
+            "a request-local mutation must not leak into later cache hits"
         );
     }
 

@@ -246,6 +246,8 @@ pub(crate) fn populate_projected_display_turns_cached(
     // the response actually owns them. On a hit this avoids cloning a whole
     // history just to drop it.
     if include_turns {
+        // `Turn.items` is copy-on-write: this clone only bumps one `Arc` per
+        // turn instead of deep-copying every item.
         thread.turns = turns.as_ref().clone();
     } else {
         // No turns in the response: drop any pre-existing list without cloning
@@ -296,7 +298,7 @@ mod tests {
     fn turn(tag: &str) -> app_server_protocol::Turn {
         app_server_protocol::Turn {
             id: tag.to_string(),
-            items: Vec::new(),
+            items: Vec::new().into(),
             items_view: app_server_protocol::TurnItemsView::Full,
             status: app_server_protocol::TurnStatus::Completed,
             error: None,

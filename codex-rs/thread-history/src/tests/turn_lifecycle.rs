@@ -72,7 +72,7 @@ fn replays_image_generation_end_events_into_turn_history() {
                     saved_path: Some(test_path_buf("/tmp/ig_123.png").abs()),
                     image_url: Some("data:image/png;base64,Zm9v".into()),
                 },
-            ],
+            ].into(),
         }
     );
 }

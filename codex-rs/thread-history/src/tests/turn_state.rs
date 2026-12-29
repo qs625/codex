@@ -390,7 +390,7 @@ fn preserves_compaction_only_turn() {
                 id: "item-1".into(),
                 summary: None,
                 created_at_ms: None,
-            }],
+            }].into(),
         }]
     );
 }
@@ -981,7 +981,7 @@ fn compact_marker_remains_single_marker_when_context_compacted_repeats() {
             completed_at: None,
             duration_ms: None,
             items_view: TurnItemsView::Full,
-            items: compaction_pair("item-1", "summary"),
+            items: compaction_pair("item-1", "summary").into(),
         }]
     );
 }

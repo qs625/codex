@@ -721,8 +721,8 @@ fn prune_turns_impl(turns: &mut Vec<Turn>, skip_compaction_free_turns: bool) {
         // only the compacted turn carries these facts; every later turn was
         // being cloned for nothing.
         if !skip_compaction_free_turns || turn_has_compaction_facts(turn) {
-            let items = std::mem::take(&mut turn.items);
-            turn.items = normalize_compaction_display_items_owned(items);
+            let items = std::mem::take(&mut turn.items).into_vec();
+            turn.items = normalize_compaction_display_items_owned(items).into();
         }
     }
     dedupe_compaction_display_pairs_impl(turns, skip_compaction_free_turns);
@@ -755,12 +755,12 @@ fn prune_turns_impl(turns: &mut Vec<Turn>, skip_compaction_free_turns: bool) {
             // Move the committed head/continuation out of the turn instead of
             // cloning it: this slice carries the (possibly multi-MB) compaction
             // boundary payload, and `turn.items` is replaced below anyway.
-            let items = std::mem::take(&mut turn.items);
+            let items = std::mem::take(&mut turn.items).into_vec();
             retained_prefix.extend(retain_committed_compaction_head_and_continuation_owned(
                 items, item_index,
             ));
         }
-        turn.items = retained_prefix;
+        turn.items = retained_prefix.into();
     }
     turns.retain(|turn| turn.id != "active-subscriptions" && turn.id != "active-commands");
     turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
@@ -819,7 +819,7 @@ pub(crate) fn prune_turns_legacy_clone_reference(turns: &mut Vec<Turn>) {
     };
     for turn in turns.iter_mut() {
         if turn_has_compaction_facts(turn) {
-            turn.items = normalize_compaction_display_items(&turn.items);
+            turn.items = normalize_compaction_display_items(&turn.items).into();
         }
     }
     dedupe_compaction_display_pairs_legacy_clone(turns);
@@ -853,7 +853,7 @@ pub(crate) fn prune_turns_legacy_clone_reference(turns: &mut Vec<Turn>) {
                 item_index,
             ));
         }
-        turn.items = retained_prefix;
+        turn.items = retained_prefix.into();
     }
     turns.retain(|turn| turn.id != "active-subscriptions" && turn.id != "active-commands");
     turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
@@ -928,7 +928,7 @@ fn dedupe_compaction_display_pairs_legacy_clone(turns: &mut [Turn]) {
                 _ => items.push(item.clone()),
             }
         }
-        turn.items = items;
+        turn.items = items.into();
     }
 }
 
@@ -1035,7 +1035,7 @@ fn turn_metadata_shell(turn: &Turn) -> Turn {
     } = turn;
     Turn {
         id: id.clone(),
-        items: Vec::new(),
+        items: Vec::new().into(),
         items_view: *items_view,
         status: status.clone(),
         error: error.clone(),
@@ -1064,7 +1064,7 @@ fn restore_boundary_fact(
             turns.insert(
                 0,
                 Turn {
-                    items: vec![item],
+                    items: vec![item].into(),
                     ..source_turn
                 },
             );
@@ -1179,7 +1179,7 @@ fn dedupe_compaction_display_pairs_impl(turns: &mut [Turn], skip_compaction_free
         }
         // Move items out of the turn and rebuild by moving, so a multi-MB
         // payload on a kept item is not deep-cloned just to survive the dedupe.
-        let owned = std::mem::take(&mut turn.items);
+        let owned = std::mem::take(&mut turn.items).into_vec();
         let mut items = Vec::with_capacity(owned.len());
         for (item_index, item) in owned.into_iter().enumerate() {
             match &item {
@@ -1200,7 +1200,7 @@ fn dedupe_compaction_display_pairs_impl(turns: &mut [Turn], skip_compaction_free
                 _ => items.push(item),
             }
         }
-        turn.items = items;
+        turn.items = items.into();
     }
 }
 
@@ -1476,7 +1476,7 @@ mod build_api_turns_from_rollout_items_tests {
             completed_at: None,
             duration_ms: None,
             items_view: app_server_protocol::TurnItemsView::Full,
-            items,
+            items: items.into(),
         }
     }
 

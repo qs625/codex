@@ -109,7 +109,7 @@ fn prepare_persisted_display_projection_from_items(
                 0,
                 Turn {
                     id: turn_id,
-                    items: vec![item],
+                    items: vec![item].into(),
                     items_view: TurnItemsView::Full,
                     status: TurnStatus::Completed,
                     error: None,
@@ -812,7 +812,8 @@ pub(crate) fn place_compaction_initialization_after_summary(turns: &mut [Turn]) 
             .drain(..)
             .enumerate()
             .filter_map(|(index, item)| (!indexes.contains(&index)).then_some(item))
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
     }
     placements.sort_by_key(|(marker_ordinal, _, _)| *marker_ordinal);
     for (_, marker_id, placed_contexts) in placements {
@@ -893,7 +894,7 @@ pub(super) fn restore_cold_read_compaction_fact(thread: &mut Thread, compaction:
             0,
             Turn {
                 id: turn_id,
-                items: vec![item],
+                items: vec![item].into(),
                 items_view: TurnItemsView::Full,
                 status: TurnStatus::Completed,
                 error: None,
@@ -1127,7 +1128,7 @@ pub(crate) fn restore_legacy_init_context_display_fact(
         0,
         Turn {
             id: fact.turn_id.clone(),
-            items: vec![item],
+            items: vec![item].into(),
             items_view: TurnItemsView::Full,
             status: TurnStatus::Completed,
             error: None,
@@ -1247,7 +1248,7 @@ pub(crate) fn restore_effective_init_context_display_fact(
         0,
         Turn {
             id: effective_from_turn_id.to_string(),
-            items: vec![item],
+            items: vec![item].into(),
             items_view: TurnItemsView::Full,
             status: TurnStatus::Completed,
             error: None,
@@ -1489,7 +1490,7 @@ fn restore_persisted_flat_compaction_display_turns(thread: &mut Thread, persiste
         }
 
         let mut compact_turn = persisted_turn.clone();
-        compact_turn.items = compact_items;
+        compact_turn.items = compact_items.into();
         compact_turn.items_view = TurnItemsView::Full;
         thread
             .turns
@@ -1587,7 +1588,7 @@ fn restore_persisted_injected_context_turns(thread: &mut Thread, persisted_turns
         }
 
         let mut injected_context_turn = persisted_turn.clone();
-        injected_context_turn.items = persisted_injected_items;
+        injected_context_turn.items = persisted_injected_items.into();
         injected_context_turn.items_view = TurnItemsView::Full;
         thread.turns.insert(
             persisted_index.min(thread.turns.len()),
@@ -1685,8 +1686,16 @@ pub(super) fn apply_active_command_items_from_projected_thread(thread: &mut Thre
 fn reconcile_command_execution_exit_notifications(thread: &mut Thread) -> HashSet<String> {
     let exit_notifications = command_execution_exit_notifications_from_turns(&thread.turns);
     let exited_command_item_ids = exit_notifications.keys().cloned().collect::<HashSet<_>>();
-    for turn in &mut thread.turns {
-        reconcile_turn_command_execution_exit_notifications(turn, &exit_notifications);
+    if !exit_notifications.is_empty() {
+        for turn in &mut thread.turns {
+            // `turn.items` is copy-on-write. Probe read-only first so turns
+            // whose commands already match the exit notification keep sharing
+            // the cached item vector instead of cloning it on `&mut`.
+            if !turn_needs_command_exit_reconcile(turn, &exit_notifications) {
+                continue;
+            }
+            reconcile_turn_command_execution_exit_notifications(turn, &exit_notifications);
+        }
     }
     prune_completed_active_command_items(thread, &exited_command_item_ids);
     exited_command_item_ids
@@ -1747,6 +1756,32 @@ fn reconcile_turn_command_execution_exit_notifications(
             }
         }
     }
+}
+
+/// Whether reconciling `exit_notifications` would actually change any item in
+/// `turn`. Keeps the common no-op case off the copy-on-write `DerefMut` path.
+fn turn_needs_command_exit_reconcile(
+    turn: &Turn,
+    exit_notifications: &HashMap<String, (Option<String>, Option<i32>)>,
+) -> bool {
+    turn.items.iter().any(|item| {
+        let ThreadItem::CommandExecution {
+            id,
+            status,
+            aggregated_output,
+            exit_code: command_exit_code,
+            ..
+        } = item
+        else {
+            return false;
+        };
+        let Some((output, exit_code)) = exit_notifications.get(id) else {
+            return false;
+        };
+        *status != command_status_from_exit_code(*exit_code)
+            || *command_exit_code != *exit_code
+            || (aggregated_output.is_none() && output.is_some())
+    })
 }
 
 fn command_status_from_exit_code(exit_code: Option<i32>) -> CommandExecutionStatus {
@@ -3264,7 +3299,7 @@ mod restore_persisted_injected_context_turns_tests {
     fn turn(id: &str, items: Vec<ThreadItem>) -> Turn {
         Turn {
             id: id.to_string(),
-            items,
+            items: items.into(),
             items_view: TurnItemsView::Full,
             status: TurnStatus::Completed,
             error: None,
@@ -4656,6 +4691,66 @@ mod restore_persisted_injected_context_turns_tests {
         );
     }
 
+    /// Exit reconciliation is copy-on-write: only the turn holding the command
+    /// that actually changes may be copied. A turn with no matching command
+    /// must keep sharing the cached item buffer (and so must every turn when
+    /// there is no exit notification at all).
+    #[test]
+    fn exit_reconciliation_copies_only_affected_turns() {
+        let mut thread = thread_with_turns(vec![
+            turn(
+                "turn-command",
+                vec![command_execution_item(
+                    "exec-running",
+                    CommandExecutionStatus::InProgress,
+                )],
+            ),
+            turn(
+                "turn-exit",
+                vec![command_execution_exit_notification_item(
+                    "exec-running:notification:exit",
+                    "exec-running",
+                    0,
+                )],
+            ),
+            turn("turn-other", vec![agent_message_item("msg-1", "hello")]),
+        ]);
+        let shared = thread.clone();
+
+        reconcile_command_execution_exit_notifications(&mut thread);
+
+        assert!(
+            !thread.turns[0].items.shares_storage(&shared.turns[0].items),
+            "the turn whose command exit is reconciled must own its items"
+        );
+        assert!(
+            thread.turns[1].items.shares_storage(&shared.turns[1].items),
+            "the turn that only carries the notification must not be copied"
+        );
+        assert!(
+            thread.turns[2].items.shares_storage(&shared.turns[2].items),
+            "an unrelated turn must not be copied"
+        );
+        assert!(matches!(
+            thread.turns[0].items[0],
+            ThreadItem::CommandExecution {
+                status: CommandExecutionStatus::Completed,
+                ..
+            }
+        ));
+
+        // With no exit notification, reconciliation is a pure read: nothing is
+        // copied at all.
+        let mut quiet = shared.clone();
+        reconcile_command_execution_exit_notifications(&mut quiet);
+        for (turn, original) in quiet.turns.iter().zip(shared.turns.iter()) {
+            assert!(
+                turn.items.shares_storage(&original.items),
+                "a no-op reconciliation must not copy any turn"
+            );
+        }
+    }
+
     #[test]
     fn rollout_active_command_items_clear_stale_commands_when_snapshot_has_none() {
         let mut thread = thread_with_turns(Vec::new());
@@ -5936,7 +6031,7 @@ mod restore_persisted_injected_context_turns_tests {
     fn pruning_metadata_shell_still_restores_legacy_initialization() {
         let turn = |id: &str, items: Vec<ThreadItem>| Turn {
             id: id.into(),
-            items,
+            items: items.into(),
             items_view: TurnItemsView::Full,
             status: TurnStatus::Completed,
             error: None,
@@ -7574,7 +7669,7 @@ mod effective_init_context_display_tests {
                 items: vec![ThreadItem::Plan {
                     id: "plan-1".to_string(),
                     text: "plan".to_string(),
-                }],
+                }].into(),
                 items_view: TurnItemsView::Summary,
                 status: TurnStatus::Completed,
                 error: None,

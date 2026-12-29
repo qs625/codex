@@ -246,7 +246,7 @@ fn sample_turn_start_response() -> ClientResponsePayload {
         turn: Some(Turn {
             id: "turn-1".to_string(),
             items_view: app_server_protocol::TurnItemsView::Full,
-            items: Vec::new(),
+            items: Vec::new().into(),
             status: AppServerTurnStatus::InProgress,
             error: None,
             started_at: None,
@@ -261,7 +261,7 @@ fn sample_turn_steer_response() -> ClientResponsePayload {
         turn: Some(Turn {
             id: "turn-2".to_string(),
             items_view: app_server_protocol::TurnItemsView::Full,
-            items: Vec::new(),
+            items: Vec::new().into(),
             status: AppServerTurnStatus::InProgress,
             error: None,
             started_at: None,

@@ -80,7 +80,7 @@ mod tests {
     fn turn(items: Vec<ThreadItem>) -> Turn {
         Turn {
             id: "turn-1".to_string(),
-            items,
+            items: items.into(),
             items_view: TurnItemsView::Full,
             error: None,
             status: TurnStatus::Completed,

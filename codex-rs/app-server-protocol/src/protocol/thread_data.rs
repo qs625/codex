@@ -31,6 +31,7 @@ use serde::ser::SerializeStruct;
 use std::borrow::Cow;
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 #[cfg(feature = "schema-export")]
@@ -778,7 +779,9 @@ impl Serialize for Thread {
 pub struct Turn {
     pub id: String,
     /// Thread items currently included in this turn payload.
-    pub items: Vec<ThreadItem>,
+    #[cfg_attr(feature = "schema-export", schemars(with = "Vec<ThreadItem>"))]
+    #[cfg_attr(feature = "schema-export", ts(as = "Vec<ThreadItem>"))]
+    pub items: TurnItems,
     /// Describes how much of `items` has been loaded for this turn.
     #[serde(default)]
     pub items_view: TurnItemsView,
@@ -794,6 +797,116 @@ pub struct Turn {
     /// Duration between turn start and completion in milliseconds, if known.
     #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
     pub duration_ms: Option<i64>,
+}
+
+/// Copy-on-write list of [`ThreadItem`]s for one [`Turn`].
+///
+/// `thread/read` reuses a cached turn projection across reads. Sharing the item
+/// vector behind an `Arc` turns the cached response copy (`Vec<Turn>::clone`)
+/// into per-turn pointer bumps instead of deep-copying every item, while any
+/// request that must rewrite a turn (MCP image bounding, command exit
+/// reconciliation, init-context restore) copies only the affected turn through
+/// `Arc::make_mut`.
+///
+/// On the wire this is a plain JSON array, identical to `Vec<ThreadItem>`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TurnItems(Arc<Vec<ThreadItem>>);
+
+impl TurnItems {
+    /// Take ownership of the items, copying only if the buffer is still shared
+    /// with a cached projection or another response.
+    pub fn into_vec(self) -> Vec<ThreadItem> {
+        Arc::unwrap_or_clone(self.0)
+    }
+
+    /// Whether two item lists point at the same backing buffer (no copy has
+    /// happened yet). Used by tests to pin the copy-on-write behavior.
+    pub fn shares_storage(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl From<Vec<ThreadItem>> for TurnItems {
+    fn from(items: Vec<ThreadItem>) -> Self {
+        Self(Arc::new(items))
+    }
+}
+
+impl From<TurnItems> for Vec<ThreadItem> {
+    fn from(items: TurnItems) -> Self {
+        items.into_vec()
+    }
+}
+
+impl std::ops::Deref for TurnItems {
+    type Target = Vec<ThreadItem>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for TurnItems {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl PartialEq<Vec<ThreadItem>> for TurnItems {
+    fn eq(&self, other: &Vec<ThreadItem>) -> bool {
+        self.0.as_slice() == other.as_slice()
+    }
+}
+
+impl PartialEq<TurnItems> for Vec<ThreadItem> {
+    fn eq(&self, other: &TurnItems) -> bool {
+        self.as_slice() == other.0.as_slice()
+    }
+}
+
+impl IntoIterator for TurnItems {
+    type Item = ThreadItem;
+    type IntoIter = std::vec::IntoIter<ThreadItem>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.into_vec().into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a TurnItems {
+    type Item = &'a ThreadItem;
+    type IntoIter = std::slice::Iter<'a, ThreadItem>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut TurnItems {
+    type Item = &'a mut ThreadItem;
+    type IntoIter = std::slice::IterMut<'a, ThreadItem>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        std::ops::DerefMut::deref_mut(self).iter_mut()
+    }
+}
+
+impl Serialize for TurnItems {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.0.as_slice().serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for TurnItems {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Vec::<ThreadItem>::deserialize(deserializer).map(TurnItems::from)
+    }
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -941,4 +1054,98 @@ mod context_usage_knownness_tests {
         let restored: Thread = serde_json::from_value(wire).unwrap();
         assert_eq!(restored.pending_input, None);
     }
+
+    fn turn_with(items: Vec<ThreadItem>) -> Turn {
+        Turn {
+            id: "turn-1".to_string(),
+            items: items.into(),
+            items_view: TurnItemsView::Full,
+            status: TurnStatus::Completed,
+            error: None,
+            started_at: None,
+            completed_at: None,
+            duration_ms: None,
+        }
+    }
+
+    fn plan(id: &str) -> ThreadItem {
+        ThreadItem::Plan {
+            id: id.to_string(),
+            text: format!("plan {id}"),
+        }
+    }
+
+    #[test]
+    fn turn_items_clone_shares_storage_and_mutation_copies_once() {
+        let turn = turn_with(vec![plan("a"), plan("b")]);
+        let mut cloned = turn.clone();
+        assert!(
+            turn.items.shares_storage(&cloned.items),
+            "cloning a Turn must share the item buffer, not deep-copy it"
+        );
+
+        // Any mutation of the clone must leave the original untouched and stop
+        // sharing storage afterwards.
+        cloned.items.push(plan("c"));
+        assert!(!turn.items.shares_storage(&cloned.items));
+        assert_eq!(turn.items.len(), 2);
+        assert_eq!(cloned.items.len(), 3);
+
+        // A second clone from the mutated turn shares the new buffer.
+        let clone_of_clone = cloned.clone();
+        assert!(cloned.items.shares_storage(&clone_of_clone.items));
+        assert_eq!(clone_of_clone.items, cloned.items);
+    }
+
+    #[test]
+    fn turn_items_into_vec_unwraps_last_reference_without_copy() {
+        let turn = turn_with(vec![plan("a")]);
+        let expected = turn.items.clone();
+        let shared = turn.clone();
+        assert!(shared.items.shares_storage(&expected));
+
+        // While another owner exists the buffer must be copied out.
+        let copied = expected.into_vec();
+        assert_eq!(copied, shared.items.as_slice());
+
+        // Dropping the other owner leaves the last reference unwrappable.
+        let owned = shared.items.into_vec();
+        assert_eq!(owned, vec![plan("a")]);
+    }
+
+    #[test]
+    fn turn_items_serializes_as_plain_array_and_round_trips() {
+        let turn = turn_with(vec![plan("a"), plan("b")]);
+        let wire = serde_json::to_value(&turn).unwrap();
+        assert!(wire["items"].is_array(), "items must serialize as an array");
+        assert_eq!(wire["items"].as_array().unwrap().len(), 2);
+
+        let restored: Turn = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(restored, turn);
+        assert_eq!(
+            serde_json::to_value(&restored).unwrap(),
+            wire,
+            "round-tripping a Turn must preserve its wire shape"
+        );
+
+        // Legacy payloads with a plain `items: []` array still deserialize.
+        let legacy: Turn = serde_json::from_value(serde_json::json!({
+            "id": "turn-legacy",
+            "items": [],
+            "status": "completed"
+        }))
+        .unwrap();
+        assert!(legacy.items.is_empty());
+        assert_eq!(legacy.items_view, TurnItemsView::Full);
+    }
+
+    #[test]
+    fn turn_items_compare_by_value_against_vec() {
+        let items = vec![plan("a"), plan("b")];
+        let turn_items = TurnItems::from(items.clone());
+        assert_eq!(turn_items, items);
+        assert_eq!(items, turn_items);
+        assert_ne!(turn_items, vec![plan("a")]);
+    }
+
 }

@@ -84,7 +84,7 @@ fn out_of_turn_error_does_not_create_or_fail_a_turn() {
                 }],
                 model_input_provenance: None,
                 created_at_ms: None,
-            }],
+            }].into(),
         }
     );
 }

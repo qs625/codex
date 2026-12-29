@@ -480,7 +480,7 @@ mod tests {
             stats: None,
             turns: vec![Turn {
                 id: "turn-1".to_string(),
-                items,
+                items: items.into(),
                 items_view: TurnItemsView::Full,
                 status: TurnStatus::Completed,
                 error: None,

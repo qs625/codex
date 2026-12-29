@@ -288,7 +288,7 @@ fn sample_turn_start_response(turn_id: &str) -> ClientResponsePayload {
         turn: Some(Turn {
             id: turn_id.to_string(),
             items_view: app_server_protocol::TurnItemsView::Full,
-            items: vec![],
+            items: vec![].into(),
             status: AppServerTurnStatus::InProgress,
             error: None,
             started_at: None,
@@ -304,7 +304,7 @@ fn sample_turn_started_notification(thread_id: &str, turn_id: &str) -> ServerNot
         turn: Turn {
             id: turn_id.to_string(),
             items_view: app_server_protocol::TurnItemsView::Full,
-            items: vec![],
+            items: vec![].into(),
             status: AppServerTurnStatus::InProgress,
             error: None,
             started_at: Some(455),
@@ -339,7 +339,7 @@ fn sample_turn_completed_notification(
         turn: Turn {
             id: turn_id.to_string(),
             items_view: app_server_protocol::TurnItemsView::Full,
-            items: vec![],
+            items: vec![].into(),
             status,
             error: codex_error_info.map(|codex_error_info| AppServerTurnError {
                 message: "turn failed".to_string(),
@@ -409,7 +409,7 @@ fn sample_turn_steer_response(turn_id: &str) -> ClientResponsePayload {
         turn: Some(Turn {
             id: turn_id.to_string(),
             items_view: app_server_protocol::TurnItemsView::Full,
-            items: vec![],
+            items: vec![].into(),
             status: AppServerTurnStatus::InProgress,
             error: None,
             started_at: None,
