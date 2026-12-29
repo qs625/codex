@@ -1,7 +1,7 @@
 {
   "name": "@my-codex/root-worker-prototype",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "main": "electron/mainEntry.cjs",
   "scripts": {
