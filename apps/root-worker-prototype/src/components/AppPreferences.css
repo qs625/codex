@@ -1,5 +1,40 @@
-.app-preferences { position: relative; flex-shrink: 0; margin-top: auto; }
-.app-preferences > .sidebar-footer { width: 100%; }
+.app-preferences {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-top: auto;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+.app-preferences > .sidebar-footer {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin-top: 0;
+  border-top: 0;
+}
+.app-preferences .sidebar-footer-left { min-width: 0; }
+.app-preferences .sidebar-footer-left svg { flex: 0 0 auto; }
+.app-preferences .sidebar-footer-left > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-update-action { flex: 0 1 auto; display: flex; min-width: 0; padding-right: 10px; }
+.app-update-action-button { width: auto; min-width: 0; max-width: 100%; }
+.app-update-action-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-update-action-arrow,
+.app-update-action-cta { flex: 0 0 auto; }
+[data-resolved-theme="dark"] .app-preferences {
+  border-top-color: var(--border-subtle);
+  background: var(--bg-sidebar);
+}
 .locale-announcement {
   position: fixed; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; pointer-events: none;
