@@ -25,6 +25,9 @@ async fn read_paths_still_reject_sandbox_context() {
         fs.read_file(&file, Some(&sandbox)).await,
         fs.read_file_text(&file, Some(&sandbox)).await.map(|_| vec![]),
         fs.get_metadata(&file, Some(&sandbox)).await.map(|_| vec![]),
+        fs.get_metadata_and_identity(&file, Some(&sandbox))
+            .await
+            .map(|_| vec![]),
         fs.read_directory(&dir_path, Some(&sandbox)).await.map(|_| vec![]),
         fs.canonicalize_identity(&file, Some(&sandbox))
             .await
@@ -164,6 +167,11 @@ async fn get_metadata_and_canonicalize_match_std() {
     let fs = LocalFileSystem;
 
     let metadata = fs.get_metadata(&file_abs, None).await.expect("metadata");
+    let (combined_metadata, combined_canonical) = fs
+        .get_metadata_and_identity(&file_abs, None)
+        .await
+        .expect("metadata and identity");
+    assert_eq!(combined_metadata, metadata);
     let std_metadata = std::fs::metadata(&file).expect("std metadata");
     assert!(metadata.is_file);
     assert!(!metadata.is_directory);
@@ -196,6 +204,29 @@ async fn get_metadata_and_canonicalize_match_std() {
         canonical.as_path(),
         std::fs::canonicalize(&file).expect("std canonicalize").as_path()
     );
+    assert_eq!(combined_canonical, canonical);
+
+    let missing = abs(&dir.path().join("missing.txt"));
+    let err = fs
+        .get_metadata_and_identity(&missing, None)
+        .await
+        .expect_err("missing metadata");
+    assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+
+    #[cfg(unix)]
+    {
+        let link = dir.path().join("a-link.txt");
+        std::os::unix::fs::symlink(&file, &link).expect("symlink fixture");
+        let link_abs = abs(&link);
+        let link_metadata = fs.get_metadata(&link_abs, None).await.expect("link metadata");
+        let (combined_link_metadata, combined_link_canonical) = fs
+            .get_metadata_and_identity(&link_abs, None)
+            .await
+            .expect("link metadata and identity");
+        assert_eq!(combined_link_metadata, link_metadata);
+        assert!(combined_link_metadata.is_symlink);
+        assert_eq!(combined_link_canonical, combined_canonical);
+    }
 }
 
 /// Polling on a non-tokio executor (no runtime handle) must fall back to inline

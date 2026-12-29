@@ -293,6 +293,19 @@ async fn file_system_get_metadata_returns_expected_fields(use_remote: bool) -> R
         .get_metadata(&absolute_path(file_path.clone()), /*sandbox*/ None)
         .await
         .with_context(|| format!("mode={use_remote}"))?;
+    let (combined_metadata, combined_identity) = file_system
+        .get_metadata_and_identity(&absolute_path(file_path.clone()), /*sandbox*/ None)
+        .await
+        .with_context(|| format!("mode={use_remote}"))?;
+    assert_eq!(combined_metadata, metadata);
+    if use_remote {
+        assert_eq!(combined_identity, absolute_path(file_path.clone()));
+    } else {
+        assert_eq!(
+            combined_identity.as_path(),
+            std::fs::canonicalize(&file_path)?.as_path()
+        );
+    }
     assert_eq!(metadata.is_directory, false);
     assert_eq!(metadata.is_file, true);
     assert_eq!(metadata.is_symlink, false);
@@ -306,6 +319,19 @@ async fn file_system_get_metadata_returns_expected_fields(use_remote: bool) -> R
         .get_metadata(&absolute_path(symlink_path.clone()), /*sandbox*/ None)
         .await
         .with_context(|| format!("mode={use_remote}"))?;
+    let (combined_symlink_metadata, combined_symlink_identity) = file_system
+        .get_metadata_and_identity(&absolute_path(symlink_path.clone()), /*sandbox*/ None)
+        .await
+        .with_context(|| format!("mode={use_remote}"))?;
+    assert_eq!(combined_symlink_metadata, symlink_metadata);
+    if use_remote {
+        assert_eq!(combined_symlink_identity, absolute_path(symlink_path.clone()));
+    } else {
+        assert_eq!(
+            combined_symlink_identity.as_path(),
+            std::fs::canonicalize(&file_path)?.as_path()
+        );
+    }
     assert_eq!(symlink_metadata.is_directory, false);
     assert_eq!(symlink_metadata.is_file, true);
     assert_eq!(symlink_metadata.is_symlink, true);
