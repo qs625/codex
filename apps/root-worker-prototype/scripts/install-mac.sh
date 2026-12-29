@@ -16,6 +16,7 @@
 #   MORPHEUS_CLIENT_RELEASE_BASE    control-plane client-release base URL
 #   MORPHEUS_CLIENT_UPDATE_FEED_URL latest-mac.yml URL
 #   MORPHEUS_CLIENT_UPDATE_AUTHORITY expected signing authority
+#   MORPHEUS_UPDATE_SIGNING_AUTHORITY legacy alias for the authority
 
 set -eu
 
@@ -24,7 +25,7 @@ FEED_URL="${MORPHEUS_CLIENT_UPDATE_FEED_URL:-$BASE_URL/latest}"
 APP_NAME="Root Worker Prototype"
 DEST_DIR="${MORPHEUS_INSTALL_DIR:-/Applications}"
 DEST="$DEST_DIR/$APP_NAME.app"
-EXPECTED_AUTHORITY="${MORPHEUS_CLIENT_UPDATE_AUTHORITY:-Codex Dev Local Signer}"
+EXPECTED_AUTHORITY="${MORPHEUS_CLIENT_UPDATE_AUTHORITY:-${MORPHEUS_UPDATE_SIGNING_AUTHORITY:-Codex Dev Local Signer}}"
 NO_OPEN="${MORPHEUS_INSTALL_NO_OPEN:-0}"
 ALLOW_RUNNING="${MORPHEUS_INSTALL_ALLOW_RUNNING:-0}"
 
@@ -64,7 +65,7 @@ DMG_NAME="$(sed -n 's/^dmgPath:[[:space:]]*//p' "$WORK/latest-mac.yml" | head -1
 DMG_SHA512="$(sed -n 's/^dmgSha512:[[:space:]]*//p' "$WORK/latest-mac.yml" | head -1 | tr -d '\r"'\'' ')"
 DMG_SIZE="$(sed -n 's/^dmgSize:[[:space:]]*//p' "$WORK/latest-mac.yml" | head -1 | tr -d '\r"'\'' ')"
 case "$DMG_NAME" in
-  */*) fail "latest-mac.yml dmgPath must be a file name, got: $DMG_NAME" ;;
+  */*|.|..) fail "latest-mac.yml dmgPath must be a file name, got: $DMG_NAME" ;;
 esac
 DMG_URL="$BASE_URL/download/$DMG_NAME"
 step "Latest version: $VERSION"
@@ -110,6 +111,11 @@ STAGING="$DEST_DIR/.$APP_NAME.app.staging.$$"
 BACKUP="$DEST_DIR/.$APP_NAME.app.backup.$$"
 rm -rf "$STAGING" "$BACKUP"
 ditto "$SRC" "$STAGING" || { rm -rf "$STAGING"; fail "copy failed"; }
+# Re-verify the staged copy so a bundle swapped between verification and
+# ditto cannot be installed.
+codesign --verify --deep --strict "$STAGING" || { rm -rf "$STAGING"; fail "staged codesign verification failed"; }
+STAGING_DETAILS="$(codesign -dv --verbose=2 "$STAGING" 2>&1 || true)"
+printf '%s\n' "$STAGING_DETAILS" | grep -Fqx "Authority=$EXPECTED_AUTHORITY" || { rm -rf "$STAGING"; fail "staged bundle authority mismatch (expected $EXPECTED_AUTHORITY)"; }
 if [ -e "$DEST" ]; then
   mv "$DEST" "$BACKUP" || { rm -rf "$STAGING"; fail "could not move the existing app aside (permission denied?)"; }
 fi

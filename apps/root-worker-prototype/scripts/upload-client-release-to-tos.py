@@ -288,6 +288,9 @@ def build_latest_mac_yml(
     )
 
 
+# Returns one descriptor per PUT. `sha512` is the hex/base64 digest used by
+# `--dry-run`/logs for traceability; `put_object` computes its own sha256 for
+# signing and logging.
 def plan_uploads(
     *,
     bucket: str,
@@ -482,7 +485,12 @@ def main() -> int:
     normalized_region = args.region.strip().lower().replace("_", "-")
     if args.endpoint:
         endpoint = args.endpoint.rstrip("/")
-        region = REGION_ENDPOINTS.get(normalized_region, (endpoint, "cn-east"))[1]
+        if normalized_region not in REGION_ENDPOINTS:
+            die(
+                f"unknown TOS region {args.region!r}; pass a known region "
+                "(cn-east / cn-north) with --endpoint"
+            )
+        region = REGION_ENDPOINTS[normalized_region][1]
     else:
         if normalized_region not in REGION_ENDPOINTS:
             die(
@@ -542,6 +550,10 @@ def main() -> int:
         f"zip {zip_path} ({zip_size} bytes, sha512={zip_sha512}) "
         f"-> s3://{args.bucket}/{zip_key}"
     )
+    # Read each artifact once and reuse the buffer for its versioned + latest
+    # PUTs (the DMG is ~220MB; reading it twice would double peak memory).
+    dmg_body: bytes | None = None
+    install_script_body: bytes | None = None
     for upload in uploads:
         kind = upload["kind"]
         if kind == "zip":
@@ -549,11 +561,15 @@ def main() -> int:
             content_type = ZIP_CONTENT_TYPE
         elif kind in ("dmg", "dmg-latest"):
             assert dmg_path is not None
-            body = dmg_path.read_bytes()
+            if dmg_body is None:
+                dmg_body = dmg_path.read_bytes()
+            body = dmg_body
             content_type = DMG_CONTENT_TYPE
         elif kind == "install-script":
             assert install_script_path is not None
-            body = install_script_path.read_bytes()
+            if install_script_body is None:
+                install_script_body = install_script_path.read_bytes()
+            body = install_script_body
             content_type = INSTALL_SCRIPT_CONTENT_TYPE
         elif kind == "manifest":
             body = manifest_body
