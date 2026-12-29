@@ -45,6 +45,10 @@ import { terminalThemeFor } from "../lib/terminalThemes";
 import { useResolvedTheme } from "../lib/themePreference";
 import { toErrorMessage } from "../lib/shared";
 import { terminalEventMatchesThread } from "../lib/terminalPanelThreadBinding";
+import {
+  createResizeFrameScheduler,
+  readResizeSize,
+} from "../lib/resizeObserverFrame";
 import type { Thread } from "../types";
 
 type TerminalPanelState = Awaited<
@@ -440,6 +444,7 @@ export function TerminalPanel({
     let terminal: XTermTerminal | null = null;
     let sendSize: (() => void) | null = null;
     let resizeObserver: ResizeObserver | null = null;
+    let resizeFrameScheduler: ReturnType<typeof createResizeFrameScheduler> | null = null;
     let dataSubscription: { dispose: () => void } | null = null;
     let binarySubscription: { dispose: () => void } | null = null;
     let replayInputGate: TerminalReplayInputGate | null = null;
@@ -606,7 +611,12 @@ export function TerminalPanel({
           sendSize();
         }
 
-        resizeObserver = new ResizeObserver(sendSize);
+        resizeFrameScheduler = createResizeFrameScheduler({
+          readSize: () => readResizeSize(viewport),
+          onResize: sendSize,
+          initialSize: readResizeSize(viewport),
+        });
+        resizeObserver = new ResizeObserver(resizeFrameScheduler.schedule);
         resizeObserver.observe(viewport);
         queueMicrotask(() => {
           if (disposed) {
@@ -660,6 +670,7 @@ export function TerminalPanel({
       dataSubscription?.dispose();
       binarySubscription?.dispose();
       resizeObserver?.disconnect();
+      resizeFrameScheduler?.cancel();
       terminal?.dispose();
       if (terminalRef.current === terminal) {
         terminalRef.current = null;
@@ -748,11 +759,17 @@ export function TerminalPanel({
       publishPreferredTerminalSize(next);
     };
     sendPreferredSize();
-    const resizeObserver = new ResizeObserver(sendPreferredSize);
+    const resizeFrameScheduler = createResizeFrameScheduler({
+      readSize: () => readResizeSize(viewport),
+      onResize: sendPreferredSize,
+      initialSize: readResizeSize(viewport),
+    });
+    const resizeObserver = new ResizeObserver(resizeFrameScheduler.schedule);
     resizeObserver.observe(viewport);
     queueMicrotask(sendPreferredSize);
     return () => {
       resizeObserver.disconnect();
+      resizeFrameScheduler.cancel();
     };
   }, [activeTab, displayPreferences, publishPreferredTerminalSize, thread?.id]);
 

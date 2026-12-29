@@ -3,6 +3,10 @@ import { useI18n } from "../i18n/react";
 import "../i18n/catalogs/terminal";
 import { inspectorOutputThemeFor } from "../lib/terminalThemes";
 import { useResolvedTheme } from "../lib/themePreference";
+import {
+  createResizeFrameScheduler,
+  readResizeSize,
+} from "../lib/resizeObserverFrame";
 import type { FitAddon as XTermFitAddon } from "@xterm/addon-fit";
 import type { Terminal as XTermTerminal } from "@xterm/xterm";
 
@@ -115,6 +119,7 @@ export function TerminalOutputView({
     }
     let disposed = false;
     let resizeObserver: ResizeObserver | null = null;
+    let resizeFrameScheduler: ReturnType<typeof createResizeFrameScheduler> | null = null;
     const presentation = terminalOutputPresentation(
       variant,
       resolvedThemeRef.current,
@@ -154,7 +159,12 @@ export function TerminalOutputView({
         const initialText = latestTextRef.current;
         terminal.write(initialText);
         writtenTextRef.current = initialText;
-        resizeObserver = new ResizeObserver(fit);
+        resizeFrameScheduler = createResizeFrameScheduler({
+          readSize: () => readResizeSize(container),
+          onResize: fit,
+          initialSize: readResizeSize(container),
+        });
+        resizeObserver = new ResizeObserver(resizeFrameScheduler.schedule);
         resizeObserver.observe(container);
         queueMicrotask(fit);
       })
@@ -170,6 +180,7 @@ export function TerminalOutputView({
     return () => {
       disposed = true;
       resizeObserver?.disconnect();
+      resizeFrameScheduler?.cancel();
       terminalRef.current?.dispose();
       terminalRef.current = null;
       fitAddonRef.current = null;
