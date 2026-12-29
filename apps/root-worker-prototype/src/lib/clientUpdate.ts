@@ -50,12 +50,18 @@ export function clientUpdateView({
   installing: boolean;
 }): ClientUpdateView {
   const available = checkState?.kind === "available" ? checkState : null;
-  const installed = installState?.kind === "installed";
+  const installedState = installState?.kind === "installed" ? installState : null;
+  const installed = installedState !== null;
+  const restartNeeded = Boolean(
+    installedState && (installedState.restartRequired || installedState.restartSuggested),
+  );
   let status: ClientUpdateView["status"] = null;
   if (installState?.kind === "error") {
     status = { tone: "error", text: installState.message };
   } else if (installed) {
-    status = { tone: "ok", text: configT("updateInstalledRestart") };
+    status = restartNeeded
+      ? { tone: "ok", text: configT("updateInstalledRestart") }
+      : null;
   } else if (checkState?.kind === "upToDate") {
     status = { tone: "muted", text: configT("upToDate") };
   } else if (checkState?.kind === "unavailable") {
@@ -73,7 +79,7 @@ export function clientUpdateView({
     availableVersion: installed ? null : available?.version ?? null,
     checkLabel: checking ? "checkingForUpdates" : "checkForUpdates",
     showInstall: Boolean(available) && !installed,
-    showRestart: Boolean(installed),
+    showRestart: restartNeeded,
     installLabel: installing ? "downloadingUpdate" : "downloadAndInstall",
     busy: checking || installing,
   };

@@ -192,12 +192,16 @@ test("ClientUpdateAction renders no action until an update is available", () => 
   const source = parseSourceFile(new URL("./ClientUpdateAction.tsx", import.meta.url));
   assert.equal(jsxElements(source, "Button").length, 1);
   assert.match(source.getText(), /view\.mode === "hidden"[\s\S]*return null/);
-  assert.match(source.getText(), /runClientUpdateActionInstall/);
-  assert.match(source.getText(), /runClientUpdateActionRestart/);
-  assert.match(source.getText(), /startClientUpdateCheckScheduler\(/);
+  assert.match(source.getText(), /useClientUpdateState\(/);
+  assert.match(source.getText(), /state\.install\(/);
+  assert.match(source.getText(), /state\.restart\(/);
   assert.match(source.getText(), /clientUpdateView\(/);
   assert.match(source.getText(), /app-update-action-error/);
   assert.match(source.getText(), /role="alert"/);
+  const store = parseSourceFile(new URL("../lib/clientUpdateStore.ts", import.meta.url));
+  assert.match(store.getText(), /startClientUpdateCheckScheduler\(/);
+  assert.match(store.getText(), /runClientUpdateActionInstall\(/);
+  assert.match(store.getText(), /runClientUpdateActionRestart\(/);
   const preferences = parseSourceFile(new URL("./AppPreferences.tsx", import.meta.url));
   const updateAction = jsxElements(preferences, "ClientUpdateAction")[0];
   const settingsButton = jsxElements(preferences, "button")[0];
@@ -421,10 +425,12 @@ test("ClientUpdateAction restart flow still runs and resets after relaunch failu
       installState: state.installState,
       installing: state.installing,
       restarting: state.restarting,
+      restartError: state.restartError,
       webRuntime: false,
     });
     assert.equal(failedRestartView.mode, "restart");
-    assert.equal(failedRestartView.error, null);
+    assert.equal(failedRestartView.error, "Could not restart the application");
+    assert.equal(state.restartError, "Could not restart the application");
 
     await runClientUpdateActionRestart({
       state,
@@ -436,7 +442,34 @@ test("ClientUpdateAction restart flow still runs and resets after relaunch failu
     });
     assert.equal(relaunchCalls, 2);
     assert.equal(state.restarting, true);
+    assert.equal(state.restartError, null, "a retry clears the previous restart error");
     assert.deepEqual(actions, ["restartStarted", "restartFailed", "restartStarted"]);
+  } finally {
+    localeStore.setPreference(previous);
+  }
+});
+
+test("ClientUpdateActionContent renders the restart error beside the retryable restart button", () => {
+  const previous = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const view = clientUpdateActionView({
+      checkState: available("1.0.1"),
+      installState: { kind: "installed", restartRequired: true, restartSuggested: true },
+      installing: false,
+      restarting: false,
+      restartError: "Could not restart the application",
+      webRuntime: false,
+    });
+    assert.equal(view.mode, "restart");
+    assert.equal(view.disabled, false);
+    assert.equal(view.error, "Could not restart the application");
+    const markup = renderToStaticMarkup(
+      <ClientUpdateActionContent view={view} onInstall={() => {}} onRestart={() => {}} />,
+    );
+    assert.match(markup, /class="app-update-action-error"/);
+    assert.match(markup, />Could not restart the application</);
+    assert.doesNotMatch(markup, /disabled/);
   } finally {
     localeStore.setPreference(previous);
   }

@@ -26,7 +26,9 @@ test("ClientUpdateSection shows the current version and a check action without c
   }
 
   const section = parseSourceFile(new URL("./ClientUpdateSection.tsx", import.meta.url));
-  assert.equal(namedCalls(section, "useEffect").length, 0, "the entry must not auto-check on mount");
+  assert.equal(namedCalls(section, "useEffect").length, 0, "the section does not own a scheduler");
+  assert.equal(namedCalls(section, "useState").length, 0, "the section reads shared update state");
+  assert.match(section.getText(), /useClientUpdateState\(/);
 });
 
 test("ClientUpdateSection localizes the version and check copy", () => {
@@ -57,7 +59,8 @@ test("ClientUpdateSection renders a restart action after a successful install", 
     );
     assert.doesNotMatch(markup, />Restart</);
     const section = parseSourceFile(new URL("./ClientUpdateSection.tsx", import.meta.url));
-    assert.equal(namedCalls(section, "requestClientUpdateRelaunch").length, 1);
+    assert.equal(namedCalls(section, "requestClientUpdateRelaunch").length, 0);
+    assert.match(section.getText(), /state\.restart\(/);
     assert.match(section.getText(), /configT\("updateRestart"\)/);
   } finally {
     localeStore.setPreference(previous);

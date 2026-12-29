@@ -1,14 +1,7 @@
-import { useState } from "react";
 import { configT } from "../i18n/catalogs/config";
 import { useI18n } from "../i18n/react";
-import {
-  clientUpdateView,
-  requestClientUpdateCheck,
-  requestClientUpdateInstall,
-  requestClientUpdateRelaunch,
-  type ClientUpdateCheckState,
-  type ClientUpdateInstallState,
-} from "../lib/clientUpdate";
+import { clientUpdateView } from "../lib/clientUpdate";
+import { useClientUpdateState } from "../lib/clientUpdateStore";
 import { CheckIcon, RefreshIcon } from "./icons";
 import { Button } from "./ui";
 
@@ -21,48 +14,16 @@ export function ClientUpdateSection({
   currentVersion?: string | null;
 }) {
   useI18n("config");
-  const [checkState, setCheckState] = useState<ClientUpdateCheckState | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [installState, setInstallState] = useState<ClientUpdateInstallState | null>(null);
-  const [installing, setInstalling] = useState(false);
-  const [restarting, setRestarting] = useState(false);
-  const [restartError, setRestartError] = useState<string | null>(null);
-
-  async function check() {
-    if (checking || installing) return;
-    setChecking(true);
-    setRestartError(null);
-    // Keep a completed install's restart notice; only a failed install clears.
-    setInstallState((current) => (current?.kind === "installed" ? current : null));
-    setCheckState(await requestClientUpdateCheck());
-    setChecking(false);
-  }
-
-  async function install() {
-    if (installing || checking || checkState?.kind !== "available") return;
-    setInstalling(true);
-    setRestartError(null);
-    setInstallState(await requestClientUpdateInstall(checkState));
-    setInstalling(false);
-  }
-
-  async function restart() {
-    if (restarting || checking || installing) return;
-    setRestarting(true);
-    setRestartError(null);
-    const result = await requestClientUpdateRelaunch();
-    if (!result.ok) {
-      setRestartError(result.message);
-      setRestarting(false);
-    }
-  }
+  const state = useClientUpdateState();
 
   const version = currentVersion?.trim() ?? "";
-  const view = clientUpdateView({ checkState, installState, checking, installing });
-  const installedState = installState?.kind === "installed" ? installState : null;
-  const showRestart =
-    view.showRestart &&
-    (installedState?.restartRequired || installedState?.restartSuggested);
+  const view = clientUpdateView({
+    checkState: state.checkState,
+    installState: state.installState,
+    checking: state.checking,
+    installing: state.installing,
+  });
+  const restartError = state.restartError;
 
   return (
     <section className="config-update" aria-label={configT("updates")}>
@@ -96,7 +57,7 @@ export function ClientUpdateSection({
             size="sm"
             leadingIcon={<RefreshIcon />}
             disabled={view.busy}
-            onClick={() => void check()}
+            onClick={() => void state.check()}
           >
             {configT(view.checkLabel)}
           </Button>
@@ -105,17 +66,17 @@ export function ClientUpdateSection({
               variant="primary"
               size="sm"
               disabled={view.busy}
-              onClick={() => void install()}
+              onClick={() => void state.install()}
             >
               {configT(view.installLabel)}
             </Button>
           )}
-          {showRestart && (
+          {view.showRestart && (
             <Button
               variant="primary"
               size="sm"
-              disabled={restarting || view.busy}
-              onClick={() => void restart()}
+              disabled={state.restarting || view.busy}
+              onClick={() => void state.restart()}
             >
               {configT("updateRestart")}
             </Button>

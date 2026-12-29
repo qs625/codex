@@ -164,6 +164,19 @@ test("clientUpdateView maps check/install state into the visible status and acti
   assert.equal(installed.showInstall, false);
   assert.equal(installed.showRestart, true);
 
+  const installedNoRestart = clientUpdateView({
+    checkState: { kind: "available", version: "1.4.0", zipUrl: "https://example.test/app.zip", sha512: "abc==" },
+    installState: {
+      kind: "installed",
+      activationId: "capsule-1",
+      restartRequired: false,
+      restartSuggested: false,
+    },
+    checking: false,
+    installing: false,
+  });
+  assert.equal(installedNoRestart.showRestart, false, "restartRequired/restartSuggested gate the restart action");
+
   const installError = clientUpdateView({
     checkState: { kind: "available", version: "1.4.0", zipUrl: "https://example.test/app.zip", sha512: "abc==" },
     installState: { kind: "error", message: "Download failed" },
