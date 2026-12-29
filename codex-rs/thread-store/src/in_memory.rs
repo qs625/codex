@@ -282,6 +282,8 @@ struct InMemoryThreadStoreState {
     #[cfg(any(test, feature = "test-support"))]
     calls: InMemoryThreadStoreCalls,
     fail_next_metadata_updates: usize,
+    #[cfg(any(test, feature = "test-support"))]
+    fail_next_thread_subscription_reads: usize,
     created_threads: HashMap<ThreadId, CreateThreadParams>,
     histories: HashMap<ThreadId, Vec<RolloutItem>>,
     metadata_updates: HashMap<ThreadId, ThreadMetadataPatch>,
@@ -321,6 +323,11 @@ impl InMemoryThreadStore {
     #[cfg(test)]
     pub(crate) async fn fail_next_metadata_updates(&self, count: usize) {
         self.state.lock().await.fail_next_metadata_updates = count;
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn fail_next_thread_subscription_reads(&self, count: usize) {
+        self.state.lock().await.fail_next_thread_subscription_reads = count;
     }
 }
 
@@ -652,7 +659,14 @@ impl ThreadStore for InMemoryThreadStore {
         _include_archived: bool,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<Vec<PersistedSubscription>>>> {
         Box::pin(async move {
-            let state = self.state.lock().await;
+            let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
+            if state.fail_next_thread_subscription_reads > 0 {
+                state.fail_next_thread_subscription_reads -= 1;
+                return Err(ThreadStoreError::Internal {
+                    message: "injected thread subscription read failure".to_string(),
+                });
+            }
             Ok(state
                 .metadata_updates
                 .get(&thread_id)

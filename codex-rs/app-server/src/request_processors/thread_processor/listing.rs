@@ -569,8 +569,6 @@ impl ThreadRequestProcessor {
                         phases.view_store_read.map(|d| d.as_secs_f64() * 1000.0),
                     view_thread_from_stored_ms =
                         phases.view_thread_from_stored.map(|d| d.as_secs_f64() * 1000.0),
-                    view_subscriptions_ms =
-                        phases.view_subscriptions.map(|d| d.as_secs_f64() * 1000.0),
                     view_recover_compaction_ms =
                         phases.view_recover_compaction.map(|d| d.as_secs_f64() * 1000.0),
                     view_populate_turns_ms =
@@ -626,8 +624,6 @@ impl ThreadRequestProcessor {
                         phases.view_proj_presentation.map(|d| d.as_secs_f64() * 1000.0),
                     view_proj_stats_ms =
                         phases.view_proj_stats.map(|d| d.as_secs_f64() * 1000.0),
-                    view_proj_subscriptions_ms =
-                        phases.view_proj_subscriptions.map(|d| d.as_secs_f64() * 1000.0),
                     view_proj_turns_ms =
                         phases.view_proj_turns.map(|d| d.as_secs_f64() * 1000.0),
                     view_proj_active_commands_ms =
@@ -1333,27 +1329,7 @@ impl ThreadRequestProcessor {
                         .as_ref()
                         .unwrap_or(&thread.lifecycle_status),
                 );
-                let subscriptions_started = timings.trace_enabled.then(std::time::Instant::now);
-                let subscriptions = self
-                    .thread_store
-                    .read_thread_subscriptions_with_history(
-                        thread_id,
-                        /*include_archived*/ true,
-                        history.as_ref().map(|history| history.items.as_slice()),
-                    )
-                    .await
-                    .map_err(|err| {
-                        ThreadReadViewError::Internal(format!(
-                            "failed to read persisted thread subscriptions: {err}"
-                        ))
-                    })?
-                    .unwrap_or_default();
-                thread.active_subscription_items = Some(
-                    active_subscription_items_from_rollout_items(&subscriptions, &[]),
-                );
-                if let Some(started) = subscriptions_started {
-                    timings.view_subscriptions = Some(started.elapsed());
-                }
+                thread.active_subscription_items = Some(Vec::new());
                 if include_turns && let Some(history) = history.as_ref() {
                     let recover_started = timings.trace_enabled.then(std::time::Instant::now);
                     let recovered_compaction = if let Some(path) = thread.path.as_deref() {
@@ -2271,7 +2247,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         items,
         token_usage,
         context_usage,
-        active_subscription_events_start,
+        active_subscription_events_start: _,
         presentation,
         items_revision: _,
     } = display_snapshot;
@@ -2298,33 +2274,13 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     let borrowed: Vec<&RolloutItem> = items.iter().map(std::convert::AsRef::as_ref).collect();
     apply_thread_stats_from_rollout_item_refs(&mut thread, &borrowed);
     let stats_elapsed = stats_started.map(|started| started.elapsed());
-    let subscriptions_started = trace.then(std::time::Instant::now);
     thread.active_command_items = None;
-    let active_subscriptions = active_subscription_events_start
-        .checked_sub(1)
-        .and_then(|index| items.get(index))
-        .and_then(|item| match item.as_ref() {
-            RolloutItem::SessionMeta(meta) => meta.meta.subscriptions.as_deref(),
-            _ => None,
-        })
-        .unwrap_or_default();
-    let subscription_events = items
-        .get(active_subscription_events_start..)
-        .unwrap_or_default();
-    let subscription_events: Vec<&RolloutItem> = subscription_events
-        .iter()
-        .map(std::convert::AsRef::as_ref)
-        .collect();
-    let active_subscription_items =
-        active_subscription_items_from_rollout_items(active_subscriptions, &subscription_events);
-    let subscriptions_elapsed = subscriptions_started.map(|started| started.elapsed());
     let turns_started = trace.then(std::time::Instant::now);
-    // Cached-path `include_turns` turns, cloned right after the lookup is timed
-    // but *before* `apply_active_command_items_from_projected_thread` runs (that
-    // step reads `thread.turns` to find in-progress commands). Cloning in its
-    // own window keeps `view_proj_turns` to the lookup alone while still
-    // letting `view_proj_turns_copy` measure the real deep copy.
+    // Cached-path `include_turns` turns, cloned right after the lookup is timed.
+    // The cached projection also carries the active-command snapshot, so the
+    // cached path does not need to scan a materialized turn list afterwards.
     let mut pending_copy: Option<std::sync::Arc<Vec<app_server_protocol::Turn>>> = None;
+    let mut pending_active_commands: Option<std::sync::Arc<Vec<ThreadItem>>> = None;
     let mut turns_copy_elapsed: Option<std::time::Duration> = None;
     let mut turns_clear_elapsed: Option<std::time::Duration> = None;
     // `thread/read` supplies a display revision and reuses the cached turns;
@@ -2336,19 +2292,20 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     // `thread.turns` inline as before, so `view_proj_turns_copy` is only
     // reported on the cached path.
     let turns_cache_hit = if let Some(revision) = display_items_revision {
-        let (turns, cache_hit) = super::turn_projection_cache::projected_display_turns_cached(
-            &thread,
-            &items,
-            thread_id,
-            revision,
-        );
+        let (turns, active_command_items, cache_hit) =
+            super::turn_projection_cache::projected_display_turns_cached(
+                &thread,
+                &items,
+                thread_id,
+                revision,
+            );
         if include_turns {
             pending_copy = Some(turns);
         }
+        pending_active_commands = Some(active_command_items);
         // `include_turns=false` does not put the projected turns into the
-        // response: `thread.turns` stays the empty vec
-        // `build_thread_from_live_snapshot` produced (the tail lap's clear is a
-        // no-op). The projection is NOT wasted, though — on a miss
+        // response, but it still uses the cached active-command snapshot. The
+        // projection is NOT wasted on a miss, either — on a miss
         // `projected_display_turns_cached` publishes the result into the
         // revision-keyed cache, which is what lets the immediately-following
         // `include_turns=true` read on the same thread+revision hit. Do not
@@ -2383,8 +2340,12 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         turns_copy_elapsed = copy_started.map(|started| started.elapsed());
     }
     let active_commands_started = trace.then(std::time::Instant::now);
-    thread.active_subscription_items = Some(active_subscription_items);
-    apply_active_command_items_from_projected_thread(&mut thread);
+    thread.active_subscription_items = Some(Vec::new());
+    if let Some(active_command_items) = pending_active_commands {
+        thread.active_command_items = Some(active_command_items.as_ref().clone());
+    } else {
+        apply_active_command_items_from_projected_thread(&mut thread);
+    }
     let active_commands_elapsed = active_commands_started.map(|started| started.elapsed());
     if let Some(token_usage) = token_usage.map(Into::into) {
         thread.token_usage = Some(token_usage);
@@ -2400,7 +2361,6 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         timings.view_proj_build_thread = build_thread_elapsed;
         timings.view_proj_presentation = presentation_elapsed;
         timings.view_proj_stats = stats_elapsed;
-        timings.view_proj_subscriptions = subscriptions_elapsed;
         timings.view_proj_turns = turns_elapsed;
         timings.view_proj_active_commands = active_commands_elapsed;
         timings.view_proj_turns_copy = turns_copy_elapsed;
@@ -4436,6 +4396,198 @@ mod tests {
             cached_thread.active_command_items, cold_thread.active_command_items,
             "the cached path must keep the in-progress active command items"
         );
+    }
+
+    #[test]
+    fn cached_metadata_only_projection_keeps_in_progress_active_commands() {
+        let thread_id = ThreadId::new();
+        let items: Vec<std::sync::Arc<RolloutItem>> = vec![
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnStarted(
+                protocol::protocol::TurnStartedEvent {
+                    turn_id: "turn-1".to_string(),
+                    started_at: Some(1_700_000_000),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            ))),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::ExecCommandBegin(
+                protocol::protocol::ExecCommandBeginEvent {
+                    call_id: "call-1".to_string(),
+                    started_at_ms: 1_700_000_001,
+                    process_id: Some("process-1".to_string()),
+                    turn_id: "turn-1".to_string(),
+                    command: vec!["cargo".to_string(), "test".to_string()],
+                    cwd: test_path_buf("/tmp").abs(),
+                    parsed_cmd: vec![protocol::parse_command::ParsedCommand::Unknown {
+                        cmd: "cargo test".to_string(),
+                    }],
+                    source: protocol::protocol::ExecCommandSource::Agent,
+                    interaction_input: None,
+                    notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
+                },
+            ))),
+        ];
+        let live_snapshot = live_snapshot_for_projection(thread_id);
+        let revision = 781u64;
+        let cold_without_turns = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items: items.clone(),
+                ..Default::default()
+            },
+            /*include_turns*/ false,
+        );
+        let cold_with_turns = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items: items.clone(),
+                ..Default::default()
+            },
+            /*include_turns*/ true,
+        );
+        let cached_without_turns = project_thread_from_runtime_snapshots_at_revision(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items: items.clone(),
+                items_revision: revision,
+                ..Default::default()
+            },
+            /*include_turns*/ false,
+            Some(revision),
+            /*timings*/ None,
+        );
+        let cached_with_turns = project_thread_from_runtime_snapshots_at_revision(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items,
+                items_revision: revision,
+                ..Default::default()
+            },
+            /*include_turns*/ true,
+            Some(revision),
+            /*timings*/ None,
+        );
+
+        assert!(cached_without_turns.turns.is_empty());
+        assert!(cold_without_turns.turns.is_empty());
+        assert!(!cached_with_turns.turns.is_empty());
+        assert!(!cold_with_turns.turns.is_empty());
+        assert_eq!(
+            cached_without_turns.active_command_items,
+            cold_without_turns.active_command_items,
+            "cached metadata-only reads must match the cold active-command projection"
+        );
+        assert_eq!(
+            cached_without_turns.active_command_items,
+            cached_with_turns.active_command_items,
+            "include_turns must not change cached active-command items"
+        );
+        assert_eq!(
+            cached_with_turns.active_command_items,
+            cold_with_turns.active_command_items,
+            "cached and cold include-turns reads must agree"
+        );
+        assert_eq!(
+            cached_without_turns.active_subscription_items,
+            Some(Vec::new()),
+            "the wire field stays present but empty"
+        );
+    }
+
+    #[test]
+    fn cached_metadata_only_projection_keeps_pre_compaction_active_command_sidecar() {
+        let thread_id = ThreadId::new();
+        let items: Vec<std::sync::Arc<RolloutItem>> = vec![
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnStarted(
+                protocol::protocol::TurnStartedEvent {
+                    turn_id: "turn-1".to_string(),
+                    started_at: Some(1_700_000_000),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            ))),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::ExecCommandBegin(
+                protocol::protocol::ExecCommandBeginEvent {
+                    call_id: "exec-before-compact".to_string(),
+                    started_at_ms: 1_700_000_001,
+                    process_id: Some("process-1".to_string()),
+                    turn_id: "turn-1".to_string(),
+                    command: vec!["cargo".to_string(), "test".to_string()],
+                    cwd: test_path_buf("/tmp").abs(),
+                    parsed_cmd: vec![protocol::parse_command::ParsedCommand::Unknown {
+                        cmd: "cargo test".to_string(),
+                    }],
+                    source: protocol::protocol::ExecCommandSource::Agent,
+                    interaction_input: None,
+                    notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
+                },
+            ))),
+            std::sync::Arc::new(RolloutItem::Compacted(protocol::protocol::CompactedItem {
+                message: "compact summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            })),
+        ];
+        let live_snapshot = live_snapshot_for_projection(thread_id);
+        let revision = 782u64;
+        let cold_without_turns = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items: items.clone(),
+                ..Default::default()
+            },
+            /*include_turns*/ false,
+        );
+        let cached_without_turns = project_thread_from_runtime_snapshots_at_revision(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items: items.clone(),
+                items_revision: revision,
+                ..Default::default()
+            },
+            /*include_turns*/ false,
+            Some(revision),
+            /*timings*/ None,
+        );
+        let cached_with_turns = project_thread_from_runtime_snapshots_at_revision(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items,
+                items_revision: revision,
+                ..Default::default()
+            },
+            /*include_turns*/ true,
+            Some(revision),
+            /*timings*/ None,
+        );
+
+        assert!(
+            cached_without_turns
+                .active_command_items
+                .as_ref()
+                .is_some_and(|items| items.iter().any(|item| matches!(
+                    item,
+                    ThreadItem::CommandExecution { id, status: CommandExecutionStatus::InProgress, .. }
+                        if id == "exec-before-compact"
+                ))),
+            "cached metadata-only reads must preserve the pre-compaction active-command sidecar"
+        );
+        assert_eq!(
+            cached_without_turns.active_command_items,
+            cold_without_turns.active_command_items
+        );
+        assert_eq!(
+            cached_without_turns.active_command_items,
+            cached_with_turns.active_command_items
+        );
+        assert!(cached_without_turns.turns.is_empty());
     }
 
     fn stored_thread_for_filter(source: SessionSource, cwd: PathBuf) -> StoredThread {

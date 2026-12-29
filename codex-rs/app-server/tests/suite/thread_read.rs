@@ -1771,6 +1771,86 @@ fn thread_read_cold_include_turns_reuses_authoritative_store_history() -> Result
     })
 }
 
+#[test]
+fn thread_read_cold_does_not_read_subscriptions_for_empty_wire_projection() -> Result<()> {
+    run_current_thread_test_with_stack(async {
+        let codex_home = TempDir::new()?;
+        let thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000126")?;
+        let store_id = Uuid::new_v4().to_string();
+        create_config_toml_with_thread_store(codex_home.path(), &store_id)?;
+        let store = InMemoryThreadStore::for_id(store_id.clone());
+        let _in_memory_store = InMemoryThreadStoreId { store_id };
+        seed_store_thread_with_history(&store, thread_id, codex_home.path(), Vec::new()).await?;
+        // The resume lifecycle read may fail and fall back with a warning, but
+        // the listing cold-read path must not issue a subscription read at all.
+        store.fail_next_thread_subscription_reads(usize::MAX).await;
+
+        let loader_overrides = LoaderOverrides::without_managed_config_for_tests();
+        let config = ConfigBuilder::default()
+            .codex_home(codex_home.path().to_path_buf())
+            .fallback_cwd(Some(codex_home.path().to_path_buf()))
+            .loader_overrides(loader_overrides.clone())
+            .build()
+            .await?;
+        let client = in_process::start(InProcessStartArgs {
+            arg0_paths: Arg0DispatchPaths::default(),
+            config: Arc::new(config),
+            cli_overrides: Vec::new(),
+            loader_overrides,
+            strict_config: false,
+            cloud_requirements: CloudRequirementsLoader::default(),
+            thread_config_loader: Arc::new(config_service::NoopThreadConfigLoader),
+            feedback: Feedback::new(),
+            log_db: None,
+            state_db: None,
+            environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
+            config_warnings: Vec::new(),
+            session_source: SessionSource::Cli.into(),
+            enable_codex_api_key_env: false,
+            initialize: InitializeParams {
+                client_info: ClientInfo {
+                    name: "codex-app-server-tests".to_string(),
+                    title: None,
+                    version: "0.1.0".to_string(),
+                },
+                capabilities: Some(InitializeCapabilities {
+                    experimental_api: true,
+                    ..Default::default()
+                }),
+            },
+            channel_capacity: in_process::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY,
+        })
+        .await?;
+
+        for (request_id, include_turns) in [(1, false), (2, true)] {
+            let result = client
+                .request(ClientRequest::ThreadRead {
+                    request_id: RequestId::Integer(request_id),
+                    params: ThreadReadParams {
+                        thread_id: thread_id.to_string(),
+                        include_turns,
+                    },
+                })
+                .await?
+                .expect("cold thread/read must not fail on subscription reads");
+            let response: ThreadReadResponse = serde_json::from_value(result)?;
+            assert_eq!(
+                response.thread.active_subscription_items,
+                Some(Vec::new()),
+                "the wire field stays present and empty"
+            );
+            if include_turns {
+                assert_eq!(turn_user_texts(&response.thread.turns), vec!["history from store"]);
+            } else {
+                assert!(response.thread.turns.is_empty());
+            }
+        }
+
+        client.shutdown().await?;
+        Ok(())
+    })
+}
+
 fn run_current_thread_test_with_stack<Fut>(future: Fut) -> Result<()>
 where
     Fut: Future<Output = Result<()>> + Send + 'static,

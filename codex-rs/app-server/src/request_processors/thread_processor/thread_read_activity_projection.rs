@@ -6,7 +6,6 @@ use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::EventMsg;
-use protocol::subscriptions::PersistedSubscription;
 use rollout::EventPersistenceMode;
 use rollout::is_persisted_rollout_item;
 use std::collections::HashMap;
@@ -1837,17 +1836,6 @@ fn apply_runtime_activity_items_from_turns(thread: &mut Thread, persisted_turns:
 
 pub(super) fn is_active_subscriptions_turn(turn: &Turn) -> bool {
     turn.id == "active-subscriptions"
-}
-
-/// The `active_subscription_items` display set was derived exclusively from
-/// schedule builtin calls. Schedule now lives in the client-owned
-/// `morpheus_browser` MCP server, so this projection no longer produces items.
-/// The field is retained for wire compatibility.
-pub(super) fn active_subscription_items_from_rollout_items(
-    _active_subscriptions: &[PersistedSubscription],
-    _rollout_items: &[&RolloutItem],
-) -> Vec<ThreadItem> {
-    Vec::new()
 }
 
 pub(super) fn is_active_commands_turn(turn: &Turn) -> bool {
@@ -4219,22 +4207,6 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn active_subscription_snapshot_projects_no_schedule_items() {
-        // Schedule moved to the client-owned MCP server, so the backend no
-        // longer projects `active_subscription_items` from persisted state.
-        let subscriptions = vec![PersistedSubscription::EventCommand {
-            subscription_id: "sub-command".to_string(),
-            command: "tail -f log".to_string(),
-            cwd: None,
-            label: Some("logs".to_string()),
-        }];
-
-        let items = active_subscription_items_from_rollout_items(&subscriptions, &[]);
-
-        assert!(items.is_empty());
-    }
-
-    #[test]
     fn apply_runtime_activity_items_from_turns_sets_command_current_state_items() {
         let mut thread = thread_with_turns(vec![turn(
             "turn-1",
@@ -5766,61 +5738,63 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(boundaries, 1);
     }
 
-    /// Both `include_turns` modes must go through the cached projection helper
-    /// with identical full-turn output; `include_turns=false` only clears the
-    /// turns afterwards and must not change any other field.
+    /// The cached projection is shared across both `include_turns` modes: the
+    /// caller decides whether to clone the turns, while active commands come
+    /// from the same cached projection either way.
     #[test]
     fn cached_projection_include_turns_modes_match() {
-        use crate::request_processors::thread_processor::turn_projection_cache::populate_projected_display_turns_cached;
+        use crate::request_processors::thread_processor::turn_projection_cache::projected_display_turns_cached;
         let thread_id = ThreadId::new();
         let items = large_rewrite_history(thread_id, /*turns*/ 120);
         let arc_items: Vec<std::sync::Arc<RolloutItem>> =
             items.iter().cloned().map(std::sync::Arc::new).collect();
 
-        let mut with_turns = thread_with_turns(Vec::new());
-        populate_projected_display_turns_cached(
-            &mut with_turns,
+        let with_turns = thread_with_turns(Vec::new());
+        let (cached_turns, cached_active_commands, cache_hit) = projected_display_turns_cached(
+            &with_turns,
             &arc_items,
             thread_id,
             /*revision*/ 1,
-            /*include_turns*/ true,
         );
-        let mut without_turns = thread_with_turns(Vec::new());
-        populate_projected_display_turns_cached(
-            &mut without_turns,
+        assert!(!cache_hit, "the first read builds the cached projection");
+        let mut with_turns = with_turns;
+        with_turns.turns = cached_turns.as_ref().clone();
+        with_turns.active_command_items = Some(cached_active_commands.as_ref().clone());
+
+        let without_turns = thread_with_turns(Vec::new());
+        let (cached_turns_hit, cached_active_commands_hit, cache_hit) =
+            projected_display_turns_cached(
+            &without_turns,
             &arc_items,
             thread_id,
             /*revision*/ 1,
-            /*include_turns*/ false,
         );
+        assert!(cache_hit, "the second read must hit the cache");
+        assert_eq!(cached_turns_hit, cached_turns);
+        assert_eq!(cached_active_commands_hit, cached_active_commands);
 
         assert!(
             with_turns.turns.len() >= 100,
-            "include_turns=true must return the full turn list"
+            "the cached projection must contain the full turn list"
         );
-        assert!(
-            without_turns.turns.is_empty(),
-            "include_turns=false must clear the turn list"
+        assert_eq!(
+            with_turns.active_command_items,
+            Some(cached_active_commands_hit.as_ref().clone()),
+            "active commands must be available even when turns are not materialized"
         );
-        // Every non-turn field is identical between the two modes.
-        let mut expected_without = with_turns.clone();
-        expected_without.turns.clear();
-        assert_eq!(without_turns, expected_without);
 
         // Cache hit vs miss: a second true-mode read at the same revision is a
         // hit; it must return exactly the same turns as the miss built.
-        let mut hit = thread_with_turns(Vec::new());
-        populate_projected_display_turns_cached(
-            &mut hit,
+        let hit = thread_with_turns(Vec::new());
+        let (hit_turns, hit_active_commands, cache_hit) = projected_display_turns_cached(
+            &hit,
             &arc_items,
             thread_id,
             /*revision*/ 1,
-            /*include_turns*/ true,
         );
-        assert_eq!(
-            hit, with_turns,
-            "cache hit must return the same content as the miss-built projection"
-        );
+        assert!(cache_hit);
+        assert_eq!(hit_turns, cached_turns);
+        assert_eq!(hit_active_commands, cached_active_commands);
     }
 
     /// `normalize_injected_context_for_display` (whole-item shape) and
