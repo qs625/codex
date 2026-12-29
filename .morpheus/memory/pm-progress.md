@@ -3657,3 +3657,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T69-199（owner_dev_5，adccf8b7-82ea-41ad-bbda-861ddb474446，fix/t69-199-client-release-dmg-name @46b5edf10a）：--dmg-object-name 用连字符名 + 测试用真实带空格文件名；clientUpdateFeed 签名双重校验/IPC 面收窄/parse 死分支/测试补充。
 - 派 T69-200（owner_dev_3，47e7d79b-f22b-484f-91b3-a9127ed2213e，fix/t69-200-client-update-ui-converge @46b5edf10a）：共享更新状态 store + 调度器一份；侧栏 restart 失败显示错误；restartRequired 统一；测试。
 - 在途：T69-194（dev-2 审计）、T69-197（dev-6 实现，分支 d8fafb5845 CI 1279678699778 running）、T69-198（dev-8 实现）、T69-199（dev-5）、T69-200（dev-3）。
+## 2026-12-29 20:05 T69-194 resize 审计完成 → 派 T69-201（resize 后续修复）与 T69-202（Terminal 节流）
+
+- T69-194（owner_dev_2，/tmp/t69-194-report.md）done：P1-1 删 flushSync restore 分支 → 隐藏 tab 恢复首帧旧行高（回归 404a49d34c）；P1-2 main.cjs:5724 attachBrowserPanelTabView 直接 setBounds 绕过 setBoundsIfChanged → 每次 IPC 两次 native setBounds；P2-1 settle flush 后再等一帧；P2-2 容器 observer 判定无测试；P2-3 browser bounds renderer/main 双驱动；P2-4 浅色 .workspace backdrop-filter blur(22px)；P2-5 Terminal ResizeObserver 未节流；P3 手写 rAF coalescer 重复、flushDeferred cancelFrame 不可达等。
+- 派 T69-201（owner_dev_2，6158d008-02c1-4574-8ae0-1bc2b69ebac5，fix/t69-201-resize-followup @a3a4bfb7a1）：P1-1 restore 同步测量恢复、P1-2 删 main.cjs 重复 setBounds、P2-1 settle 直接测量、P2-2 判定抽纯函数、P3 coalescer 复用（可选）。
+- 派 T69-202（owner_dev_4，abc89e91-535b-45f7-9d9c-1ee68c9f94d3，fix/t69-202-terminal-resize-throttle @a3a4bfb7a1）：TerminalPanel/TerminalOutputView ResizeObserver rAF 合并 + 等值 guard。
+- 在途：T69-197（dev-6，CI 1279678699778 running）、T69-198（dev-8）、T69-199（dev-5）、T69-200（dev-3）、T69-201（dev-2）、T69-202（dev-4）。
