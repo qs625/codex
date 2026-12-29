@@ -99,6 +99,11 @@ if printf '%s\n' "$DETAILS" | grep -Eq '(^|[[:space:]])flags=.*adhoc|^Signature=
 fi
 printf '%s\n' "$DETAILS" | grep -Fqx "Authority=$EXPECTED_AUTHORITY" || fail "unexpected signing authority (expected $EXPECTED_AUTHORITY)"
 
+step "Verifying bundle version"
+BUNDLE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$SRC/Contents/Info.plist" 2>/dev/null || true)"
+[ -n "$BUNDLE_VERSION" ] || fail "could not read CFBundleShortVersionString from $SRC/Contents/Info.plist"
+[ "$BUNDLE_VERSION" = "$VERSION" ] || fail "DMG version $BUNDLE_VERSION does not match latest version $VERSION"
+
 step "Installing to $DEST"
 mkdir -p "$DEST_DIR" || fail "cannot create $DEST_DIR"
 STAGING="$DEST_DIR/.$APP_NAME.app.staging.$$"

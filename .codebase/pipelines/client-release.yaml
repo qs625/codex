@@ -281,7 +281,7 @@ jobs:
           - '[ -n "$TOS_ACCESS_KEY_ID" ] && [ -n "$TOS_SECRET_ACCESS_KEY" ] || { echo "TOS credentials missing: repo CI variables TOS_ACCESS_KEY_ID/TOS_SECRET_ACCESS_KEY not mapped into job envs"; exit 1; }'
           - version="${{ Steps.version.Outputs.version }}"
           - zip_path="${{ Steps.zip.Outputs.path }}"
-          - python3 apps/root-worker-prototype/scripts/upload-client-release-to-tos.py --zip "$zip_path" --version "$version" --manifest-out client-release-out/latest-mac.yml
+          - python3 apps/root-worker-prototype/scripts/upload-client-release-to-tos.py --zip "$zip_path" --version "$version" --dmg "apps/root-worker-prototype/dist-app/Root Worker Prototype-arm64.dmg" --install-script apps/root-worker-prototype/scripts/install-mac.sh --manifest-out client-release-out/latest-mac.yml
           # Keep the DMG alongside the update ZIP/manifest in the run artifact
           # for manual installs and verification.
           - cp -f "apps/root-worker-prototype/dist-app/Root Worker Prototype-arm64.dmg" client-release-out/ || echo "dmg not found; uploading zip + manifest only"
