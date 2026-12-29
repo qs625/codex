@@ -45,6 +45,11 @@ const CLIENT_UPDATE_AUTHORITY_ENVS = [
   "MORPHEUS_CLIENT_UPDATE_AUTHORITY",
   "MORPHEUS_UPDATE_SIGNING_AUTHORITY",
 ];
+const SIGNATURE_VERIFICATION_ERROR_PATTERNS = [
+  /adhoc-signed bundle/i,
+  /without a signing Authority/i,
+  /codesign\b/i,
+];
 /// Default update feed served by the control-plane proxy. Explicit options,
 /// settings (`clientUpdateFeedUrl` / `updateFeedUrl`) and env
 /// (`MORPHEUS_CLIENT_UPDATE_FEED_URL` / `MORPHEUS_UPDATE_FEED_URL`) override it.
@@ -1261,7 +1266,6 @@ function unpackAndVerifySignature({
   try {
     const baseDir = workDir ? path.resolve(workDir) : os.tmpdir();
     fsOps.mkdirSync(baseDir, { recursive: true, mode: 0o755 });
-    fsOps.chmodSync(baseDir, 0o755);
     unpackRoot = fsOps.mkdtempSync(
       path.join(baseDir, "morpheus-client-update-unpack-"),
     );
@@ -1344,7 +1348,7 @@ function unpackAndVerifySignature({
           "Update application has no signing Authority",
         );
       }
-      throw error;
+      return typedError("signature_verification_failed", message);
     }
     const detailsLines = combinedDetails.split(/\r?\n/);
     const flagsLine = detailsLines.find((line) => /\bflags=/.test(line));
@@ -1404,7 +1408,11 @@ function unpackAndVerifySignature({
       },
     };
   } catch (error) {
-    return typedError("signature_verification_failed", errorMessage(error));
+    const message = errorMessage(error);
+    if (SIGNATURE_VERIFICATION_ERROR_PATTERNS.some((pattern) => pattern.test(message))) {
+      return typedError("signature_verification_failed", message);
+    }
+    return typedError("unpack_failed", message);
   } finally {
     if (!keepUnpackRoot && unpackRoot) {
       try {
