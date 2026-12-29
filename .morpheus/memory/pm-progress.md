@@ -3730,3 +3730,7 @@ Earlier records are archived verbatim and do not override the active queue:
 
 - T69-198 原派 owner_dev_8（dev-8），多次 followup 后 dev-8 工作区仍无改动（HEAD 跟随 main 文档提交），read_agent 只见重启提示 → 改派 owner_dev_7（dev-7，fix/t69-198-thread-read-active-command-parity @fe3d2e782f），已确认收到开工。dev-8 已通知停止。
 - main CI 497（1279834919170 @a174214733）running（仅 App-server account tests 剩）。
+## 2026-12-29 23:00 main CI 497 succeeded（782s，含 T69-197/201/202/203/204/205/206）
+
+- main CI 497（1279834919170 @a174214733）succeeded 782s 8/8。main 含 T69-197/201/202/203/204/205/206（未含 T69-198）。
+- 下一步：T69-198（owner_dev_7 实现中）合并 → main CI 绿 → 触发 morpheus capsule 构建 Capsule 134 并激活验收（含 T69-189/190/197/201/202/203/205/206）。
