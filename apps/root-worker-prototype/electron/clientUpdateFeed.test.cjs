@@ -236,6 +236,31 @@ test("parseLatestMacYml rejects invalid manifests", () => {
   assert.equal(parseLatestMacYml(42).code, "invalid_manifest");
 });
 
+test("parseLatestMacYml accepts top-level dmg fields and never selects them as the zip", () => {
+  const digest = sha512Base64("artifact");
+  const dmgDigest = sha512Base64("dmg-artifact");
+  const manifest = parseLatestMacYml(
+    [
+      "version: 1.4.0",
+      "files:",
+      "  - url: Root-Worker-Runtime-1.4.0-arm64.zip",
+      `    sha512: ${digest}`,
+      "    size: 2048",
+      "path: Root-Worker-Runtime-1.4.0-arm64.zip",
+      `sha512: ${digest}`,
+      "dmgPath: Root-Worker-Prototype-latest-arm64.dmg",
+      `dmgSha512: ${dmgDigest}`,
+      "dmgSize: 4096",
+      "releaseDate: '2026-12-29T00:00:00.000Z'",
+    ].join("\n"),
+  );
+  assert.equal(manifest.ok, true, JSON.stringify(manifest));
+  assert.equal(manifest.version, "1.4.0");
+  assert.equal(manifest.files.length, 1);
+  assert.equal(manifest.files[0].url, "Root-Worker-Runtime-1.4.0-arm64.zip");
+  assert.equal(manifest.path, "Root-Worker-Runtime-1.4.0-arm64.zip");
+});
+
 test("compareVersions orders semantic versions and prereleases", () => {
   assert.equal(compareVersions("1.2.3", "1.2.3"), 0);
   assert.equal(compareVersions("1.2.4", "1.2.3"), 1);
@@ -1502,4 +1527,115 @@ test("main wires the client version into bootstrap and downloads before installi
   assert.match(installSource, /clientUpdateService\.install\(/);
   assert.match(installSource, /zipUrl: options\?\.zipUrl/);
   assert.match(installSource, /sha512: options\?\.sha512/);
+});
+
+test("checkForUpdate and downloadAndVerify classify invalid inputs and fetch failures", async () => {
+  const invalidCurrent = await checkForUpdate({
+    currentVersion: "not-a-version",
+    feedUrl: "https://updates.example/latest-mac.yml",
+    fetchImpl() {
+      throw new Error("fetch must not run");
+    },
+  });
+  assert.equal(invalidCurrent.ok, false);
+  assert.equal(invalidCurrent.code, "invalid_current_version");
+
+  const invalidFeedUrl = await checkForUpdate({
+    currentVersion: "1.0.0",
+    feedUrl: "ftp://updates.example/latest-mac.yml",
+    fetchImpl() {
+      throw new Error("fetch must not run");
+    },
+  });
+  assert.equal(invalidFeedUrl.ok, false);
+  assert.equal(invalidFeedUrl.code, "invalid_url");
+
+  const noFetch = await checkForUpdate({
+    currentVersion: "1.0.0",
+    feedUrl: "https://updates.example/latest-mac.yml",
+    fetchImpl: null,
+  });
+  assert.equal(noFetch.ok, false);
+  assert.equal(noFetch.code, "fetch_unavailable");
+
+  const readFailure = await checkForUpdate({
+    currentVersion: "1.0.0",
+    feedUrl: "https://updates.example/latest-mac.yml",
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      body: {
+        getReader() {
+          return {
+            async read() {
+              throw new Error("socket closed");
+            },
+            cancel() {},
+            releaseLock() {},
+          };
+        },
+      },
+    }),
+  });
+  assert.equal(readFailure.ok, false);
+  assert.equal(readFailure.code, "feed_read_failed");
+
+  const invalidZipUrl = await downloadAndVerify({
+    zipUrl: "ftp://updates.example/app.zip",
+    sha512: sha512Base64("artifact"),
+    fetchImpl() {
+      throw new Error("fetch must not run");
+    },
+  });
+  assert.equal(invalidZipUrl.ok, false);
+  assert.equal(invalidZipUrl.code, "invalid_url");
+
+  const noDownloadFetch = await downloadAndVerify({
+    zipUrl: "https://updates.example/app.zip",
+    sha512: sha512Base64("artifact"),
+    fetchImpl: null,
+  });
+  assert.equal(noDownloadFetch.ok, false);
+  assert.equal(noDownloadFetch.code, "fetch_unavailable");
+
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-too-large-"));
+  try {
+    const tooLarge = await downloadAndVerify({
+      zipUrl: "https://updates.example/app.zip",
+      sha512: sha512Base64("artifact"),
+      workDir,
+      maxBytes: 1,
+      fetchImpl: async () => response({ body: Buffer.from("artifact"), stream: true }),
+    });
+    assert.equal(tooLarge.ok, false);
+    assert.equal(tooLarge.code, "artifact_too_large");
+  } finally {
+    fs.rmSync(workDir, { force: true, recursive: true });
+  }
+});
+
+test("unpackAndVerifySignature rejects a missing zip and installClientUpdate reports a missing launcher", () => {
+  const missingZip = unpackAndVerifySignature({
+    zipPath: path.join(os.tmpdir(), "does-not-exist-client-update.zip"),
+  });
+  assert.equal(missingZip.ok, false);
+  assert.equal(missingZip.code, "invalid_zip");
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-launcher-"));
+  const zipPath = path.join(root, "update.zip");
+  fs.writeFileSync(zipPath, "zip");
+  try {
+    const result = installClientUpdate({
+      zipPath,
+      workDir: path.join(root, "work"),
+      stateRoot: path.join(root, "state"),
+      env: {},
+      fsOps: fs,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "launcher_unavailable");
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
 });

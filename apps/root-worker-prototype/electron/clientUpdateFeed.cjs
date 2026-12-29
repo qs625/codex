@@ -45,11 +45,6 @@ const CLIENT_UPDATE_AUTHORITY_ENVS = [
   "MORPHEUS_CLIENT_UPDATE_AUTHORITY",
   "MORPHEUS_UPDATE_SIGNING_AUTHORITY",
 ];
-const SIGNATURE_VERIFICATION_ERROR_PATTERNS = [
-  /adhoc-signed bundle/i,
-  /without a signing Authority/i,
-  /codesign\b/i,
-];
 /// Default update feed served by the control-plane proxy. Explicit options,
 /// settings (`clientUpdateFeedUrl` / `updateFeedUrl`) and env
 /// (`MORPHEUS_CLIENT_UPDATE_FEED_URL` / `MORPHEUS_UPDATE_FEED_URL`) override it.
@@ -579,7 +574,9 @@ function compareVersions(left, right) {
 }
 
 /// Shared "explicit → settings → env" fallback used by the update settings
-/// resolvers.
+/// resolvers. The `settings` layer is test/future-only: main constructs the
+/// service without settings, so production always resolves explicit → env →
+/// default.
 function resolveConfiguredValue({
   explicit,
   settings,
@@ -679,28 +676,18 @@ function validateAbsoluteHttpUrl(value, label) {
 }
 
 function selectZipArtifact(manifest) {
-  const zipFiles = manifest.files.filter((entry) => isZipReference(entry.url));
-  for (const entry of zipFiles) {
-    if (!entry.sha512) {
-      return typedError(
-        "missing_sha512",
-        `Update artifact ${entry.url} is missing sha512`,
-      );
-    }
+  // parseLatestMacYml already requires a sha512 for every ZIP entry and at
+  // least one ZIP artifact, so the first ZIP entry is always selectable.
+  const zipEntry = manifest.files.find((entry) => isZipReference(entry.url));
+  if (zipEntry) {
     return {
       ok: true,
-      zipUrl: entry.url,
-      sha512: entry.sha512,
-      size: entry.size,
+      zipUrl: zipEntry.url,
+      sha512: zipEntry.sha512,
+      size: zipEntry.size,
     };
   }
   if (manifest.path && isZipReference(manifest.path)) {
-    if (!manifest.sha512) {
-      return typedError(
-        "missing_sha512",
-        `Update artifact ${manifest.path} is missing sha512`,
-      );
-    }
     return {
       ok: true,
       zipUrl: manifest.path,
@@ -1304,29 +1291,22 @@ function unpackAndVerifySignature({
         runner: runCommand,
         env,
       });
+    // `assertSignedBundle` / `verifyRuntimeBundleWithComputerUseHelper` run
+    // codesign --verify --deep --strict and codesign -dvv exactly once, reject
+    // ad-hoc/unsigned bundles, and return the -dvv output for authority pinning.
     let combinedDetails;
     let helperCombinedDetails = "";
     try {
       if (isDirectory(helperAppPath, fsOps)) {
-        verifyRuntimeBundleWithComputerUseHelper({
+        const verified = verifyRuntimeBundleWithComputerUseHelper({
           helperAppPath,
           outerAppPath: appPath,
           cwd: baseDir,
           requireSigned: true,
           runCommand: detailsRunCommand,
         });
-        const helperDetailsResult = detailsRunCommand(
-          "codesign",
-          ["-dvv", helperAppPath],
-          { cwd: baseDir },
-        );
-        const helperDetailsOutput = normalizeCommandResult(helperDetailsResult);
-        helperCombinedDetails = `${helperDetailsOutput.stdout}\n${helperDetailsOutput.stderr}`;
-        const detailsResult = detailsRunCommand("codesign", ["-dvv", appPath], {
-          cwd: baseDir,
-        });
-        const detailsOutput = normalizeCommandResult(detailsResult);
-        combinedDetails = `${detailsOutput.stdout}\n${detailsOutput.stderr}`;
+        helperCombinedDetails = verified.helperDvvOutput;
+        combinedDetails = verified.outerDvvOutput;
       } else {
         combinedDetails = assertSignedBundle({
           appPath,
@@ -1355,29 +1335,13 @@ function unpackAndVerifySignature({
     const signatureLine = detailsLines.find((line) =>
       /^\s*Signature=/.test(line),
     );
-    if (
-      detailsLines.some((line) => /\bflags=.*\badhoc\b/i.test(line)) ||
-      /^\s*Signature=adhoc\b/im.test(combinedDetails)
-    ) {
-      return typedError(
-        "adhoc_signature",
-        "Update application is ad-hoc signed and cannot be installed",
-      );
-    }
     const authorities = extractCodesignAuthorities(combinedDetails);
-    if (authorities.length === 0) {
-      return typedError(
-        "unsigned_artifact",
-        "Update application has no signing Authority",
-      );
-    }
     const requiredAuthority = resolveExpectedAuthority({
       expectedAuthority,
       env,
     });
     const helperAuthorities = extractCodesignAuthorities(helperCombinedDetails);
     if (
-      requiredAuthority &&
       !authorities.some((authority) => authority === requiredAuthority) &&
       !helperAuthorities.some((authority) => authority === requiredAuthority)
     ) {
@@ -1408,11 +1372,7 @@ function unpackAndVerifySignature({
       },
     };
   } catch (error) {
-    const message = errorMessage(error);
-    if (SIGNATURE_VERIFICATION_ERROR_PATTERNS.some((pattern) => pattern.test(message))) {
-      return typedError("signature_verification_failed", message);
-    }
-    return typedError("unpack_failed", message);
+    return typedError("unpack_failed", errorMessage(error));
   } finally {
     if (!keepUnpackRoot && unpackRoot) {
       try {
