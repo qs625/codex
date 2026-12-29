@@ -599,6 +599,135 @@ test("unpackAndVerifySignature runs ditto, deep verification, and authority chec
   }
 });
 
+test("unpackAndVerifySignature ignores chmod EPERM on a restricted system temp dir", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-tmpdir-"));
+  const workDir = path.join(root, "restricted-tmp");
+  fs.mkdirSync(workDir, { recursive: true, mode: 0o755 });
+  const zipPath = path.join(root, "update.zip");
+  fs.writeFileSync(zipPath, "zip");
+  const appFixture = writeRuntimeApp(path.join(root, "fixture"));
+  const chmodCalls = [];
+  const fsOps = {
+    ...fs,
+    chmodSync(targetPath, mode) {
+      chmodCalls.push({ targetPath, mode });
+      if (path.resolve(targetPath) === path.resolve(workDir)) {
+        const error = new Error(
+          `EPERM: operation not permitted, chmod '${targetPath}'`,
+        );
+        error.code = "EPERM";
+        throw error;
+      }
+      return fs.chmodSync(targetPath, mode);
+    },
+  };
+  try {
+    const result = unpackAndVerifySignature({
+      zipPath,
+      workDir,
+      fsOps,
+      runCommand(command, args) {
+        if (command === "ditto") {
+          const destination = args.at(-1);
+          fs.mkdirSync(path.join(destination, "payload"), { recursive: true });
+          fs.cpSync(appFixture, path.join(destination, "payload", `${APP_NAME}.app`), {
+            recursive: true,
+          });
+          return { status: 0, stdout: "", stderr: "" };
+        }
+        if (command === "codesign" && args.includes("--verify")) {
+          return { status: 0, stdout: "", stderr: "" };
+        }
+        if (command === "codesign" && args[0] === "-dvv") {
+          return {
+            status: 0,
+            stdout: "Authority=Developer ID Application: Example Corp (ABCDE12345)\n",
+            stderr: "Signature=Developer ID\n",
+          };
+        }
+        throw new Error(`Unexpected command: ${command}`);
+      },
+      expectedAuthority: "Developer ID Application: Example Corp (ABCDE12345)",
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.appName, APP_NAME);
+    assert.equal(
+      chmodCalls.some((call) => path.resolve(call.targetPath) === path.resolve(workDir)),
+      false,
+      "base temp dir must not be chmodded",
+    );
+    assert.equal(
+      chmodCalls.some(
+        (call) =>
+          path.resolve(call.targetPath) === path.resolve(result.unpackRoot) &&
+          call.mode === 0o755,
+      ),
+      true,
+      "freshly created unpack root must still be chmodded to 0755",
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("unpackAndVerifySignature classifies filesystem errors as unpack_failed", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-unpack-error-"));
+  const zipPath = path.join(root, "update.zip");
+  fs.writeFileSync(zipPath, "zip");
+  try {
+    const result = unpackAndVerifySignature({
+      zipPath,
+      workDir: root,
+      fsOps: {
+        ...fs,
+        mkdtempSync() {
+          throw new Error("ENOSPC: no space left on device");
+        },
+      },
+      runCommand() {
+        throw new Error("runCommand must not be called when temp dir creation fails");
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "unpack_failed");
+    assert.match(result.message, /ENOSPC/);
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("unpackAndVerifySignature keeps codesign failures classified as signature errors", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-codesign-"));
+  const zipPath = path.join(root, "update.zip");
+  fs.writeFileSync(zipPath, "zip");
+  const appFixture = writeRuntimeApp(path.join(root, "fixture"));
+  try {
+    const result = unpackAndVerifySignature({
+      zipPath,
+      workDir: root,
+      runCommand(command, args) {
+        if (command === "ditto") {
+          const destination = args.at(-1);
+          fs.mkdirSync(destination, { recursive: true });
+          fs.cpSync(appFixture, path.join(destination, `${APP_NAME}.app`), {
+            recursive: true,
+          });
+          return { status: 0, stdout: "", stderr: "" };
+        }
+        if (command === "codesign" && args.includes("--verify")) {
+          return { status: 1, stdout: "", stderr: "invalid signature" };
+        }
+        throw new Error(`Unexpected command: ${command}`);
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "signature_verification_failed");
+    assert.match(result.message, /invalid signature/);
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("unpackAndVerifySignature rejects adhoc, unsigned, and mismatched authorities", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-signature-"));
   const zipPath = path.join(root, "update.zip");
@@ -979,6 +1108,63 @@ test("installClientUpdate stages incoming, writes select request, and returns re
     assert.equal(
       calls.some((call) => call.command === "request_runtime_restart"),
       false,
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("installClientUpdate ignores chmod EPERM on a restricted system temp dir", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-install-tmpdir-"));
+  const stateRoot = path.join(root, "runtime-launcher");
+  const workDir = path.join(root, "restricted-tmp");
+  fs.mkdirSync(workDir, { recursive: true, mode: 0o755 });
+  const zipPath = path.join(root, "update.zip");
+  fs.writeFileSync(zipPath, "zip");
+  const fixture = writeAppOnlyZipFixture(path.join(root, "fixture"));
+  const chmodCalls = [];
+  const fsOps = {
+    ...fs,
+    chmodSync(targetPath, mode) {
+      chmodCalls.push({ targetPath, mode });
+      if (path.resolve(targetPath) === path.resolve(workDir)) {
+        const error = new Error(
+          `EPERM: operation not permitted, chmod '${targetPath}'`,
+        );
+        error.code = "EPERM";
+        throw error;
+      }
+      return fs.chmodSync(targetPath, mode);
+    },
+  };
+  try {
+    const result = installClientUpdate({
+      zipPath,
+      workDir,
+      stateRoot,
+      activationId: "activation-client-update-tmpdir",
+      fsOps,
+      expectedAuthority: INSTALL_TEST_AUTHORITY,
+      runCommand(command, args, options) {
+        return fixture.runCommand(command, args, options);
+      },
+      runtimeLauncher: {
+        launcherPath: "/tmp/MorpheusLauncher",
+        selectCandidate() {
+          return {
+            activationId: "activation-client-update-tmpdir",
+            releaseId: "sha256:result",
+            control: { selected: { kind: "external" } },
+          };
+        },
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.activationId, "activation-client-update-tmpdir");
+    assert.equal(
+      chmodCalls.some((call) => path.resolve(call.targetPath) === path.resolve(workDir)),
+      false,
+      "base temp dir must not be chmodded",
     );
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
