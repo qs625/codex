@@ -3721,3 +3721,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-206（owner_dev_4，1affb8e19c，6 文件 +110/-120）：删 ThreadStore::latest_turn_was_interrupted trait/LocalThreadStore/read_thread::latest_turn_interrupted；role_file::probe_role_file 一次 read_to_string 返回 (path, role, read_err)（NotFound 直接缺失，非 NotFound 才 try_exists），resume/compact 接入 + 4 测试。CI 1279789026050 succeeded 8/8 → merge --no-ff main e9bd8be828。
 - main CI 495 cancel；main CI 496（1279772248578 @e9bd8be828）running。
 - 在途：T69-198（dev-8）、T69-204（dev-6 分支 e776517ce5）。
+## 2026-12-29 22:45 T69-204 合并 main a174214733；main CI 497 触发
+
+- T69-204（owner_dev_6，e776517ce5，1 文件 +107/-121 仅测试）：ACP×cloud 优先级（context null 与 {kind:acp} 都 acp）、cloud 下 request_user_input/request_runtime_restart 可见与调用行为（注释产品待确认）、toolsFor fallback 全量 + local instructions；两处 vm.runInNewContext 源码切片执行测试改为显式源码契约断言。CI 1279727742210 succeeded 8/8 → merge --no-ff main a174214733。
+- main CI 496 cancel；main CI 497（1279834919170 @a174214733）running。
+- 唯一在途：T69-198（dev-8，fix/t69-198-thread-read-active-command-parity，尚未 push）。
