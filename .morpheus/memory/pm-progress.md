@@ -3634,3 +3634,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 489（1279704079106 @e1c5d0fbed）succeeded 3730s 8/8（App-server lib tests 的 Cache rust target 恢复 ~30 分钟，其余快）；main = cbd7abbd15（memory）。
 - 当前生效 Capsule 133（e0fe2b1f，pid 54563）。无在途 owner 任务；剩余非 done：T69-32(doing 决策)、T66-138/T66-67(决策 todo)、goal(doing)。
 - 待用户决定：Agent Plan 直连下一步（问网关 owner / 普通 ARK API Key / 受控 forwarding 对照实验）；云 agent 用客户端 MCP 的下一步（写设计文档 or 先做 reply+publish_artifact 最小切片）。
+## 2026-12-29 19:40 启动新审计 tranche（代码清理 goal）：T69-193/194/195/196 只读
+
+- T69-193（owner_dev_3，dev-3，audit/t69-193-client-update）：客户端更新链路（clientUpdateFeed/main 接线/clientUpdate.ts/ClientUpdateAction/ClientUpdateSection/install-mac.sh/upload 脚本/测试）→ /tmp/t69-193-report.md。
+- T69-194（owner_dev_2，dev-2，audit/t69-194-resize）：T69-184 resize 节流代码（usePanelResizeController/ConversationVirtualList/Panels/applicationWindow + P1 组件）→ /tmp/t69-194-report.md。
+- T69-195（owner_dev_6，dev-6，audit/t69-195-client-mcp）：客户端 morpheus_browser MCP server 及工具模块（browserMcpServer/browserMcpTools/interAgentTool/scheduleTool/projectTaskTool/artifactTool/userInputTool/runtimeRestartTool）→ /tmp/t69-195-report.md。
+- T69-196（owner_dev_8，dev-8，audit/t69-196-resume-dead）：Rust thread/read+resume+session spawn 热路径在 T69-172/177/179/180/181 后的死代码与冗余防御 → /tmp/t69-196-report.md。
+- 当前 main = 49ccc3c05a（memory）；main CI 489 succeeded 3730s；Capsule 133 e0fe2b1f 生效（pid 54563）。
