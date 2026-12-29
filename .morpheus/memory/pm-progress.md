@@ -3629,3 +3629,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 安装态核对：app-ui URL 指向 e0fe2b1f；payload Info.plist 1.0.2；app.asar 含 app-update-action-error（8 处）；当前 .app-update-action 未显示（运行版本 1.0.2 == feed 1.0.2）。待用户再点更新或等下次 feed 1.0.3 验证按钮。
 - T69-191（owner_dev_7 只读）done：普通数据面直连无硬编码 AgentPlan traffic header；X-Agent-Plan-Key 仅 forwarding/legacy MCP 路径；X-Traffic-Tag 属 web search；byted-arkcli 无 profile。已 reply 用户两条路（问网关 owner / 普通 ARK API Key）。
 - 任务面板 done：T69-188/189/190/191/192。剩余非 done：T69-32(doing)、T66-138/T66-67(决策 todo)、goal(doing)。
+## 2026-12-29 18:45–19:40 main CI 489 succeeded（3730s，含 T69-188/189/190/192）
+
+- main CI 489（1279704079106 @e1c5d0fbed）succeeded 3730s 8/8（App-server lib tests 的 Cache rust target 恢复 ~30 分钟，其余快）；main = cbd7abbd15（memory）。
+- 当前生效 Capsule 133（e0fe2b1f，pid 54563）。无在途 owner 任务；剩余非 done：T69-32(doing 决策)、T66-138/T66-67(决策 todo)、goal(doing)。
+- 待用户决定：Agent Plan 直连下一步（问网关 owner / 普通 ARK API Key / 受控 forwarding 对照实验）；云 agent 用客户端 MCP 的下一步（写设计文档 or 先做 reply+publish_artifact 最小切片）。
