@@ -636,11 +636,17 @@ mod tests {
         };
         let deep = min_of(&deep_copy);
         let shared = min_of(&shared_clone);
-        eprintln!(
-            "cached_turns_clone_cost: deep_copy={deep:?} shared_clone={shared:?} turns={} items={}",
-            turns.len(),
-            turns.iter().map(|turn| turn.items.len()).sum::<usize>()
-        );
+        // libtest captures stdout/stderr for passing tests, so write the
+        // measurement straight to the CI log's stderr fd.
+        if let Ok(mut log) = std::fs::OpenOptions::new().write(true).open("/dev/stderr") {
+            use std::io::Write as _;
+            let _ = writeln!(
+                log,
+                "cached_turns_clone_cost: deep_copy={deep:?} shared_clone={shared:?} turns={} items={}",
+                turns.len(),
+                turns.iter().map(|turn| turn.items.len()).sum::<usize>()
+            );
+        }
         assert!(
             shared < deep,
             "the copy-on-write clone ({shared:?}) must beat the old deep copy ({deep:?})"
