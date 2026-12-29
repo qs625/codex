@@ -273,82 +273,125 @@ impl Session {
             // MCP runtime starts. It covers building the session, hooks, model
             // client, display-history clone, and the `SessionConfigured` events.
             let session_setup_started = sink.as_ref().map(|_| std::time::Instant::now());
+            let setup_rollout_path_started = sink.as_ref().map(|_| std::time::Instant::now());
             let rollout_path = if let Some(live_thread) = live_thread_init.as_ref() {
                 live_thread.local_rollout_path().await?
             } else {
                 None
             };
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), setup_rollout_path_started)
+            {
+                timings.setup_rollout_path = Some(started.elapsed());
+            }
+            let setup_role_file_started = sink.as_ref().map(|_| std::time::Instant::now());
             if let Some(rollout_path) = rollout_path.as_ref() {
-                let role_file_path = match crate::role_file::ensure_role_file_exists(rollout_path).await {
-                    Ok(path) => path,
-                    Err(err) => {
-                        tracing::warn!(
-                            thread_id = %init.thread_id,
-                            error = %err,
-                            "failed to prepare thread role file during session startup"
-                        );
-                        crate::role_file::role_file_path_for_rollout(rollout_path)
-                    }
-                };
-                session_configuration.agent_role_file_path = Some(role_file_path);
-                if matches!(&initial_history, InitialHistory::Forked(_))
-                    && let Some(source_thread_id) = init.forked_from_id
-                {
-                    match thread_store
-                        .read_thread(thread_store_api::ReadThreadParams {
-                            thread_id: source_thread_id,
-                            include_archived: true,
-                            include_history: false,
-                        })
-                        .await
-                    {
-                        Ok(source_thread) => {
-                            if let Some(source_rollout_path) = source_thread.rollout_path.as_deref()
-                                && let Err(err) = crate::role_file::copy_role_file(
-                                    source_rollout_path,
-                                    rollout_path,
-                                )
-                                .await
-                            {
+                if matches!(&initial_history, InitialHistory::Forked(_)) {
+                    // A fork keeps the original ensure -> copy -> read ordering:
+                    // the placeholder exists before the source role is copied
+                    // over it, and the copied file is what gets read back.
+                    let role_file_path = match crate::role_file::ensure_role_file_exists(rollout_path).await {
+                        Ok(path) => path,
+                        Err(err) => {
+                            tracing::warn!(
+                                thread_id = %init.thread_id,
+                                error = %err,
+                                "failed to prepare thread role file during session startup"
+                            );
+                            crate::role_file::role_file_path_for_rollout(rollout_path)
+                        }
+                    };
+                    session_configuration.agent_role_file_path = Some(role_file_path);
+                    if let Some(source_thread_id) = init.forked_from_id {
+                        match thread_store
+                            .read_thread(thread_store_api::ReadThreadParams {
+                                thread_id: source_thread_id,
+                                include_archived: true,
+                                include_history: false,
+                            })
+                            .await
+                        {
+                            Ok(source_thread) => {
+                                if let Some(source_rollout_path) = source_thread.rollout_path.as_deref()
+                                    && let Err(err) = crate::role_file::copy_role_file(
+                                        source_rollout_path,
+                                        rollout_path,
+                                    )
+                                    .await
+                                {
+                                    tracing::warn!(
+                                        thread_id = %init.thread_id,
+                                        source_thread_id = %source_thread_id,
+                                        error = %err,
+                                        "failed to copy source thread role file into forked thread"
+                                    );
+                                }
+                            }
+                            Err(err) => {
                                 tracing::warn!(
                                     thread_id = %init.thread_id,
                                     source_thread_id = %source_thread_id,
                                     error = %err,
-                                    "failed to copy source thread role file into forked thread"
+                                    "failed to resolve source thread for role file copy during fork startup"
                                 );
+                            }
+                        }
+                    }
+                    match crate::role_file::read_role_file(rollout_path).await {
+                        Ok(Some(role)) => {
+                            session_configuration.agent_role_description = role.description;
+                            session_configuration.agent_role_instructions = role.instructions;
+                        }
+                        Ok(None) => {}
+                        Err(err) => {
+                            tracing::warn!(
+                                thread_id = %init.thread_id,
+                                path = %session_configuration
+                                    .agent_role_file_path
+                                    .as_ref()
+                                    .map(|path| path.display().to_string())
+                                    .unwrap_or_default(),
+                                error = %err,
+                                "failed to read thread role file during session startup; using durable metadata"
+                            );
+                        }
+                    }
+                } else {
+                    // Cold resume of an existing thread: `role.md` is already
+                    // there and unchanged, so one read covers the existence
+                    // check and the content. The placeholder is only created
+                    // when the read confirms it is missing.
+                    match crate::role_file::ensure_and_read_role_file(rollout_path).await {
+                        Ok((role_file_path, role)) => {
+                            session_configuration.agent_role_file_path = Some(role_file_path);
+                            if let Some(role) = role {
+                                session_configuration.agent_role_description = role.description;
+                                session_configuration.agent_role_instructions = role.instructions;
                             }
                         }
                         Err(err) => {
                             tracing::warn!(
                                 thread_id = %init.thread_id,
-                                source_thread_id = %source_thread_id,
+                                path = %crate::role_file::role_file_path_for_rollout(rollout_path)
+                                    .display()
+                                    .to_string(),
                                 error = %err,
-                                "failed to resolve source thread for role file copy during fork startup"
+                                "failed to prepare or read thread role file during session startup; using durable metadata"
+                            );
+                            session_configuration.agent_role_file_path = Some(
+                                crate::role_file::role_file_path_for_rollout(rollout_path),
                             );
                         }
                     }
                 }
-                match crate::role_file::read_role_file(rollout_path).await {
-                    Ok(Some(role)) => {
-                        session_configuration.agent_role_description = role.description;
-                        session_configuration.agent_role_instructions = role.instructions;
-                    }
-                    Ok(None) => {}
-                    Err(err) => {
-                        tracing::warn!(
-                            thread_id = %init.thread_id,
-                            path = %session_configuration
-                                .agent_role_file_path
-                                .as_ref()
-                                .map(|path| path.display().to_string())
-                                .unwrap_or_default(),
-                            error = %err,
-                            "failed to read thread role file during session startup; using durable metadata"
-                        );
-                    }
-                }
+            }
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), setup_role_file_started)
+            {
+                timings.setup_role_file = Some(started.elapsed());
             }
             let trace_agent_path = protocol::AgentPath::root();
+            let setup_telemetry_started = sink.as_ref().map(|_| std::time::Instant::now());
             let trace_task_name =
                 (!trace_agent_path.is_root()).then_some(trace_agent_path.name().to_string());
             let trace_metadata = ThreadStartedTraceMetadata {
@@ -445,6 +488,12 @@ impl Session {
                 config.active_profile.as_deref(),
             );
 
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), setup_telemetry_started)
+            {
+                timings.setup_telemetry = Some(started.elapsed());
+            }
+            let setup_shell_started = sink.as_ref().map(|_| std::time::Instant::now());
             let use_zsh_fork_shell = config.features.enabled(Feature::ShellZshFork);
             let mut default_shell = if let Some(user_shell_override) =
                 session_configuration.user_shell_override.clone()
@@ -486,6 +535,9 @@ impl Session {
                 default_shell.shell_snapshot = rx;
                 tx
             };
+            if let (Some(timings), Some(started)) = (sink.as_deref_mut(), setup_shell_started) {
+                timings.setup_shell = Some(started.elapsed());
+            }
             // One head read serves both the thread title and the stored
             // presentation below; both consume the same `include_history =
             // false` snapshot. The read is spawned here but awaited only right
@@ -561,6 +613,7 @@ impl Session {
             {
                 timings.setup_config_lock = Some(started.elapsed());
             }
+            let setup_session_state_started = sink.as_ref().map(|_| std::time::Instant::now());
             let mut state = SessionState::new(session_configuration.clone());
             state.set_thread_skills(initial_thread_skills(&initial_history));
             let managed_network_requirements_configured = config
@@ -625,6 +678,11 @@ impl Session {
                 } else {
                     (None, None)
                 };
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), setup_session_state_started)
+            {
+                timings.setup_session_state = Some(started.elapsed());
+            }
 
             let setup_hooks_started = sink.as_ref().map(|_| std::time::Instant::now());
             let hooks = build_hooks_for_config(
@@ -703,6 +761,7 @@ impl Session {
             {
                 timings.setup_model_client = Some(started.elapsed());
             }
+            let setup_services_started = sink.as_ref().map(|_| std::time::Instant::now());
             let agent_control = agent_control.with_session_id(session_id);
             let command_service_state = Arc::new(command_service::CommandSessionState::new(
                 config.background_terminal_max_timeout,
@@ -781,6 +840,11 @@ impl Session {
                 tool_service,
                 environment_manager,
             };
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), setup_services_started)
+            {
+                timings.setup_services = Some(started.elapsed());
+            }
             services
                 .model_client_api
                 .set_window_generation(init.window_generation);
@@ -855,6 +919,7 @@ impl Session {
                 timings.setup_stored_head_body = Some(body);
                 timings.setup_stored_head_leg_gap = Some(leg_gap);
             }
+            let setup_presentation_started = sink.as_ref().map(|_| std::time::Instant::now());
             let thread_name = stored_thread_head
                 .as_ref()
                 .and_then(thread_title_from_stored_thread);
@@ -907,6 +972,12 @@ impl Session {
                 );
             }
             state.set_thread_skills(display_presentation.skills.clone());
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), setup_presentation_started)
+            {
+                timings.setup_presentation = Some(started.elapsed());
+            }
+            let setup_session_construct_started = sink.as_ref().map(|_| std::time::Instant::now());
             let sess = Arc::new(Session {
                 self_weak: OnceLock::new(),
                 conversation_id: init.thread_id,
@@ -974,6 +1045,11 @@ impl Session {
                 skill_cache_config_version: std::sync::Mutex::new(None),
             });
             let _ = sess.self_weak.set(Arc::downgrade(&sess));
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), setup_session_construct_started)
+            {
+                timings.setup_session_construct = Some(started.elapsed());
+            }
             if let Some(network_policy_decider_session) = network_policy_decider_session {
                 let mut guard = network_policy_decider_session.write().await;
                 let session_capability: Arc<dyn ApprovalSessionCapability> = sess.clone();

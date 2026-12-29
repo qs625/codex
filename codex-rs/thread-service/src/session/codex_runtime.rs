@@ -152,6 +152,30 @@ pub(crate) struct SessionInitTimings {
     pub(crate) setup_network_proxy: Option<std::time::Duration>,
     /// Inside `session_setup`: config-lock validate + export.
     pub(crate) setup_config_lock: Option<std::time::Duration>,
+    /// Inside `session_setup`: resolving the live thread's local rollout path.
+    pub(crate) setup_rollout_path: Option<std::time::Duration>,
+    /// Inside `session_setup`: preparing the thread `role.md` (ensure it exists
+    /// for exact-file sandbox grants, copy it for forks, and read it back).
+    pub(crate) setup_role_file: Option<std::time::Duration>,
+    /// Inside `session_setup`: building the rollout trace metadata plus the
+    /// session telemetry and emitting the start-of-session metrics/logs.
+    pub(crate) setup_telemetry: Option<std::time::Duration>,
+    /// Inside `session_setup`: selecting the default shell and starting the
+    /// shell-snapshot task.
+    pub(crate) setup_shell: Option<std::time::Duration>,
+    /// Inside `session_setup`: building `SessionState` and the session-scoped
+    /// network approval plumbing. `setup_network_proxy` is nested inside this
+    /// lap (not disjoint from it).
+    pub(crate) setup_session_state: Option<std::time::Duration>,
+    /// Inside `session_setup`: building `SessionServices` plus the session and
+    /// thread extension stores and contributor hooks.
+    pub(crate) setup_services: Option<std::time::Duration>,
+    /// Inside `session_setup`: building the presentation snapshot (stored-head
+    /// facts plus the rollout-derived live fields).
+    pub(crate) setup_presentation: Option<std::time::Duration>,
+    /// Inside `session_setup`: constructing the `Session` value itself,
+    /// including the rollout-derived cache-usage state and the display mirror.
+    pub(crate) setup_session_construct: Option<std::time::Duration>,
     /// Inside `session_setup`: awaiting the background stored-thread head read
     /// that supplies the thread title/presentation.
     pub(crate) setup_stored_head: Option<std::time::Duration>,
@@ -369,6 +393,15 @@ impl SpawnPhases {
             setup_hooks_ms = ms(self.session_init.setup_hooks),
             setup_network_proxy_ms = ms(self.session_init.setup_network_proxy),
             setup_config_lock_ms = ms(self.session_init.setup_config_lock),
+            // Sub-laps of `session_setup_ms` that used to be unaccounted.
+            setup_rollout_path_ms = ms(self.session_init.setup_rollout_path),
+            setup_role_file_ms = ms(self.session_init.setup_role_file),
+            setup_telemetry_ms = ms(self.session_init.setup_telemetry),
+            setup_shell_ms = ms(self.session_init.setup_shell),
+            setup_session_state_ms = ms(self.session_init.setup_session_state),
+            setup_services_ms = ms(self.session_init.setup_services),
+            setup_presentation_ms = ms(self.session_init.setup_presentation),
+            setup_session_construct_ms = ms(self.session_init.setup_session_construct),
             setup_stored_head_ms = ms(self.session_init.setup_stored_head),
             setup_stored_head_queue_ms = ms(self.session_init.setup_stored_head_queue),
             setup_stored_head_body_ms = ms(self.session_init.setup_stored_head_body),
@@ -1361,6 +1394,56 @@ mod spawn_phase_tests {
         String::from_utf8_lossy(&bytes).into_owned()
     }
 
+    /// The session_setup sub-laps that replaced the old unaccounted remainder
+    /// must be emitted whenever they were measured, so the 52 ms black box can
+    /// be split from a single log row.
+    #[test]
+    #[serial_test::serial(compact_trigger_trace)]
+    fn spawn_phases_emit_session_setup_sublaps() {
+        let home = tempfile::tempdir().unwrap();
+        let flag = home.path().join("diagnostics/performance-timings.flag");
+        std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
+        let _reset = ResetGate(home.path().to_path_buf());
+        std::fs::write(&flag, b"1").unwrap();
+        model_service::initialize_performance_timings(home.path());
+        let (captured, _guard) = capture();
+        let mut phases = SpawnPhases::start();
+        let mut timings = SessionInitTimings::default();
+        timings.setup_rollout_path = Some(std::time::Duration::from_millis(1));
+        timings.setup_role_file = Some(std::time::Duration::from_millis(2));
+        timings.setup_telemetry = Some(std::time::Duration::from_millis(3));
+        timings.setup_shell = Some(std::time::Duration::from_millis(4));
+        timings.setup_session_state = Some(std::time::Duration::from_millis(5));
+        timings.setup_services = Some(std::time::Duration::from_millis(6));
+        timings.setup_presentation = Some(std::time::Duration::from_millis(7));
+        timings.setup_session_construct = Some(std::time::Duration::from_millis(8));
+        phases.record_session_init(Some(timings));
+        phases.mark(SpawnPhase::SessionNew);
+        phases.emit(
+            "test-provider",
+            Some(ThreadId::new()),
+            true,
+            crate::StartupPrewarmPolicy::Schedule,
+        );
+        let bytes = captured.lock().unwrap().clone();
+        let logged = String::from_utf8_lossy(&bytes).into_owned();
+        for field in [
+            "setup_rollout_path_ms=",
+            "setup_role_file_ms=",
+            "setup_telemetry_ms=",
+            "setup_shell_ms=",
+            "setup_session_state_ms=",
+            "setup_services_ms=",
+            "setup_presentation_ms=",
+            "setup_session_construct_ms=",
+        ] {
+            assert!(
+                logged.contains(field),
+                "{field} must be emitted when measured: {logged}"
+            );
+        }
+    }
+
     /// The stored-head split must be emitted when present (so queue vs body can
     /// be read from the log) and omitted entirely when `None`, so a normal
     /// install or a fresh spawn does not log a fake zero.
@@ -1523,6 +1606,14 @@ mod spawn_phase_tests {
         assert!(enabled.setup_hooks.is_none());
         assert!(enabled.setup_network_proxy.is_none());
         assert!(enabled.setup_config_lock.is_none());
+        assert!(enabled.setup_rollout_path.is_none());
+        assert!(enabled.setup_role_file.is_none());
+        assert!(enabled.setup_telemetry.is_none());
+        assert!(enabled.setup_shell.is_none());
+        assert!(enabled.setup_session_state.is_none());
+        assert!(enabled.setup_services.is_none());
+        assert!(enabled.setup_presentation.is_none());
+        assert!(enabled.setup_session_construct.is_none());
         assert!(enabled.setup_stored_head.is_none());
         assert!(enabled.setup_stored_head_queue.is_none());
         assert!(enabled.setup_stored_head_body.is_none());
