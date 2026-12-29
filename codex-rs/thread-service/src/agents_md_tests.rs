@@ -1742,3 +1742,107 @@ async fn instruction_assembly_cache_preserves_order_and_empty_result() {
             .is_none()
     );
 }
+
+fn instruction_cache_config(root: &std::path::Path, suffix: usize) -> InstructionConfigKey {
+    InstructionConfigKey {
+        cwd: AbsolutePathBuf::try_from(root.join(format!("cwd-{suffix}"))).unwrap(),
+        codex_home: AbsolutePathBuf::try_from(root.join("home")).unwrap(),
+        project_doc_max_bytes: 4096,
+        project_doc_fallback_filenames: Vec::new(),
+        instruction_files: Vec::new(),
+        project_root_markers: Vec::new(),
+        layers: Vec::new(),
+    }
+}
+
+#[test]
+fn instruction_assembly_cache_evicts_only_oldest_entry_at_capacity() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut cache = InstructionCache::new();
+    let keys: Vec<_> = (0..=INSTRUCTION_ASSEMBLY_CACHE_CAPACITY)
+        .map(|index| InstructionCacheKey {
+            cache_namespace: "assembly-capacity",
+            config: instruction_cache_config(tmp.path(), index),
+            files: Vec::new(),
+        })
+        .collect();
+
+    for (index, key) in keys
+        .iter()
+        .take(INSTRUCTION_ASSEMBLY_CACHE_CAPACITY)
+        .enumerate()
+    {
+        cache.insert(
+            key.clone(),
+            InstructionFileAssembly {
+                contents: Some(format!("assembly-{index}")),
+                loaded_sources: Vec::new(),
+                parts: Vec::new(),
+            },
+            INSTRUCTION_ASSEMBLY_CACHE_CAPACITY,
+        );
+    }
+
+    cache.insert(
+        keys[INSTRUCTION_ASSEMBLY_CACHE_CAPACITY].clone(),
+        InstructionFileAssembly {
+            contents: Some("replacement".to_string()),
+            loaded_sources: Vec::new(),
+            parts: Vec::new(),
+        },
+        INSTRUCTION_ASSEMBLY_CACHE_CAPACITY,
+    );
+
+    assert_eq!(cache.len(), INSTRUCTION_ASSEMBLY_CACHE_CAPACITY);
+    assert!(cache.get(&keys[0]).is_none());
+    for key in &keys[1..] {
+        assert!(cache.get(key).is_some());
+    }
+}
+
+#[test]
+fn instruction_discovery_cache_evicts_only_oldest_entry_at_capacity() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut cache = InstructionCache::new();
+    let keys: Vec<_> = (0..=INSTRUCTION_DISCOVERY_CACHE_CAPACITY)
+        .map(|index| InstructionDiscoveryCacheKey {
+            cache_namespace: "discovery-capacity",
+            config: instruction_cache_config(tmp.path(), index),
+        })
+        .collect();
+
+    for (index, key) in keys
+        .iter()
+        .take(INSTRUCTION_DISCOVERY_CACHE_CAPACITY)
+        .enumerate()
+    {
+        let mut discovery = InstructionDiscovery::new();
+        discovery
+            .candidates
+            .push(InstructionCandidate {
+                path: AbsolutePathBuf::try_from(tmp.path().join(format!("{index}.md"))).unwrap(),
+                canonical_path: AbsolutePathBuf::try_from(tmp.path().join(format!("{index}.md")))
+                    .unwrap(),
+                metadata: None,
+                reject_symlink: false,
+                was_symlink: false,
+            });
+        cache.insert(
+            key.clone(),
+            discovery,
+            INSTRUCTION_DISCOVERY_CACHE_CAPACITY,
+        );
+    }
+
+    cache.insert(
+        keys[INSTRUCTION_DISCOVERY_CACHE_CAPACITY].clone(),
+        InstructionDiscovery::new(),
+        INSTRUCTION_DISCOVERY_CACHE_CAPACITY,
+    );
+
+    assert_eq!(cache.len(), INSTRUCTION_DISCOVERY_CACHE_CAPACITY);
+    assert!(cache.get(&keys[0]).is_none());
+    for key in &keys[1..] {
+        assert!(cache.get(key).is_some());
+    }
+}
