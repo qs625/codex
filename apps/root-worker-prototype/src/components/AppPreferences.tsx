@@ -1,5 +1,6 @@
 import { useI18n } from "../i18n/react";
 import { GearIcon } from "./icons";
+import { ClientUpdateAction } from "./ClientUpdateAction";
 import "./AppPreferences.css";
 
 export function AppPreferences({ onOpenConfig }: {
@@ -10,5 +11,6 @@ export function AppPreferences({ onOpenConfig }: {
     <button type="button" className="sidebar-footer" aria-label={t("openSettings")} onClick={onOpenConfig}>
       <span className="sidebar-footer-left"><GearIcon /><span>{t("settings")}</span></span>
     </button>
+    <ClientUpdateAction />
   </div>;
 }
