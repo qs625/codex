@@ -1248,12 +1248,23 @@ async fn role_file_survives_compact_and_resume_metadata() {
                 && section.text.starts_with(instructions)
                 && section.text.contains(&role_path_text)
                 && maintenance.is_some_and(|maintenance| {
-                    !maintenance.contains("read")
-                        && !maintenance.contains("rg")
-                        && !maintenance.contains("apply_patch")
-                        && !maintenance.contains("pending")
-                        && !maintenance.contains("next compact")
-                        && !maintenance.contains("compact")
+                    // The maintenance section embeds the random tempdir path in
+                    // its `Role file: <path>` line, so only the deterministic
+                    // guidance paragraph below that line may be checked for
+                    // forbidden words.
+                    maintenance
+                        .split_once("Role file: ")
+                        .and_then(|(_, rest)| rest.split_once("\n\n"))
+                        .is_some_and(|(_, guidance)| {
+                            guidance
+                                .starts_with("Keep this file focused on durable standing guidance.")
+                                && !guidance.contains("read")
+                                && !guidance.contains("rg")
+                                && !guidance.contains("apply_patch")
+                                && !guidance.contains("pending")
+                                && !guidance.contains("next compact")
+                                && !guidance.contains("compact")
+                        })
                 })
                 && matches!(
                     section.structured,
