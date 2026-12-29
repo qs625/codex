@@ -49,6 +49,7 @@ function createBrowserMcpServer(options = {}, legacyOptions = undefined) {
   const {
     tools,
     toolsForThread,
+    toolScopeFor,
     instructions,
     cloudInstructions,
     acpInstructions,
@@ -390,24 +391,39 @@ function createBrowserMcpServer(options = {}, legacyOptions = undefined) {
   // Tools/instructions a thread may see. A cloud thread hides the client-owned
   // schedule/task tools (the control-plane MCP owns them there); without a
   // per-thread resolver the full catalogue is published, exactly as before.
-  function toolsFor(threadId, kind = null) {
-    if (typeof toolsForThread === "function") {
+  function scopeFor(threadId, kind = null) {
+    if (typeof toolScopeFor === "function") {
       try {
-        const scoped = toolsForThread(threadId, { kind });
-        if (Array.isArray(scoped)) return scoped;
+        const scope = toolScopeFor(threadId, { kind });
+        if (scope && Array.isArray(scope.visibleTools)) return scope;
       } catch {
         // Fall through to the full list; listing must never fail the session.
       }
     }
-    return tools;
+    if (typeof toolsForThread === "function") {
+      try {
+        const scoped = toolsForThread(threadId, { kind });
+        if (Array.isArray(scoped)) {
+          const scopeKind = kind === "acp" ? "acp" : scoped.length !== tools.length ? "cloud" : "local";
+          return { kind: scopeKind, visibleTools: scoped };
+        }
+      } catch {
+        // Fall through to the full list; listing must never fail the session.
+      }
+    }
+    return { kind: kind === "acp" ? "acp" : "local", visibleTools: tools };
+  }
+
+  function toolsFor(threadId, kind = null) {
+    return scopeFor(threadId, kind).visibleTools;
   }
 
   function instructionsFor(threadId, kind = null) {
-    const scoped = toolsFor(threadId, kind);
-    if (kind === "acp") {
+    const scope = scopeFor(threadId, kind);
+    if (scope.kind === "acp" || kind === "acp") {
       return acpInstructions ?? ACP_INSTRUCTIONS;
     }
-    if (typeof threadId === "string" && threadId.trim() && scoped.length !== tools.length) {
+    if (scope.kind === "cloud") {
       return cloudInstructions ?? instructions ?? CLOUD_INSTRUCTIONS;
     }
     return instructions ?? CLIENT_INSTRUCTIONS;
@@ -799,9 +815,6 @@ function createBrowserMcpServer(options = {}, legacyOptions = undefined) {
         [INTERNAL_TOKEN_ENV]: internalEndpoint,
         [INTERNAL_ADMIN_TOKEN_ENV]: adminToken,
       };
-    },
-    getThreadToken(threadId) {
-      return tokenStore.issue(threadId, { kind: "native" }).token;
     },
     revokeThreadToken(threadId) {
       tokenStore.revoke(threadId);
