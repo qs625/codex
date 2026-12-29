@@ -3667,3 +3667,7 @@ Earlier records are archived verbatim and do not override the active queue:
 
 - T69-200（owner_dev_3，d445ec5695，8 文件 +598/-266）：新增 src/lib/clientUpdateStore.ts（module 单例 createClientUpdateStore + useSyncExternalStore；check/install/restart 统一状态机 + checking/restartError；retainScheduler 引用计数单调度器；performCheck 去重）；ClientUpdateAction/ClientUpdateSection 共用 useClientUpdateState；clientUpdateView showRestart = restartRequired||restartSuggested；侧栏 restart 失败显示 restartError 可重试；测试 clientUpdateStore.test.ts +136。CI 1279796656898 succeeded 678s 8/8 → merge --no-ff main 5919e52566 → main CI 490（1279720998146 @5919e52566）。
 - 在途：T69-197（dev-6，CI 1279678699778 卡 App-server account tests Cache rust target ~2900s）、T69-198（dev-8）、T69-199（dev-5，分支 aefc369323 CI 1279804144386 running）、T69-201（dev-2）、T69-202（dev-4）。
+## 2026-12-29 20:25 T69-199 合并 main b893a28329；main CI 491 触发
+
+- T69-199（owner_dev_5，aefc369323，8 文件 +194/-97）：--dmg-object-name（pipeline 传 Root-Worker-Prototype-${version}-arm64.dmg，修 P1 阻断）+ upload 测试用真实带空格 DMG 名；clientUpdateFeed 签名校验单遍（verifySignedRuntimeBundle 返回 helperDvvOutput/outerDvvOutput，删 SIGNATURE_VERIFICATION_ERROR_PATTERNS）、selectZipArtifact 收敛、resolveConfiguredValue 注释、main.cjs IPC 收窄（clientUpdateCheck 无参、clientUpdateInstall 仅 zipUrl/sha512/size）+ electron.d.ts；+8 测试。CI 1279804144386 succeeded 1277s 8/8 → merge --no-ff main b893a28329 → main CI 491（1279776932610 @b893a28329）。
+- 在途：T69-197（dev-6，CI 1279678699778 卡 App-server account tests Cache rust target ~3200s）、T69-198（dev-8）、T69-201（dev-2）、T69-202（dev-4）。
