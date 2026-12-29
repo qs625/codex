@@ -3705,3 +3705,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-203（owner_dev_7，1de1dbf6ad，2 文件 +257/-12）：InstructionCache 外层按 cache_namespace 分桶、每桶容量 64、桶内按 generation 逐出最旧（HasCacheNamespace trait），替代两处 BTreeMap+clear；+ assembly/discovery 跨 namespace 隔离测试与容量逐出测试。CI 1279834552322 succeeded 1526s 8/8（首轮 App-server account tests 8 个测试 sqlite pool timed out 重试通过）→ merge --no-ff main cd9d9ca4b9。
 - main CI 493 cancel；main CI 494（1279734990338 @cd9d9ca4b9）running。
 - 在途：T69-198（dev-8）。
+## 2026-12-29 22:15 派 T69-204/205/206（P2/P3 清理，三路并行）
+
+- T69-204（owner_dev_6，4b0ec110-3654-49c1-9aa3-84ba094c91b7，test/t69-204-client-mcp-tests @577c8b8b9e）：补 ACP×cloud 优先级、cloud 下 request_user_input/runtime_restart 行为、toolsFor fallback 测试；收敛 browserMcpServer.test 源码切片 VM 测试。
+- T69-205（owner_dev_5，1f521019-4a92-4c5f-9798-ab29d4bf9ae4，refactor/t69-205-client-update-p3 @577c8b8b9e）：clientUpdateFeed 恒真分支/不可达分支/导出面、install-mac.sh `..` 与 legacy env、upload 脚本 --endpoint 未知 region/read_bytes 复用/plan sha512、临时目录 24h 清理。
+- T69-206（owner_dev_4，423a0a79-0bfb-47e9-8179-01bdcb5a0520，refactor/t69-206-resume-p3 @577c8b8b9e）：删 latest_turn_was_interrupted 旧 API 链；role.md resume/compact 合并 read+try_exists 单次探测。
+- 在途：T69-198（dev-8）。main CI 494 running（@cd9d9ca4b9）。
