@@ -173,11 +173,7 @@ declare global {
         code?: string;
         message?: string;
       }>;
-      clientUpdateCheck: (options?: {
-        currentVersion?: string;
-        feedUrl?: string;
-        enabled?: boolean;
-      }) => Promise<{
+      clientUpdateCheck: () => Promise<{
         ok: boolean;
         available?: boolean;
         reason?: string;
@@ -192,13 +188,11 @@ declare global {
         checkedAt?: number;
       }>;
       clientUpdateInstall: (options: {
-        /// Pre-downloaded ZIP path; when omitted the main process downloads and
-        /// verifies the artifact reported by `clientUpdateCheck` first.
-        zipPath?: string;
+        /// Feed facts returned by `clientUpdateCheck`; main downloads and
+        /// verifies this artifact before installing it.
         zipUrl?: string;
         sha512?: string;
         size?: number;
-        activationId?: string;
       }) => Promise<{
         ok: boolean;
         code?: string;

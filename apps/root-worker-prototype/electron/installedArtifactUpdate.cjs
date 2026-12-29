@@ -215,7 +215,7 @@ function verifyRuntimeBundleWithComputerUseHelper({
     identity !== undefined && normalizeCodesignIdentity(identity) !== "-",
   runCommand,
 }) {
-  verifySignedRuntimeBundle({
+  return verifySignedRuntimeBundle({
     helperAppPath,
     outerAppPath,
     cwd,
@@ -245,14 +245,21 @@ function verifySignedRuntimeBundle({
       }),
     );
     assertNotAdhocSigned(helperDvvOutput);
-    assertSignedBundle({ appPath: outerAppPath, cwd, runCommand });
-    return;
+    // Return the codesign -dvv outputs so callers that need the signing
+    // authorities do not have to run codesign a second time.
+    const outerDvvOutput = assertSignedBundle({
+      appPath: outerAppPath,
+      cwd,
+      runCommand,
+    });
+    return { helperDvvOutput, outerDvvOutput };
   }
   runCommand(
     "codesign",
     ["--verify", "--deep", "--strict", outerAppPath],
     { cwd },
   );
+  return { helperDvvOutput: "", outerDvvOutput: "" };
 }
 
 function resolveInstalledArtifactFileSystem(options = {}) {

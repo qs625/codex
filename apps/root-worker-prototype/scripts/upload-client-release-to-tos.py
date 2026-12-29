@@ -377,6 +377,11 @@ def main() -> int:
         help="optional macOS DMG to publish as the latest first-install image",
     )
     parser.add_argument(
+        "--dmg-object-name",
+        help="object name inside client-release/ for the versioned DMG "
+        "(default: the DMG basename)",
+    )
+    parser.add_argument(
         "--install-script",
         type=Path,
         help="optional first-install script published as client-release/install.sh",
@@ -460,9 +465,9 @@ def main() -> int:
         dmg_size = dmg_path.stat().st_size
         if dmg_size <= 0:
             die(f"dmg is empty: {dmg_path}")
-        dmg_name = validate_release_name(dmg_path.name)
+        dmg_name = validate_release_name(args.dmg_object_name or dmg_path.name)
         if not dmg_name.lower().endswith(".dmg"):
-            die(f"dmg file name {dmg_name!r} must end with .dmg")
+            die(f"dmg object name {dmg_name!r} must end with .dmg")
 
     install_script_path: Path | None = args.install_script
     install_script_size: int | None = None

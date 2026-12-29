@@ -2234,36 +2234,27 @@ function registerIpcHandler(channel, handler) {
   ipcMain.handle(channel, async (_event, ...args) => handler(...args));
 }
 
-registerIpcHandler("codex:clientUpdateCheck", (options = {}) =>
-  clientUpdateService.check({
-    currentVersion: options?.currentVersion,
-    feedUrl: options?.feedUrl,
-    enabled: options?.enabled,
-  }),
+registerIpcHandler("codex:clientUpdateCheck", () =>
+  // The renderer cannot choose the feed or current version; main owns both
+  // (clientUpdateService config + MORPHEUS_CLIENT_VERSION).
+  clientUpdateService.check(),
 );
 
 registerIpcHandler("codex:clientUpdateInstall", async (options = {}) => {
-  let zipPath = options?.zipPath;
   let downloadedTempDir = null;
   try {
-    if (!zipPath) {
-      // The renderer cannot fetch and verify the artifact itself, so a bare
-      // install downloads the zip reported by `clientUpdateCheck` first.
-      const downloaded = await clientUpdateService.download({
-        zipUrl: options?.zipUrl,
-        sha512: options?.sha512,
-        size: options?.size,
-      });
-      if (!downloaded?.ok) {
-        return downloaded;
-      }
-      zipPath = downloaded.zipPath;
-      downloadedTempDir = downloaded.tempDir ?? null;
-    }
-    return await clientUpdateService.install({
-      zipPath,
-      activationId: options?.activationId,
+    // The renderer cannot fetch and verify the artifact itself, so main
+    // downloads the zip reported by `clientUpdateCheck` first.
+    const downloaded = await clientUpdateService.download({
+      zipUrl: options?.zipUrl,
+      sha512: options?.sha512,
+      size: options?.size,
     });
+    if (!downloaded?.ok) {
+      return downloaded;
+    }
+    downloadedTempDir = downloaded.tempDir ?? null;
+    return await clientUpdateService.install({ zipPath: downloaded.zipPath });
   } finally {
     if (downloadedTempDir) {
       try {

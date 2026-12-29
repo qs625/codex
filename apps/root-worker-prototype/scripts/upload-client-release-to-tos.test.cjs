@@ -185,7 +185,9 @@ test("upload script publishes DMG, latest DMG, and install.sh with manifest dmg 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "client-release-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const zipPath = path.join(dir, "Root-Worker-Runtime-1.4.0-arm64.zip");
-  const dmgPath = path.join(dir, "Root-Worker-Prototype-1.4.0-arm64.dmg");
+  // The real pipeline DMG name contains a space (create-mac-dmg.cjs); the
+  // versioned TOS object name is passed explicitly via --dmg-object-name.
+  const dmgPath = path.join(dir, "Root Worker Prototype-arm64.dmg");
   const installScriptPath = path.join(dir, "install-mac.sh");
   fs.writeFileSync(zipPath, crypto.randomBytes(2048));
   const dmgBytes = crypto.randomBytes(4096);
@@ -201,6 +203,8 @@ test("upload script publishes DMG, latest DMG, and install.sh with manifest dmg 
       "1.4.0",
       "--dmg",
       dmgPath,
+      "--dmg-object-name",
+      "Root-Worker-Prototype-1.4.0-arm64.dmg",
       "--install-script",
       installScriptPath,
       "--manifest-out",
