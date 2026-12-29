@@ -21,6 +21,7 @@ use utils_absolute_path::AbsolutePathBuf;
 #[cfg(test)]
 use exec_server_api::ExecEnvironment;
 use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::io;
 use std::sync::LazyLock;
 use std::sync::Mutex;
@@ -57,6 +58,58 @@ struct InstructionFileAssembly {
 const INSTRUCTION_ASSEMBLY_CACHE_CAPACITY: usize = 64;
 const INSTRUCTION_DISCOVERY_CACHE_CAPACITY: usize = 64;
 
+trait HasCacheNamespace {
+    fn cache_namespace(&self) -> &'static str;
+}
+
+struct InstructionCache<Key, Value>
+where
+    Key: Ord + Clone + HasCacheNamespace,
+{
+    buckets: BTreeMap<&'static str, BTreeMap<Key, (u64, Value)>>,
+    next_generation: u64,
+}
+
+impl<Key, Value> InstructionCache<Key, Value>
+where
+    Key: Ord + Clone + HasCacheNamespace,
+{
+    fn new() -> Self {
+        Self {
+            buckets: BTreeMap::new(),
+            next_generation: 0,
+        }
+    }
+
+    fn get(&self, key: &Key) -> Option<&Value> {
+        self.buckets
+            .get(key.cache_namespace())?
+            .get(key)
+            .map(|(_, value)| value)
+    }
+
+    fn insert(&mut self, key: Key, value: Value, capacity: usize) {
+        let generation = self.next_generation;
+        self.next_generation = self.next_generation.wrapping_add(1);
+        let bucket = self.buckets.entry(key.cache_namespace()).or_default();
+        if !bucket.contains_key(&key) && bucket.len() >= capacity {
+            if let Some(oldest_key) = bucket
+                .iter()
+                .min_by_key(|(_, (entry_generation, _))| *entry_generation)
+                .map(|(key, _)| key.clone())
+            {
+                bucket.remove(&oldest_key);
+            }
+        }
+        bucket.insert(key, (generation, value));
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.buckets.values().map(BTreeMap::len).sum()
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 struct InstructionCacheKey {
     cache_namespace: &'static str,
@@ -68,6 +121,18 @@ struct InstructionCacheKey {
 struct InstructionDiscoveryCacheKey {
     cache_namespace: &'static str,
     config: InstructionConfigKey,
+}
+
+impl HasCacheNamespace for InstructionCacheKey {
+    fn cache_namespace(&self) -> &'static str {
+        self.cache_namespace
+    }
+}
+
+impl HasCacheNamespace for InstructionDiscoveryCacheKey {
+    fn cache_namespace(&self) -> &'static str {
+        self.cache_namespace
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -159,11 +224,11 @@ impl InstructionDiscovery {
 }
 
 static INSTRUCTION_ASSEMBLY_CACHE: LazyLock<
-    Mutex<std::collections::BTreeMap<InstructionCacheKey, InstructionFileAssembly>>,
-> = LazyLock::new(|| Mutex::new(std::collections::BTreeMap::new()));
+    Mutex<InstructionCache<InstructionCacheKey, InstructionFileAssembly>>,
+> = LazyLock::new(|| Mutex::new(InstructionCache::new()));
 static INSTRUCTION_DISCOVERY_CACHE: LazyLock<
-    Mutex<std::collections::BTreeMap<InstructionDiscoveryCacheKey, InstructionDiscovery>>,
-> = LazyLock::new(|| Mutex::new(std::collections::BTreeMap::new()));
+    Mutex<InstructionCache<InstructionDiscoveryCacheKey, InstructionDiscovery>>,
+> = LazyLock::new(|| Mutex::new(InstructionCache::new()));
 
 /// One assembly with a compatibility projection and a file-granular diff baseline.
 /// Restored sections are opaque: historical wrappers are never parsed for sources.
@@ -378,10 +443,11 @@ impl<'a> AgentsMdManager<'a> {
             let mut cache = INSTRUCTION_DISCOVERY_CACHE
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if cache.len() >= INSTRUCTION_DISCOVERY_CACHE_CAPACITY {
-                cache.clear();
-            }
-            cache.insert(key, discovery.clone().into_cache_entry());
+            cache.insert(
+                key,
+                discovery.clone().into_cache_entry(),
+                INSTRUCTION_DISCOVERY_CACHE_CAPACITY,
+            );
         }
         Ok(discovery)
     }
@@ -887,10 +953,7 @@ impl<'a> AgentsMdManager<'a> {
             let mut cache = INSTRUCTION_ASSEMBLY_CACHE
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if cache.len() >= INSTRUCTION_ASSEMBLY_CACHE_CAPACITY {
-                cache.clear();
-            }
-            cache.insert(key, assembly.clone());
+            cache.insert(key, assembly.clone(), INSTRUCTION_ASSEMBLY_CACHE_CAPACITY);
         }
         Ok(assembly)
     }
