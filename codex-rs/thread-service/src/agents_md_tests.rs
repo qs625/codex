@@ -1801,6 +1801,48 @@ fn instruction_assembly_cache_evicts_only_oldest_entry_at_capacity() {
 }
 
 #[test]
+fn instruction_assembly_cache_isolates_capacity_by_namespace() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut cache = InstructionCache::new();
+    let first_namespace_keys: Vec<_> = (0..=INSTRUCTION_ASSEMBLY_CACHE_CAPACITY)
+        .map(|index| InstructionCacheKey {
+            cache_namespace: "assembly-capacity-a",
+            config: instruction_cache_config(tmp.path(), index),
+            files: Vec::new(),
+        })
+        .collect();
+    let other_namespace_key = InstructionCacheKey {
+        cache_namespace: "assembly-capacity-b",
+        config: instruction_cache_config(tmp.path(), INSTRUCTION_ASSEMBLY_CACHE_CAPACITY + 1),
+        files: Vec::new(),
+    };
+
+    cache.insert(
+        other_namespace_key.clone(),
+        InstructionFileAssembly {
+            contents: Some("other-namespace".to_string()),
+            loaded_sources: Vec::new(),
+            parts: Vec::new(),
+        },
+        INSTRUCTION_ASSEMBLY_CACHE_CAPACITY,
+    );
+    for key in &first_namespace_keys {
+        cache.insert(
+            key.clone(),
+            InstructionFileAssembly::default(),
+            INSTRUCTION_ASSEMBLY_CACHE_CAPACITY,
+        );
+    }
+
+    assert!(cache.get(&first_namespace_keys[0]).is_none());
+    for key in &first_namespace_keys[1..] {
+        assert!(cache.get(key).is_some());
+    }
+    assert!(cache.get(&other_namespace_key).is_some());
+    assert_eq!(cache.len(), INSTRUCTION_ASSEMBLY_CACHE_CAPACITY + 1);
+}
+
+#[test]
 fn instruction_discovery_cache_evicts_only_oldest_entry_at_capacity() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut cache = InstructionCache::new();
@@ -1845,4 +1887,40 @@ fn instruction_discovery_cache_evicts_only_oldest_entry_at_capacity() {
     for key in &keys[1..] {
         assert!(cache.get(key).is_some());
     }
+}
+
+#[test]
+fn instruction_discovery_cache_isolates_capacity_by_namespace() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut cache = InstructionCache::new();
+    let first_namespace_keys: Vec<_> = (0..=INSTRUCTION_DISCOVERY_CACHE_CAPACITY)
+        .map(|index| InstructionDiscoveryCacheKey {
+            cache_namespace: "discovery-capacity-a",
+            config: instruction_cache_config(tmp.path(), index),
+        })
+        .collect();
+    let other_namespace_key = InstructionDiscoveryCacheKey {
+        cache_namespace: "discovery-capacity-b",
+        config: instruction_cache_config(tmp.path(), INSTRUCTION_DISCOVERY_CACHE_CAPACITY + 1),
+    };
+
+    cache.insert(
+        other_namespace_key.clone(),
+        InstructionDiscovery::new(),
+        INSTRUCTION_DISCOVERY_CACHE_CAPACITY,
+    );
+    for key in &first_namespace_keys {
+        cache.insert(
+            key.clone(),
+            InstructionDiscovery::new(),
+            INSTRUCTION_DISCOVERY_CACHE_CAPACITY,
+        );
+    }
+
+    assert!(cache.get(&first_namespace_keys[0]).is_none());
+    for key in &first_namespace_keys[1..] {
+        assert!(cache.get(key).is_some());
+    }
+    assert!(cache.get(&other_namespace_key).is_some());
+    assert_eq!(cache.len(), INSTRUCTION_DISCOVERY_CACHE_CAPACITY + 1);
 }

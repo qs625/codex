@@ -58,48 +58,55 @@ struct InstructionFileAssembly {
 const INSTRUCTION_ASSEMBLY_CACHE_CAPACITY: usize = 64;
 const INSTRUCTION_DISCOVERY_CACHE_CAPACITY: usize = 64;
 
+trait HasCacheNamespace {
+    fn cache_namespace(&self) -> &'static str;
+}
+
 struct InstructionCache<Key, Value>
 where
-    Key: Ord + Clone,
+    Key: Ord + Clone + HasCacheNamespace,
 {
-    entries: BTreeMap<Key, (u64, Value)>,
+    buckets: BTreeMap<&'static str, BTreeMap<Key, (u64, Value)>>,
     next_generation: u64,
 }
 
 impl<Key, Value> InstructionCache<Key, Value>
 where
-    Key: Ord + Clone,
+    Key: Ord + Clone + HasCacheNamespace,
 {
     fn new() -> Self {
         Self {
-            entries: BTreeMap::new(),
+            buckets: BTreeMap::new(),
             next_generation: 0,
         }
     }
 
     fn get(&self, key: &Key) -> Option<&Value> {
-        self.entries.get(key).map(|(_, value)| value)
+        self.buckets
+            .get(key.cache_namespace())?
+            .get(key)
+            .map(|(_, value)| value)
     }
 
     fn insert(&mut self, key: Key, value: Value, capacity: usize) {
         let generation = self.next_generation;
         self.next_generation = self.next_generation.wrapping_add(1);
-        if !self.entries.contains_key(&key) && self.entries.len() >= capacity {
-            if let Some(oldest_key) = self
-                .entries
+        let bucket = self.buckets.entry(key.cache_namespace()).or_default();
+        if !bucket.contains_key(&key) && bucket.len() >= capacity {
+            if let Some(oldest_key) = bucket
                 .iter()
                 .min_by_key(|(_, (entry_generation, _))| *entry_generation)
                 .map(|(key, _)| key.clone())
             {
-                self.entries.remove(&oldest_key);
+                bucket.remove(&oldest_key);
             }
         }
-        self.entries.insert(key, (generation, value));
+        bucket.insert(key, (generation, value));
     }
 
     #[cfg(test)]
     fn len(&self) -> usize {
-        self.entries.len()
+        self.buckets.values().map(BTreeMap::len).sum()
     }
 }
 
@@ -114,6 +121,18 @@ struct InstructionCacheKey {
 struct InstructionDiscoveryCacheKey {
     cache_namespace: &'static str,
     config: InstructionConfigKey,
+}
+
+impl HasCacheNamespace for InstructionCacheKey {
+    fn cache_namespace(&self) -> &'static str {
+        self.cache_namespace
+    }
+}
+
+impl HasCacheNamespace for InstructionDiscoveryCacheKey {
+    fn cache_namespace(&self) -> &'static str {
+        self.cache_namespace
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
