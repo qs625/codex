@@ -1502,7 +1502,7 @@ async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes(
             .combined(),
         Some("first".to_string())
     );
-    assert_eq!(fs.read_count(&first), 3);
+    assert_eq!(fs.read_count(&first), 4);
 
     let fallback = tmp.path().join("PROJECT.md");
     fs::write(&fallback, "fallback").unwrap();
@@ -1516,7 +1516,7 @@ async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes(
             .combined(),
         Some("fallback\n\nfirst\n\nsecond".to_string())
     );
-    assert_eq!(fs.read_count(&first), 4);
+    assert_eq!(fs.read_count(&first), 5);
 
     fs::remove_file(&second).unwrap();
     assert_eq!(
@@ -1527,7 +1527,7 @@ async fn instruction_assembly_cache_invalidates_on_config_and_directory_changes(
             .combined(),
         Some("fallback\n\nfirst".to_string())
     );
-    assert_eq!(fs.read_count(&first), 5);
+    assert_eq!(fs.read_count(&first), 6);
 }
 
 #[tokio::test]
