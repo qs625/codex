@@ -625,9 +625,9 @@ impl<'a> AgentsMdManager<'a> {
                         discovery.candidates.push(InstructionCandidate {
                             path: candidate,
                             canonical_path,
-                            metadata: Some(metadata),
                             reject_symlink: false,
                             was_symlink: metadata.is_symlink,
+                            metadata: Some(metadata),
                         });
                         break;
                     }
@@ -659,9 +659,9 @@ impl<'a> AgentsMdManager<'a> {
                     discovery.candidates.push(InstructionCandidate {
                         path: path.clone(),
                         canonical_path,
-                        metadata: Some(metadata),
                         reject_symlink: false,
                         was_symlink: metadata.is_symlink,
+                        metadata: Some(metadata),
                     });
                 }
                 Ok((metadata, _)) => {
