@@ -3540,3 +3540,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 480：7/8 绿，Thread service lib tests failed 1/1107：agents_md::tests::instruction_assembly_cache_invalidates_on_config_and_directory_changes（agents_md_tests.rs:1450，写完 20-second.md 后仍返回 "first"）；被 cancel 的 479 日志里 instruction_assembly_cache_hits_until_file_changes 也 FAILED。根因：T69-180 discovery cache 命中只靠目录 FileMetadata 等值（overlayfs/粗粒度 mtime 不更新），目录内新增指令文件不失效 → 真实正确性 flaky。
 - 派 T69-182（owner_dev_4，任务 4667afac-0baf-4f45-a44f-7f671e79cd70，分支 fix/t69-180-instruction-discovery-cache rebase main）：命中时对 watched 目录重新 read_directory 比对文件名集合，保持 metadata/canonicalize 次数低，补稳定复现测试。
 - 已 Lark 回复用户进度（12:15 + 12:25）。
+## 2026-12-29 13:08–13:25 用户反馈两条：双击标题栏缩放卡（T69-183→T69-184）+ 客户端看不到更新按钮（→T69-185）；Capsule 132 构建中
+
+- T69-183（owner_dev_8 只读，/tmp/t69-183-report.md）：根因 P0 = usePanelResizeController.ts:179-195 每次 resize 无条件 setViewportWidth → App 级重渲 + grid 重排；ConversationVirtualList.tsx 每 cell ResizeObserver 测量 + flushSync + heightVersion 重建；Panels.tsx paneHeight 每次 resize setState；applicationWindow.cjs:32-65 syncBrowserViews 无节流（browser panel 时）。无 app 级 zoom/DPR 逻辑；macOS hiddenInset 原生双击。
+- 派 T69-184（owner_dev_3，1b0edfaf，fix/t69-184-resize-jank）：P0/P1 节流修复（rAF 合并、等值 guard、resize-settle、syncBrowserViews 合并早退）。
+- 用户 13:11「然后客户端还是没看到更新button啊」：PM 实查 Capsule 131 app-ui → 设置→应用→外观与语言 底部确有「更新 当前版本 1.0.0 / 检查更新」，点检查返回「已是最新版本」（feed 也是 1.0.0）。原因：入口太深 + feed 版本没 bump。已回复用户并派 T69-185（owner_dev_8，49359b7c，feat/t69-185-visible-update-entry）：启动静默检查 + available 时显眼按钮（点击 install→重启）+ 应用页区块保留 + 版本 bump 1.0.1；合并后 PM 触发 morpheus client release 重传 feed。
+- Capsule 132（run 1279444570882 @8b4e347010）13:10 触发，构建中；含 T69-179/180/181/182。
