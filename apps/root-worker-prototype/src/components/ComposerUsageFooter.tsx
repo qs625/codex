@@ -6,6 +6,7 @@ import type { Thread } from "../types";
 import { useI18n } from "../i18n/react";
 import { formatCompactTokenCount } from "../lib/shared";
 import { ContextCategorySwatch } from "./ui";
+import { createResizeFrameCoalescer } from "./usePanelResizeController";
 import "../i18n/catalogs/usage";
 
 type UsagePanel = "context" | "cache" | "generation";
@@ -143,30 +144,27 @@ export function ComposerUsageFooter({
   useLayoutEffect(() => {
     const footer = footerRef.current;
     if (!footer) return;
-    let frameId = 0;
     const measure = () => {
-      frameId = 0;
       const next = footer.getBoundingClientRect().width;
       setFooterWidth((current) => (current === next ? current : next));
     };
-    const update = () => {
-      if (frameId !== 0) return;
-      frameId = window.requestAnimationFrame(measure);
-    };
-    const observer = new ResizeObserver(update);
+    const coalescer = createResizeFrameCoalescer({
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+      cancelFrame: (frameId) => window.cancelAnimationFrame(frameId),
+      apply: measure,
+    });
+    const observer = new ResizeObserver(coalescer.schedule);
     observer.observe(footer);
     measure();
     return () => {
       observer.disconnect();
-      if (frameId !== 0) window.cancelAnimationFrame(frameId);
+      coalescer.cancel();
     };
   }, []);
 
   useLayoutEffect(() => {
     if (!open) return;
-    let frameId = 0;
     const apply = () => {
-      frameId = 0;
       const next = measure(open);
       if (next) setPosition(next);
       else {
@@ -174,19 +172,20 @@ export function ComposerUsageFooter({
         onOpenChange(null);
       }
     };
-    const update = () => {
-      if (frameId !== 0) return;
-      frameId = window.requestAnimationFrame(apply);
-    };
+    const coalescer = createResizeFrameCoalescer({
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+      cancelFrame: (frameId) => window.cancelAnimationFrame(frameId),
+      apply,
+    });
     apply();
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(coalescer.schedule);
     if (shellRef.current) observer.observe(shellRef.current);
     if (footerRef.current) observer.observe(footerRef.current);
-    window.addEventListener("resize", update);
+    window.addEventListener("resize", coalescer.schedule);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", update);
-      if (frameId !== 0) window.cancelAnimationFrame(frameId);
+      window.removeEventListener("resize", coalescer.schedule);
+      coalescer.cancel();
     };
   }, [open]);
 

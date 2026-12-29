@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { ArrowLeftIcon, ChevronDownIcon } from "./icons";
+import { createResizeFrameCoalescer } from "./usePanelResizeController";
 import {
   ensureCurrentModelVisible,
   getModelServiceTiers,
@@ -142,9 +143,7 @@ export function RunConfigPicker({
   useLayoutEffect(() => {
     if (!isOpen) return;
     const shell = boundaryRef?.current ?? document.documentElement;
-    let frameId = 0;
     const apply = () => {
-      frameId = 0;
       const bounds = shell.getBoundingClientRect();
       const footerTop = shell.querySelector(".composer-usage-footer")?.getBoundingClientRect().top;
       const bottom = Math.min(bounds.bottom, footerTop ?? bounds.bottom);
@@ -173,21 +172,22 @@ export function RunConfigPicker({
     };
     // A native resize fires many times per frame; coalesce the layout reads
     // and the (already equality-guarded) setLayout into one pass per frame.
-    const update = () => {
-      if (frameId !== 0) return;
-      frameId = window.requestAnimationFrame(apply);
-    };
+    const coalescer = createResizeFrameCoalescer({
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+      cancelFrame: (frameId) => window.cancelAnimationFrame(frameId),
+      apply,
+    });
     apply();
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(coalescer.schedule);
     observer.observe(shell);
     const composer = pickerRef.current?.closest(".composer-shell");
     if (composer && composer !== shell) observer.observe(composer);
     if (popoverRef.current) observer.observe(popoverRef.current);
-    window.addEventListener("resize", update);
+    window.addEventListener("resize", coalescer.schedule);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", update);
-      if (frameId !== 0) window.cancelAnimationFrame(frameId);
+      window.removeEventListener("resize", coalescer.schedule);
+      coalescer.cancel();
     };
   }, [isOpen, layout?.maxHeight]);
 
