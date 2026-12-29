@@ -3534,3 +3534,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-180（owner_dev_4，0f888e8428，6 文件 +688/-73）：agents_md.rs 新增 instruction discovery cache（64 槽，key=cache_namespace+InstructionConfigKey，InstructionWatch 校验目录/文件/存在性，命中后刷新 candidate metadata）；file-system + exec-server 新增 get_metadata_and_identity（普通文件一次 symlink_metadata，symlink 才额外 metadata；canonicalize 合并；远程默认回退）；新增 discovery cache 复用/失效/canonical/sandbox 测试。CI 1279270736386 8/8 绿。merge → main 269588531d（CI 478）。
 - T69-179（owner_dev_5，eda295d49d + ae7bbf3835，4 文件）：compute_auth_statuses 走 10s TTL 进程级缓存 + per-key single-flight（oneshot+Shared，InflightGuard 清理；key 含 server/url/headers/env 哈希/store_mode/credentials generation；上限 64）；rmcp-client oauth 新增 OAUTH_CREDENTIALS_GENERATION（save/delete 成功 bump）；ci.yaml service-crate-tests 追加 rmcp-client + mcp-service lib tests（之前只在 rust-check type-check）。CI 1279273777922 8/8 绿（Service crate lib tests 307s）。merge → main ec245f2f4a，main CI 479（478 的 core-crate-tests 卡在 Cache rust target ~1900s，已 cancel）。
 - 下一步：479 绿 → 构建 Capsule 132（含 T69-179/180/181）→ 激活 → 看新 lap 归因（auth_mcp / user_instructions / session_setup 8 个子项）。
+## 2026-12-29 12:15–12:26 main CI 479 卡 runner + 480 暴露 T69-180 flaky；派 T69-182 修
+
+- 479（ec245f2f4a）7/8 绿，Thread service lib tests 步骤挂 37 分钟（runner 卡住，日志只有 1556 行），已 cancel 重跑 480（dd3f6d06bd，含 T69-181/180/179 全量）。
+- 480：7/8 绿，Thread service lib tests failed 1/1107：agents_md::tests::instruction_assembly_cache_invalidates_on_config_and_directory_changes（agents_md_tests.rs:1450，写完 20-second.md 后仍返回 "first"）；被 cancel 的 479 日志里 instruction_assembly_cache_hits_until_file_changes 也 FAILED。根因：T69-180 discovery cache 命中只靠目录 FileMetadata 等值（overlayfs/粗粒度 mtime 不更新），目录内新增指令文件不失效 → 真实正确性 flaky。
+- 派 T69-182（owner_dev_4，任务 4667afac-0baf-4f45-a44f-7f671e79cd70，分支 fix/t69-180-instruction-discovery-cache rebase main）：命中时对 watched 目录重新 read_directory 比对文件名集合，保持 metadata/canonicalize 次数低，补稳定复现测试。
+- 已 Lark 回复用户进度（12:15 + 12:25）。
