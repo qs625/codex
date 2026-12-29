@@ -234,6 +234,71 @@ test("createCloudProvider reports login_required when a 401 refresh also fails",
   );
 });
 
+test("createCloudProvider reuses a newer session when a stale 401 finishes after refresh", async (t) => {
+  const home = tempHome(t);
+  const env = configFor(home);
+  const expired = `v1.${Buffer.from("alice|1800001000", "utf8").toString("base64url")}.expired`;
+  const fresh = `v1.${Buffer.from("alice|1800004320", "utf8").toString("base64url")}.fresh`;
+  fs.writeFileSync(
+    path.join(home, "cloud-login.json"),
+    JSON.stringify({ url: "https://control.example/morpheus", username: "alice", session: expired }),
+  );
+  let refreshCalls = 0;
+  let oldInstanceRequests = 0;
+  let refreshStarted;
+  const refreshStartedPromise = new Promise((resolve) => {
+    refreshStarted = resolve;
+  });
+  let releaseFirstRefresh;
+  const firstRefreshGate = new Promise((resolve) => {
+    releaseFirstRefresh = resolve;
+  });
+  let secondRequestStarted;
+  const secondRequestStartedPromise = new Promise((resolve) => {
+    secondRequestStarted = resolve;
+  });
+  let releaseSecond401;
+  const second401Gate = new Promise((resolve) => {
+    releaseSecond401 = resolve;
+  });
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith("/api/auth/client/refresh")) {
+      refreshCalls += 1;
+      if (refreshCalls === 1) {
+        refreshStarted();
+        await firstRefreshGate;
+        return jsonResponse({ ok: true, username: "alice", session: fresh });
+      }
+      return jsonResponse({ code: "refresh_failed", message: "stale refresh" }, 502);
+    }
+    if (url.endsWith("/api/instances")) {
+      if (init.headers.Cookie === `morpheus_session=${fresh}`) {
+        return jsonResponse({ instances: [] });
+      }
+      oldInstanceRequests += 1;
+      if (oldInstanceRequests === 2) {
+        secondRequestStarted();
+        await second401Gate;
+      }
+      return jsonResponse({ code: "unauthorized" }, 401);
+    }
+    return jsonResponse({ ok: false }, 404);
+  };
+  const provider = createCloudProvider({ env, fetchImpl, now: () => 1_800_000_000_000 });
+
+  const first = provider.agentApi.listInstances();
+  await refreshStartedPromise;
+  const second = provider.agentApi.listInstances();
+  await secondRequestStartedPromise;
+  releaseFirstRefresh();
+  assert.equal((await first).ok, true);
+  assert.equal(refreshCalls, 1);
+  releaseSecond401();
+  assert.equal((await second).ok, true);
+  assert.equal(refreshCalls, 1, "stale 401 must reuse the refreshed session");
+  assert.equal(provider.auth.session().ok, true);
+});
+
 test("createCloudProvider refreshes a locally expired session before requesting a connect ticket", async (t) => {
   const home = tempHome(t);
   const env = configFor(home);

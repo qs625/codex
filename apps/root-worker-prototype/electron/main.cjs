@@ -540,6 +540,7 @@ const cloudAuth = cloudProvider.auth;
 let cloudAuthLastStatus = null;
 let cloudRefreshTimer = null;
 let cloudRefreshPromise = null;
+let cloudUnauthorizedRefreshPromise = null;
 
 function cloudAuthSnapshot() {
   const session = cloudAuth.session();
@@ -613,6 +614,39 @@ async function runCloudSessionRefresh() {
   return pending;
 }
 
+// A remote WebSocket can reject the session before its local expiry, so an
+// unauthorized close must force one refresh attempt instead of trusting
+// ensureSession's local expiry check. A rejected refresh marks authInvalidated
+// in cloudAuth and the broadcast flips the renderer to signed-out immediately.
+async function refreshCloudSessionAfterUnauthorized() {
+  if (cloudUnauthorizedRefreshPromise) {
+    return cloudUnauthorizedRefreshPromise;
+  }
+  const pending = (async () => {
+    try {
+      if (typeof cloudAuth.refresh === "function") {
+        await cloudAuth.refresh();
+      } else if (typeof cloudAuth.ensureSession === "function") {
+        await cloudAuth.ensureSession();
+      }
+    } catch {
+      // The snapshot below still reports the resulting auth state.
+    }
+    broadcastCloudAuthChanged();
+    const snapshot = cloudAuthSnapshot();
+    if (snapshot.loggedIn) {
+      scheduleCloudSessionRefresh();
+    }
+    return snapshot;
+  })().finally(() => {
+    if (cloudUnauthorizedRefreshPromise === pending) {
+      cloudUnauthorizedRefreshPromise = null;
+    }
+  });
+  cloudUnauthorizedRefreshPromise = pending;
+  return pending;
+}
+
 const acpProviderCatalog = createAcpProviderCatalog();
 const remoteThreadRegistry = createRemoteThreadRegistry({
   connectTicket: cloudProvider.connectTicket,
@@ -638,15 +672,26 @@ const remoteThreadRegistry = createRemoteThreadRegistry({
     handleRemoteTerminalConnectionChange(threadId, Boolean(status?.connected));
   },
   onExit: (threadId, facts) => {
+    const unauthorized =
+      facts?.code === 4401 ||
+      facts?.code === 1008 ||
+      facts?.reason === "unauthorized";
     broadcast("codex:notification", {
       method: "cloud/threadConnection/changed",
       params: {
         threadId,
         connected: false,
-        reason: typeof facts?.reason === "string" ? facts.reason : null,
+        reason: unauthorized
+          ? "unauthorized"
+          : typeof facts?.reason === "string"
+            ? facts.reason
+            : null,
       },
     });
     handleRemoteTerminalConnectionChange(threadId, false);
+    if (unauthorized) {
+      void refreshCloudSessionAfterUnauthorized().catch(() => {});
+    }
   },
 });
 let acpThreadService = null;
@@ -2509,9 +2554,17 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   registerIpcHandler("codex:cloudAgent:botSetupPoll", wrapCloudAgentIpc((setupId) =>
     cloudAgentApi.pollBotSetup(setupId),
   ));
-  registerIpcHandler("codex:cloudAgent:delete", wrapCloudAgentIpc((threadId) =>
-    cloudAgentApi.deleteInstance(threadId),
-  ));
+  registerIpcHandler("codex:cloudAgent:delete", wrapCloudAgentIpc(async (threadId) => {
+    const result = await cloudAgentApi.deleteInstance(threadId);
+    if (result?.ok) {
+      try {
+        await remoteThreadRegistry.disconnect(threadId);
+      } catch {
+        // The delete already succeeded; connection cleanup is best effort.
+      }
+    }
+    return result;
+  }));
   registerIpcHandler("codex:cloudAgent:resume", wrapCloudAgentIpc((threadId) =>
     cloudAgentApi.resumeInstance(threadId),
   ));
@@ -2541,6 +2594,13 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
     if (cloudRefreshTimer) {
       clearTimeout(cloudRefreshTimer);
       cloudRefreshTimer = null;
+    }
+    if (result?.ok) {
+      try {
+        await remoteThreadRegistry.closeAll("cloud logout");
+      } catch {
+        // Logout already succeeded; socket cleanup is best effort.
+      }
     }
     broadcastCloudAuthChanged();
     return result;
