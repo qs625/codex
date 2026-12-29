@@ -3711,3 +3711,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-205（owner_dev_5，1f521019-4a92-4c5f-9798-ab29d4bf9ae4，refactor/t69-205-client-update-p3 @577c8b8b9e）：clientUpdateFeed 恒真分支/不可达分支/导出面、install-mac.sh `..` 与 legacy env、upload 脚本 --endpoint 未知 region/read_bytes 复用/plan sha512、临时目录 24h 清理。
 - T69-206（owner_dev_4，423a0a79-0bfb-47e9-8179-01bdcb5a0520，refactor/t69-206-resume-p3 @577c8b8b9e）：删 latest_turn_was_interrupted 旧 API 链；role.md resume/compact 合并 read+try_exists 单次探测。
 - 在途：T69-198（dev-8）。main CI 494 running（@cd9d9ca4b9）。
+## 2026-12-29 22:25 T69-205 合并 main a08c8396fc；main CI 495 触发
+
+- T69-205（owner_dev_5，e9f0f6530d，5 文件 +133/-5）：upload 脚本未知 region+--endpoint 报错、DMG read_bytes 一次复用于两个 PUT、plan_uploads sha512 注释；install-mac.sh 支持 legacy MORPHEUS_UPDATE_SIGNING_AUTHORITY、dmgPath 拒 ./..、staging 后再验 codesign+Authority；clientUpdateFeed cleanupStaleClientUpdateTempDirs（>24h 清理）+ 注释（导出面/normalizeCommandResult string 分支保留）；测试 +55。CI 1279727714562 succeeded 852s 8/8 → merge --no-ff main a08c8396fc。
+- main CI 494 已结束/无法 cancel；main CI 495（1279772948482 @a08c8396fc）running。
+- 在途：T69-198（dev-8）、T69-204（dev-6 分支 e776517ce5）、T69-206（dev-4 分支 1affb8e19c）。
