@@ -132,6 +132,41 @@ function getViewportWidth() {
   return window.innerWidth;
 }
 
+/**
+ * Coalesce native window resize events into at most one `apply` per animation
+ * frame. Native resize fires many times per frame during a macOS titlebar zoom;
+ * without this, each event would update `App` state and relayout the workspace
+ * grid. Returns a cancel function that drops a pending frame.
+ */
+export function createResizeFrameCoalescer({
+  requestFrame,
+  cancelFrame,
+  apply,
+}: {
+  requestFrame: (callback: () => void) => number;
+  cancelFrame: (frameId: number) => void;
+  apply: () => void;
+}) {
+  let frameId: number | null = null;
+  return {
+    schedule() {
+      if (frameId !== null) {
+        return;
+      }
+      frameId = requestFrame(() => {
+        frameId = null;
+        apply();
+      });
+    },
+    cancel() {
+      if (frameId !== null) {
+        cancelFrame(frameId);
+        frameId = null;
+      }
+    },
+  };
+}
+
 export function usePanelResizeController() {
   const [viewportWidth, setViewportWidth] = useState(getViewportWidth);
   const [sidebarWidth, setSidebarWidth] = useState(() =>
@@ -177,21 +212,44 @@ export function usePanelResizeController() {
   );
 
   useEffect(() => {
+    // Track the last applied width locally instead of writing the shared ref:
+    // the layout effect owns the ref mirror, and a local value is enough to
+    // drop duplicate rAF callbacks before React re-renders.
+    let lastAppliedWidth = viewportWidthRef.current;
+    const coalescer = createResizeFrameCoalescer({
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+      cancelFrame: (frameId) => window.cancelAnimationFrame(frameId),
+      apply: () => {
+        const nextWidth = window.innerWidth;
+        // A vertical-only resize (or repeated events with the same width) must
+        // not re-render App: only a real width change reaches setState.
+        if (nextWidth === lastAppliedWidth) {
+          return;
+        }
+        lastAppliedWidth = nextWidth;
+        setViewportWidth(nextWidth);
+      },
+    });
     function handleResize() {
-      setViewportWidth(window.innerWidth);
+      coalescer.schedule();
     }
 
     window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      coalescer.cancel();
+    };
   }, []);
 
   useEffect(() => {
-    setSidebarWidth((current) =>
-      clampPanelWidth(current, viewportWidth, "left"),
-    );
-    setRightPanelWidth((current) =>
-      clampPanelWidth(current, viewportWidth, "right"),
-    );
+    setSidebarWidth((current) => {
+      const next = clampPanelWidth(current, viewportWidth, "left");
+      return next === current ? current : next;
+    });
+    setRightPanelWidth((current) => {
+      const next = clampPanelWidth(current, viewportWidth, "right");
+      return next === current ? current : next;
+    });
   }, [viewportWidth]);
 
   return {

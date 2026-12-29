@@ -143,16 +143,30 @@ export function ComposerUsageFooter({
   useLayoutEffect(() => {
     const footer = footerRef.current;
     if (!footer) return;
-    const update = () => setFooterWidth(footer.getBoundingClientRect().width);
+    let frameId = 0;
+    const measure = () => {
+      frameId = 0;
+      const next = footer.getBoundingClientRect().width;
+      setFooterWidth((current) => (current === next ? current : next));
+    };
+    const update = () => {
+      if (frameId !== 0) return;
+      frameId = window.requestAnimationFrame(measure);
+    };
     const observer = new ResizeObserver(update);
     observer.observe(footer);
-    update();
-    return () => observer.disconnect();
+    measure();
+    return () => {
+      observer.disconnect();
+      if (frameId !== 0) window.cancelAnimationFrame(frameId);
+    };
   }, []);
 
   useLayoutEffect(() => {
     if (!open) return;
-    const update = () => {
+    let frameId = 0;
+    const apply = () => {
+      frameId = 0;
       const next = measure(open);
       if (next) setPosition(next);
       else {
@@ -160,7 +174,11 @@ export function ComposerUsageFooter({
         onOpenChange(null);
       }
     };
-    update();
+    const update = () => {
+      if (frameId !== 0) return;
+      frameId = window.requestAnimationFrame(apply);
+    };
+    apply();
     const observer = new ResizeObserver(update);
     if (shellRef.current) observer.observe(shellRef.current);
     if (footerRef.current) observer.observe(footerRef.current);
@@ -168,6 +186,7 @@ export function ComposerUsageFooter({
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", update);
+      if (frameId !== 0) window.cancelAnimationFrame(frameId);
     };
   }, [open]);
 

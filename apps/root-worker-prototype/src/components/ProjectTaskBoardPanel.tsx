@@ -434,7 +434,8 @@ function TaskDescription({ text }: { text: string }) {
       return;
     }
     const measure = () => {
-      setOverflowing(node.scrollHeight > TASK_DESCRIPTION_FOLD_PX + 1);
+      const next = node.scrollHeight > TASK_DESCRIPTION_FOLD_PX + 1;
+      setOverflowing((current) => (current === next ? current : next));
     };
     measure();
     if (typeof ResizeObserver === "undefined") {

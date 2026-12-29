@@ -142,7 +142,9 @@ export function RunConfigPicker({
   useLayoutEffect(() => {
     if (!isOpen) return;
     const shell = boundaryRef?.current ?? document.documentElement;
-    const update = () => {
+    let frameId = 0;
+    const apply = () => {
+      frameId = 0;
       const bounds = shell.getBoundingClientRect();
       const footerTop = shell.querySelector(".composer-usage-footer")?.getBoundingClientRect().top;
       const bottom = Math.min(bounds.bottom, footerTop ?? bounds.bottom);
@@ -169,7 +171,13 @@ export function RunConfigPicker({
         current.top === next.top ? current : next);
       setSpaceMessage(false);
     };
-    update();
+    // A native resize fires many times per frame; coalesce the layout reads
+    // and the (already equality-guarded) setLayout into one pass per frame.
+    const update = () => {
+      if (frameId !== 0) return;
+      frameId = window.requestAnimationFrame(apply);
+    };
+    apply();
     const observer = new ResizeObserver(update);
     observer.observe(shell);
     const composer = pickerRef.current?.closest(".composer-shell");
@@ -179,6 +187,7 @@ export function RunConfigPicker({
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", update);
+      if (frameId !== 0) window.cancelAnimationFrame(frameId);
     };
   }, [isOpen, layout?.maxHeight]);
 

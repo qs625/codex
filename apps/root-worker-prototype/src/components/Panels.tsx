@@ -1745,11 +1745,25 @@ function ConversationPanelImpl({
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    const update = () => setPaneHeight(panel.getBoundingClientRect().height);
-    update();
+    let frameId = 0;
+    const measure = () => {
+      frameId = 0;
+      const next = panel.getBoundingClientRect().height;
+      // A native resize fires many times per frame; only a real height change
+      // should rewrite the composer CSS variables and re-render the panel.
+      setPaneHeight((current) => (current === next ? current : next));
+    };
+    const update = () => {
+      if (frameId !== 0) return;
+      frameId = window.requestAnimationFrame(measure);
+    };
+    measure();
     const observer = new ResizeObserver(update);
     observer.observe(panel);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (frameId !== 0) window.cancelAnimationFrame(frameId);
+    };
   }, []);
   useLayoutEffect(() => {
     const input = textareaRef.current;
