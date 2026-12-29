@@ -3506,3 +3506,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 下载 /tmp/capsule131/3831262085/morpheus-capsule-83518f290-arm64.tar.gz → 解两层 → capsule-1798507364806-facf5e4b08c1e82d（releaseId sha256:324b2a8430357465bc1d1f11eb7aff7358c5b501d6f43f8bc4ab0b04195251ba，sourceCommit 83518f29075611bd5599f87e0e639981a7447789，288 entries）→ cp incoming → select-candidate rev 553579 → request_runtime_restart → 重启后 rev 553581，current/directChild(pid 9652) 均 324b2a84，incoming 清空，diag None。
 - Capsule 131 含：T69-177 Turn.items COW（clone 326µs→5.5µs 基准，线上 view_proj_turns_copy_ms 预期亚毫秒）、T69-172 restart-history 增量、T69-175 run-config tail scan 跳过、T69-176 指令缓存、T69-170/171/155/164/166/167。
 - 下一步：等用户/采样看新 lap 里 view_proj_turns_copy_ms / persisted_history / load_snapshot / instr 是否按预期下降。
+## 2026-12-29 09:26 Capsule 131 生效后首条 telebot 冷读：view_proj_turns_copy_ms 2.66ms → 0.008ms（COW 生效）
+
+- 09:26:23 telebot 冷读（Capsule 131，projected_resume_applied=false，冷恢复）：handler 580.4，auto_resume 547.4（resume_full_store_read 136.8 + resume_full_restore 350.0 其中 spawn_thread 约 32/冷启动较大），view 31.0（turns lookup 23.7 + turns_copy 0.008ms ← 之前 2.66ms），persisted_history 0.00004。
+- COW 生效：turns copy 从 2.66ms 降到 0.008ms（约 300x）；基准测试 deep_copy 326µs → shared_clone 5.5µs（59x）。
+- 剩余大头：冷恢复 resume_full_store_read 137ms + resume_full_restore 350ms（冷 spawn），以及 live 路径 turns lookup（miss 时 23.7ms）。
