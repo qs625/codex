@@ -3755,3 +3755,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 135 含 T69-198（thread/read active-command parity）及 T69-189/190/197/201/202/203/205/206；版本 1.0.2；更新按钮当前隐藏因 1.0.2 == feed。
 - 剩余非 done：T69-32(doing 决策)、T66-138/T66-67(决策 todo)、goal(doing)。待用户决策：Agent Plan 直连路线、云 agent 用客户端 MCP 切片。
 - 01:20 同步 TOS `client-release/install.sh` 到最新 install-mac.sh（含 T69-205 staging 复验/legacy env/拒 ./..）：PUT 6403B sha256 aaceec6f84d2113fffb837b271120b6899ac0bd6a9f8a269781d1504d5663d39；经 control proxy 下载回读一致（此前 TOS 上是 T69-188 版 edccacb8）。
+## 2026-12-30 01:25 启动新一轮只读审计 tranche（代码清理 goal）：T69-207/208/209/210
+
+- 建并派 4 个只读审计（基线 sia/main 4eb29e2182，均不改代码）：
+  - T69-207（641b0482，owner_dev_5，dev-5）：Electron ACP 客户端层（acpClient/acpEvents/acpThreadService/acpExecutable/acpProviders/acpRunConfig/acpShared + main ACP 接线，T69-82/99/139/159/162 后）→ /tmp/t69-207-report.md。
+  - T69-208（ae21d7e4，owner_dev_4，dev-4）：Electron 云接入层（cloud/provider.cjs、cloudAgentControl、cloudAuth、cloudControlHttp、remoteThreadRegistry、remoteRouting、remoteAppServerClient、threadTransport、terminalTransport 云端路由）→ /tmp/t69-208-report.md。
+  - T69-209（a7125f5d，owner_dev_2，dev-2）：Electron 终端链路（terminalPanel*、terminalTransport、main 终端段、resizeObserverFrame + TerminalPanel/TerminalOutputView）→ /tmp/t69-209-report.md。
+  - T69-210（35b7af0f，owner_dev_3，dev-3）：renderer 云端/任务板/计划状态层（cloudAgent*.ts、cloudThread*.ts、cloudProjectTasks、projectTaskBoard、webBridge）→ /tmp/t69-210-report.md。
+- 在途：4 个审计；空闲 owner_dev_6/7/8、owner_dev、owner_control_web。
