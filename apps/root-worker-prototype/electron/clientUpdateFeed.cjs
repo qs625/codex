@@ -958,6 +958,48 @@ async function checkForUpdate({
   };
 }
 
+const CLIENT_UPDATE_TEMP_DIR_PREFIX = "morpheus-client-update-";
+const CLIENT_UPDATE_UNPACK_TEMP_DIR_PREFIX = "morpheus-client-update-unpack-";
+const CLIENT_UPDATE_STALE_TEMP_MS = 24 * 60 * 60 * 1000;
+
+/// Best-effort startup cleanup for crash-leftover update temp dirs under the
+/// base temp dir. Only directories with our prefixes older than 24h are
+/// removed, so a concurrently running download/install is never touched.
+function cleanupStaleClientUpdateTempDirs({
+  fsOps = fs,
+  baseDir,
+  now = () => Date.now(),
+} = {}) {
+  if (!baseDir) {
+    return;
+  }
+  let names;
+  try {
+    names = fsOps.readdirSync(baseDir);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (
+      !name.startsWith(CLIENT_UPDATE_TEMP_DIR_PREFIX) &&
+      !name.startsWith(CLIENT_UPDATE_UNPACK_TEMP_DIR_PREFIX)
+    ) {
+      continue;
+    }
+    const target = path.join(baseDir, name);
+    try {
+      const stat = fsOps.lstatSync(target);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) {
+        continue;
+      }
+      if (now() - stat.mtimeMs < CLIENT_UPDATE_STALE_TEMP_MS) {
+        continue;
+      }
+      fsOps.rmSync(target, { force: true, recursive: true });
+    } catch {}
+  }
+}
+
 async function downloadAndVerify({
   zipUrl,
   sha512,
@@ -967,6 +1009,7 @@ async function downloadAndVerify({
   downloadTimeoutMs = DOWNLOAD_FETCH_TIMEOUT_MS,
   fsOps = fs,
   maxBytes = MAX_ARTIFACT_BYTES,
+  now = () => Date.now(),
 } = {}) {
   const expectedSha512 = normalizeSha512(sha512);
   if (!expectedSha512) {
@@ -994,6 +1037,7 @@ async function downloadAndVerify({
   const fetchSignal = createFetchTimeoutSignal(downloadTimeoutMs);
   try {
     fsOps.mkdirSync(baseDir, { recursive: true, mode: 0o755 });
+    cleanupStaleClientUpdateTempDirs({ fsOps, baseDir, now });
     tempDir = fsOps.mkdtempSync(path.join(baseDir, "morpheus-client-update-"));
     const zipPath = path.join(tempDir, "artifact.zip");
 
@@ -1149,6 +1193,8 @@ function runSyncCommandWithCapture(command, args, options = {}) {
 }
 
 function normalizeCommandResult(result) {
+  // Production runners return an object; the string branch only supports
+  // test runCommand fakes that return stdout directly.
   if (typeof result === "string") {
     return { stdout: result, stderr: "", status: 0 };
   }
@@ -1240,6 +1286,7 @@ function unpackAndVerifySignature({
   workDir,
   env = process.env,
   expectedAuthority,
+  now = () => Date.now(),
 } = {}) {
   if (!normalizeString(zipPath)) {
     return typedError("invalid_zip", "Update ZIP path is required");
@@ -1253,6 +1300,7 @@ function unpackAndVerifySignature({
   try {
     const baseDir = workDir ? path.resolve(workDir) : os.tmpdir();
     fsOps.mkdirSync(baseDir, { recursive: true, mode: 0o755 });
+    cleanupStaleClientUpdateTempDirs({ fsOps, baseDir, now });
     unpackRoot = fsOps.mkdtempSync(
       path.join(baseDir, "morpheus-client-update-unpack-"),
     );
@@ -1946,6 +1994,9 @@ function createClientUpdateService({
   };
 }
 
+// Only `createClientUpdateService` is consumed by production (main.cjs); the
+// remaining exports are the test contract used by clientUpdateFeed.test.cjs
+// and upload-client-release-to-tos.test.cjs.
 module.exports = {
   APP_NAME,
   DEFAULT_CLIENT_UPDATE_FEED_URL,

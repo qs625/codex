@@ -297,3 +297,27 @@ test("upload script keeps the manifest unchanged without --dmg and rejects inval
   assert.notEqual(empty.status, 0);
   assert.match(empty.stderr, /dmg is empty/);
 });
+
+test("upload script rejects an unknown region even with --endpoint", (t) => {
+  if (!hasPython3()) {
+    t.skip("python3 is not available");
+    return;
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "client-release-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const zipPath = path.join(dir, "Root-Worker-Runtime-1.4.0-arm64.zip");
+  fs.writeFileSync(zipPath, crypto.randomBytes(512));
+  const result = runScript([
+    "--zip",
+    zipPath,
+    "--version",
+    "1.4.0",
+    "--region",
+    "moon-1",
+    "--endpoint",
+    "https://example.invalid",
+    "--dry-run",
+  ]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /unknown TOS region/);
+});

@@ -1639,3 +1639,34 @@ test("unpackAndVerifySignature rejects a missing zip and installClientUpdate rep
     fs.rmSync(root, { force: true, recursive: true });
   }
 });
+
+test("downloadAndVerify cleans stale client-update temp dirs but keeps fresh ones", async () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "client-update-stale-cleanup-"));
+  const stale = path.join(workDir, "morpheus-client-update-stale");
+  const staleUnpack = path.join(workDir, "morpheus-client-update-unpack-stale");
+  const fresh = path.join(workDir, "morpheus-client-update-fresh");
+  const unrelated = path.join(workDir, "other-temp-dir");
+  for (const dir of [stale, staleUnpack, fresh, unrelated]) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const old = new Date(Date.now() - 48 * 60 * 60 * 1000);
+  fs.utimesSync(stale, old, old);
+  fs.utimesSync(staleUnpack, old, old);
+  fs.utimesSync(unrelated, old, old);
+  const artifact = Buffer.from("zip-bytes");
+  try {
+    const result = await downloadAndVerify({
+      zipUrl: "https://updates.example/app.zip",
+      sha512: sha512Base64(artifact),
+      workDir,
+      fetchImpl: async () => response({ body: artifact }),
+    });
+    assert.equal(result.ok, true);
+    assert.equal(fs.existsSync(stale), false);
+    assert.equal(fs.existsSync(staleUnpack), false);
+    assert.equal(fs.existsSync(fresh), true);
+    assert.equal(fs.existsSync(unrelated), true);
+  } finally {
+    fs.rmSync(workDir, { force: true, recursive: true });
+  }
+});
