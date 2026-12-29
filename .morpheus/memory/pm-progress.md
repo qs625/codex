@@ -3763,3 +3763,8 @@ Earlier records are archived verbatim and do not override the active queue:
   - T69-209（a7125f5d，owner_dev_2，dev-2）：Electron 终端链路（terminalPanel*、terminalTransport、main 终端段、resizeObserverFrame + TerminalPanel/TerminalOutputView）→ /tmp/t69-209-report.md。
   - T69-210（35b7af0f，owner_dev_3，dev-3）：renderer 云端/任务板/计划状态层（cloudAgent*.ts、cloudThread*.ts、cloudProjectTasks、projectTaskBoard、webBridge）→ /tmp/t69-210-report.md。
 - 在途：4 个审计；空闲 owner_dev_6/7/8、owner_dev、owner_control_web。
+## 2026-12-30 01:50 T69-208 云接入层审计完成 → 派 T69-211
+
+- T69-208（owner_dev_4，/tmp/t69-208-report.md）done：P0=0/P1=0/P2=3/P3=6。P2-1 provider.cjs:1194-1199 refreshSession 包装丢弃 expectedSession → 并发 401 重复 refresh，第二次失败误置 authInvalidated；P2-2 main.cjs:626-650 remote WS 4401/1008 unauthorized close 未触发 auth 刷新/失效 + cloudAuthChanged（webBridge.ts:128-139 有对照）；P2-3 main.cjs cloudLogout/cloudAgent:delete IPC 未主动关闭 remoteThreadRegistry socket（codex:deleteAgent 有）。P3：remote RPC 无请求级 timeout、spawn/get/resume 未 remember remote id、open 时过早广播 connected、wsUrl 仅非空校验、pendingServerRequests 无上限、provider.cjs 旧模块注释过期。已核实：旧 cloud 模块已合并进 provider.cjs；/api/instances thread_id+spawnId 契约正确。
+- 派 T69-211（c60bf7b3，owner_dev_4，fix/t69-211-cloud-p2 @ f3f042776b）：P2-1/P2-2/P2-3 + P3-6 + 测试。
+- 在途：T69-207（dev-5）、T69-209（dev-2）、T69-210（dev-3）、T69-211（dev-4）。
