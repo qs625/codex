@@ -3489,3 +3489,9 @@ Earlier records are archived verbatim and do not override the active queue:
 
 - owner_dev_2：确认 schemars/ts-rs 字段级 with/as 可保持 wire schema items: Array<ThreadItem>；统计 Turn 字面量约 70 处、赋值约 20 处、&mut turn.items 约 10 处（mcp_image_payload / reconcile_exit / restore_init_context 三处需先只读预检再 make_mut）。因不能本地 cargo 编译，先一次性审计全部调用点再改；预计 20-30 分钟提交并触发 CI。
 - 提醒：owner 若范围过大可先做最小子集先让 CI 跑起来。
+## 2026-12-29 08:30–09:05 T69-177 合并（Turn.items COW，main d38f9a2464）；main CI 476 running
+
+- T69-177（owner_dev_2，571e85a4a2 + 631b84b306 + 082317d13a，27 文件 +648/-102）：Turn.items 改 TurnItems(Arc<Vec<ThreadItem>>) COW（Deref/DerefMut=Arc::make_mut、手写 serde 输出数组、schemars(with)/ts(as) 保持 wire schema items: Array<ThreadItem>）；全部 Turn 字面量/赋值适配；bound_mcp_image_payloads / reconcile_command_execution_exit_notifications 先只读预检、仅受影响 turn make_mut；新增 8 单测 + 1 个 clone 成本基准（deep_copy vs shared_clone，49 turns/20 items 2KB text）。
+- CI：首轮 1279100761090 failed 1/874（新测试 fixture 复用带 exit notification 的线程）→ 631b84b306 修 → 1279101871618 succeeded 664s；082317d13a 加基准 → 1279036728834 succeeded 470s 8/8。
+- merge --no-ff → sia/main d38f9a2464，已 push；main CI 476（1279135698690 @d38f9a2464）running。T69-177 done。
+- 下一步：main CI 476 绿 → 构建 Capsule 131（含 T69-177 + T69-172/175/176）并激活；看新 lap 里 view_proj_turns_copy_ms 是否降到 ~0。
