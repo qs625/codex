@@ -3680,3 +3680,9 @@ Earlier records are archived verbatim and do not override the active queue:
 
 - T69-202（owner_dev_4，36c04d01b4，6 文件 +240/-3）：新增 src/lib/resizeObserverFrame.ts（createResizeFrameScheduler rAF 合并 + clientWidth/clientHeight 等值 guard + cancel）；TerminalPanel sendSize/sendPreferredSize、TerminalOutputView fit 三处 ResizeObserver 接入；测试 +106。CI 1279709187586 succeeded 8/8 → merge --no-ff main 6e1b29d4e4。
 - T69-197（dev-6）CI 1279678699778 App-server account tests Cache rust target 卡 ~5100s；main CI 491 Thread service failed（T69-203 修）。
+## 2026-12-29 21:00 T69-197 合并 main beeb3531be；main CI 492 触发；T69-203 分支 Frontend job corepack 网络失败
+
+- T69-197（owner_dev_6，d8fafb5845，3 文件 +199/-57）：validateValue 以 inputSchema 为单一来源（maxLength 4096/16384 进 schema、maxChars integer 正确校验）；toolScopeFor 统一 local/cloud/acp（ACP 优先）供 toolsForThread/callTool 共用；browserMcpServer scopeFor 显式 kind；删 getThreadToken/acpVisibleToolsNames；readStore helper；browserMcpServer.test +110。CI 1279678699778 succeeded 5373s 8/8（App-server account tests Cache rust target 慢）→ merge --no-ff main beeb3531be。
+- main CI 491 cancel；main CI 492（1279770452738 @beeb3531be）running。
+- T69-203（owner_dev_7，ddeeaec539）分支 CI 1279786426882 Frontend tests and build failed：node-test-step_6 `corepack enable` 下载 pnpm-10.33.0.tgz registry.npmjs.org 连接超时（基础设施，非代码）；等其余 job 完成后 retry 失败 job。
+- 在途：T69-198（dev-8 实现）、T69-201（dev-2 分支 5784d5dfb6）、T69-203（dev-7 分支 ddeeaec539）。
