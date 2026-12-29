@@ -3716,3 +3716,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-205（owner_dev_5，e9f0f6530d，5 文件 +133/-5）：upload 脚本未知 region+--endpoint 报错、DMG read_bytes 一次复用于两个 PUT、plan_uploads sha512 注释；install-mac.sh 支持 legacy MORPHEUS_UPDATE_SIGNING_AUTHORITY、dmgPath 拒 ./..、staging 后再验 codesign+Authority；clientUpdateFeed cleanupStaleClientUpdateTempDirs（>24h 清理）+ 注释（导出面/normalizeCommandResult string 分支保留）；测试 +55。CI 1279727714562 succeeded 852s 8/8 → merge --no-ff main a08c8396fc。
 - main CI 494 已结束/无法 cancel；main CI 495（1279772948482 @a08c8396fc）running。
 - 在途：T69-198（dev-8）、T69-204（dev-6 分支 e776517ce5）、T69-206（dev-4 分支 1affb8e19c）。
+## 2026-12-29 22:35 T69-206 合并 main e9bd8be828；main CI 496 触发
+
+- T69-206（owner_dev_4，1affb8e19c，6 文件 +110/-120）：删 ThreadStore::latest_turn_was_interrupted trait/LocalThreadStore/read_thread::latest_turn_interrupted；role_file::probe_role_file 一次 read_to_string 返回 (path, role, read_err)（NotFound 直接缺失，非 NotFound 才 try_exists），resume/compact 接入 + 4 测试。CI 1279789026050 succeeded 8/8 → merge --no-ff main e9bd8be828。
+- main CI 495 cancel；main CI 496（1279772248578 @e9bd8be828）running。
+- 在途：T69-198（dev-8）、T69-204（dev-6 分支 e776517ce5）。
