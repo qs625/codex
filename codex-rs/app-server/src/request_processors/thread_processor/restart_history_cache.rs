@@ -235,67 +235,6 @@ pub(crate) struct RestartHistoryComputed {
 }
 
 impl RestartHistoryCache {
-    /// Returns the cached events when `key` matches, else runs `build` once and
-    /// publishes the result.
-    ///
-    /// Returns `None` when `build` fails. Failures are never cached: a transient
-    /// I/O error must stay retryable instead of being frozen into an empty
-    /// history.
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "per-thread cache guard must stay held across build().await so concurrent reads of the same thread serialize and only one builder runs (double-checked after acquiring)"
-    )]
-    #[cfg(test)]
-    pub(crate) async fn get_or_compute<F, Fut>(
-        &self,
-        thread_id: ThreadId,
-        key: RestartHistoryKey,
-        build: F,
-    ) -> Option<Arc<Vec<RuntimeRestartHistoryEvent>>>
-    where
-        F: FnOnce() -> Fut,
-        Fut: std::future::Future<Output = std::io::Result<Vec<RuntimeRestartHistoryEvent>>>,
-    {
-        if let Some(hit) = self.lookup(thread_id, &key) {
-            return Some(hit);
-        }
-        let lock = {
-            let mut locks = self
-                .thread_locks
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if locks.len() >= RETAINED_THREAD_LOCKS {
-                locks.retain(|_, lock| lock.strong_count() != 0);
-            }
-            match locks.get(&thread_id).and_then(Weak::upgrade) {
-                Some(lock) => lock,
-                None => {
-                    let lock = Arc::new(tokio::sync::Mutex::new(()));
-                    locks.insert(thread_id, Arc::downgrade(&lock));
-                    lock
-                }
-            }
-        };
-        let _guard = lock.lock().await;
-        // Another reader may have published while we waited for the lock.
-        if let Some(hit) = self.lookup(thread_id, &key) {
-            return Some(hit);
-        }
-        let events = build().await.ok()?;
-        let events = Arc::new(events);
-        let consumed_offset = key.file_len;
-        self.publish(
-            thread_id,
-            key,
-            events.len(),
-            consumed_offset,
-            false,
-            Vec::new(),
-            Arc::clone(&events),
-        );
-        Some(events)
-    }
-
     /// Cache-aware builder that can reuse a previous entry when the segment
     /// only grew, while keeping failures uncached and per-thread serialization.
     #[expect(
@@ -470,6 +409,19 @@ mod tests {
         }
     }
 
+    fn computed(
+        events: Vec<RuntimeRestartHistoryEvent>,
+        consumed_offset: u64,
+    ) -> RestartHistoryComputed {
+        RestartHistoryComputed {
+            committed_event_count: events.len(),
+            events,
+            consumed_offset,
+            incremental_safe: false,
+            prefix_boundary: Vec::new(),
+        }
+    }
+
     fn key(len: u64) -> RestartHistoryKey {
         RestartHistoryKey {
             segment_path: PathBuf::from("/tmp/rollout.jsonl"),
@@ -493,16 +445,16 @@ mod tests {
         let builds = AtomicUsize::new(0);
 
         let first = cache
-            .get_or_compute(thread_id, key(10), || {
+            .get_or_compute_with_previous(thread_id, key(10), |_| {
                 builds.fetch_add(1, Ordering::SeqCst);
-                async { Ok(vec![event("a")]) }
+                async { Ok(computed(vec![event("a")], 10)) }
             })
             .await
             .expect("build succeeds");
         let second = cache
-            .get_or_compute(thread_id, key(10), || {
+            .get_or_compute_with_previous(thread_id, key(10), |_| {
                 builds.fetch_add(1, Ordering::SeqCst);
-                async { Ok(vec![event("b")]) }
+                async { Ok(computed(vec![event("b")], 10)) }
             })
             .await
             .expect("build succeeds");
@@ -517,7 +469,9 @@ mod tests {
         let cache = RestartHistoryCache::default();
         let thread_id = ThreadId::new();
         let _ = cache
-            .get_or_compute(thread_id, key(10), || async { Ok(vec![event("a")]) })
+            .get_or_compute_with_previous(thread_id, key(10), |_| async {
+                Ok(computed(vec![event("a")], 10))
+            })
             .await
             .expect("build succeeds");
         {
@@ -536,7 +490,9 @@ mod tests {
         for _ in 0..(RETAINED_THREAD_LOCKS + 8) {
             let id = ThreadId::new();
             let _ = cache
-                .get_or_compute(id, key(10), || async { Ok(vec![event("other")]) })
+                .get_or_compute_with_previous(id, key(10), |_| async {
+                    Ok(computed(vec![event("other")], 10))
+                })
                 .await
                 .expect("build succeeds");
         }
@@ -557,12 +513,14 @@ mod tests {
         let thread_id = ThreadId::new();
 
         let first = cache
-            .get_or_compute(thread_id, key(10), || async { Ok(vec![event("before")]) })
+            .get_or_compute_with_previous(thread_id, key(10), |_| async {
+                Ok(computed(vec![event("before")], 10))
+            })
             .await
             .expect("build succeeds");
         let second = cache
-            .get_or_compute(thread_id, key(20), || async {
-                Ok(vec![event("before"), event("after")])
+            .get_or_compute_with_previous(thread_id, key(20), |_| async {
+                Ok(computed(vec![event("before"), event("after")], 20))
             })
             .await
             .expect("build succeeds");
@@ -648,13 +606,17 @@ mod tests {
         let thread_id = ThreadId::new();
 
         let _ = cache
-            .get_or_compute(thread_id, key(10), || async { Ok(vec![event("old-segment")]) })
+            .get_or_compute_with_previous(thread_id, key(10), |_| async {
+                Ok(computed(vec![event("old-segment")], 10))
+            })
             .await
             .expect("build succeeds");
         let mut next = key(10);
         next.segment_path = PathBuf::from("/tmp/rollout-segment-2.jsonl");
         let switched = cache
-            .get_or_compute(thread_id, next, || async { Ok(vec![event("new-segment")]) })
+            .get_or_compute_with_previous(thread_id, next, |_| async {
+                Ok(computed(vec![event("new-segment")], 10))
+            })
             .await
             .expect("build succeeds");
 
@@ -668,7 +630,7 @@ mod tests {
         let builds = AtomicUsize::new(0);
 
         let failed = cache
-            .get_or_compute(thread_id, key(10), || {
+            .get_or_compute_with_previous(thread_id, key(10), |_| {
                 builds.fetch_add(1, Ordering::SeqCst);
                 async { Err(std::io::Error::other("transient")) }
             })
@@ -677,9 +639,9 @@ mod tests {
 
         // The next read must retry rather than serve a cached empty history.
         let recovered = cache
-            .get_or_compute(thread_id, key(10), || {
+            .get_or_compute_with_previous(thread_id, key(10), |_| {
                 builds.fetch_add(1, Ordering::SeqCst);
-                async { Ok(vec![event("recovered")]) }
+                async { Ok(computed(vec![event("recovered")], 10)) }
             })
             .await
             .expect("retry succeeds");
@@ -694,11 +656,15 @@ mod tests {
         let b = ThreadId::new();
 
         let first = cache
-            .get_or_compute(a, key(10), || async { Ok(vec![event("a")]) })
+            .get_or_compute_with_previous(a, key(10), |_| async {
+                Ok(computed(vec![event("a")], 10))
+            })
             .await
             .expect("build succeeds");
         let second = cache
-            .get_or_compute(b, key(10), || async { Ok(vec![event("b")]) })
+            .get_or_compute_with_previous(b, key(10), |_| async {
+                Ok(computed(vec![event("b")], 10))
+            })
             .await
             .expect("build succeeds");
 
@@ -712,14 +678,18 @@ mod tests {
         let cache = RestartHistoryCache::default();
         let first_thread = ThreadId::new();
         let held = cache
-            .get_or_compute(first_thread, key(10), || async { Ok(vec![event("held")]) })
+            .get_or_compute_with_previous(first_thread, key(10), |_| async {
+                Ok(computed(vec![event("held")], 10))
+            })
             .await
             .expect("build succeeds");
 
         for _ in 0..(RETAINED_THREADS + 4) {
             let thread_id = ThreadId::new();
             cache
-                .get_or_compute(thread_id, key(10), || async { Ok(vec![event("other")]) })
+                .get_or_compute_with_previous(thread_id, key(10), |_| async {
+                    Ok(computed(vec![event("other")], 10))
+                })
                 .await
                 .expect("build succeeds");
         }
@@ -744,9 +714,9 @@ mod tests {
         for index in 0..RETAINED_THREADS {
             let thread_id = ThreadId::new();
             cache
-                .get_or_compute(thread_id, key(10), || {
+                .get_or_compute_with_previous(thread_id, key(10), |_| {
                     builds.fetch_add(1, Ordering::SeqCst);
-                    async move { Ok(vec![event(&format!("t{index}"))]) }
+                    async move { Ok(computed(vec![event(&format!("t{index}"))], 10)) }
                 })
                 .await
                 .expect("build succeeds");
@@ -758,15 +728,15 @@ mod tests {
 
         // Touch the oldest so it is no longer the LRU victim.
         cache
-            .get_or_compute(oldest, key(10), || async { panic!("must hit") })
+            .get_or_compute_with_previous(oldest, key(10), |_| async { panic!("must hit") })
             .await
             .expect("oldest should still be cached");
 
         // Insert one more, forcing a single eviction.
         cache
-            .get_or_compute(ThreadId::new(), key(10), || {
+            .get_or_compute_with_previous(ThreadId::new(), key(10), |_| {
                 builds.fetch_add(1, Ordering::SeqCst);
-                async { Ok(vec![event("overflow")]) }
+                async { Ok(computed(vec![event("overflow")], 10)) }
             })
             .await
             .expect("build succeeds");
@@ -774,11 +744,11 @@ mod tests {
         let builds_before = builds.load(Ordering::SeqCst);
         // The re-touched oldest and the newest must survive (cache hits).
         cache
-            .get_or_compute(oldest, key(10), || async { panic!("must hit") })
+            .get_or_compute_with_previous(oldest, key(10), |_| async { panic!("must hit") })
             .await
             .expect("recently used thread must survive eviction");
         cache
-            .get_or_compute(newest, key(10), || async { panic!("must hit") })
+            .get_or_compute_with_previous(newest, key(10), |_| async { panic!("must hit") })
             .await
             .expect("newest thread must survive eviction");
         assert_eq!(
@@ -789,9 +759,9 @@ mod tests {
 
         // The true LRU victim is gone, so it rebuilds.
         cache
-            .get_or_compute(second_oldest, key(10), || {
+            .get_or_compute_with_previous(second_oldest, key(10), |_| {
                 builds.fetch_add(1, Ordering::SeqCst);
-                async { Ok(vec![event("rebuilt")]) }
+                async { Ok(computed(vec![event("rebuilt")], 10)) }
             })
             .await
             .expect("build succeeds");
@@ -816,9 +786,9 @@ mod tests {
 
         for (index, &thread_id) in threads.iter().enumerate() {
             cache
-                .get_or_compute(thread_id, key(10), || {
+                .get_or_compute_with_previous(thread_id, key(10), |_| {
                     builds.fetch_add(1, Ordering::SeqCst);
-                    async move { Ok(vec![event(&format!("t{index}"))]) }
+                    async move { Ok(computed(vec![event(&format!("t{index}"))], 10)) }
                 })
                 .await
                 .expect("build succeeds");
@@ -829,7 +799,7 @@ mod tests {
         for _ in 0..2 {
             for &thread_id in &threads {
                 cache
-                    .get_or_compute(thread_id, key(10), || async {
+                    .get_or_compute_with_previous(thread_id, key(10), |_| async {
                         panic!("a working-set thread must not be evicted")
                     })
                     .await
@@ -855,11 +825,11 @@ mod tests {
                 let builds = Arc::clone(&builds);
                 tokio::spawn(async move {
                     cache
-                        .get_or_compute(thread_id, key(10), || {
+                        .get_or_compute_with_previous(thread_id, key(10), |_| {
                             builds.fetch_add(1, Ordering::SeqCst);
                             async {
                                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                                Ok(vec![event("shared")])
+                                Ok(computed(vec![event("shared")], 10))
                             }
                         })
                         .await
@@ -886,16 +856,16 @@ mod tests {
         let builds = AtomicUsize::new(0);
 
         cache
-            .get_or_compute(thread_id, key(10), || {
+            .get_or_compute_with_previous(thread_id, key(10), |_| {
                 builds.fetch_add(1, Ordering::SeqCst);
-                async { Ok(vec![event("one")]) }
+                async { Ok(computed(vec![event("one")], 10)) }
             })
             .await;
         cache.remove(thread_id);
         cache
-            .get_or_compute(thread_id, key(10), || {
+            .get_or_compute_with_previous(thread_id, key(10), |_| {
                 builds.fetch_add(1, Ordering::SeqCst);
-                async { Ok(vec![event("two")]) }
+                async { Ok(computed(vec![event("two")], 10)) }
             })
             .await;
 

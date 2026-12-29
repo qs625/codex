@@ -103,7 +103,6 @@ struct ThreadReadTimings {
     /// install, and stays `None` on the live path where the step does not run.
     view_store_read: Option<std::time::Duration>,
     view_thread_from_stored: Option<std::time::Duration>,
-    view_subscriptions: Option<std::time::Duration>,
     view_recover_compaction: Option<std::time::Duration>,
     view_populate_turns: Option<std::time::Duration>,
     /// Sub-laps of `view_populate_turns`.
@@ -149,7 +148,6 @@ struct ThreadReadTimings {
     view_proj_build_thread: Option<std::time::Duration>,
     view_proj_presentation: Option<std::time::Duration>,
     view_proj_stats: Option<std::time::Duration>,
-    view_proj_subscriptions: Option<std::time::Duration>,
     view_proj_turns: Option<std::time::Duration>,
     view_proj_active_commands: Option<std::time::Duration>,
     /// The cached-turn steps that are *not* the projection itself: the
@@ -273,7 +271,6 @@ impl ThreadReadTimings {
             self.view_proj_build_thread,
             self.view_proj_presentation,
             self.view_proj_stats,
-            self.view_proj_subscriptions,
             self.view_proj_turns,
             self.view_proj_active_commands,
             self.view_proj_turns_copy,
@@ -545,7 +542,6 @@ mod thread_read_timings_tests {
         assert_eq!(timings.view, None);
         assert_eq!(timings.view_store_read, None);
         assert_eq!(timings.view_thread_from_stored, None);
-        assert_eq!(timings.view_subscriptions, None);
         assert_eq!(timings.view_recover_compaction, None);
         assert_eq!(timings.view_populate_turns, None);
         assert_eq!(timings.view_projection, None);
@@ -575,7 +571,6 @@ mod thread_read_timings_tests {
         assert_eq!(timings.view_proj_build_thread, None);
         assert_eq!(timings.view_proj_presentation, None);
         assert_eq!(timings.view_proj_stats, None);
-        assert_eq!(timings.view_proj_subscriptions, None);
         assert_eq!(timings.view_proj_turns, None);
         assert_eq!(timings.view_proj_active_commands, None);
         assert_eq!(timings.view_proj_turns_copy, None);
@@ -620,7 +615,6 @@ mod thread_read_timings_tests {
             view_proj_build_thread: Some(Duration::from_millis(5)),
             view_proj_presentation: Some(Duration::from_millis(1)),
             view_proj_stats: Some(Duration::from_millis(20)),
-            view_proj_subscriptions: Some(Duration::from_millis(2)),
             view_proj_turns: Some(Duration::from_millis(40)),
             view_proj_active_commands: Some(Duration::from_millis(3)),
             view_proj_turns_copy: Some(Duration::from_millis(25)),

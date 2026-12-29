@@ -821,6 +821,7 @@ impl TurnItems {
 
     /// Whether two item lists point at the same backing buffer (no copy has
     /// happened yet). Used by tests to pin the copy-on-write behavior.
+    #[doc(hidden)]
     pub fn shares_storage(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
