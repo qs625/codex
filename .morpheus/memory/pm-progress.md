@@ -3576,3 +3576,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 发现：运行客户端 = 1.0.1 与 feed 1.0.1 相同 → 按钮隐藏（正确）。为验证端到端：bump 1.0.2（924ee24a48，package.json + Info.plist）→ 本地 package:mac → seed 1.0.2（releaseId 5e1cfff7）→ zip Root-Worker-Runtime-1.0.2-arm64.zip（199509514B，sha512 UYO6Rd…）→ 上传 TOS → feed 1.0.2（下载 200）。DMG ~/Desktop/Root Worker Prototype-1.0.2-arm64.dmg（sha256 8fe3e315…）。
 - 安装态验收（Capsule 133 / 1.0.1 运行中）：app.asar index 含 app-update-action/updateVersionAvailable/clientUpdateCheck；app-ui 触发 focus 后左侧设置行出现「有新版本 v1.0.2 → 更新」（.app-preferences 258×45 底部，设置按钮右侧）。待用户点击验证下载/校验/incoming/重启全链路（或让 PM 代点）。
 - 注意：main CI 484 / client release 2 被 cancel；main 上 924ee24a48（1.0.2 bump）未跑 CI；下次需在合并后再跑 main CI。
+## 2026-12-29 16:40–16:50 更新按钮点击无反应 → 根因 adhoc 签名；重打签名包重传 TOS；用户要一条命令安装（T69-187）
+
+- 用户点更新按钮无反应：PM 用 clientUpdateFeed.cjs 本地复现 install → ok:false code=adhoc_signature（本地 package:mac 未设 MORPHEUS_CODESIGN_IDENTITY，seed payload adhoc）。用 MORPHEUS_CODESIGN_IDENTITY='Codex Dev Local Signer' 重新 package:mac → seed capsule releaseId 188eb71a（Authority=Codex Dev Local Signer）→ 重新 zip + 上传 TOS → feed 1.0.2 sha512 VT/6dEP… size 199513801。本地验证 check→available、download→sha512/size OK、install→解包/签名校验通过（仅测试 stateRoot 的 select-candidate 预期失败）。
+- 用户 16:47「像我之前发你那个 orca 一样一条命令直接安装」→ 派 T69-187（owner_dev_5，1145d4db，fix/t69-187-update-cli）：MorpheusLauncher install-update 子命令（feed→download→校验→解包→authority→incoming→select-candidate，复用 capsule.rs 逻辑）。
+- 另：UI 按钮安装失败时没有显示错误（只静默回退），可后续加错误提示（未派）。
