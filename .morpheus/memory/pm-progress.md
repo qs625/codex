@@ -3646,3 +3646,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-195（owner_dev_6，/tmp/t69-195-report.md）done：P1-1 browser validate 与 inputSchema 不一致（maxChars integer vs string、字符串上限 4096/16384 硬编码）；P2-1 toolsForThread/callTool 过滤重复；P2-2 instructionsFor 用长度差推断 cloud；P2-3 死导出 getThreadToken/acpVisibleToolNames；P2-4 重复 thread/store 防御；P2-5 错误码命名不一致（需协议确认）；P2-6 测试缺口（源码切片 VM 测试脆弱）。cloud 隐藏 browser/runtime_restart/user_input 属行为变更需产品确认。
 - 派 T69-197（owner_dev_6，e2b4820c-1280-42b9-a3b8-f022a47aea62，refactor/t69-197-client-mcp-cleanup @97f9bd6fa4）：P1-1 schema 单一来源校验、P2-1 统一策略、P2-2 显式 scope、P2-3 删死导出、P2-4 小 helper。不做 P2-5 错误码、不做 cloud 隐藏行为变更。
 - 在途：T69-193（dev-3）、T69-194（dev-2）、T69-196（dev-8）只读审计；T69-197 实现。
+## 2026-12-29 19:55 T69-196 Rust 热路径审计完成 → 派 T69-198 修 P1
+
+- T69-196（owner_dev_8，/tmp/t69-196-report.md）done：P1-1 cached live thread/read include_turns=false 时 active_command_items 丢失（pending_copy 空 → apply_active_command_items 扫空 turns），与 uncached 分叉（listing.rs 2338/2345/2378/2387）；P2-1 cold read 仍为恒空 active_subscription_items 调 read_thread_subscriptions_with_history；P2-2 latest_turn_was_interrupted 无生产调用；P3-1/2 get_or_compute / populate_projected_display_turns_cached 测试专用平行实现；P3-3 TurnItems::shares_storage public 测试 helper；P3-4 role.md 额外 try_exists。已核对 session_setup timings/include_latest_run_config=false/thread/resume subscription/agents_md watch 非死代码。
+- 派 T69-198（owner_dev_8，396c8f2a-0c96-455d-885f-28c11a55bfd7，fix/t69-198-thread-read-active-command-parity @e7108e62db）：P1-1 active_command_items parity 修复 + 测试；P2-1 cold read 去死 subscription 读取；P3-1/2 测试专用 helper 收敛；P3-3 shares_storage cfg(test)。不做 P2-2/P3-4/5/6。
+- 在途：T69-193（dev-3 审计）、T69-194（dev-2 审计）、T69-197（dev-6 实现）、T69-198（dev-8 实现）。
