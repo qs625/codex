@@ -3693,3 +3693,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 要求 T69-203 追加 commit：InstructionCache 外层按 cache_namespace 分桶（每桶容量 64，桶内逐出最旧），补不同 namespace 独立容量测试。
 - T69-203 分支 CI 1279786426882：Rust 各 job 绿（Thread service 含新测试通过），Frontend node-test-step_6 pnpm install corepack 网络超时失败（基础设施），State and rollout 卡 Cache rust target。
 - 在途：T69-198（dev-8）、T69-201（dev-2 分支 5784d5dfb6 CI 1279813803266 Thread service lib tests running ~3400s）、T69-203（dev-7）。main CI 492 failed 待 T69-203 合并后重跑。
+## 2026-12-29 21:30–22:00 T69-201 合并 main 3b6cc070af；main CI 493；T69-203 等 retry；用户 Lark 问进度已回
+
+- T69-201（owner_dev_2，5784d5dfb6，8 文件 +275/-78）：恢复 per-cell restore flushSync 测量（decideConversationCellMeasurement + measureNow；resize 期间仍 defer）；删 main.cjs attachBrowserPanelTabView 直接 setBounds；settle flush 改 measureNow 跳二次 rAF；容器判定抽 classifyConversationContainerResize；Panels/ComposerUsageFooter/RunConfigPicker/AppAnnotation 复用 createResizeFrameCoalescer；删 flushDeferred 不可达 cancelFrame；测试 +111。CI 1279813803266 succeeded 4528s 8/8 → merge --no-ff main 3b6cc070af。
+- main CI 492 cancel（失败于 thread-service flaky）；触发 main CI 493（1279834415362 @3b6cc070af）running。
+- T69-203 追加 commit 1de1dbf6ad：InstructionCache 按 cache_namespace 分桶（每桶 64 逐出最旧）+ 跨 namespace 隔离测试；CI 1279834552322 首轮 7/8 绿，App-server account tests 8 个测试 sqlite pool timed out（非相关）→ owner_dev_7 retry 失败 job，running。
+- T69-198（dev-8）：重启后 dev-8 工作区干净（无改动），已重新 followup 完整 brief 继续。
+- 用户 22:01 Lark「什么进度了」→ lark_add_reaction OnIt + lark_reply_message 进度总结（已合并 T69-189/190/200/188/199/197/201/202/192 + 四审计；在途 T69-203/198；main CI 493；Capsule 133 生效；两个待定方向）。
