@@ -21,6 +21,8 @@ use std::fs;
 use std::io;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use tempfile::TempDir;
 
 async fn get_user_instructions(config: &Config) -> Option<String> {
@@ -1044,10 +1046,20 @@ struct RecordingInstructionFs {
     read_override: Option<Vec<u8>>,
 }
 
+static NEXT_RECORDING_INSTRUCTION_FS_ID: AtomicUsize = AtomicUsize::new(0);
+
+fn next_recording_cache_namespace() -> &'static str {
+    let id = NEXT_RECORDING_INSTRUCTION_FS_ID.fetch_add(1, Ordering::Relaxed);
+    Box::leak(format!("recording-instruction-fs-{id}").into_boxed_str())
+}
+
 impl RecordingInstructionFs {
     fn new() -> Self {
         let inner = LOCAL_FS.clone();
-        let cache_namespace = inner.cache_namespace();
+        // The instruction caches are process-global and bounded. Keep each
+        // recording wrapper on its own namespace so parallel tests cannot
+        // evict another test's entries between assertions.
+        let cache_namespace = Some(next_recording_cache_namespace());
         Self {
             inner,
             read_paths: Mutex::new(Vec::new()),
