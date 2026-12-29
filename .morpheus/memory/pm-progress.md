@@ -3563,3 +3563,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 483：Thread service lib tests failed 1/1100：session::tests::role_file_survives_compact_and_resume_metadata（context_and_history.rs:1241）。原因：tempdir 路径 /tmp/.tmpV4rguL 含 "rg"，测试对 "## Maintaining This Role" 之后整段做 !contains("rg") 误判（T69-117 引入的既有 flaky，与本批无关）。
 - 派 T69-186（owner_dev_3，a533bf1d，fix/t69-186-role-file-test-flake）：断言前剥离 Role file 路径行，只对 guidance 段做 !contains；排查同 crate 同类模式。
 - 下一步：186 合并 → main CI 绿 → 触发 morpheus client release（1.0.1 feed）→ 构建 Capsule 133（含 T69-184/185/186）并激活。
+## 2026-12-29 15:30 T69-186 合并（main d66261141a）；main CI 484 + client release run 2 已触发
+
+- T69-186（owner_dev_3，5d568e3ed4，1 文件 +17/-6 仅测试）：maintenance 断言先剥 Role file 路径行再查 forbidden words。分支 CI 1279319476994 succeeded 1206s 8/8（Thread service lib 1100 passed；首次 run 1279316270338 卡 Cache rust target 2550s 已 cancel）。merge → main d66261141a。
+- 触发 main CI 484（1279375353602 @d66261141a）；触发 morpheus client release run 2（1279412459010 @d66261141a，1.0.1 打包 + 上传 TOS）。
+- 已回复用户进度（15:30）。
+- 下一步：484 绿 + client release 绿 → 验证 feed 1.0.1 → 构建 Capsule 133（含 T69-184/185/186）→ 激活。
