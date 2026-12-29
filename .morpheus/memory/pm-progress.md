@@ -3589,3 +3589,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 隔离目录测试：MORPHEUS_INSTALL_DIR=/tmp/test-install-dir MORPHEUS_INSTALL_NO_OPEN=1 sh install-mac.sh → 1.0.2 安装成功。
 - 脚本上传 TOS client-release/install.sh（3725B），一行命令：curl -fsSL https://sia-workflow.byted.org/morpheus/api/client-release/download/install.sh | sh
 - 源码提交 main acb97d4cc6。已回复用户。
+## 2026-12-29 17:00–17:35 install-mac.sh 默认改 latest DMG 并按 review 补强；main CI 485 触发
+
+- 上传 client-release/Root-Worker-Prototype-latest-arm64.dmg（221889125B，sha256 8c4d7690…），代理下载 200；install-mac.sh 默认 DMG 名改为 Root-Worker-Prototype-latest-arm64.dmg（manifest 有 dmgPath 时优先）。
+- 按 owner_dev_5 只读 review 补强 install-mac.sh（commit 3e80468144）：dmgSize/dmgSha512 校验（manifest 无则打印提示只靠 codesign）、dmgPath 禁含 /、codesign -dv adhoc 判定改 grep -Eq（flags=*adhoc 或 Signature=adhoc）、Authority 用 grep -Fqx、显式 hdiutil attach -mountpoint WORK/mnt、curl --retry 3 --retry-delay 2、安装前检测运行中 App（MORPHEUS_INSTALL_ALLOW_RUNNING=1 可跳过）、原子替换保留 backup（mv 旧→backup，mv 新→DEST，成功删 backup，失败回滚）、trap cleanup EXIT INT TERM HUP。
+- 隔离目录复测：MORPHEUS_INSTALL_DIR=/tmp/test-install-dir2 MORPHEUS_INSTALL_NO_OPEN=1 sh install-mac.sh → 1.0.2 安装成功。重新上传 TOS client-release/install.sh（5447B，sha256 edccacb8…），代理下载确认含 latest 默认名。
+- 触发 main CI 485（run 1279507923458 @3e80468144，17:31 触发）；前序 main 提交 924ee24a48 / acb97d4cc6 / c9cb100580 尚未单独跑过 main CI。
+- 用户 17:27 问「为啥没显示tool 啥的」→ 已 reply：连续工具调用被折叠进「N 个活动」块（默认折叠，进行中也不自动展开），并反问是否要「进行中自动展开」。
