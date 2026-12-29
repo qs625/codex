@@ -210,6 +210,54 @@ test("tool contract rejects caller identity/invalid URLs before touching any tab
   assert.equal(supportedUrl("http://localhost:123/"), "http://localhost:123/");
 });
 
+test("browser schema validation accepts bounded integers and rejects wrong types or overlong strings", async () => {
+  const calls = [];
+  const contents = new EventEmitter();
+  Object.assign(contents, {
+    getURL: () => "https://fixture/", getTitle: () => "fixture",
+    isLoading: () => false, isLoadingMainFrame: () => false, isDestroyed: () => false,
+    executeJavaScriptInIsolatedWorld: async (_world, [{ code }]) => {
+      calls.push(code);
+      return { snapshotId: "s1", elements: [] };
+    },
+  });
+  const entry = { tab: { id: "t1", state: { threadId: "A" }, view: { webContents: contents } } };
+  const tools = createBrowserMcpTools({ entries: () => [entry], open: async () => entry });
+  tools.restoreOwnership(entry.tab, "A");
+  const context = { threadId: "A", signal: new AbortController().signal };
+  await tools.callTool("browser", { action: "snapshot", tabId: "t1", maxChars: 1000, depth: 1 }, context);
+  assert.match(calls[0], /"maxChars":1000/);
+  for (const extra of [
+    { maxChars: "1000" },
+    { maxChars: 99 },
+    { maxChars: 20001 },
+    { maxChars: 1000.5 },
+    { depth: 0 },
+    { depth: 9 },
+    { depth: "2" },
+    { query: "x".repeat(4097) },
+  ]) {
+    await assert.rejects(
+      tools.callTool("browser", { action: "snapshot", tabId: "t1", ...extra }, context),
+      { code: "invalid_arguments" },
+      JSON.stringify(extra),
+    );
+  }
+  await tools.callTool("browser", { action: "scroll", tabId: "t1", direction: "down", pixels: 1 }, context);
+  for (const pixels of [0, 2001, 1.5, "10"]) {
+    await assert.rejects(
+      tools.callTool("browser", { action: "scroll", tabId: "t1", direction: "down", pixels }, context),
+      { code: "invalid_arguments" },
+      `pixels=${JSON.stringify(pixels)}`,
+    );
+  }
+  await tools.callTool("browser", { action: "fill", tabId: "t1", snapshotId: "s1", ref: "e1", text: "x".repeat(16384) }, context);
+  await assert.rejects(
+    tools.callTool("browser", { action: "fill", tabId: "t1", snapshotId: "s1", ref: "e1", text: "x".repeat(16385) }, context),
+    { code: "invalid_arguments" },
+  );
+});
+
 test("same-thread manually created tabs are neither listed nor reused nor actionable", async () => {
   const manual = { id: "manual", state: { threadId: "A" } };
   const api = createBrowserMcpTools({
@@ -415,6 +463,68 @@ test("cloud threads hide the client-owned schedule and task tools; local threads
   } finally {
     await server.stop();
     store.close();
+  }
+});
+
+test("ACP scope wins over cloud scope and keeps ACP-visible tools callable", async () => {
+  const { tools, store } = makeProjectTaskTools({
+    isCloudThread: () => true,
+    isAcpThread: () => true,
+  });
+  const scope = tools.toolScopeFor("acp-1", { kind: "acp" });
+  assert.equal(scope.kind, "acp");
+  assert.ok(scope.visibleTools.some((tool) => tool.name === "manage_project_tasks"));
+  assert.equal(scope.rejectionFor("schedule_list"), "This tool is not available for ACP threads.");
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const list = await post(endpoint, {
+      id: 1, method: "tools/list", params: { _meta: { threadId: "acp-1" } },
+    });
+    const names = list.result.tools.map((tool) => tool.name);
+    assert.ok(names.includes("manage_project_tasks"));
+    assert.equal(names.includes("schedule_list"), false);
+    const call = await post(endpoint, {
+      id: 2, method: "tools/call",
+      params: { name: "manage_project_tasks", arguments: { action: "list", cwd: "/proj" }, _meta: { threadId: "acp-1" } },
+    });
+    assert.equal(call.result.isError, false);
+    const hidden = await post(endpoint, {
+      id: 3, method: "tools/call",
+      params: { name: "schedule_list", arguments: {}, _meta: { threadId: "acp-1" } },
+    });
+    assert.equal(hidden.result.structuredContent.error.code, "unknown_tool");
+    assert.equal(hidden.result.structuredContent.error.message, "This tool is not available for ACP threads.");
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("instructions follow the explicit thread scope even when the visible list has the full length", async () => {
+  const cloudTools = [{ name: "browser", inputSchema: { type: "object" } }];
+  const server = createBrowserMcpServer({
+    tools: cloudTools,
+    toolScopeFor: () => ({
+      kind: "cloud",
+      visibleTools: cloudTools,
+      rejectionFor: () => null,
+    }),
+  });
+  const endpoint = await server.start();
+  try {
+    const init = await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2025-06-18", _meta: { threadId: "cloud-1" } },
+      }),
+    })).json();
+    assert.doesNotMatch(init.result.instructions, /manage_project_tasks/);
+    assert.match(init.result.instructions, /`reply` tool is the only channel/);
+  } finally {
+    await server.stop();
   }
 });
 
