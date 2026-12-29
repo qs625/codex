@@ -310,7 +310,10 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   const lastWrittenDraft = useRef<ConfigDraft | null>(null);
   const lastWrittenParams = useRef<string | null>(null);
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 0) <= 640));
+    const observer = new ResizeObserver(([entry]) => {
+      const next = (entry?.contentRect.width ?? 0) <= 640;
+      setNarrow((current) => (current === next ? current : next));
+    });
     if (root.current) observer.observe(root.current);
     return () => observer.disconnect();
   }, []);

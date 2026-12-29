@@ -9,7 +9,6 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { flushSync } from "react-dom";
 import {
   CLIENT_PERFORMANCE_ENABLED, beginClientOperation, finishClientOperation,
   type ClientPerformanceOperation,
@@ -204,6 +203,104 @@ type ConversationCellMeasurementTarget = {
   element: HTMLElement;
 };
 
+/**
+ * Resize-settle coordination for the virtual list.
+ *
+ * A window zoom or panel drag changes the container width many times per
+ * second. Each width tick makes every mounted row's `ResizeObserver` fire, and
+ * measuring/rebuilding the virtual layout for every intermediate tick is the
+ * resize hot path. While a resize is in flight, cell measurements are deferred
+ * into `pending`, and flushed once after the resize has settled (a couple of
+ * animation frames without another width change), producing a single
+ * measurement batch and a single `heightVersion` bump.
+ */
+const CONVERSATION_RESIZE_SETTLE_FRAMES = 2;
+
+type ConversationResizeState = {
+  isResizeInFlight: () => boolean;
+  requestDeferredMeasurement: (target: ConversationCellMeasurementTarget) => void;
+  cancelDeferredMeasurement: (target: ConversationCellMeasurementTarget) => void;
+};
+
+/**
+ * Owns the resize-settle window: while it is open, cell measurements are
+ * deferred; once `settleFrames` animation frames pass without another resize,
+ * the deferred targets are handed to `flush` exactly once. Pure frame
+ * bookkeeping, so the scheduling contract is unit-testable without a DOM.
+ */
+export function createConversationResizeSettle({
+  settleFrames,
+  flush,
+  requestFrame = (callback) => window.requestAnimationFrame(callback),
+  cancelFrame = (frameId) => window.cancelAnimationFrame(frameId),
+}: {
+  settleFrames: number;
+  flush: (targets: ConversationCellMeasurementTarget[]) => void;
+  requestFrame?: (callback: () => void) => number;
+  cancelFrame?: (frameId: number) => void;
+}): ConversationResizeState & {
+  begin: () => void;
+  dispose: () => void;
+} {
+  let frameId: number | null = null;
+  let framesRemaining = 0;
+  let inFlight = false;
+  const deferred = new Map<string, ConversationCellMeasurementTarget>();
+
+  const flushDeferred = () => {
+    if (frameId !== null) {
+      cancelFrame(frameId);
+      frameId = null;
+    }
+    framesRemaining = 0;
+    inFlight = false;
+    const targets = Array.from(deferred.values());
+    deferred.clear();
+    if (targets.length > 0) {
+      flush(targets);
+    }
+  };
+
+  const tick = () => {
+    frameId = null;
+    framesRemaining -= 1;
+    if (framesRemaining <= 0) {
+      flushDeferred();
+      return;
+    }
+    frameId = requestFrame(tick);
+  };
+
+  return {
+    begin() {
+      inFlight = true;
+      if (frameId !== null) {
+        cancelFrame(frameId);
+      }
+      framesRemaining = settleFrames;
+      frameId = requestFrame(tick);
+    },
+    isResizeInFlight: () => inFlight,
+    requestDeferredMeasurement(target) {
+      deferred.set(target.cellId, target);
+    },
+    cancelDeferredMeasurement(target) {
+      if (deferred.get(target.cellId)?.element === target.element) {
+        deferred.delete(target.cellId);
+      }
+    },
+    dispose() {
+      if (frameId !== null) {
+        cancelFrame(frameId);
+        frameId = null;
+      }
+      framesRemaining = 0;
+      inFlight = false;
+      deferred.clear();
+    },
+  };
+}
+
 type ConversationCellMeasurement = ConversationCellMeasurementTarget & {
   height: number;
 };
@@ -309,6 +406,8 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     scrollTop: 0,
     viewportHeight: 0,
   });
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
   const [toolCellOpenOverrides, setToolCellOpenOverrides] = useState<
     Map<string, boolean>
   >(() => new Map());
@@ -355,6 +454,26 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     });
     measurementBatcherRef.current = measurementBatcher;
   }
+  // Resize-settle coordination. The container observer opens a resize window
+  // on a width change; per-cell observers then defer their measurement instead
+  // of measuring every intermediate frame. The deferred batch is flushed once
+  // after the resize has been quiet for CONVERSATION_RESIZE_SETTLE_FRAMES.
+  const resizeSettleRef = useRef<ReturnType<
+    typeof createConversationResizeSettle
+  > | null>(null);
+  let resizeSettle = resizeSettleRef.current;
+  if (resizeSettle === null) {
+    resizeSettle = createConversationResizeSettle({
+      settleFrames: CONVERSATION_RESIZE_SETTLE_FRAMES,
+      flush: (targets) => {
+        for (const target of targets) {
+          measurementBatcher.request(target);
+        }
+      },
+    });
+    resizeSettleRef.current = resizeSettle;
+  }
+  const resizeStateRef = useRef<ConversationResizeState>(resizeSettle);
 
   function markPendingInternalScrollTop(
     container: HTMLDivElement,
@@ -459,6 +578,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       );
       pendingMeasurementBottomStickFrameRef.current = 0;
     }
+    resizeSettleRef.current?.dispose();
     setToolCellOpenOverrides(new Map());
     setFoldOpenOverrides(new Map());
     setFocusedEntryId(null);
@@ -476,6 +596,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
         );
         pendingMeasurementBottomStickFrameRef.current = 0;
       }
+      resizeSettleRef.current?.dispose();
     },
     [],
   );
@@ -544,24 +665,55 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     }
 
     let frameId = 0;
-    let wasHidden = CLIENT_PERFORMANCE_ENABLED && container.getClientRects().length === 0;
+    let lastObservedWidth = container.clientWidth;
+    let wasHidden = container.getClientRects().length === 0;
     let restoreOperation: ClientPerformanceOperation | null = null;
     const resizeObserver = new ResizeObserver(() => {
+      const hidden = container.getClientRects().length === 0;
+      const restoredFromHidden = wasHidden && !hidden;
+      wasHidden = hidden;
       if (CLIENT_PERFORMANCE_ENABLED) {
-        const hidden = container.getClientRects().length === 0;
-        if (wasHidden && !hidden && !restoreOperation) {
+        if (restoredFromHidden && !restoreOperation) {
           restoreOperation = beginClientOperation("hidden_restore", diagnosticConversationKeyRef.current ?? null);
           if (restoreOperation) restoreOperation.cellCount = layoutRef.current?.heights.length ?? null;
         }
-        wasHidden = hidden;
+      }
+      // Only a width change means rows may re-wrap. A pure height change (e.g.
+      // the composer growing) must not restart the resize-settle window or
+      // re-run the viewport sync for an unchanged height. A hidden tab that
+      // becomes visible goes from width 0 to the real width; that is a restore,
+      // not a window resize, so it must not defer row measurement behind the
+      // settle window.
+      const nextWidth = container.clientWidth;
+      const widthChanged = nextWidth !== lastObservedWidth;
+      lastObservedWidth = nextWidth;
+      if (widthChanged && !hidden && !restoredFromHidden) {
+        resizeSettleRef.current?.begin();
       }
       cancelAnimationFrame(frameId);
-      frameId = window.requestAnimationFrame(() => syncViewport());
+      frameId = window.requestAnimationFrame(() => {
+        syncViewport({ skipWhenHeightUnchanged: widthChanged && !restoredFromHidden });
+      });
     });
 
-    const syncViewport = () => {
+    const syncViewport = ({
+      skipWhenHeightUnchanged = false,
+    }: { skipWhenHeightUnchanged?: boolean } = {}) => {
       // A hidden tab's zero metrics are not a user scroll or a new viewport.
       if (container.getClientRects().length === 0) {
+        finishClientOperation(restoreOperation, "skipped");
+        restoreOperation = null;
+        return;
+      }
+      // A width-only resize leaves the viewport height (and scrollTop) intact:
+      // the layout already accounts for the new width through row measurements,
+      // so re-reading scroll metrics and calling setViewport is pure churn.
+      if (
+        skipWhenHeightUnchanged &&
+        pendingRestoreRef.current === null &&
+        restoreOperation === null &&
+        container.clientHeight === viewportRef.current.viewportHeight
+      ) {
         finishClientOperation(restoreOperation, "skipped");
         restoreOperation = null;
         return;
@@ -1005,6 +1157,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
               cellId={cell.id}
               highlighted={cell.id === highlightedCellId}
               measurementBatcher={measurementBatcher}
+              resizeState={resizeStateRef.current}
               searchCurrent={cell.id === searchCurrentCellId}
               searchMatch={searchMatchCellIds.has(cell.id)}
               top={top}
@@ -1279,6 +1432,7 @@ function MeasuredConversationCell({
   children,
   highlighted,
   measurementBatcher,
+  resizeState,
   searchCurrent,
   searchMatch,
   top,
@@ -1289,6 +1443,7 @@ function MeasuredConversationCell({
   measurementBatcher: ReturnType<
     typeof createConversationCellMeasurementBatcher
   >;
+  resizeState: ConversationResizeState;
   searchCurrent: boolean;
   searchMatch: boolean;
   top: number;
@@ -1302,33 +1457,34 @@ function MeasuredConversationCell({
     }
 
     const requestMeasurement = () => {
-      measurementBatcher.request({ cellId, element });
+      const target = { cellId, element };
+      // During a window resize every mounted row's observer fires on each
+      // intermediate width tick. Defer those measurements into the settle
+      // window so the list measures once after the width stabilizes instead of
+      // rebuilding the virtual layout for every frame.
+      if (resizeState.isResizeInFlight()) {
+        resizeState.requestDeferredMeasurement(target);
+        return;
+      }
+      measurementBatcher.request(target);
     };
 
     requestMeasurement();
-    let wasHidden = element.getClientRects().length === 0;
     const resizeObserver = new ResizeObserver(() => {
-      const hidden = element.getClientRects().length === 0;
-      const restored = wasHidden && !hidden;
-      wasHidden = hidden;
-      if (restored) {
-        // ResizeObserver runs before paint. Waiting for another animation frame
-        // here paints collapsed rows at their cached expanded offsets.
-        flushSync(() => {
-          requestMeasurement();
-          measurementBatcher.flush();
-        });
-      } else {
-        requestMeasurement();
-      }
+      // Never flush synchronously from an observer callback: ResizeObserver
+      // runs before paint, and a forced React commit here re-enters layout for
+      // every row on every resize tick. Restored rows are measured on the next
+      // batcher frame, the same as any other height change.
+      requestMeasurement();
     });
     resizeObserver.observe(element);
 
     return () => {
       measurementBatcher.cancel({ cellId, element });
+      resizeState.cancelDeferredMeasurement({ cellId, element });
       resizeObserver.disconnect();
     };
-  }, [cellId, measurementBatcher]);
+  }, [cellId, measurementBatcher, resizeState]);
 
   return (
     <div

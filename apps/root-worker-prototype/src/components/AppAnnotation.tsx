@@ -373,7 +373,17 @@ export function useAppAnnotationController({
       setCandidate((current) => (current?.isConnected ? current : null));
       setLayoutRevision((value) => value + 1);
     };
-    const resizeObserver = new ResizeObserver(refresh);
+    // Coalesce resize/scroll/mutation bursts into one refresh per animation
+    // frame; each refresh re-measures every annotated element.
+    let frameId = 0;
+    const scheduleRefresh = () => {
+      if (frameId !== 0) return;
+      frameId = window.requestAnimationFrame(() => {
+        frameId = 0;
+        refresh();
+      });
+    };
+    const resizeObserver = new ResizeObserver(scheduleRefresh);
     for (const record of records) {
       if (record.element?.isConnected) resizeObserver.observe(record.element);
     }
@@ -392,16 +402,17 @@ export function useAppAnnotationController({
           target?.closest(`[${APP_ANNOTATION_OWNER_ATTRIBUTE}]`),
         );
       });
-      if (!onlyAnnotationUiChanged) refresh();
+      if (!onlyAnnotationUiChanged) scheduleRefresh();
     });
     mutationObserver.observe(document.body, { childList: true, subtree: true });
-    window.addEventListener("resize", refresh);
-    document.addEventListener("scroll", refresh, true);
+    window.addEventListener("resize", scheduleRefresh);
+    document.addEventListener("scroll", scheduleRefresh, true);
     return () => {
       resizeObserver.disconnect();
       mutationObserver.disconnect();
-      window.removeEventListener("resize", refresh);
-      document.removeEventListener("scroll", refresh, true);
+      window.removeEventListener("resize", scheduleRefresh);
+      document.removeEventListener("scroll", scheduleRefresh, true);
+      if (frameId !== 0) window.cancelAnimationFrame(frameId);
     };
   }, [candidate, records, sessionIsVisible, retainedIdentity, retainedBindingVersionRef.current]);
 

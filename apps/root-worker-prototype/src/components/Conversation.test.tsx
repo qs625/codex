@@ -46,6 +46,7 @@ import {
   buildConversationRowClassName,
   conversationCellInstanceKey,
   createConversationCellMeasurementBatcher,
+  createConversationResizeSettle,
   defaultToolCellOpen,
   hasPendingPriorityScrollRequest,
   planConversationCellMeasurement,
@@ -3923,6 +3924,88 @@ test("restored conversation measurements flush before the queued frame only once
   assert.equal(frames.size, 1, "normal subsequent resizes remain frame-batched");
   frames.get(2)?.();
   assert.deepEqual(publications, [[36], [1200]]);
+});
+
+test("conversation resize settle defers per-cell measurements into one post-resize batch", () => {
+  const frames = new Map<number, () => void>();
+  const cancelled: number[] = [];
+  let nextFrameId = 1;
+  const flushes: string[][] = [];
+  const settle = createConversationResizeSettle({
+    settleFrames: 2,
+    flush: (targets) => {
+      flushes.push(targets.map((target) => target.cellId));
+    },
+    requestFrame: (callback) => {
+      const id = nextFrameId++;
+      frames.set(id, callback);
+      return id;
+    },
+    cancelFrame: (id) => {
+      cancelled.push(id);
+      frames.delete(id);
+    },
+  });
+
+  const elementA = {} as HTMLElement;
+  const elementB = {} as HTMLElement;
+  assert.equal(settle.isResizeInFlight(), false);
+
+  // A width change opens the settle window; every intermediate cell observer
+  // callback is deferred instead of measuring per frame.
+  settle.begin();
+  assert.equal(settle.isResizeInFlight(), true);
+  settle.requestDeferredMeasurement({ cellId: "a", element: elementA });
+  settle.requestDeferredMeasurement({ cellId: "b", element: elementB });
+  // Another width tick restarts the window and drops the previous frame.
+  settle.begin();
+  assert.equal(cancelled.length, 1, "the stale settle frame is cancelled");
+  settle.requestDeferredMeasurement({ cellId: "a", element: elementA });
+  assert.equal(flushes.length, 0, "nothing is measured while the resize is in flight");
+
+  // Two quiet frames complete the settle window.
+  for (let frame = 0; frame < 2; frame += 1) {
+    const [frameId, run] = frames.entries().next().value!;
+    frames.delete(frameId);
+    run();
+  }
+  assert.equal(settle.isResizeInFlight(), false);
+  assert.deepEqual(flushes, [["a", "b"]], "the settled resize flushes one deduped batch");
+
+  // A cancelled cell (unmounted during resize) is not flushed.
+  settle.begin();
+  settle.requestDeferredMeasurement({ cellId: "a", element: elementA });
+  settle.cancelDeferredMeasurement({ cellId: "a", element: elementA });
+  for (let frame = 0; frame < 2; frame += 1) {
+    const [frameId, run] = frames.entries().next().value!;
+    frames.delete(frameId);
+    run();
+  }
+  assert.deepEqual(flushes, [["a", "b"]], "a cancelled target is never flushed");
+});
+
+test("conversation resize settle dispose drops pending measurements and frames", () => {
+  const frames = new Map<number, () => void>();
+  const flushes: number[] = [];
+  let nextFrameId = 1;
+  const settle = createConversationResizeSettle({
+    settleFrames: 2,
+    flush: (targets) => flushes.push(targets.length),
+    requestFrame: (callback) => {
+      const id = nextFrameId++;
+      frames.set(id, callback);
+      return id;
+    },
+    cancelFrame: (id) => frames.delete(id),
+  });
+
+  settle.begin();
+  settle.requestDeferredMeasurement({ cellId: "a", element: {} as HTMLElement });
+  settle.dispose();
+
+  assert.equal(settle.isResizeInFlight(), false);
+  assert.equal(frames.size, 0, "dispose clears the pending settle frame");
+  assert.deepEqual(flushes, [], "dispose never flushes deferred measurements");
 });
 
 test("compact rows keep the structural marker without rendering summary text", () => {

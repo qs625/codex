@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import ts from "typescript";
 import {
+  compactText,
   findNodes,
   jsxElements,
   jsxPropExpression,
@@ -11,7 +12,10 @@ import {
 } from "../test/tsxSource";
 import test from "node:test";
 
-import { createPanelResizeLifecycle } from "./usePanelResizeController";
+import {
+  createPanelResizeLifecycle,
+  createResizeFrameCoalescer,
+} from "./usePanelResizeController";
 
 class FakeEventTarget {
   readonly listeners = new Map<string, Set<(event: any) => void>>();
@@ -213,6 +217,22 @@ test("App delegates resize lifecycle while retaining layout consumption", () => 
     "[viewportWidth,sidebarWidth,rightPanelWidth]",
   );
 
+  // Native resize events are coalesced into one rAF, and the state update is
+  // guarded by the current viewport ref so vertical-only resizes never re-render.
+  const resizeListenerEffect = namedCalls(controller, "useEffect").find((call) =>
+    call.arguments[0]?.getText().includes('addEventListener("resize"'),
+  );
+  assert.ok(resizeListenerEffect, "resize listener effect");
+  const resizeEffectText = compactText(resizeListenerEffect!.arguments[0]!);
+  assert.ok(
+    resizeEffectText.includes("createResizeFrameCoalescer"),
+    "resize handling must go through the rAF coalescer",
+  );
+  assert.ok(
+    resizeEffectText.includes("nextWidth===lastAppliedWidth"),
+    "same-width resizes must not call setViewportWidth",
+  );
+
   // On viewport resize each width re-clamps against the viewport for its own side.
   const resizeEffect = namedCalls(controller, "useEffect").find((call) =>
     call.arguments[1]?.getText().replace(/\s+/g, "") === "[viewportWidth]",
@@ -228,4 +248,53 @@ test("App delegates resize lifecycle while retaining layout consumption", () => 
       ["current", "viewportWidth", `"${side}"`],
     );
   }
+  // Clamp updates are no-ops when the value is already within bounds: the
+  // functional setState returns `current` unchanged.
+  for (const [setter, side] of [["setSidebarWidth", "left"], ["setRightPanelWidth", "right"]] as const) {
+    const setterCall: ts.CallExpression | undefined = namedCalls(resizeEffect!, setter)[0];
+    const bodyText = compactText(setterCall!);
+    assert.ok(
+      bodyText.includes("next===current?current:next"),
+      `${setter} must return the same value when the clamp is a no-op`,
+    );
+  }
+});
+
+test("resize coalescer schedules at most one frame and drops a cancelled frame", () => {
+  const frames = new Map<number, () => void>();
+  const cancelled: number[] = [];
+  let nextFrameId = 1;
+  let applied = 0;
+  const coalescer = createResizeFrameCoalescer({
+    requestFrame: (callback) => {
+      const id = nextFrameId++;
+      frames.set(id, callback);
+      return id;
+    },
+    cancelFrame: (id) => {
+      cancelled.push(id);
+      frames.delete(id);
+    },
+    apply: () => {
+      applied += 1;
+    },
+  });
+
+  coalescer.schedule();
+  coalescer.schedule();
+  coalescer.schedule();
+  assert.equal(frames.size, 1, "many resize events share one pending frame");
+  assert.equal(applied, 0, "apply must wait for the frame");
+
+  const [frameId, run] = frames.entries().next().value!;
+  frames.delete(frameId);
+  run();
+  assert.equal(applied, 1);
+
+  coalescer.schedule();
+  const pending = frames.entries().next().value![0];
+  coalescer.cancel();
+  assert.deepEqual(cancelled, [pending]);
+  assert.equal(frames.size, 0, "cancel drops the pending frame");
+  assert.equal(applied, 1, "a cancelled frame never applies");
 });
