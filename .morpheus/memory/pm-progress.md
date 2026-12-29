@@ -3611,3 +3611,12 @@ Earlier records are archived verbatim and do not override the active queue:
 - T69-189（owner_dev_6，17450ae41c，fix/t69-189-client-update-tmpdir，2 文件 +197/-3）：去 baseDir chmod、非签名错误归 unpack_failed、SIGNATURE_VERIFICATION_ERROR_PATTERNS、+186 行测试。分支 CI 1279568189698：Thread service lib tests failed 1/1100（agents_md::tests::instruction_assembly_cache_hits_until_file_changes @agents_md_tests.rs:1391 canonicalize_count 2 vs 1，flaky；main CI 485 同测试通过）→ 派 T69-192（owner_dev_4，fix/t69-192-instruction-cache-flake）修。其余 job 基本绿（App-server lib tests 最后 running）。
 - T69-190（owner_dev_8，fix/t69-190-client-update-error-ui）在途；T69-188（owner_dev_5，fix/t69-188-client-release-dmg）在途；T69-191（owner_dev_7 只读）；T69-192（owner_dev_4）。
 - main CI 485（1279507923458 @3e80468144）succeeded 896s 8/8。main = 7f11a52406（memory）。
+## 2026-12-29 18:20–18:30 T69-189/190 合并 main 0da7474f0f；触发 Capsule 构建（run 133）；main CI 487 running
+
+- T69-190（owner_dev_8，66f1315255，fix/t69-190-client-update-error-ui，4 文件 +427/-62）：ClientUpdateAction reducer + runClientUpdateActionInstall/Restart 可测流；install error 显示 .app-update-action-error（role=alert、title 全文、max-width 120px ellipsis）+ 按钮变「重试」可再点；重试清错；i18n updateRetry en/zh；ClientUpdateAction.test.tsx +270。CI 1279667276034 succeeded 773s 8/8 → PM review → merge --no-ff main 713346b6a3。
+- T69-189（owner_dev_6，17450ae41c，2 文件 +197/-3）：unpackAndVerifySignature 不再 chmod baseDir/TMPDIR，仅 chmod mkdtemp 的 unpackRoot；外层 catch 用 SIGNATURE_VERIFICATION_ERROR_PATTERNS 区分 signature_verification_failed vs unpack_failed；4 个新回归测试。CI 1279568189698 首轮 Thread service lib tests failed 1（agents_md::tests::instruction_assembly_cache_hits_until_file_changes @agents_md_tests.rs:1391 canonicalize_count 2 vs 1，flaky）→ owner 用 pipeline retry 后 succeeded 2284s 8/8 → merge --no-ff main 0da7474f0f。
+- PM 复测：canonical main 上 node /tmp/repro-update.cjs（真实 feed 1.0.2，不传 workDir）→ check ok available、download ok、install ok（activationId capsule-1798539783820-…）。
+- main CI：486（1279639564802 @713346b6a3）已 cancel；触发 487（1279666449922 @0da7474f0f）running。
+- 触发 morpheus capsule run 133（1279667340290 @0da7474f0f）running（含 T69-189/190）；待成功后下载→解包→select-candidate→request_runtime_restart→安装态验证。
+- 分支 fix/t69-188-client-release-dmg（owner_dev_5，2aefd67b16）CI 1279507966210 进行中（Thread service lib tests 首步 actions/checkout failed exit 99 runner 问题，job 失败；Rust check 还在跑）。
+- 已 reply 用户：修复合并、Capsule 构建中、T69-188/192 在途。
