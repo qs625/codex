@@ -1,11 +1,11 @@
 // Electron main-process implementation of cloud access (T69-32 step 3).
 //
-// One module owns the desktop cloud implementation: the console HTTP primitives
-// (`cloudControlHttp.cjs`), the instance catalog API (`cloudAgentControl.cjs`),
-// the loopback sign-in + connect ticket (`cloudAuth.cjs`) and the assembled
-// `createCloudProvider`. The three legacy modules stay as thin re-exports so
-// existing callers and tests keep working unchanged; replacing the cloud
-// implementation (single center -> many agent hosts) happens here.
+// One module owns the desktop cloud implementation: the console HTTP primitives,
+// the instance catalog API, the loopback sign-in + connect ticket and the
+// assembled `createCloudProvider`. The historical `cloudControlHttp.cjs`,
+// `cloudAgentControl.cjs` and `cloudAuth.cjs` modules were merged here (T69-68);
+// callers and tests use this module directly. Replacing the cloud implementation
+// (single center -> many agent hosts) happens here.
 
 "use strict";
 
@@ -1191,9 +1191,9 @@ function createCloudProvider(options = {}) {
     refreshTimeoutMs: options.timeoutMs,
   });
   const session = () => cloudAuth.session();
-  const refreshSession = async () => {
+  const refreshSession = async (expectedSession) => {
     if (typeof cloudAuth.refresh === "function") {
-      return cloudAuth.refresh();
+      return cloudAuth.refresh(expectedSession);
     }
     return typedError("login_required", "Cloud sign-in has expired. Sign in again.");
   };
@@ -1247,7 +1247,7 @@ function createCloudProvider(options = {}) {
 }
 
 module.exports = {
-  // cloudControlHttp.cjs
+  // Console HTTP primitives.
   CONTROL_URL_ERROR_MESSAGE,
   DEFAULT_TIMEOUT_MS,
   controlWebBase,
@@ -1255,14 +1255,14 @@ module.exports = {
   resolveControlWebBase,
   requestControlJson,
   validateControlUrl,
-  // cloudAgentControl.cjs
+  // Instance catalog API.
   DEFAULT_CONTROL_URL,
   createCloudAgentApi,
   resolveControlConfig,
-  // cloudAuth.cjs
+  // Loopback sign-in + connect ticket.
   createCloudAuth,
   requestConnectTicket,
-  // provider.cjs
+  // Provider assembly.
   createCloudProvider,
 };
 

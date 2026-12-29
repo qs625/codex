@@ -236,6 +236,204 @@ test("real main exit and relaunch paths close client-owned stores before app.exi
   assert.match(relaunchSource, /modelCacheWatcher\.close\(\)/);
 });
 
+test("main remote unauthorized exits refresh cloud auth and normalize the connection reason", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("const remoteThreadRegistry = createRemoteThreadRegistry({");
+  const end = source.indexOf("\nlet acpThreadService", start);
+  assert(start >= 0 && end > start);
+  const notifications = [];
+  const terminalChanges = [];
+  let refreshes = 0;
+  const exits = [];
+  const context = vm.createContext({
+    cloudProvider: { connectTicket: async () => ({ ok: true }) },
+    RemoteAppServerClient: class {},
+    routeRemoteNotification() {},
+    routeRemoteServerRequest() {},
+    threadTransport: { rememberRemoteThread() {} },
+    createRemoteThreadRegistry(options) {
+      return {
+        onExit: options.onExit,
+        onStatus: options.onStatus,
+      };
+    },
+    broadcast(channel, payload) {
+      notifications.push({ channel, payload });
+    },
+    handleRemoteTerminalConnectionChange(threadId, connected) {
+      terminalChanges.push({ threadId, connected });
+    },
+    refreshCloudSessionAfterUnauthorized: async () => {
+      refreshes += 1;
+    },
+  });
+  vm.runInContext(source.slice(start, end), context);
+  const registry = vm.runInContext("remoteThreadRegistry", context);
+  exits.push(
+    ["cloud-1", { code: 4401, reason: "connection closed" }],
+    ["cloud-2", { code: 1008, reason: "policy" }],
+    ["cloud-3", { code: 1000, reason: "unauthorized" }],
+  );
+  for (const [threadId, facts] of exits) {
+    registry.onExit(threadId, facts);
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(refreshes, 3);
+  assert.deepEqual(
+    notifications.map((entry) => entry.payload.params.reason),
+    ["unauthorized", "unauthorized", "unauthorized"],
+  );
+  assert.deepEqual(terminalChanges, [
+    { threadId: "cloud-1", connected: false },
+    { threadId: "cloud-2", connected: false },
+    { threadId: "cloud-3", connected: false },
+  ]);
+  registry.onExit("cloud-4", {
+    code: 1000,
+    reason: "connection closed",
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(refreshes, 3);
+  assert.equal(notifications.at(-1).payload.params.reason, "connection closed");
+});
+
+test("main unauthorized remote exits force a cloud refresh and broadcast the result", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("async function refreshCloudSessionAfterUnauthorized()");
+  const end = source.indexOf("\nconst acpProviderCatalog", start);
+  assert(start >= 0 && end > start);
+  let refreshes = 0;
+  let broadcasts = 0;
+  let scheduled = 0;
+  let loggedIn = true;
+  const context = vm.createContext({
+    cloudUnauthorizedRefreshPromise: null,
+    cloudAuth: {
+      async refresh() {
+        refreshes += 1;
+        return { ok: loggedIn };
+      },
+      session: () => ({ ok: loggedIn }),
+    },
+    cloudAuthSnapshot: () => ({ loggedIn, username: loggedIn ? "alice" : null }),
+    broadcastCloudAuthChanged() {
+      broadcasts += 1;
+    },
+    scheduleCloudSessionRefresh() {
+      scheduled += 1;
+    },
+  });
+  vm.runInContext(source.slice(start, end), context);
+  const first = context.refreshCloudSessionAfterUnauthorized();
+  const second = context.refreshCloudSessionAfterUnauthorized();
+  await Promise.all([first, second]);
+  assert.equal(refreshes, 1);
+  assert.equal(broadcasts, 1);
+  assert.equal(scheduled, 1);
+  loggedIn = false;
+  await context.refreshCloudSessionAfterUnauthorized();
+  assert.equal(refreshes, 2);
+  assert.equal(broadcasts, 2);
+  assert.equal(scheduled, 1);
+});
+
+test("main cloud logout closes remote sockets after a successful logout", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf('registerIpcHandler("codex:cloudLogout"');
+  const end = source.indexOf('  registerIpcHandler("codex:cloudStatus"', start);
+  assert(start >= 0 && end > start);
+  let closeReason = null;
+  let broadcastCount = 0;
+  let result = { ok: true };
+  const handlers = {};
+  const context = vm.createContext({
+    cloudAuth: { logout: async () => result },
+    cloudRefreshTimer: null,
+    remoteThreadRegistry: {
+      async closeAll(reason) {
+        closeReason = reason;
+        return { ok: true };
+      },
+    },
+    broadcastCloudAuthChanged() {
+      broadcastCount += 1;
+    },
+    registerIpcHandler(channel, handler) {
+      handlers[channel] = handler;
+    },
+  });
+  vm.runInContext(source.slice(start, end), context);
+  assert.deepEqual(await handlers["codex:cloudLogout"](), { ok: true });
+  assert.equal(closeReason, "cloud logout");
+  assert.equal(broadcastCount, 1);
+  result = { ok: false, code: "logout_failed" };
+  closeReason = null;
+  assert.deepEqual(await handlers["codex:cloudLogout"](), result);
+  assert.equal(closeReason, null);
+});
+
+test("main cloud delete disconnects the remote socket only after a successful delete", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("// Cloud agent console:");
+  const end = source.indexOf("\n// Cloud transport:", start);
+  assert(start >= 0 && end > start);
+  const deleted = [];
+  const disconnected = [];
+  let deleteResult = { ok: true, structured: { ok: true, threadId: "cloud-1" } };
+  let disconnectFailure = null;
+  const handlers = {};
+  const context = vm.createContext({
+    cloudProvider: {
+      agentApi: {
+        deleteInstance: async (threadId) => {
+          deleted.push(threadId);
+          return deleteResult;
+        },
+        listInstances: async () => ({ ok: true, structured: { instances: [] } }),
+        listServers: async () => ({ ok: true }),
+        listBuiltinModels: async () => ({ ok: true }),
+        spawnInstance: async () => ({ ok: true }),
+        getInstance: async () => ({ ok: true }),
+        startBotSetup: async () => ({ ok: true }),
+        pollBotSetup: async () => ({ ok: true }),
+        resumeInstance: async () => ({ ok: true }),
+        projectTasksSnapshot: async () => ({ ok: true }),
+        projectTasksCreate: async () => ({ ok: true }),
+      },
+    },
+    remoteThreadRegistry: {
+      async disconnect(threadId) {
+        disconnected.push(threadId);
+        if (disconnectFailure) {
+          throw disconnectFailure;
+        }
+        return { ok: true, threadId, disconnected: true };
+      },
+    },
+    threadTransport: { rememberRemoteThread() {} },
+    broadcastCloudAuthChanged() {},
+    wrapCloudAgentIpc(handler) {
+      return handler;
+    },
+    registerIpcHandler(channel, handler) {
+      handlers[channel] = handler;
+    },
+  });
+  vm.runInContext(source.slice(start, end), context);
+  assert.deepEqual(await handlers["codex:cloudAgent:delete"]("cloud-1"), deleteResult);
+  assert.deepEqual(deleted, ["cloud-1"]);
+  assert.deepEqual(disconnected, ["cloud-1"]);
+
+  deleteResult = { ok: false, code: "not_found" };
+  assert.deepEqual(await handlers["codex:cloudAgent:delete"]("cloud-2"), deleteResult);
+  assert.deepEqual(disconnected, ["cloud-1"]);
+
+  deleteResult = { ok: true, structured: { ok: true, threadId: "cloud-3" } };
+  disconnectFailure = new Error("socket already closed");
+  assert.deepEqual(await handlers["codex:cloudAgent:delete"]("cloud-3"), deleteResult);
+  assert.deepEqual(disconnected, ["cloud-1", "cloud-3"]);
+});
+
 test("real main IPC admission stops at fatal latch without changing normal requests", () => {
   const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
   const start = source.indexOf("const ipcMain = {");
